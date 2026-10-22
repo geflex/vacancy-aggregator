@@ -31,4 +31,4 @@ specs/
 
 | #   | Название                                   | Статус |
 |-----|--------------------------------------------|--------|
-| 001 | [Агрегатор вакансий (MVP)](001-vacancy-aggregator/spec.md) | Approved |
+| 001 | [Агрегатор вакансий (MVP)](001-vacancy-aggregator/spec.md) | Approved, plan — Draft |
