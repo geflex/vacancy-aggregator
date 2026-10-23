@@ -1,0 +1,190 @@
+"""SQLAlchemy models (plan §3).
+
+Generated columns mirror the SQL in the initial migration. A generated column cannot reference
+another generated column, so effective-value expressions are repeated in each of them.
+"""
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Computed,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+# --- generated-column expressions (keep in sync with the migration) ---------------------------
+
+EFFECTIVE_METADATA_SQL = "source_metadata || manual_metadata"
+EFFECTIVE_TITLE_SQL = "coalesce(manual_metadata ->> 'title', title)"
+EFFECTIVE_DESCRIPTION_SQL = "coalesce(manual_metadata ->> 'description_text', description_text, '')"
+_COMPANY_SQL = "coalesce((source_metadata || manual_metadata) ->> 'company', '')"
+_HEAD_SQL = f"{EFFECTIVE_TITLE_SQL} || ' ' || {_COMPANY_SQL}"
+SEARCH_VECTOR_SQL = (
+    f"setweight(to_tsvector('russian', {_HEAD_SQL}), 'A')"
+    f" || setweight(to_tsvector('english', {_HEAD_SQL}), 'A')"
+    f" || setweight(to_tsvector('russian', {EFFECTIVE_DESCRIPTION_SQL}), 'B')"
+    f" || setweight(to_tsvector('english', {EFFECTIVE_DESCRIPTION_SQL}), 'B')"
+)
+SIMILARITY_TEXT_SQL = (
+    f"lower({EFFECTIVE_TITLE_SQL} || ' ' || left({EFFECTIVE_DESCRIPTION_SQL}, 3000))"
+)
+
+
+def _now() -> Any:
+    return mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class Base(DeclarativeBase):
+    type_annotation_map = {dict[str, Any]: JSONB, datetime: DateTime(timezone=True)}  # noqa: RUF012
+
+
+class Source(Base):
+    __tablename__ = "sources"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    platform: Mapped[str] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)
+    config: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    cursor: Mapped[dict[str, Any] | None]
+    last_run_at: Mapped[datetime | None]
+    last_run_status: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+
+
+class VacancyGroup(Base):
+    __tablename__ = "vacancy_groups"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    canonical_vacancy_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "vacancies.id", ondelete="SET NULL", use_alter=True, name="fk_vacancy_groups_canonical"
+        )
+    )
+    created_at: Mapped[datetime] = _now()
+
+
+class Vacancy(Base):
+    __tablename__ = "vacancies"
+    __table_args__ = (
+        UniqueConstraint("source_id", "external_id", name="uq_vacancies_source_external"),
+        Index("ix_vacancies_search_vector", "search_vector", postgresql_using="gin"),
+        Index(
+            "ix_vacancies_effective_metadata",
+            "effective_metadata",
+            postgresql_using="gin",
+            postgresql_ops={"effective_metadata": "jsonb_path_ops"},
+        ),
+        Index(
+            "ix_vacancies_similarity_text",
+            "similarity_text",
+            postgresql_using="gin",
+            postgresql_ops={"similarity_text": "gin_trgm_ops"},
+        ),
+        Index(
+            "ix_vacancies_source_published", "source_id", text("published_at DESC"), text("id DESC")
+        ),
+        Index("ix_vacancies_published", text("published_at DESC"), text("id DESC")),
+        Index("ix_vacancies_group_id", "group_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    source_id: Mapped[str] = mapped_column(ForeignKey("sources.id"))
+    external_id: Mapped[str] = mapped_column(Text)
+    url: Mapped[str | None] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    description_text: Mapped[str | None] = mapped_column(Text)
+    description_html: Mapped[str | None] = mapped_column(Text)
+    published_at: Mapped[datetime | None]
+    first_seen_at: Mapped[datetime] = _now()
+    last_seen_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+    is_archived: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    hidden: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    group_id: Mapped[int | None] = mapped_column(
+        ForeignKey("vacancy_groups.id", ondelete="SET NULL")
+    )
+
+    # Platform data (rewritten on every run) vs manual overrides (never touched by collectors).
+    source_metadata: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    manual_metadata: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    metadata_origin: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    raw: Mapped[dict[str, Any] | None]
+
+    effective_metadata: Mapped[dict[str, Any]] = mapped_column(
+        Computed(EFFECTIVE_METADATA_SQL, persisted=True)
+    )
+    effective_title: Mapped[str] = mapped_column(
+        Text, Computed(EFFECTIVE_TITLE_SQL, persisted=True)
+    )
+    effective_description: Mapped[str] = mapped_column(
+        Text, Computed(EFFECTIVE_DESCRIPTION_SQL, persisted=True)
+    )
+    search_vector: Mapped[Any] = mapped_column(
+        TSVECTOR, Computed(SEARCH_VECTOR_SQL, persisted=True)
+    )
+    similarity_text: Mapped[str] = mapped_column(
+        Text, Computed(SIMILARITY_TEXT_SQL, persisted=True)
+    )
+
+
+class Exclusion(Base):
+    """Deleted vacancy: skipped by collectors until removed from this list (spec §5.4)."""
+
+    __tablename__ = "exclusions"
+    __table_args__ = (
+        UniqueConstraint("source_id", "external_id", name="uq_exclusions_source_external"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    source_id: Mapped[str] = mapped_column(ForeignKey("sources.id"))
+    external_id: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    company: Mapped[str | None] = mapped_column(Text)
+    url: Mapped[str | None] = mapped_column(Text)
+    deleted_at: Mapped[datetime] = _now()
+
+
+class Run(Base):
+    __tablename__ = "runs"
+    __table_args__ = (
+        Index("ix_runs_source_requested", "source_id", text("requested_at DESC")),
+        Index("ix_runs_queued", "status", postgresql_where=text("status = 'queued'")),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    source_id: Mapped[str] = mapped_column(ForeignKey("sources.id"))
+    batch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    trigger: Mapped[str] = mapped_column(Text)  # schedule | manual | cli
+    status: Mapped[str] = mapped_column(Text)  # queued | running | success | partial | failed
+    requested_at: Mapped[datetime] = _now()
+    started_at: Mapped[datetime | None]
+    finished_at: Mapped[datetime | None]
+    fetched: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    matched: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    created: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    updated: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    skipped: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    error: Mapped[str | None] = mapped_column(Text)
+    notify: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+
+
+class FeedView(Base):
+    """Last time a feed was opened, for "new" badges (spec §8.1)."""
+
+    __tablename__ = "feed_views"
+
+    feed_key: Mapped[str] = mapped_column(Text, primary_key=True)  # all | source:<id>
+    last_viewed_at: Mapped[datetime]

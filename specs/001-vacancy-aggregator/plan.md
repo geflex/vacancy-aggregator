@@ -1,6 +1,6 @@
 # 001 — План реализации
 
-- **Статус:** Draft
+- **Статус:** Approved (2026-10-23)
 - **Спека:** [spec.md](spec.md) (Approved) · **Разведка:** [research.md](research.md)
 
 ## 1. Стек и зависимости
@@ -36,7 +36,7 @@ CodeMirror (вкладка «сырой YAML» в настройках).
 ```
 src/vacancy_aggregator/
   config/        # pydantic-модели settings.yaml, загрузка/сохранение (ruamel), .env
-  db/            # SQLAlchemy-модели, сессии; alembic/ лежит рядом в корне
+  db/            # SQLAlchemy-модели, сессии, migrations/ (Alembic)
   domain/        # merge (§5.3), эффективные метаданные, группы, удаление/исключения
   matching/      # keyword-фильтр (§4), парсер языка запросов → tsquery (§8.2)
   extract/       # экстрактор метаданных из текста (§3.5)
@@ -101,8 +101,10 @@ Postgres 17, расширение `pg_trgm`.
 ```python
 class Connector(Protocol):
     platform: ClassVar[str]
-    async def fetch(self, source: SourceConfig, keywords: Keywords,
-                    cursor: Cursor | None, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]: ...
+
+    async def fetch(
+        self, source: SourceConfig, keywords: Keywords, cursor: Cursor | None, ctx: RunContext
+    ) -> AsyncIterator[NormalizedVacancy]: ...
 ```
 
 `RunContext` даёт браузер, логгер, `known(external_id) -> bool` (уже есть в БД или в исключениях —
@@ -242,8 +244,7 @@ class Connector(Protocol):
   изменений к `CommentedMap` (рекурсивный merge с сохранением существующих узлов и комментариев,
   списки источников сопоставляются по `id`) → запись во временный файл → `os.replace`.
 - Вкладка «сырой YAML»: `PUT /api/settings/raw` — текст целиком, та же валидация.
-- `config/settings.example.yaml` в git с комментариями; `config/settings.yaml` — тоже в git
-  (по решению владельца), но без секретов.
+- `config/settings.yaml` — в git (по решению владельца), с комментариями, без секретов.
 
 ## 8. API и фронтенд
 

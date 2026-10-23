@@ -25,12 +25,18 @@
 
 - Python 3.13, менеджер — **uv** (не pip/poetry). Зависимости: `uv add <pkg>` / `uv add --dev <pkg>`.
 - `uv sync` · `uv run ruff check .` · `uv run ruff format .` · `uv run pytest`
+- БД для разработки: `docker compose up -d postgres` (порт 5434), `uv run va db upgrade`.
+  Новая миграция: `uv run va db revision -m "..."` (autogenerate) — всегда вычитывай результат:
+  generated-колонки и выражения в `db/models.py` и миграциях должны совпадать.
+- Тесты с маркером `db` поднимают свой Postgres через testcontainers; `live` (реальные сайты/TG)
+  по умолчанию не запускаются (`pytest -m live`).
 - Backend: FastAPI, SQLAlchemy 2, Alembic, PostgreSQL. Frontend: React + TS + Vite в `frontend/`.
 - Код backend — `src/vacancy_aggregator/`, тесты — `tests/`.
 
 ## Конвенции
 
 - Перед коммитом: `ruff check`, `ruff format`, `pytest` должны проходить.
+- Закрытые задачи отмечай в `specs/001-vacancy-aggregator/tasks.md`.
 - Тесты коннекторов — на сохранённых фикстурах ответов площадок, без сетевых запросов.
 - Коммиты небольшие, сообщение в повелительном наклонении на английском.
 - Документация и спеки — на русском.

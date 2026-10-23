@@ -19,7 +19,8 @@
 
 ## Статус
 
-🚧 Стадия спецификации. Проект ведётся по SDD: сначала спека, потом код — см. [specs/README.md](specs/README.md).
+🚧 В разработке, этап M0 (каркас) готов. Проект ведётся по SDD — см. [specs/README.md](specs/README.md),
+задачи — [tasks.md](specs/001-vacancy-aggregator/tasks.md).
 
 ## Стек
 
@@ -31,17 +32,25 @@
 ## Разработка
 
 ```bash
-uv sync                 # зависимости и .venv
-uv run ruff check .     # линтер
-uv run ruff format .    # форматирование
-uv run pytest           # тесты
+cp .env.example .env            # секреты и DATABASE_URL
+uv sync                         # зависимости и .venv
+docker compose up -d postgres   # Postgres на 127.0.0.1:5434 (VA_PG_PORT)
+uv run va db upgrade            # миграции
+uv run va config check          # проверить config/settings.yaml
+
+uv run ruff check . && uv run ruff format .
+uv run pytest                   # тесты с БД поднимают свой Postgres через testcontainers (нужен Docker)
 ```
 
 ## Структура
 
 ```
-specs/                  # спецификации (SDD)
-src/vacancy_aggregator/ # backend-пакет
-config/                 # settings.yaml (появится при реализации)
-frontend/               # React-приложение (появится при реализации)
+specs/                          # спецификации (SDD)
+config/settings.yaml            # настройки (в git, без секретов)
+src/vacancy_aggregator/
+  config/                       # модели и загрузка settings.yaml, .env
+  db/                           # SQLAlchemy-модели, migrations/ (Alembic)
+  cli.py                        # команда va
+tests/
+frontend/                       # React-приложение (этап M5)
 ```

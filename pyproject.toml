@@ -7,10 +7,27 @@ authors = [
     { name = "geflex", email = "geflikh.d.s@gmail.com" }
 ]
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "alembic>=1.20.1",
+    "apscheduler>=3.11.3",
+    "asyncpg>=0.32.0",
+    "fastapi>=0.161.1",
+    "httpx>=0.28.1",
+    "nh3>=0.3.7",
+    "playwright>=1.64.1",
+    "pydantic>=2.14.1",
+    "pydantic-settings>=2.16.1",
+    "ruamel-yaml>=0.19.1",
+    "selectolax>=1.0.2",
+    "sqlalchemy[asyncio]>=2.1.6",
+    "telethon>=1.45.0",
+    "typer>=0.27.3",
+    "uvicorn[standard]>=0.54.0",
+    "watchfiles>=1.3.0",
+]
 
 [project.scripts]
-vacancy-aggregator = "vacancy_aggregator:main"
+va = "vacancy_aggregator.cli:app"
 
 [build-system]
 requires = ["uv_build>=0.12.21,<0.13.0"]
@@ -18,8 +35,11 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "mypy>=2.4.0",
     "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
     "ruff>=0.17.1",
+    "testcontainers[postgres]>=4.15.0",
 ]
 
 [tool.ruff]
@@ -29,5 +49,16 @@ target-version = "py313"
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "ASYNC", "RUF"]
 
+[tool.ruff.lint.per-file-ignores]
+"src/vacancy_aggregator/db/migrations/versions/*" = ["E501"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+markers = [
+    "db: needs Docker (testcontainers Postgres)",
+    "live: hits real sites / Telegram, skipped by default",
+]
+addopts = "-m 'not live'"

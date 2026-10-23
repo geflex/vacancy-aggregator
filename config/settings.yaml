@@ -1,0 +1,61 @@
+# Настройки агрегатора вакансий (spec §9).
+# Файл редактируется вручную или из UI; комментарии сохраняются.
+# Секреты (токены, api_id/api_hash, прокси, DSN БД) — только в .env, не здесь.
+
+# Вакансия сохраняется, если найдено хотя бы одно слово/фраза (с учётом словоформ).
+keywords:
+  - python
+  - backend
+  - "data engineer"
+# Вакансии с этими словами не сохраняются.
+exclude_keywords:
+  - стажёр
+
+# Расписание по умолчанию: интервал (30m, 2h, 1d) или cron ("0 9 * * 1-5").
+default_schedule: 2h
+# Глубина первого прогона нового источника.
+initial_depth: 30d
+initial_max_items: 500
+
+dedup:
+  # Порог похожести (0..1) для блока «Похожие вакансии».
+  similarity_threshold: 0.6
+  max_candidates: 20
+
+notifications:
+  enabled: false
+  chat_id:              # ID личного чата с ботом или группы
+  mode: changes         # always | changes | errors
+  max_items: 10         # сколько новых вакансий перечислять в сообщении
+  notify_manual_runs: true
+
+worker:
+  concurrency: 2
+
+sources:
+  - id: hh
+    platform: hh
+    name: hh.ru
+    schedule: 2h
+    params:             # параметры поиска hh, передаются как есть
+      mode: scrape      # scrape | api
+      area: [1, 2]      # ID регионов из справочника https://api.hh.ru/areas (1 — Москва, 2 — СПб)
+      search_field: [name, description]
+      period: 7         # за сколько дней
+
+  - id: talanto
+    platform: talanto
+    name: Talanto
+
+  - id: hirify
+    platform: hirify
+    name: Hirify
+
+  - id: rvc
+    platform: rvc
+    name: RVC
+
+  - id: tg-belit-jobs-1
+    platform: telegram
+    name: Belarus IT Jobs — топик 1
+    url: https://t.me/c/belit_jobs/1

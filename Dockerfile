@@ -1,0 +1,21 @@
+# Backend image for api and worker. Playwright base image ships Chromium and its system deps;
+# its tag must match the `playwright` version in uv.lock.
+FROM mcr.microsoft.com/playwright/python:v1.64.1-noble
+
+COPY --from=ghcr.io/astral-sh/uv:0.12.21 /uv /uvx /bin/
+
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_INSTALL_DIR=/opt/python \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    PATH=/opt/venv/bin:$PATH
+
+WORKDIR /app
+
+COPY pyproject.toml uv.lock .python-version README.md ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+COPY src ./src
+RUN uv sync --frozen --no-dev
+
+CMD ["va", "--help"]
