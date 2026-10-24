@@ -30,8 +30,8 @@
 
 ## M2. Веб-площадки (Playwright)
 
-- [ ] T2.1 Playwright-рантайм: браузер, контексты, прокси, `capture_json`, `scroll_until`, `paginate`, паузы, `--headed`, `--trace`, `--record` (P4.3)
-- [ ] T2.2 talanto: разведка в браузере, фикстуры, коннектор, маппинг полей
+- [x] T2.1 Playwright-рантайм: браузер, контексты, прокси, `capture_json`, `scroll_until`, `paginate`, паузы, `--headed`, `--trace`, `--record` (P4.3)
+- [x] T2.2 talanto: разведка в браузере, фикстуры, коннектор, маппинг полей
 - [ ] T2.3 hirify: то же
 - [ ] T2.4 rvc: то же
 - [ ] T2.5 hh: то же (через VPN/прокси), справочник `/areas`
