@@ -52,12 +52,17 @@ function setPath(doc: Doc, path: string[], value: unknown): Doc {
   return copy
 }
 
-function SaveErrors({ error }: { error: unknown }) {
+function SaveErrors({ error, onReload }: { error: unknown; onReload?: () => void }) {
   if (!error) return null
   const e = error as ApiError
   return (
     <Alert color="red" title={e.message}>
       {e.errors?.map((x) => <Text key={x} size="sm">{x}</Text>)}
+      {e.status === 409 && onReload && (
+        <Button size="xs" mt="xs" variant="white" color="red" onClick={onReload}>
+          Загрузить актуальные (несохранённые правки на этой вкладке пропадут)
+        </Button>
+      )}
     </Alert>
   )
 }
@@ -234,20 +239,20 @@ function SourcesTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
   )
 }
 
-function YamlTab({ raw, path }: { raw: string; path: string }) {
+function YamlTab({ raw, path, version, onReload }: { raw: string; path: string; version: string; onReload: () => void }) {
   const [text, setText] = useState(raw)
   const save = useSaveSettings()
   useEffect(() => setText(raw), [raw])
   return (
     <Stack>
       <Text size="sm" c="dimmed">{path} — комментарии сохраняются. Перед сохранением файл проверяется.</Text>
-      <SaveErrors error={save.error} />
+      <SaveErrors error={save.error} onReload={() => (save.reset(), onReload())} />
       <Card withBorder p={0}>
         <CodeMirror value={text} onChange={setText} extensions={[yaml()]} minHeight="400px" basicSetup={{ foldGutter: false }} />
       </Card>
       <Group>
         <Button leftSection={<IconDeviceFloppy size={16} />} loading={save.isPending} disabled={text === raw}
-          onClick={() => save.mutate({ text }, { onSuccess: () => notifications.show({ message: 'settings.yaml сохранён' }) })}>
+          onClick={() => save.mutate({ text, version }, { onSuccess: () => notifications.show({ message: 'settings.yaml сохранён' }) })}>
           Сохранить YAML
         </Button>
         {text !== raw && <Button variant="subtle" onClick={() => setText(raw)}>Отменить изменения</Button>}
@@ -352,6 +357,11 @@ export function SettingsPage() {
 
   if (settings.isPending || !doc) return settings.isError ? <SaveErrors error={settings.error} /> : <Center py="xl"><Loader /></Center>
   const dirty = JSON.stringify(doc) !== JSON.stringify(settings.data!.document)
+  const reload = async () => {
+    save.reset()
+    const fresh = await settings.refetch()
+    if (fresh.data) setDoc(fresh.data.document)
+  }
   const formTab = tab === 'general' || tab === 'sources'
 
   return (
@@ -362,13 +372,13 @@ export function SettingsPage() {
           <Group>
             {dirty && <Button variant="subtle" onClick={() => setDoc(settings.data!.document)}>Отменить</Button>}
             <Button leftSection={<IconDeviceFloppy size={16} />} disabled={!dirty} loading={save.isPending}
-              onClick={() => save.mutate({ document: doc as SettingsDocument }, { onSuccess: () => notifications.show({ message: 'Настройки сохранены в settings.yaml' }) })}>
+              onClick={() => save.mutate({ document: doc as SettingsDocument, version: settings.data!.version }, { onSuccess: () => notifications.show({ message: 'Настройки сохранены в settings.yaml' }) })}>
               Сохранить
             </Button>
           </Group>
         )}
       </Group>
-      {formTab && <SaveErrors error={save.error} />}
+      {formTab && <SaveErrors error={save.error} onReload={reload} />}
       <Tabs value={tab} onChange={setTab}>
         <Tabs.List mb="md">
           <Tabs.Tab value="general">Основное</Tabs.Tab>
@@ -378,7 +388,9 @@ export function SettingsPage() {
         </Tabs.List>
         <Tabs.Panel value="general"><GeneralTab doc={doc} setDoc={setDoc} /></Tabs.Panel>
         <Tabs.Panel value="sources"><SourcesTab doc={doc} setDoc={setDoc} /></Tabs.Panel>
-        <Tabs.Panel value="yaml"><YamlTab raw={settings.data!.raw} path={settings.data!.path} /></Tabs.Panel>
+        <Tabs.Panel value="yaml">
+          <YamlTab raw={settings.data!.raw} path={settings.data!.path} version={settings.data!.version} onReload={reload} />
+        </Tabs.Panel>
         <Tabs.Panel value="exclusions"><ExclusionsTab /></Tabs.Panel>
       </Tabs>
     </Stack>

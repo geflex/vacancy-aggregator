@@ -254,3 +254,23 @@ async def test_seen_marks(client) -> None:
     assert (await client.post("/api/feeds/all/seen")).status_code == 204
     assert not any(i["is_new"] for i in (await client.get("/api/vacancies")).json()["items"])
     assert [s["new_count"] for s in (await client.get("/api/sources")).json()] == [2, 2]
+
+
+async def test_stale_settings_are_not_saved(client) -> None:
+    loaded = (await client.get("/api/settings")).json()
+    client.store.save_raw(client.store.raw() + "# edited by hand\n")  # someone edits the file
+    r = await client.put(
+        "/api/settings", json={"document": loaded["document"], "version": loaded["version"]}
+    )
+    assert r.status_code == 409 and r.json()["detail"]["stale"] is True
+    r = await client.put(
+        "/api/settings/raw", json={"text": loaded["raw"], "version": loaded["version"]}
+    )
+    assert r.status_code == 409
+    assert "# edited by hand" in client.store.raw()
+
+    fresh = (await client.get("/api/settings")).json()
+    r = await client.put(
+        "/api/settings", json={"document": fresh["document"], "version": fresh["version"]}
+    )
+    assert r.status_code == 200

@@ -69,7 +69,8 @@ export function useRuns(sourceId?: string, poll = false) {
 }
 
 export function useSettings() {
-  return useQuery({ queryKey: keys.settings, queryFn: () => api<SettingsOut>('/settings') })
+  // Always fresh on open: the file may have been edited by hand or in another tab.
+  return useQuery({ queryKey: keys.settings, queryFn: () => api<SettingsOut>('/settings'), staleTime: 0, refetchOnMount: 'always' })
 }
 
 export function useFields() {
@@ -126,7 +127,7 @@ export function useRunSources() {
 export function useSaveSettings() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (payload: { document: SettingsDocument } | { text: string }) =>
+    mutationFn: (payload: ({ document: SettingsDocument } | { text: string }) & { version: string }) =>
       'text' in payload
         ? api<SettingsOut>('/settings/raw', { method: 'PUT', json: payload })
         : api<SettingsOut>('/settings', { method: 'PUT', json: payload }),

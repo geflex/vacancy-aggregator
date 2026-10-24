@@ -121,6 +121,7 @@ export interface SettingsOut {
   effective: Record<string, any>
   raw: string
   path: string
+  version: string
 }
 
 export type FieldType = 'string' | 'number' | 'bool' | 'enum' | 'string_list' | 'enum_list'

@@ -192,14 +192,17 @@ class SettingsOut(BaseModel):
     effective: dict[str, Any]  # with defaults applied
     raw: str
     path: str
+    version: str  # hash of the file text: sent back on save to detect concurrent edits
 
 
 class SettingsDocument(BaseModel):
     document: dict[str, Any]
+    version: str | None = None
 
 
 class SettingsRaw(BaseModel):
     text: str
+    version: str | None = None
 
 
 class FieldOut(BaseModel):

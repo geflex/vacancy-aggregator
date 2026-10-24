@@ -5,6 +5,7 @@ order survive; sources are matched by `id`. Writes are atomic (temp file + renam
 happen after the merged document validates.
 """
 
+import hashlib
 import io
 import os
 import tempfile
@@ -79,6 +80,12 @@ def dump(doc: CommentedMap) -> str:
     return buf.getvalue()
 
 
+class StaleConfigError(Exception):
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        super().__init__(f"{path} changed since it was loaded")
+
+
 class ConfigStore:
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -97,6 +104,14 @@ class ConfigStore:
 
     def raw(self) -> str:
         return self.path.read_text(encoding="utf-8")
+
+    def version(self) -> str:
+        return hashlib.sha256(self.raw().encode()).hexdigest()[:16]
+
+    def check_version(self, expected: str | None) -> None:
+        """Refuse to save over a file that changed since the client loaded it."""
+        if expected is not None and expected != self.version():
+            raise StaleConfigError(self.path)
 
     def save_document(self, data: dict[str, Any]) -> LoadedConfig:
         doc = load_config(self.path).document  # fresh copy to merge into

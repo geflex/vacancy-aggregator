@@ -18,7 +18,7 @@ from vacancy_aggregator.api.schemas import (
     SettingsRaw,
 )
 from vacancy_aggregator.config import ConfigError
-from vacancy_aggregator.config.store import ConfigStore, to_plain
+from vacancy_aggregator.config.store import ConfigStore, StaleConfigError, to_plain
 from vacancy_aggregator.db.models import Exclusion
 from vacancy_aggregator.domain.deletion import remove_exclusions
 from vacancy_aggregator.domain.sources import sync_sources
@@ -33,11 +33,23 @@ def _out(store: ConfigStore) -> SettingsOut:
         effective=loaded.settings.model_dump(mode="json"),
         raw=store.raw(),
         path=str(store.path),
+        version=store.version(),
     )
 
 
 def _config_error(exc: ConfigError) -> HTTPException:
     return HTTPException(422, {"message": "settings.yaml не сохранён", "errors": exc.errors})
+
+
+def _stale() -> HTTPException:
+    return HTTPException(
+        409,
+        {
+            "message": "settings.yaml изменился после открытия страницы",
+            "errors": ["Загрузите актуальную версию и повторите правки."],
+            "stale": True,
+        },
+    )
 
 
 @router.get("/settings", response_model=SettingsOut)
@@ -51,7 +63,10 @@ async def get_settings(store: StoreDep) -> SettingsOut:
 @router.put("/settings", response_model=SettingsOut)
 async def put_settings(store: StoreDep, session: SessionDep, body: SettingsDocument) -> SettingsOut:
     try:
+        store.check_version(body.version)
         loaded = store.save_document(body.document)
+    except StaleConfigError as exc:
+        raise _stale() from exc
     except ConfigError as exc:
         raise _config_error(exc) from exc
     await sync_sources(session, loaded.settings)
@@ -61,7 +76,10 @@ async def put_settings(store: StoreDep, session: SessionDep, body: SettingsDocum
 @router.put("/settings/raw", response_model=SettingsOut)
 async def put_settings_raw(store: StoreDep, session: SessionDep, body: SettingsRaw) -> SettingsOut:
     try:
+        store.check_version(body.version)
         loaded = store.save_raw(body.text)
+    except StaleConfigError as exc:
+        raise _stale() from exc
     except ConfigError as exc:
         raise _config_error(exc) from exc
     await sync_sources(session, loaded.settings)
