@@ -49,6 +49,17 @@ Schedule = Annotated[str, AfterValidator(_validate_schedule)]
 """Interval (`2h`) or cron (`0 9 * * 1-5`)."""
 
 
+def _validate_delay(value: tuple[float, float]) -> tuple[float, float]:
+    low, high = value
+    if not 0 <= low <= high <= 300:
+        raise ValueError("request_delay must be [min, max] seconds with 0 <= min <= max <= 300")
+    return value
+
+
+RequestDelay = Annotated[tuple[float, float], AfterValidator(_validate_delay)]
+"""Pause between page loads, seconds: random in [min, max] (spec §6.0)."""
+
+
 class DedupSettings(_Model):
     similarity_threshold: float = Field(0.6, ge=0, le=1)
     max_candidates: int = Field(20, ge=1, le=200)
@@ -78,6 +89,9 @@ class SourceBase(_Model):
     enabled: bool = True
     schedule: Schedule | None = None
     max_age: Duration | None = None
+    request_delay: RequestDelay | None = None
+    max_items_per_run: int | None = Field(None, ge=1)
+    block_resources: bool | None = None
     # `keywords` replaces the global list, `extra_keywords` extends it (spec §4).
     keywords: list[str] | None = None
     extra_keywords: list[str] = []
@@ -145,6 +159,10 @@ class Settings(_Model):
     # Vacancies published earlier than now - max_age are never collected (spec §6).
     max_age: Duration = "30d"
     initial_max_items: int = Field(500, ge=1)
+    # Crawl pace (spec §6.0); each can be overridden per source.
+    request_delay: RequestDelay = (1.5, 4.0)
+    max_items_per_run: int = Field(300, ge=1)
+    block_resources: bool = True
     dedup: DedupSettings = DedupSettings()
     notifications: NotificationSettings = NotificationSettings()
     worker: WorkerSettings = WorkerSettings()
@@ -190,6 +208,16 @@ class Settings(_Model):
 
     def max_age_for(self, source: SourceBase) -> timedelta:
         return parse_duration(source.max_age or self.max_age)
+
+    def request_delay_for(self, source: SourceBase) -> tuple[float, float]:
+        return source.request_delay or self.request_delay
+
+    def max_items_for(self, source: SourceBase, *, first_run: bool) -> int:
+        per_run = source.max_items_per_run or self.max_items_per_run
+        return min(per_run, self.initial_max_items) if first_run else per_run
+
+    def block_resources_for(self, source: SourceBase) -> bool:
+        return self.block_resources if source.block_resources is None else source.block_resources
 
 
 def _dedupe(items: list[Any]) -> list[Any]:

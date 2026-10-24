@@ -114,3 +114,29 @@ def test_parse_duration_invalid(value: str) -> None:
 def test_telegram_source_accepts_username() -> None:
     source = _parse("keywords: [x]\nsources: [{id: a, platform: telegram, url: '@job_python'}]")
     assert source.settings.sources[0].url == "@job_python"
+
+
+def test_crawl_pace_defaults_and_overrides() -> None:
+    settings = _parse("""
+keywords: [python]
+request_delay: [2, 5]
+max_items_per_run: 100
+initial_max_items: 50
+sources:
+  - {id: a, platform: rvc}
+  - {id: b, platform: hh, request_delay: [5, 10], max_items_per_run: 20, block_resources: false}
+""").settings
+    a, b = settings.sources
+    assert settings.request_delay_for(a) == (2, 5)
+    assert settings.request_delay_for(b) == (5, 10)
+    assert settings.max_items_for(a, first_run=True) == 50
+    assert settings.max_items_for(a, first_run=False) == 100
+    assert settings.max_items_for(b, first_run=True) == 20
+    assert settings.block_resources_for(a) is True
+    assert settings.block_resources_for(b) is False
+
+
+@pytest.mark.parametrize("delay", ["[5, 1]", "[-1, 2]", "[1]", "[1, 2, 3]"])
+def test_invalid_request_delay(delay: str) -> None:
+    with pytest.raises(ConfigError, match="request_delay"):
+        _parse(f"keywords: [x]\nrequest_delay: {delay}")

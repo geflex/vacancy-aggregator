@@ -29,8 +29,6 @@ from vacancy_aggregator.matching.keywords import match_keywords
 log = logging.getLogger(__name__)
 
 BATCH_SIZE = 20
-# Upper bound for incremental runs; the first run uses settings.initial_max_items.
-INCREMENTAL_MAX_ITEMS = 2000
 
 
 class RunInProgress(Exception):
@@ -238,10 +236,12 @@ async def _run_locked(
             keywords=keywords,
             cursor=cursor,
             since=since,
-            max_items=settings.initial_max_items if cursor is None else INCREMENTAL_MAX_ITEMS,
+            max_items=settings.max_items_for(source, first_run=cursor is None),
             known=known,
             log=logging.getLogger(f"vacancy_aggregator.source.{source_id}"),
             options=options,
+            request_delay=settings.request_delay_for(source),
+            block_resources=settings.block_resources_for(source),
         )
         connector: Connector | None = None
         batch: list[NormalizedVacancy] = []

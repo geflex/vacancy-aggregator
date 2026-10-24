@@ -12,6 +12,7 @@ import random
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,6 +24,7 @@ from playwright.async_api import (
     Page,
     Playwright,
     Response,
+    Route,
     async_playwright,
 )
 from playwright.async_api import Error as PlaywrightError
@@ -45,6 +47,70 @@ _CAPTCHA_RE = re.compile(
 
 class BlockedError(ConnectorError):
     """The site refused us: geo-block, ban or captcha."""
+
+
+# --- crawl pace (spec §6.0) ---------------------------------------------------------------------
+
+MAX_OVERLOADS = 3
+_OVERLOAD_STATUSES = (429, 503)
+
+
+@dataclass
+class Throttle:
+    """Pause between page loads for one run; doubles on 429/503, aborts on repeated overload."""
+
+    low: float = 1.5
+    high: float = 4.0
+    factor: float = 1.0
+    overloads: int = 0
+
+    def delay(self) -> float:
+        return random.uniform(self.low, self.high) * self.factor
+
+    def overloaded(self, site: str, status: int, retry_after: float | None) -> float:
+        """Register an overload signal; return how long to wait before retrying."""
+        self.overloads += 1
+        if self.overloads >= MAX_OVERLOADS:
+            raise ConnectorError(
+                f"{site}: площадка ограничивает запросы (HTTP {status} {self.overloads} раза), "
+                "прогон прерван — увеличьте request_delay"
+            )
+        self.factor *= 2
+        return max(retry_after or 0.0, self.delay())
+
+
+# Set by browser_context for the duration of a run, so connectors just call pause()/goto().
+_throttle: ContextVar[Throttle | None] = ContextVar("throttle", default=None)
+
+
+def current_throttle() -> Throttle:
+    return _throttle.get() or Throttle()
+
+
+def _retry_after(response: Response) -> float | None:
+    value = (response.headers.get("retry-after") or "").strip()
+    return min(float(value), 300.0) if value.isdigit() else None
+
+
+# Resources the parsers never need: skipping them spares the site (spec §6.0).
+_BLOCKED_TYPES = {"image", "media", "font"}
+_TRACKER_RE = re.compile(
+    r"google-analytics|googletagmanager|doubleclick|googlesyndication|mc\.yandex|metrika|"
+    r"facebook\.(?:net|com)/(?:tr|signals)|connect\.facebook|hotjar|clarity\.ms|sentry|amplitude|"
+    r"mixpanel|segment\.(?:io|com)|top-fwz1\.mail\.ru|vk\.com/rtrg|analytics\.tiktok|criteo",
+    re.I,
+)
+
+
+def should_block(resource_type: str, url: str) -> bool:
+    return resource_type in _BLOCKED_TYPES or bool(_TRACKER_RE.search(url))
+
+
+async def _route(route: Route) -> None:
+    if should_block(route.request.resource_type, route.request.url):
+        await route.abort()
+    else:
+        await route.continue_()
 
 
 class _Runtime:
@@ -95,11 +161,15 @@ async def browser_context(
         proxy={"server": proxy} if proxy else None,
     )
     context.set_default_timeout(30_000)
+    if ctx.block_resources:
+        await context.route("**/*", _route)
     if ctx.options.trace:
         await context.tracing.start(screenshots=True, snapshots=True)
+    token = _throttle.set(Throttle(*ctx.request_delay))
     try:
         yield context
     finally:
+        _throttle.reset(token)
         if ctx.options.trace:
             stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
             path = ctx.env.data_dir / "traces" / f"{ctx.source.id}-{stamp}.zip"
@@ -109,12 +179,14 @@ async def browser_context(
         await context.close()
 
 
-async def pause(low: float = 1.5, high: float = 4.0) -> None:
-    await asyncio.sleep(random.uniform(low, high))
+async def pause() -> None:
+    """Polite pause between page loads: the run's request_delay, slowed down after overloads."""
+    await asyncio.sleep(current_throttle().delay())
 
 
 async def goto(page: Page, url: str, *, retries: int = 3, site: str = "") -> Response | None:
-    """Navigate with retries; raise BlockedError on 403/451/captcha."""
+    """Navigate with retries; raise BlockedError on 403/451/captcha, slow down on 429/503."""
+    throttle = current_throttle()
     last_exc: Exception | None = None
     for attempt in range(retries):
         try:
@@ -129,7 +201,13 @@ async def goto(page: Page, url: str, *, retries: int = 3, site: str = "") -> Res
             status = response.status if response else 0
             if status in (403, 451):
                 raise BlockedError(f"{site or url}: HTTP {status} — доступ закрыт{_hint(site)}")
-            if status == 429 or status >= 500:
+            if response is not None and status in _OVERLOAD_STATUSES:
+                await asyncio.sleep(
+                    throttle.overloaded(site or url, status, _retry_after(response))
+                )
+                last_exc = ConnectorError(f"{site or url}: HTTP {status}")
+                continue
+            if status >= 500:
                 last_exc = ConnectorError(f"{site or url}: HTTP {status}")
             else:
                 await check_not_blocked(page, site)
@@ -202,7 +280,7 @@ async def scroll_until(
         await page.evaluate("() => window.scrollTo(0, document.body.scrollHeight)")
         with suppress(PlaywrightTimeout):
             await page.wait_for_load_state("networkidle", timeout=8_000)
-        await pause(1.0, 2.5)
+        await pause()
         current = await count()
         idle = idle + 1 if current <= previous else 0
         previous = current

@@ -67,6 +67,29 @@ function SaveErrors({ error, onReload }: { error: unknown; onReload?: () => void
   )
 }
 
+/** request_delay = [min, max]; clearing both removes the key (default or the global value). */
+function DelayInput({ value, onChange, placeholder }: {
+  value: [number, number] | undefined
+  onChange: (v: [number, number] | undefined) => void
+  placeholder: [number, number]
+}) {
+  const [low, high] = value ?? [undefined, undefined]
+  const update = (i: 0 | 1, v: string | number) => {
+    const next: (number | undefined)[] = [low, high]
+    next[i] = v === '' ? undefined : Number(v)
+    if (next[0] === undefined && next[1] === undefined) onChange(undefined)
+    else onChange([next[0] ?? next[1]!, next[1] ?? next[0]!])
+  }
+  return (
+    <Group grow gap="xs" align="end">
+      <NumberInput label="Пауза между страницами, с" description="от" min={0} max={300} step={0.5} decimalScale={1}
+        placeholder={String(placeholder[0])} value={low ?? ''} onChange={(v) => update(0, v)} />
+      <NumberInput description="до" min={0} max={300} step={0.5} decimalScale={1}
+        placeholder={String(placeholder[1])} value={high ?? ''} onChange={(v) => update(1, v)} />
+    </Group>
+  )
+}
+
 function GeneralTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
   const set = (path: string, value: unknown) => setDoc(setPath(doc, path.split('.'), value))
   const n = doc.notifications ?? {}
@@ -92,6 +115,20 @@ function GeneralTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
             onChange={(v) => set('initial_max_items', v === '' ? undefined : Number(v))} />
           <NumberInput label="Параллельных источников" placeholder="2" min={1} max={8} value={doc.worker?.concurrency ?? ''}
             onChange={(v) => set('worker.concurrency', v === '' ? undefined : Number(v))} />
+        </SimpleGrid>
+      </Card>
+      <Card withBorder>
+        <Title order={5}>Темп сбора</Title>
+        <Text size="sm" c="dimmed" mb="sm">
+          Бережная нагрузка на площадки. При ответах 429/503 пауза автоматически удваивается, после третьего —
+          прогон прерывается с ошибкой.
+        </Text>
+        <SimpleGrid cols={{ base: 1, md: 3 }}>
+          <DelayInput value={doc.request_delay} placeholder={[1.5, 4]} onChange={(v) => set('request_delay', v)} />
+          <NumberInput label="Макс. новых вакансий за прогон" description="лимит отсекает самые старые" placeholder="300" min={1}
+            value={doc.max_items_per_run ?? ''} onChange={(v) => set('max_items_per_run', v === '' ? undefined : Number(v))} />
+          <Switch mt="xl" label="Не загружать картинки, шрифты и аналитику" checked={doc.block_resources ?? true}
+            onChange={(e) => set('block_resources', e.currentTarget.checked ? undefined : false)} />
         </SimpleGrid>
       </Card>
       <Card withBorder>
@@ -197,6 +234,17 @@ function SourceCard({ source, onChange, onRemove }: { source: SourceDocument; on
         <TagsInput label="Доп. ключевые слова" description="к общим" value={(source.extra_keywords as string[]) ?? []} onChange={(v) => set('extra_keywords', v)} />
         <TagsInput label="Доп. исключения" value={(source.extra_exclude_keywords as string[]) ?? []} onChange={(v) => set('extra_exclude_keywords', v)} />
       </SimpleGrid>
+      {!tg && (
+        <SimpleGrid cols={{ base: 1, md: 3 }} mt="sm">
+          <DelayInput value={source.request_delay as [number, number] | undefined} placeholder={[1.5, 4]}
+            onChange={(v) => set('request_delay', v)} />
+          <NumberInput label="Макс. новых за прогон" placeholder="как в «Основное»" min={1}
+            value={(source.max_items_per_run as number) ?? ''} onChange={(v) => set('max_items_per_run', v === '' ? undefined : Number(v))} />
+          <Select label="Блокировать картинки и аналитику" value={source.block_resources === undefined ? 'default' : String(source.block_resources)}
+            onChange={(v) => set('block_resources', v === 'default' || v === null ? undefined : v === 'true')} allowDeselect={false}
+            data={[{ value: 'default', label: 'как в «Основное»' }, { value: 'true', label: 'да' }, { value: 'false', label: 'нет' }]} />
+        </SimpleGrid>
+      )}
       {!tg && (
         <div style={{ marginTop: 12 }}>
           <ParamsEditor source={source} onChange={(p) => set('params', p)} />
