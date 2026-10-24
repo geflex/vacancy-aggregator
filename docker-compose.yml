@@ -1,6 +1,22 @@
 name: vacancy-aggregator
 
 # Local use only: every port is bound to 127.0.0.1.
+x-app: &app
+  build: .
+  image: vacancy-aggregator:latest
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+asyncpg://va:va@postgres:5432/va
+    VA_CONFIG_PATH: /app/config/settings.yaml
+    VA_DATA_DIR: /app/data
+  volumes:
+    - ./config:/app/config  # UI edits land in the repo's settings.yaml
+    - ./data:/app/data  # Telegram session, Playwright traces
+  depends_on:
+    postgres:
+      condition: service_healthy
+  restart: unless-stopped
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -18,6 +34,25 @@ services:
       timeout: 3s
       retries: 10
     restart: unless-stopped
+
+  api:
+    <<: *app
+    command: sh -c "va db upgrade && va api --host 0.0.0.0 --port 8077"
+    ports:
+      - "127.0.0.1:${VA_PORT:-8077}:8077"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8077/api/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    <<: *app
+    command: va worker
+    shm_size: 1gb  # Chromium needs more than the default 64 MB
+    depends_on:
+      api:
+        condition: service_healthy  # migrations are applied by the api container
 
 volumes:
   pgdata:

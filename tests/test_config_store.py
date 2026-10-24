@@ -9,7 +9,8 @@ ORIGINAL = """\
 # Top comment
 keywords:   # what to search
   - python
-  - backend
+  - "data engineer"
+# comment after the list
 default_schedule: 2h  # interval
 
 sources:
@@ -44,7 +45,7 @@ def test_save_document_keeps_comments_and_matches_sources_by_id(store: ConfigSto
     for comment in ("# Top comment", "# what to search", "# interval", "# Moscow, SPb"):
         assert comment in text
     settings = store.settings
-    assert settings.keywords == ["python", "backend", "django"]
+    assert settings.keywords == ["python", "data engineer", "django"]
     assert settings.default_schedule == "30m"
     assert [s.id for s in settings.sources] == ["tg", "hh", "rvc"]
     assert settings.source("hh").params.model_dump()["area"] == [1]
@@ -74,3 +75,15 @@ def test_save_raw_validates(store: ConfigStore) -> None:
     store.save_raw("keywords: [go]  # new\n")
     assert store.settings.keywords == ["go"]
     assert "# new" in store.raw()
+
+
+def test_saving_unchanged_document_keeps_file_identical(store: ConfigStore) -> None:
+    store.save_document(to_plain(store.load().document))
+    assert store.raw() == ORIGINAL
+
+
+def test_shrinking_a_list_keeps_the_following_comment(store: ConfigStore) -> None:
+    data = to_plain(store.load().document)
+    data["keywords"] = ["python"]
+    store.save_document(data)
+    assert "# comment after the list" in store.raw()

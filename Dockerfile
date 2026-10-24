@@ -1,5 +1,14 @@
-# Backend image for api and worker. Playwright base image ships Chromium and its system deps;
-# its tag must match the `playwright` version in uv.lock.
+# --- frontend build -------------------------------------------------------------------------------
+FROM node:22-alpine AS frontend
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+# --- backend: api and worker -----------------------------------------------------------------------
+# Playwright base image ships Chromium and its system deps; its tag must match the `playwright`
+# version in uv.lock.
 FROM mcr.microsoft.com/playwright/python:v1.64.1-noble
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.21 /uv /uvx /bin/
@@ -8,7 +17,8 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_INSTALL_DIR=/opt/python \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
-    PATH=/opt/venv/bin:$PATH
+    PATH=/opt/venv/bin:$PATH \
+    PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
@@ -17,5 +27,6 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 COPY src ./src
 RUN uv sync --frozen --no-dev
+COPY --from=frontend /frontend/dist ./frontend/dist
 
 CMD ["va", "--help"]

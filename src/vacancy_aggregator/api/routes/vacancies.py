@@ -34,7 +34,7 @@ from vacancy_aggregator.domain.fields import (
     validate_value,
 )
 from vacancy_aggregator.matching.query import QuerySyntaxError
-from vacancy_aggregator.similarity.search import find_similar
+from vacancy_aggregator.similarity.search import find_similar, index_vacancy
 
 router = APIRouter(tags=["vacancies"])
 
@@ -211,6 +211,8 @@ async def patch_metadata(
         manual.pop(name, None)
     vacancy.manual_metadata = manual  # reassign: JSONB changes are not tracked in place
     await session.flush()
+    if any(name in OVERRIDABLE_COLUMNS for name in [*body.set, *body.reset]):
+        await index_vacancy(session, vacancy.id)
     return await _detail(session, vacancy)
 
 

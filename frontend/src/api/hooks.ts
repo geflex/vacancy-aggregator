@@ -1,0 +1,146 @@
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+import { api, toQuery } from './client'
+import type {
+  Area,
+  EnqueueResult,
+  ExclusionPage,
+  Facets,
+  FeedFilters,
+  FeedPage,
+  FieldOut,
+  RunOut,
+  SettingsDocument,
+  SettingsOut,
+  SimilarItem,
+  SourceOut,
+  VacancyDetail,
+} from './types'
+
+export const keys = {
+  feed: (filters: FeedFilters) => ['feed', filters] as const,
+  vacancy: (id: number) => ['vacancy', id] as const,
+  similar: (id: number, threshold?: number) => ['similar', id, threshold] as const,
+  sources: ['sources'] as const,
+  runs: (sourceId?: string) => ['runs', sourceId] as const,
+  settings: ['settings'] as const,
+  fields: ['fields'] as const,
+  facets: (sourceId?: string) => ['facets', sourceId] as const,
+  exclusions: (params: object) => ['exclusions', params] as const,
+  areas: ['areas'] as const,
+}
+
+export function useFeed(filters: FeedFilters) {
+  return useInfiniteQuery({
+    queryKey: keys.feed(filters),
+    queryFn: ({ pageParam }) =>
+      api<FeedPage>(`/vacancies${toQuery({ ...filters, cursor: pageParam, limit: 30 })}`),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  })
+}
+
+export function useVacancy(id: number) {
+  return useQuery({ queryKey: keys.vacancy(id), queryFn: () => api<VacancyDetail>(`/vacancies/${id}`) })
+}
+
+export function useSimilar(id: number, threshold?: number) {
+  return useQuery({
+    queryKey: keys.similar(id, threshold),
+    queryFn: () => api<SimilarItem[]>(`/vacancies/${id}/similar${toQuery({ threshold })}`),
+  })
+}
+
+export function useSources() {
+  return useQuery({
+    queryKey: keys.sources,
+    queryFn: () => api<SourceOut[]>('/sources'),
+    // Poll while something is running so statuses and counters update by themselves.
+    refetchInterval: (query) => (query.state.data?.some((s) => s.running) ? 3000 : 30000),
+  })
+}
+
+export function useRuns(sourceId?: string, poll = false) {
+  return useQuery({
+    queryKey: keys.runs(sourceId),
+    queryFn: () => api<RunOut[]>(`/runs${toQuery({ source_id: sourceId, limit: 100 })}`),
+    refetchInterval: poll ? 3000 : false,
+  })
+}
+
+export function useSettings() {
+  return useQuery({ queryKey: keys.settings, queryFn: () => api<SettingsOut>('/settings') })
+}
+
+export function useFields() {
+  return useQuery({ queryKey: keys.fields, queryFn: () => api<FieldOut[]>('/metadata/fields'), staleTime: Infinity })
+}
+
+export function useFacets(sourceId?: string) {
+  return useQuery({
+    queryKey: keys.facets(sourceId),
+    queryFn: () => api<Facets>(`/metadata/facets${toQuery({ source_id: sourceId })}`),
+    staleTime: 60_000,
+  })
+}
+
+export function useExclusions(params: { q?: string; source_id?: string; offset: number; limit: number }) {
+  return useQuery({
+    queryKey: keys.exclusions(params),
+    queryFn: () => api<ExclusionPage>(`/exclusions${toQuery(params)}`),
+  })
+}
+
+export function useAreas(enabled: boolean) {
+  return useQuery({ queryKey: keys.areas, queryFn: () => api<Area[]>('/hh/areas'), enabled, staleTime: Infinity })
+}
+
+/** Invalidate everything that shows vacancies after a change. */
+export function useInvalidateVacancies() {
+  const qc = useQueryClient()
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ['feed'] }),
+      qc.invalidateQueries({ queryKey: ['vacancy'] }),
+      qc.invalidateQueries({ queryKey: ['similar'] }),
+      qc.invalidateQueries({ queryKey: keys.sources }),
+      qc.invalidateQueries({ queryKey: ['facets'] }),
+      qc.invalidateQueries({ queryKey: ['exclusions'] }),
+    ])
+}
+
+export function useRunSources() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (sourceIds?: string[]) =>
+      sourceIds?.length === 1
+        ? api<EnqueueResult>(`/sources/${sourceIds[0]}/runs`, { method: 'POST' })
+        : api<EnqueueResult>('/runs', { method: 'POST', json: { source_ids: sourceIds ?? null } }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.sources })
+      qc.invalidateQueries({ queryKey: ['runs'] })
+    },
+  })
+}
+
+export function useSaveSettings() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: { document: SettingsDocument } | { text: string }) =>
+      'text' in payload
+        ? api<SettingsOut>('/settings/raw', { method: 'PUT', json: payload })
+        : api<SettingsOut>('/settings', { method: 'PUT', json: payload }),
+    onSuccess: (data) => {
+      qc.setQueryData(keys.settings, data)
+      qc.invalidateQueries({ queryKey: keys.sources })
+    },
+  })
+}
+
+export function useMarkSeen() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (feedKey: string) => api<void>(`/feeds/${encodeURIComponent(feedKey)}/seen`, { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.sources }),
+  })
+}

@@ -1,0 +1,66 @@
+import '@mantine/core/styles.css'
+import '@mantine/dates/styles.css'
+import '@mantine/notifications/styles.css'
+import './index.css'
+
+import { MantineProvider, createTheme } from '@mantine/core'
+import { ModalsProvider } from '@mantine/modals'
+import { Notifications, notifications } from '@mantine/notifications'
+import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { StrictMode, Suspense, lazy } from 'react'
+import { createRoot } from 'react-dom/client'
+import { RouterProvider, createBrowserRouter } from 'react-router'
+
+import { ApiError } from './api/client'
+import { Layout } from './components/Layout'
+import { FeedPage } from './pages/FeedPage'
+import { SourcesPage } from './pages/SourcesPage'
+import { VacancyPage } from './pages/VacancyPage'
+
+// CodeMirror is heavy and only needed on the settings page.
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 10_000, retry: 1, refetchOnWindowFocus: false } },
+  // Every failed mutation shows a notification unless the caller handles it in place.
+  mutationCache: new MutationCache({
+    onError: (error, _vars, _ctx, mutation) => {
+      if (mutation.meta?.silent) return
+      const errors = error instanceof ApiError ? error.errors : []
+      notifications.show({
+        color: 'red',
+        title: 'Ошибка',
+        message: [error.message, ...errors].join('\n'),
+        autoClose: 8000,
+      })
+    },
+  }),
+})
+
+const router = createBrowserRouter([
+  {
+    element: <Layout />,
+    children: [
+      { path: '/', element: <FeedPage /> },
+      { path: '/feed/:sourceId', element: <FeedPage /> },
+      { path: '/vacancies/:id', element: <VacancyPage /> },
+      { path: '/sources', element: <SourcesPage /> },
+      { path: '/settings', element: <Suspense><SettingsPage /></Suspense> },
+    ],
+  },
+])
+
+const theme = createTheme({ primaryColor: 'indigo', defaultRadius: 'md' })
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <MantineProvider theme={theme} defaultColorScheme="auto">
+      <QueryClientProvider client={queryClient}>
+        <ModalsProvider labels={{ confirm: 'Подтвердить', cancel: 'Отмена' }}>
+          <Notifications position="top-right" />
+          <RouterProvider router={router} />
+        </ModalsProvider>
+      </QueryClientProvider>
+    </MantineProvider>
+  </StrictMode>,
+)

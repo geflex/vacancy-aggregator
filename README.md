@@ -19,38 +19,74 @@
 
 ## Статус
 
-🚧 В разработке, этап M0 (каркас) готов. Проект ведётся по SDD — см. [specs/README.md](specs/README.md),
-задачи — [tasks.md](specs/001-vacancy-aggregator/tasks.md).
+MVP реализован (этапы M0–M5), см. [tasks.md](specs/001-vacancy-aggregator/tasks.md).
+Проект ведётся по SDD — см. [specs/README.md](specs/README.md).
 
 ## Стек
 
-- Backend: Python 3.13, [uv](https://docs.astral.sh/uv/), FastAPI, SQLAlchemy 2, Alembic
-- БД: PostgreSQL (FTS, `pg_trgm`)
-- Frontend: React + TypeScript + Vite
-- Запуск: docker compose
+- Backend: Python 3.13, [uv](https://docs.astral.sh/uv/), FastAPI, SQLAlchemy 2, Alembic, Playwright, Telethon
+- БД: PostgreSQL (FTS, `pg_trgm`, MinHash LSH для похожих)
+- Frontend: React + TypeScript + Vite + Mantine
+- Запуск: docker compose, только локально
+
+## Первый запуск
+
+```bash
+cp .env.example .env          # TELEGRAM_API_ID/HASH, TELEGRAM_BOT_TOKEN, опционально HH_PROXY_URL
+# отредактируйте config/settings.yaml: ключевые слова и источники (или потом в UI)
+
+docker compose up -d postgres
+uv sync && uv run va db upgrade
+uv run va tg login            # интерактивно: телефон, код, 2FA — сессия в data/
+uv run va notify chat-id      # после /start боту → chat_id в settings.yaml (notifications)
+
+docker compose up -d --build  # postgres + api + worker
+open http://127.0.0.1:8077
+```
+
+hh.ru недоступен с не-российских IP: нужен системный VPN для `hh.ru` или `HH_PROXY_URL`.
+
+## Команды
+
+| Команда | Что делает |
+|---|---|
+| `va fetch <id>` / `--platform hh` / `--all` | Собрать источник(и) сейчас (`--headed`, `--trace`, `--record DIR` для отладки) |
+| `va worker` | Расписание, очередь запусков из UI, перезагрузка `settings.yaml` |
+| `va api` | HTTP API + собранный фронт на `127.0.0.1:8077` |
+| `va config check` | Проверить `settings.yaml` |
+| `va extract [--source id]` | Перезапустить извлечение метаданных для сохранённых вакансий |
+| `va tg login` | Вход в Telegram-аккаунт |
+| `va notify test` / `chat-id` | Тестовое уведомление / узнать chat_id |
+| `va db upgrade` | Миграции |
 
 ## Разработка
 
 ```bash
-cp .env.example .env            # секреты и DATABASE_URL
-uv sync                         # зависимости и .venv
-docker compose up -d postgres   # Postgres на 127.0.0.1:5434 (VA_PG_PORT)
-uv run va db upgrade            # миграции
-uv run va config check          # проверить config/settings.yaml
+docker compose up -d postgres         # 127.0.0.1:5434
+uv run va api --reload                # 127.0.0.1:8077
+cd frontend && npm install && npm run dev   # 127.0.0.1:5173, проксирует /api
 
 uv run ruff check . && uv run ruff format .
-uv run pytest                   # тесты с БД поднимают свой Postgres через testcontainers (нужен Docker)
+uv run pytest                         # тесты с БД поднимают свой Postgres (testcontainers, нужен Docker)
+cd frontend && npx tsc -b && npx oxlint
 ```
 
 ## Структура
 
 ```
-specs/                          # спецификации (SDD)
-config/settings.yaml            # настройки (в git, без секретов)
+specs/                     # спецификации (SDD): spec, research, plan, tasks
+config/settings.yaml       # настройки (в git, без секретов)
 src/vacancy_aggregator/
-  config/                       # модели и загрузка settings.yaml, .env
-  db/                           # SQLAlchemy-модели, migrations/ (Alembic)
-  cli.py                        # команда va
-tests/
-frontend/                       # React-приложение (этап M5)
+  config/                  # модели settings.yaml, загрузка/сохранение с комментариями, .env
+  db/                      # SQLAlchemy-модели, migrations/ (Alembic)
+  connectors/              # hh, talanto, hirify, rvc (Playwright), telegram (Telethon)
+  extract/                 # извлечение метаданных из текста (правила)
+  matching/                # фильтр ключевых слов, язык поисковых запросов
+  similarity/              # похожие вакансии (MinHash LSH + pg_trgm)
+  domain/                  # слияние, группы дублей, удаление/исключения, лента
+  runs/ scheduler/ notify/ # прогоны, воркер, уведомления
+  api/                     # FastAPI
+  cli.py                   # команда va
+frontend/                  # React-приложение
+tests/                     # pytest, фикстуры площадок в tests/fixtures/
 ```

@@ -28,8 +28,9 @@ Dev: `pytest`, `pytest-asyncio`, `testcontainers[postgres]`, `ruff`, `mypy`.
 
 React 19 + TypeScript + Vite, `@tanstack/react-query` (данные), `react-router` (ленты, карточка,
 настройки), **Mantine** (таблицы, модалки подтверждения, мультиселекты, формы — ровно то, что
-нужно для фильтров и настроек), `openapi-typescript` (типы API из OpenAPI FastAPI),
-CodeMirror (вкладка «сырой YAML» в настройках).
+нужно для фильтров и настроек), CodeMirror (вкладка «сырой YAML» в настройках).
+Типы API описаны вручную в `frontend/src/api/types.ts` (зеркало `api/schemas.py`):
+`openapi-typescript` несовместим с TypeScript 6.
 
 ## 2. Структура пакета
 
@@ -208,12 +209,15 @@ class Connector(Protocol):
 
 ### 5.3 Похожие (§7 спеки)
 
-- `SET pg_trgm.similarity_threshold = :threshold`, запрос
-  `WHERE similarity_text % :text AND id <> :id ORDER BY similarity(similarity_text, :text) DESC LIMIT :max`
-  с GIN-индексом триграмм. Исключаем вакансии той же группы.
-- Первая задача по этому блоку — бенчмарк на синтетике 100 тыс. записей: если > 1 с, переходим на
-  MinHash-подписи (колонка `minhash int[]` + LSH-бакеты в отдельной таблице). Интерфейс
-  `similar(vacancy_id, threshold, limit)` не меняется.
+- Бенчмарк (2026-10-24, 100 тыс. синтетических вакансий по ~250 слов): поиск через `%` с GIN-индексом
+  триграмм — **~51 с** на запрос (длинные тексты делят почти все триграммы, индекс не отсекает).
+- Поэтому принят план B: кандидаты — **MinHash LSH** (`similarity/minhash.py`: множества слов,
+  64 перестановки, 32 бакета × 2), таблица `vacancy_lsh(vacancy_id, band, hash)` с индексом
+  `(band, hash)`; бакеты пересчитываются при создании/изменении текста и при ручной правке
+  заголовка/описания. Итоговая оценка — по-прежнему `pg_trgm similarity()` по `similarity_text`,
+  только для ≤500 кандидатов, так что порог из настроек сохраняет смысл.
+- Результат на тех же данных: **~0,4 с** на запрос. Интерфейс `find_similar(vacancy_id, threshold,
+  limit)` не изменился.
 
 ### 5.4 Ленты
 
@@ -253,23 +257,27 @@ class Connector(Protocol):
   `/sources` (источники и прогоны), `/settings` (настройки + исключённые).
 - Фильтры и запрос — в query-параметрах URL; лента — `useInfiniteQuery`.
 - Описания рендерятся из `description_html`, санитизированного на бэке (`nh3`).
+- Собранный фронт раздаёт сам `va api` (SPA-фолбэк на `index.html`), отдельного
+  frontend-контейнера нет; в разработке — `npm run dev` с прокси `/api`.
 - Все удаления — через Mantine `modals.openConfirmModal` с числом затрагиваемых вакансий
   (массовое удаление сначала вызывает `dry_run`).
 
 ## 9. Docker и окружение
 
-- `docker-compose.yml`: `postgres:17`, `api`, `worker`, `frontend`; все порты на `127.0.0.1`.
-- Образ backend на базе `mcr.microsoft.com/playwright/python` (Chromium и системные зависимости
-  уже внутри); `uv` ставится в образ, `uv sync --frozen`.
+- `docker-compose.yml`: `postgres` (`127.0.0.1:5434`), `api` (`127.0.0.1:8077`, применяет миграции
+  при старте и раздаёт фронт), `worker` (`shm_size: 1gb` для Chromium). Порты 5432/5433/8000
+  на машине владельца заняты другими проектами.
+- Один образ (multi-stage): сборка фронта на `node:22-alpine` + backend на
+  `mcr.microsoft.com/playwright/python` (Chromium и системные зависимости уже внутри).
 - Volumes: `./config:/app/config` (правки из UI попадают в репо), `./data:/app/data`
   (TG-сессия, trace-файлы), том для Postgres.
 - `.env.example`: `DATABASE_URL`, `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_BOT_TOKEN`,
   `HH_PROXY_URL` (опц.).
-- **Проверка VPN из Docker:** задача в M2 — убедиться, что трафик контейнера `worker` к `hh.ru`
-  идёт через системный VPN с выборочной маршрутизацией. Если нет — варианты: `HH_PROXY_URL`
-  на прокси VPN-клиента на хосте (`host.docker.internal`) или запуск воркера вне docker.
+- **VPN из Docker проверен (2026-10-24):** контейнер `worker` получает 200 от hh.ru через системный
+  VPN владельца, прокси не нужен. Если это изменится — `HH_PROXY_URL` на прокси VPN-клиента на
+  хосте (`host.docker.internal`) или запуск воркера вне docker.
 - Локальная разработка без docker: `docker compose up postgres`, `uv run va api`,
-  `uv run va worker`, `npm run dev` (Vite проксирует `/api`).
+  `uv run va worker`, `npm run dev` (Vite проксирует `/api` на `127.0.0.1:8077`).
 
 ## 10. Тестирование
 

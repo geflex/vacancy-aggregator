@@ -1,0 +1,40 @@
+import { useCallback, useMemo } from 'react'
+import { useSearchParams } from 'react-router'
+
+import type { FeedFilters } from '../api/types'
+
+const LIST_KEYS = ['location', 'work_format', 'employment', 'seniority', 'skills', 'tags', 'extra'] as const
+const NUMBER_KEYS = ['salary_min', 'salary_max'] as const
+const BOOL_KEYS = ['has_contacts', 'only_overrides', 'show_hidden', 'show_archived', 'dedup'] as const
+const STRING_KEYS = ['q', 'company', 'currency', 'english_min', 'published_from', 'published_to', 'sort'] as const
+
+/** Feed filters live in the URL, so a filtered feed can be bookmarked (spec §8.2). */
+export function useFeedFilters(): [FeedFilters, (next: FeedFilters) => void, number] {
+  const [params, setParams] = useSearchParams()
+
+  const filters = useMemo(() => {
+    const f: Record<string, unknown> = {}
+    for (const k of LIST_KEYS) if (params.getAll(k).length) f[k] = params.getAll(k)
+    for (const k of NUMBER_KEYS) if (params.get(k)) f[k] = Number(params.get(k))
+    for (const k of BOOL_KEYS) if (params.get(k)) f[k] = params.get(k) === 'true'
+    for (const k of STRING_KEYS) if (params.get(k)) f[k] = params.get(k)
+    return f as FeedFilters
+  }, [params])
+
+  const setFilters = useCallback(
+    (next: FeedFilters) => {
+      const search = new URLSearchParams()
+      for (const [k, v] of Object.entries(next)) {
+        if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) continue
+        if (k === 'source_id') continue // part of the path
+        if (Array.isArray(v)) v.forEach((x) => search.append(k, String(x)))
+        else search.set(k, String(v))
+      }
+      setParams(search, { replace: true })
+    },
+    [setParams],
+  )
+
+  const active = Object.keys(filters).filter((k) => k !== 'sort' && k !== 'q').length
+  return [filters, setFilters, active]
+}

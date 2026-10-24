@@ -1,17 +1,34 @@
-"""Similar vacancies by trigram similarity of title + description (spec §7, plan §5.3)."""
+"""Similar vacancies (spec §7, plan §5.3).
+
+Candidates come from MinHash LSH bands (`vacancy_lsh`), the score is pg_trgm `similarity()` of
+`similarity_text`, so the threshold in settings keeps its meaning. A plain `%` scan with the
+trigram index took ~50 s on 100k long descriptions; this keeps it to the candidate set.
+"""
 
 from dataclasses import dataclass
 
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vacancy_aggregator.db.models import Vacancy
+from vacancy_aggregator.db.models import Vacancy, VacancyLsh
+from vacancy_aggregator.similarity.minhash import band_rows
+
+MAX_CANDIDATES = 500
 
 
 @dataclass(frozen=True)
 class Similar:
     vacancy_id: int
     similarity: float
+
+
+async def index_vacancy(session: AsyncSession, vacancy_id: int) -> None:
+    """(Re)compute LSH bands after title/description changed (collection or manual edit)."""
+    text = await session.scalar(select(Vacancy.similarity_text).where(Vacancy.id == vacancy_id))
+    await session.execute(delete(VacancyLsh).where(VacancyLsh.vacancy_id == vacancy_id))
+    rows = band_rows(vacancy_id, text or "")
+    if rows:
+        await session.execute(insert(VacancyLsh), rows)
 
 
 async def find_similar(
@@ -21,14 +38,25 @@ async def find_similar(
     target = await session.get(Vacancy, vacancy_id)
     if target is None:
         return []
-    # `%` uses this threshold and the GIN trigram index; SET LOCAL lasts until the transaction ends.
-    await session.execute(
-        text("SELECT set_config('pg_trgm.similarity_threshold', :t, true)"), {"t": str(threshold)}
+    own = (
+        select(VacancyLsh.band, VacancyLsh.hash)
+        .where(VacancyLsh.vacancy_id == vacancy_id)
+        .subquery()
+    )
+    candidates = (
+        select(VacancyLsh.vacancy_id)
+        .join(own, (own.c.band == VacancyLsh.band) & (own.c.hash == VacancyLsh.hash))
+        .where(VacancyLsh.vacancy_id != vacancy_id)
+        .group_by(VacancyLsh.vacancy_id)
+        .order_by(func.count().desc())
+        .limit(MAX_CANDIDATES)
+        .subquery()
     )
     score = func.similarity(Vacancy.similarity_text, target.similarity_text)
     stmt = (
         select(Vacancy.id, score.label("score"))
-        .where(Vacancy.similarity_text.op("%")(target.similarity_text), Vacancy.id != vacancy_id)
+        .join(candidates, candidates.c.vacancy_id == Vacancy.id)
+        .where(score >= threshold)
         .order_by(score.desc(), Vacancy.id)
         .limit(limit)
     )

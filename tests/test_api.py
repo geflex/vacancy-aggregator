@@ -6,6 +6,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.api.app import create_app
@@ -13,6 +14,7 @@ from vacancy_aggregator.api.deps import get_session, get_store
 from vacancy_aggregator.config.store import ConfigStore
 from vacancy_aggregator.db.models import Vacancy
 from vacancy_aggregator.domain.sources import sync_sources
+from vacancy_aggregator.similarity.search import index_vacancy
 
 pytestmark = pytest.mark.db
 
@@ -84,6 +86,9 @@ async def client(
                     published_at=T0 - timedelta(days=i * 10),
                 )
             )
+        await s.flush()
+        for vacancy_id in await s.scalars(select(Vacancy.id)):
+            await index_vacancy(s, vacancy_id)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
         c.store = store  # type: ignore[attr-defined]
         yield c

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from vacancy_aggregator.connectors.base import NormalizedVacancy
 from vacancy_aggregator.db.models import Exclusion, Vacancy
 from vacancy_aggregator.extract import extract_metadata
+from vacancy_aggregator.similarity.search import index_vacancy
 
 UpsertStatus = Literal["created", "updated", "unchanged"]
 
@@ -87,9 +88,14 @@ async def upsert_vacancy(
         )
         session.add(vacancy)
         await session.flush()
+        await index_vacancy(session, vacancy.id)
         return UpsertResult("created", vacancy.id)
 
     changed = any(getattr(existing, f) != new_values[f] for f in _CONTENT_FIELDS)
+    text_changed = (existing.title, existing.description_text) != (
+        item.title,
+        item.description_text,
+    )
     existing.last_seen_at = now
     existing.raw = item.raw
     if changed:
@@ -97,6 +103,8 @@ async def upsert_vacancy(
             setattr(existing, key, value)
         existing.updated_at = now
     await session.flush()
+    if text_changed:
+        await index_vacancy(session, existing.id)
     return UpsertResult("updated" if changed else "unchanged", existing.id)
 
 

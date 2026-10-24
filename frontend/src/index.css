@@ -1,0 +1,17 @@
+body {
+  margin: 0;
+}
+
+.description {
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.description img {
+  max-width: 100%;
+}
+
+.description pre,
+.plain-text {
+  white-space: pre-wrap;
+}

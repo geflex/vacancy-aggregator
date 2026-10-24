@@ -1,0 +1,168 @@
+import {
+  ActionIcon,
+  Badge,
+  Button,
+  Group,
+  MultiSelect,
+  NumberInput,
+  Select,
+  Stack,
+  Table,
+  TagsInput,
+  Text,
+  TextInput,
+  Tooltip,
+} from '@mantine/core'
+import { IconArrowBackUp, IconCheck, IconEraser, IconPencil, IconPlus, IconX } from '@tabler/icons-react'
+import { useState } from 'react'
+
+import type { FieldOut, FieldType, VacancyDetail } from '../api/types'
+import { formatValue, valueLabel } from '../lib/format'
+
+type Value = unknown
+
+interface Props {
+  vacancy: VacancyDetail
+  fields: FieldOut[]
+  saving: boolean
+  onSet: (name: string, value: Value) => Promise<unknown>
+  onReset: (name: string) => Promise<unknown>
+}
+
+function guessType(value: Value): FieldType {
+  if (Array.isArray(value)) return 'string_list'
+  if (typeof value === 'number') return 'number'
+  if (typeof value === 'boolean') return 'bool'
+  return 'string'
+}
+
+function Editor({ type, values, field, initial, onSave, onCancel }: {
+  type: FieldType
+  values: string[]
+  field: string
+  initial: Value
+  onSave: (v: Value) => void
+  onCancel: () => void
+}) {
+  const [value, setValue] = useState<Value>(initial ?? (type.endsWith('list') ? [] : ''))
+  const options = values.map((v) => ({ value: v, label: valueLabel(field, v) }))
+  const input = (() => {
+    switch (type) {
+      case 'number':
+        return <NumberInput size="xs" thousandSeparator=" " value={value as number} onChange={(v) => setValue(v === '' ? null : Number(v))} autoFocus />
+      case 'bool':
+        return <Select size="xs" data={[{ value: 'true', label: 'да' }, { value: 'false', label: 'нет' }]}
+          value={value === true ? 'true' : value === false ? 'false' : null} onChange={(v) => setValue(v === 'true')} />
+      case 'enum':
+        return <Select size="xs" data={options} value={(value as string) || null} onChange={setValue} autoFocus />
+      case 'enum_list':
+        return <MultiSelect size="xs" data={options} value={(value as string[]) ?? []} onChange={setValue} />
+      case 'string_list':
+        return <TagsInput size="xs" value={(value as string[]) ?? []} onChange={setValue} placeholder="Enter — добавить" autoFocus />
+      default:
+        return <TextInput size="xs" value={String(value ?? '')} onChange={(e) => setValue(e.currentTarget.value)} autoFocus
+          onKeyDown={(e) => e.key === 'Enter' && onSave(value)} />
+    }
+  })()
+  return (
+    <Group gap={4} wrap="nowrap">
+      <div style={{ flex: 1 }}>{input}</div>
+      <ActionIcon color="green" variant="light" onClick={() => onSave(value)}><IconCheck size={14} /></ActionIcon>
+      <ActionIcon color="gray" variant="subtle" onClick={onCancel}><IconX size={14} /></ActionIcon>
+    </Group>
+  )
+}
+
+export function MetadataTable({ vacancy, fields, saving, onSet, onReset }: Props) {
+  const [editing, setEditing] = useState<string | null>(null)
+  const [newName, setNewName] = useState('')
+  const [newValue, setNewValue] = useState('')
+  const known = new Set(fields.map((f) => f.name))
+  const extraNames = [
+    ...new Set([...Object.keys(vacancy.source_metadata), ...Object.keys(vacancy.manual_metadata)]),
+  ]
+    .filter((k) => !known.has(k) && k !== 'title' && k !== 'description_text')
+    .sort()
+  const rows: { name: string; label: string; type: FieldType; values: string[] }[] = [
+    ...fields.map((f) => ({ name: f.name, label: f.label, type: f.type, values: f.values })),
+    ...extraNames.map((n) => ({
+      name: n,
+      label: n,
+      type: guessType(vacancy.manual_metadata[n] ?? vacancy.source_metadata[n]),
+      values: [],
+    })),
+  ]
+
+  const save = async (name: string, value: Value) => {
+    await onSet(name, value)
+    setEditing(null)
+  }
+
+  return (
+    <Stack gap="xs">
+      <Table verticalSpacing={6} highlightOnHover layout="fixed">
+        <Table.Tbody>
+          {rows.map(({ name, label, type, values }) => {
+            const overridden = name in vacancy.manual_metadata
+            const effective = vacancy.metadata[name]
+            const platform = vacancy.source_metadata[name]
+            const origin = vacancy.metadata_origin[name]
+            const empty = effective === undefined
+            if (empty && !overridden && editing !== name && !known.has(name)) return null
+            return (
+              <Table.Tr key={name}>
+                <Table.Td w={130} valign="top">
+                  <Text size="sm" c="dimmed">{label}</Text>
+                </Table.Td>
+                <Table.Td style={{ overflowWrap: 'anywhere' }}>
+                  {editing === name ? (
+                    <Editor type={type} values={values} field={name} initial={effective}
+                      onSave={(v) => save(name, v)} onCancel={() => setEditing(null)} />
+                  ) : (
+                    <Stack gap={2}>
+                      <Group gap={6}>
+                        <Text size="sm" c={empty ? 'dimmed' : undefined}>{formatValue(name, effective)}</Text>
+                        {overridden && <Badge size="xs" color="orange" variant="light">изменено вручную</Badge>}
+                        {!overridden && origin === 'extracted' && (
+                          <Tooltip label="Извлечено из текста автоматически"><Badge size="xs" color="gray" variant="light">из текста</Badge></Tooltip>
+                        )}
+                      </Group>
+                      {overridden && JSON.stringify(platform) !== JSON.stringify(effective) && (
+                        <Text size="xs" c="dimmed">с площадки: {formatValue(name, platform)}</Text>
+                      )}
+                    </Stack>
+                  )}
+                </Table.Td>
+                <Table.Td w={84} valign="top" px={0}>
+                  {editing !== name && (
+                    <Group gap={2} justify="end" wrap="nowrap">
+                      <Tooltip label="Изменить"><ActionIcon size="sm" variant="subtle" onClick={() => setEditing(name)}><IconPencil size={14} /></ActionIcon></Tooltip>
+                      {!empty && (
+                        <Tooltip label="Очистить"><ActionIcon size="sm" variant="subtle" color="gray" loading={saving} onClick={() => onSet(name, null)}><IconEraser size={14} /></ActionIcon></Tooltip>
+                      )}
+                      {overridden && (
+                        <Tooltip label="Вернуть значение с площадки"><ActionIcon size="sm" variant="subtle" color="orange" loading={saving} onClick={() => onReset(name)}><IconArrowBackUp size={14} /></ActionIcon></Tooltip>
+                      )}
+                    </Group>
+                  )}
+                </Table.Td>
+              </Table.Tr>
+            )
+          })}
+        </Table.Tbody>
+      </Table>
+      <Group gap="xs" align="end">
+        <TextInput size="xs" label="Новое поле" placeholder="my.note" value={newName} onChange={(e) => setNewName(e.currentTarget.value.trim())} />
+        <TextInput size="xs" label="Значение" flex={1} value={newValue} onChange={(e) => setNewValue(e.currentTarget.value)} />
+        <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} disabled={!newName || !newValue} loading={saving}
+          onClick={async () => {
+            await onSet(newName, newValue)
+            setNewName('')
+            setNewValue('')
+          }}>
+          Добавить
+        </Button>
+      </Group>
+    </Stack>
+  )
+}

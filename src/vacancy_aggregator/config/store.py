@@ -35,6 +35,7 @@ def to_plain(node: Any) -> Any:
 
 
 def _merge_list(current: CommentedSeq, new: list[Any], key: str) -> CommentedSeq:
+    """Update the sequence in place, index by index: ruamel keeps comments per index."""
     if key == "sources" and all(isinstance(i, dict) and "id" in i for i in new):
         by_id = {item.get("id"): item for item in current if isinstance(item, CommentedMap)}
         merged = []
@@ -43,8 +44,17 @@ def _merge_list(current: CommentedSeq, new: list[Any], key: str) -> CommentedSeq
             merged.append(merge_into(existing, item) if existing is not None else item)
     else:
         merged = list(new)
-    del current[:]  # keep the sequence object: its comments stay attached
-    current.extend(merged)
+    tail_comment = current.ca.items.get(len(current) - 1) if current else None
+    for index, value in enumerate(merged):
+        if index >= len(current):
+            current.append(value)
+        elif current[index] is not value and current[index] != value:
+            current[index] = value  # equal scalars stay as is: quoting is preserved
+    if len(current) > len(merged):
+        del current[len(merged) :]
+        # The comment after the old last item (e.g. before the next key) moves to the new last.
+        if merged and tail_comment is not None:
+            current.ca.items[len(merged) - 1] = tail_comment
     return current
 
 

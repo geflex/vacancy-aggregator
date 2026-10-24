@@ -16,6 +16,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    SmallInteger,
     Text,
     UniqueConstraint,
     func,
@@ -138,6 +139,19 @@ class Vacancy(Base):
     similarity_text: Mapped[str] = mapped_column(
         Text, Computed(SIMILARITY_TEXT_SQL, persisted=True)
     )
+
+
+class VacancyLsh(Base):
+    """MinHash LSH bands of `similarity_text` (similarity.minhash)."""
+
+    __tablename__ = "vacancy_lsh"
+    __table_args__ = (Index("ix_vacancy_lsh_band_hash", "band", "hash"),)
+
+    vacancy_id: Mapped[int] = mapped_column(
+        ForeignKey("vacancies.id", ondelete="CASCADE"), primary_key=True
+    )
+    band: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    hash: Mapped[int] = mapped_column(BigInteger)
 
 
 class Exclusion(Base):

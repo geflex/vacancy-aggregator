@@ -1,0 +1,170 @@
+// Mirrors src/vacancy_aggregator/api/schemas.py.
+
+export type Metadata = Record<string, unknown>
+
+export interface VacancyItem {
+  id: number
+  source_id: string
+  source_name: string
+  platform: string
+  title: string
+  url: string | null
+  published_at: string | null
+  first_seen_at: string
+  snippet: string
+  metadata: Metadata
+  group_id: number | null
+  group_size: number
+  is_canonical: boolean
+  is_new: boolean
+  hidden: boolean
+  is_archived: boolean
+  has_overrides: boolean
+  rank: number | null
+}
+
+export interface FeedPage {
+  items: VacancyItem[]
+  next_cursor: string | null
+  total: number | null
+}
+
+export interface GroupMember {
+  id: number
+  source_id: string
+  source_name: string
+  title: string
+  url: string | null
+  published_at: string | null
+  is_canonical: boolean
+}
+
+export interface VacancyDetail extends VacancyItem {
+  description_html: string | null
+  description_text: string
+  source_metadata: Metadata
+  manual_metadata: Metadata
+  metadata_origin: Record<string, string>
+  platform_title: string
+  group: GroupMember[]
+}
+
+export interface SimilarItem {
+  vacancy: VacancyItem
+  similarity: number
+}
+
+export interface RunOut {
+  id: number
+  source_id: string
+  batch_id: string
+  trigger: string
+  status: 'queued' | 'running' | 'success' | 'partial' | 'failed'
+  requested_at: string
+  started_at: string | null
+  finished_at: string | null
+  fetched: number
+  matched: number
+  created: number
+  updated: number
+  skipped: number
+  error: string | null
+}
+
+export interface SourceOut {
+  id: string
+  name: string
+  platform: string
+  enabled: boolean
+  in_config: boolean
+  schedule: string | null
+  url: string | null
+  total: number
+  new_count: number
+  last_run: RunOut | null
+  running: boolean
+}
+
+export interface EnqueueResult {
+  batch_id: string
+  queued: string[]
+  busy: string[]
+}
+
+export interface ExclusionOut {
+  id: number
+  source_id: string
+  external_id: string
+  title: string
+  company: string | null
+  url: string | null
+  deleted_at: string
+}
+
+export interface ExclusionPage {
+  items: ExclusionOut[]
+  total: number
+}
+
+export type SettingsDocument = Record<string, unknown> & {
+  keywords?: string[]
+  sources?: SourceDocument[]
+}
+
+export type SourceDocument = Record<string, unknown> & {
+  id: string
+  platform: string
+}
+
+export interface SettingsOut {
+  document: SettingsDocument
+  effective: Record<string, any>
+  raw: string
+  path: string
+}
+
+export type FieldType = 'string' | 'number' | 'bool' | 'enum' | 'string_list' | 'enum_list'
+
+export interface FieldOut {
+  name: string
+  type: FieldType
+  label: string
+  values: string[]
+}
+
+export interface Facets {
+  values: Record<string, [string, number][]>
+  extra_keys: string[]
+}
+
+export interface Area {
+  id: string
+  name: string
+  areas: Area[]
+}
+
+/** Feed filters as URL query params (FeedQuery on the backend). */
+export interface FeedFilters {
+  source_id?: string
+  q?: string
+  company?: string
+  salary_min?: number
+  salary_max?: number
+  currency?: string
+  location?: string[]
+  work_format?: string[]
+  employment?: string[]
+  seniority?: string[]
+  english_min?: string
+  skills?: string[]
+  tags?: string[]
+  has_contacts?: boolean
+  published_from?: string
+  published_to?: string
+  only_overrides?: boolean
+  show_hidden?: boolean
+  show_archived?: boolean
+  extra?: string[]
+  dedup?: boolean
+  sort?: 'published' | 'first_seen' | 'relevance'
+}

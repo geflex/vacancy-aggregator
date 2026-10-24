@@ -1,0 +1,117 @@
+import { AppShell, Badge, Burger, Button, Group, NavLink, ScrollArea, Stack, Text, Title, Tooltip } from '@mantine/core'
+import { useDisclosure } from '@mantine/hooks'
+import { notifications } from '@mantine/notifications'
+import { IconList, IconPlayerPlay, IconServer, IconSettings } from '@tabler/icons-react'
+import { Link, Outlet, useLocation } from 'react-router'
+
+import { useRunSources, useSources } from '../api/hooks'
+import type { SourceOut } from '../api/types'
+import { PLATFORM_LABELS, RUN_STATUS } from '../lib/format'
+
+function StatusDot({ source }: { source: SourceOut }) {
+  const status = source.running ? 'running' : source.last_run?.status
+  if (!status) return null
+  const info = RUN_STATUS[status]
+  return (
+    <Tooltip label={source.last_run?.error ?? info.label} multiline maw={320}>
+      <Badge size="xs" circle color={info.color} variant="filled">
+        {' '}
+      </Badge>
+    </Tooltip>
+  )
+}
+
+export function Layout() {
+  const [opened, { toggle, close }] = useDisclosure()
+  const location = useLocation()
+  const sources = useSources()
+  const run = useRunSources()
+
+  const byPlatform = new Map<string, SourceOut[]>()
+  for (const s of sources.data ?? []) {
+    if (!s.in_config && s.total === 0) continue
+    byPlatform.set(s.platform, [...(byPlatform.get(s.platform) ?? []), s])
+  }
+
+  const runAll = () =>
+    run.mutate(undefined, {
+      onSuccess: (r) =>
+        notifications.show({
+          message: r.queued.length
+            ? `Запущено: ${r.queued.length}${r.busy.length ? `, уже выполняются: ${r.busy.length}` : ''}`
+            : 'Все источники уже выполняются',
+        }),
+    })
+
+  return (
+    <AppShell header={{ height: 56 }} navbar={{ width: 280, breakpoint: 'sm', collapsed: { mobile: !opened } }} padding="md">
+      <AppShell.Header>
+        <Group h="100%" px="md" justify="space-between">
+          <Group gap="sm">
+            <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" />
+            <Link to="/" style={{ color: 'inherit', textDecoration: 'none' }}>
+              <Title order={4}>Агрегатор вакансий</Title>
+            </Link>
+          </Group>
+          <Button size="xs" leftSection={<IconPlayerPlay size={14} />} loading={run.isPending} onClick={runAll}>
+            Обновить всё
+          </Button>
+        </Group>
+      </AppShell.Header>
+
+      <AppShell.Navbar p="xs">
+        <AppShell.Section grow component={ScrollArea}>
+          <NavLink
+            component={Link}
+            to="/"
+            label="Все вакансии"
+            leftSection={<IconList size={16} />}
+            active={location.pathname === '/'}
+            onClick={close}
+          />
+          {[...byPlatform.entries()].map(([platform, items]) => (
+            <Stack key={platform} gap={0} mt="sm">
+              <Text size="xs" c="dimmed" tt="uppercase" fw={700} px="sm">
+                {PLATFORM_LABELS[platform] ?? platform}
+              </Text>
+              {items.map((s) => (
+                <NavLink
+                  key={s.id}
+                  component={Link}
+                  to={`/feed/${s.id}`}
+                  active={location.pathname === `/feed/${s.id}`}
+                  onClick={close}
+                  label={
+                    <Group gap={6} wrap="nowrap">
+                      <StatusDot source={s} />
+                      <Text size="sm" truncate c={s.enabled ? undefined : 'dimmed'}>
+                        {s.name}
+                      </Text>
+                    </Group>
+                  }
+                  rightSection={
+                    s.new_count > 0 ? (
+                      <Badge size="sm" variant="light">
+                        {s.new_count}
+                      </Badge>
+                    ) : null
+                  }
+                />
+              ))}
+            </Stack>
+          ))}
+        </AppShell.Section>
+        <AppShell.Section>
+          <NavLink component={Link} to="/sources" label="Источники и прогоны" leftSection={<IconServer size={16} />}
+            active={location.pathname === '/sources'} onClick={close} />
+          <NavLink component={Link} to="/settings" label="Настройки" leftSection={<IconSettings size={16} />}
+            active={location.pathname === '/settings'} onClick={close} />
+        </AppShell.Section>
+      </AppShell.Navbar>
+
+      <AppShell.Main>
+        <Outlet />
+      </AppShell.Main>
+    </AppShell>
+  )
+}

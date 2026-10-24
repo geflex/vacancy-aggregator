@@ -30,7 +30,12 @@
   generated-колонки и выражения в `db/models.py` и миграциях должны совпадать.
 - Тесты с маркером `db` поднимают свой Postgres через testcontainers; `live` (реальные сайты/TG)
   по умолчанию не запускаются (`pytest -m live`).
-- Backend: FastAPI, SQLAlchemy 2, Alembic, PostgreSQL. Frontend: React + TS + Vite в `frontend/`.
+- Backend: FastAPI, SQLAlchemy 2, Alembic, PostgreSQL. Frontend: React + TS + Vite + Mantine 9 в `frontend/`
+  (`npm run dev`, проверка: `npx tsc -b && npx oxlint`). Типы API в `frontend/src/api/types.ts` —
+  вручную синхронизируй с `api/schemas.py`.
+- API по умолчанию на `127.0.0.1:8077` (8000 занят другим проектом), Postgres — 5434.
+- Коннекторы веб-площадок: Playwright, разбор — в чистых функциях, тесты на фикстурах
+  `tests/fixtures/<platform>/`; живая проверка — `VA_CONFIG_PATH=<временный конфиг> va fetch <id> --record DIR`.
 - Код backend — `src/vacancy_aggregator/`, тесты — `tests/`.
 
 ## Конвенции

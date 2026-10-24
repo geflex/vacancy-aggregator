@@ -1,0 +1,71 @@
+import { Anchor, Badge, Card, Group, Stack, Text, Tooltip } from '@mantine/core'
+import { IconCopy, IconEdit, IconExternalLink, IconEyeOff } from '@tabler/icons-react'
+import type { ReactNode } from 'react'
+import { Link } from 'react-router'
+
+import type { VacancyItem } from '../api/types'
+import { PLATFORM_LABELS, asList, formatSalary, fromNow, valueLabel } from '../lib/format'
+
+export function MetaBadges({ md }: { md: VacancyItem['metadata'] }) {
+  const badges: ReactNode[] = []
+  for (const f of asList(md.work_format)) badges.push(<Badge key={`wf-${f}`} variant="light" color="teal">{valueLabel('work_format', f)}</Badge>)
+  if (md.seniority) badges.push(<Badge key="sen" variant="light" color="grape">{valueLabel('seniority', String(md.seniority))}</Badge>)
+  if (md.english_level) badges.push(<Badge key="en" variant="light" color="blue">EN {String(md.english_level)}</Badge>)
+  if (md.employment) badges.push(<Badge key="emp" variant="light" color="gray">{valueLabel('employment', String(md.employment))}</Badge>)
+  return <>{badges}</>
+}
+
+export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode }) {
+  const salary = formatSalary(v.metadata)
+  const location = asList(v.metadata.location).join(', ')
+  const company = v.metadata.company as string | undefined
+  return (
+    <Card withBorder padding="md" opacity={v.hidden ? 0.55 : 1}>
+      <Stack gap={6}>
+        <Group justify="space-between" wrap="nowrap" align="start">
+          <Group gap="xs" wrap="nowrap" align="center" style={{ minWidth: 0 }}>
+            {v.is_new && <Badge size="xs" color="orange">новая</Badge>}
+            <Anchor component={Link} to={`/vacancies/${v.id}`} fw={600} lineClamp={2}>
+              {v.title}
+            </Anchor>
+          </Group>
+          <Group gap={6} wrap="nowrap">
+            {v.has_overrides && (
+              <Tooltip label="Есть ручные правки"><IconEdit size={16} color="var(--mantine-color-dimmed)" /></Tooltip>
+            )}
+            {v.hidden && <Tooltip label="Скрыта"><IconEyeOff size={16} /></Tooltip>}
+            {v.url && (
+              <Anchor href={v.url} target="_blank" rel="noopener noreferrer" c="dimmed">
+                <IconExternalLink size={16} />
+              </Anchor>
+            )}
+          </Group>
+        </Group>
+        <Group gap="xs">
+          {company && <Text size="sm" fw={500}>{company}</Text>}
+          {salary && <Text size="sm" c="green.7" fw={600}>{salary}</Text>}
+          {location && <Text size="sm" c="dimmed">{location}</Text>}
+        </Group>
+        <Group gap={6}>
+          <Badge variant="outline" size="sm">{v.platform === 'telegram' ? v.source_name : PLATFORM_LABELS[v.platform] ?? v.source_name}</Badge>
+          {v.group_size > 1 && (
+            <Tooltip label="Слинкованные дубли в других источниках">
+              <Badge variant="filled" size="sm" color="violet" leftSection={<IconCopy size={10} />}>
+                ещё в {v.group_size - 1}
+              </Badge>
+            </Tooltip>
+          )}
+          {v.is_archived && <Badge size="sm" color="gray">архив</Badge>}
+          <MetaBadges md={v.metadata} />
+          <Text size="xs" c="dimmed" ml="auto">{fromNow(v.published_at ?? v.first_seen_at)}</Text>
+        </Group>
+        {v.snippet && (
+          <Text size="sm" c="dimmed" lineClamp={3}>
+            {v.snippet}
+          </Text>
+        )}
+        {extra}
+      </Stack>
+    </Card>
+  )
+}
