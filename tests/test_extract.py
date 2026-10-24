@@ -44,7 +44,17 @@ def test_salary_forms(text: str, expected: dict) -> None:
 
 
 @pytest.mark.parametrize(
-    "text", ["Опыт 3-5 лет", "сумма 5 штук", "в тг 5 раз", "Офис на 2 этаже", "2026 год"]
+    "text",
+    [
+        "Опыт 3-5 лет",
+        "сумма 5 штук",
+        "в тг 5 раз",
+        "Офис на 2 этаже",
+        "2026 год",
+        "100% компенсация больничных",
+        "Компенсация обучения 50 %",
+        "Оплата 2 раза в месяц",
+    ],
 )
 def test_no_false_salary(text: str) -> None:
     assert extract_salary(text) == {}

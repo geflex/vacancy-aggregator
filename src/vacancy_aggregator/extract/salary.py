@@ -40,7 +40,8 @@ _BY_CODE = dict((code, rx) for rx, code in _CURRENCIES)
 # A currency word must not continue into a longer word ("сум" vs "сумма").
 _CUR = "(?:" + "|".join(_BY_CODE[c] for c in _CURRENCY_ORDER) + ")(?![a-zа-яё])"
 
-_NUM = r"\d{1,3}(?:[   .,]\d{3})+(?![\d])|\d+(?:[.,]\d+)?"
+# Percentages ("100% компенсация больничных") are never amounts.
+_NUM = r"(?:\d{1,3}(?:[ \u00a0\u202f.,]\d{3})+(?![\d])|\d+(?:[.,]\d+)?)(?!\s?%|\d)"
 _MULT = r"(?:\s?(?:k|к|тыс\.?|тысяч|thousand)(?![a-zа-яё]))"
 
 _SALARY_RE = re.compile(
@@ -100,8 +101,8 @@ def extract_salary(text: str) -> dict[str, Any]:
             # "2-3k": the multiplier written once applies to both ends.
             if b is not None and m["mb"] and not m["ma"] and a < 1000 <= b:
                 a *= 1000
-            if (b if b is not None else a) < 10 and currency is None:
-                continue  # "3-5 лет" next to a keyword
+            if currency is None and max(a, b or 0) < 1000:
+                continue  # "3-5 лет", "2 раза в месяц" next to a keyword
             prefix = (m["prefix"] or "").strip().lower()
             sep = (m["sep"] or "").strip().lower()
             if b is not None and sep in {"до", "to"} and prefix in {"от", "from"}:

@@ -1,0 +1,468 @@
+{
+ "vacancySearchResult": {
+  "totalResults": 3185,
+  "paging": {
+   "next": {
+    "page": 1,
+    "disabled": false
+   }
+  },
+  "vacancies": [
+   {
+    "@workSchedule": "remote",
+    "@showContact": false,
+    "@responseLetterRequired": false,
+    "vacancyId": 138366564,
+    "name": "MLOps-инженер",
+    "company": {
+     "@showSimilarVacancies": true,
+     "@trusted": true,
+     "@category": "COMPANY",
+     "@countryId": 1,
+     "@employerWithSpecificCountryLaws": false,
+     "@state": "APPROVED",
+     "id": 9837123,
+     "name": "Miractal",
+     "visibleName": "Miractal",
+     "companySiteUrl": "https://miractal.com/",
+     "accreditedITEmployer": false,
+     "employerOnAdditionalCheck": false
+    },
+    "compensation": {
+     "noCompensation": {}
+    },
+    "publicationTime": {
+     "@timestamp": 1792834679,
+     "$": "2026-10-24T12:37:59.624+03:00"
+    },
+    "area": {
+     "@id": 1,
+     "name": "Москва",
+     "path": ".113.232.1."
+    },
+    "acceptTemporary": true,
+    "creationSite": "hh.ru",
+    "creationSiteId": 1,
+    "displayHost": "hh.ru",
+    "lastChangeTime": {
+     "@timestamp": 1792834966,
+     "$": "2026-10-24T12:42:46.303+03:00"
+    },
+    "creationTime": "2026-10-12T12:37:59.624+03:00",
+    "canBeShared": true,
+    "inboxPossibility": true,
+    "chatWritePossibility": "ENABLED_AFTER_INVITATION",
+    "notify": true,
+    "links": {
+     "desktop": "https://hh.ru/vacancy/138366564",
+     "mobile": "https://m.hh.ru/vacancy/138366564"
+    },
+    "acceptIncompleteResumes": false,
+    "professionalRoleIds": [
+     {
+      "professionalRoleId": [
+       165
+      ]
+     }
+    ],
+    "workExperience": "moreThan6",
+    "employment": {
+     "@type": "FULL"
+    },
+    "closedForApplicants": false,
+    "userTestPresent": false,
+    "employmentForm": "FULL",
+    "internship": false,
+    "nightShifts": false,
+    "workFormats": [
+     {
+      "workFormatsElement": [
+       "REMOTE"
+      ]
+     }
+    ],
+    "workScheduleByDays": [
+     {
+      "workScheduleByDaysElement": [
+       "FIVE_ON_TWO_OFF"
+      ]
+     }
+    ],
+    "workingHours": [
+     {
+      "workingHoursElement": [
+       "HOURS_8"
+      ]
+     }
+    ],
+    "acceptLaborContract": false,
+    "civilLawContracts": [
+     {
+      "civilLawContractsElement": [
+       "SELF_EMPLOYED",
+       "INDIVIDUAL_ENTREPRENEUR",
+       "INDIVIDUAL_PERSON"
+      ]
+     }
+    ],
+    "autoResponse": {
+     "acceptAutoResponse": false
+    },
+    "contactInfo": null,
+    "responsesCount": 504,
+    "totalResponsesCount": 504,
+    "online_users_count": 8,
+    "searchRid": "1792835737655eb982881ce4bdbd1000",
+    "positionInRequest": 3
+   },
+   {
+    "@workSchedule": "fullDay",
+    "@showContact": false,
+    "@responseLetterRequired": false,
+    "vacancyId": 138288563,
+    "name": "Python-разработчик",
+    "company": {
+     "@showSimilarVacancies": true,
+     "@trusted": true,
+     "@category": "COMPANY",
+     "@countryId": 1,
+     "@employerWithSpecificCountryLaws": false,
+     "@state": "APPROVED",
+     "id": 4227678,
+     "name": "Аптечная сеть ФармаТ",
+     "visibleName": "Аптечная сеть ФармаТ",
+     "companySiteUrl": "https://aptekafarmat.ru/",
+     "accreditedITEmployer": false,
+     "employerOnAdditionalCheck": false,
+     "employerReviews": {
+      "totalRating": "4.3",
+      "reviewsCount": 21
+     }
+    },
+    "compensation": {
+     "from": 150000,
+     "to": 180000,
+     "currencyCode": "RUR",
+     "gross": false,
+     "perModeFrom": 150000,
+     "perModeTo": 180000,
+     "mode": "MONTH"
+    },
+    "publicationTime": {
+     "@timestamp": 1792823302,
+     "$": "2026-10-24T09:28:22.107+03:00"
+    },
+    "area": {
+     "@id": 1,
+     "name": "Москва",
+     "path": ".113.232.1."
+    },
+    "acceptTemporary": false,
+    "address": {
+     "city": "Москва",
+     "street": "Сходненская улица",
+     "building": "56",
+     "displayName": "Москва, Сходненская улица, 56"
+    },
+    "creationSite": "hh.ru",
+    "creationSiteId": 1,
+    "displayHost": "hh.ru",
+    "lastChangeTime": {
+     "@timestamp": 1792824222,
+     "$": "2026-10-24T09:43:42.168+03:00"
+    },
+    "creationTime": "2026-10-09T09:28:22.107+03:00",
+    "canBeShared": true,
+    "inboxPossibility": true,
+    "chatWritePossibility": "ENABLED_AFTER_INVITATION",
+    "notify": true,
+    "links": {
+     "desktop": "https://hh.ru/vacancy/138288563",
+     "mobile": "https://m.hh.ru/vacancy/138288563"
+    },
+    "acceptIncompleteResumes": false,
+    "professionalRoleIds": [
+     {
+      "professionalRoleId": [
+       96
+      ]
+     }
+    ],
+    "workExperience": "between3And6",
+    "employment": {
+     "@type": "FULL"
+    },
+    "closedForApplicants": false,
+    "userTestPresent": false,
+    "employmentForm": "FULL",
+    "internship": false,
+    "nightShifts": false,
+    "workFormats": [
+     {
+      "workFormatsElement": [
+       "ON_SITE"
+      ]
+     }
+    ],
+    "workScheduleByDays": [
+     {
+      "workScheduleByDaysElement": [
+       "FIVE_ON_TWO_OFF"
+      ]
+     }
+    ],
+    "workingHours": [
+     {
+      "workingHoursElement": [
+       "HOURS_8"
+      ]
+     }
+    ],
+    "acceptLaborContract": true,
+    "civilLawContracts": [
+     {}
+    ],
+    "autoResponse": {
+     "acceptAutoResponse": false
+    },
+    "contactInfo": null,
+    "responsesCount": 2032,
+    "totalResponsesCount": 2036,
+    "online_users_count": 7,
+    "searchRid": "1792835737655eb982881ce4bdbd1000",
+    "positionInRequest": 36
+   },
+   {
+    "@workSchedule": "remote",
+    "@showContact": false,
+    "@responseLetterRequired": false,
+    "vacancyId": 138802300,
+    "name": "Backend &amp; AI Engineer - Python, LLM, агенты",
+    "company": {
+     "@showSimilarVacancies": true,
+     "@trusted": false,
+     "@category": "COMPANY",
+     "@countryId": 1,
+     "@employerWithSpecificCountryLaws": false,
+     "@state": "NEW",
+     "id": 13106527,
+     "name": "Запускай Технологии",
+     "visibleName": "Запускай Технологии",
+     "employerOrganizationFormId": 0,
+     "companySiteUrl": "",
+     "accreditedITEmployer": false,
+     "employerOnAdditionalCheck": false
+    },
+    "compensation": {
+     "from": 55000,
+     "to": 55000,
+     "currencyCode": "RUR",
+     "gross": true,
+     "perModeFrom": 55000,
+     "perModeTo": 55000,
+     "mode": "MONTH",
+     "frequency": "TWICE_PER_MONTH"
+    },
+    "publicationTime": {
+     "@timestamp": 1792789061,
+     "$": "2026-10-23T23:57:41.553+03:00"
+    },
+    "area": {
+     "@id": 1,
+     "name": "Москва",
+     "path": ".113.232.1."
+    },
+    "acceptTemporary": true,
+    "creationSite": "hh.ru",
+    "creationSiteId": 1,
+    "displayHost": "hh.ru",
+    "lastChangeTime": {
+     "@timestamp": 1792789668,
+     "$": "2026-10-24T00:07:48.301+03:00"
+    },
+    "creationTime": "2026-10-23T23:57:41.553+03:00",
+    "canBeShared": false,
+    "inboxPossibility": true,
+    "chatWritePossibility": "ENABLED_AFTER_INVITATION",
+    "notify": true,
+    "links": {
+     "desktop": "https://hh.ru/vacancy/138802300",
+     "mobile": "https://m.hh.ru/vacancy/138802300"
+    },
+    "acceptIncompleteResumes": false,
+    "professionalRoleIds": [
+     {
+      "professionalRoleId": [
+       96
+      ]
+     }
+    ],
+    "workExperience": "between1And3",
+    "employment": {
+     "@type": "PROJECT"
+    },
+    "closedForApplicants": false,
+    "userTestPresent": false,
+    "employmentForm": "SIDE_JOB",
+    "internship": false,
+    "nightShifts": false,
+    "workFormats": [
+     {
+      "workFormatsElement": [
+       "REMOTE"
+      ]
+     }
+    ],
+    "workScheduleByDays": [
+     {
+      "workScheduleByDaysElement": [
+       "FIVE_ON_TWO_OFF"
+      ]
+     }
+    ],
+    "workingHours": [
+     {
+      "workingHoursElement": [
+       "HOURS_8"
+      ]
+     }
+    ],
+    "acceptLaborContract": false,
+    "civilLawContracts": [
+     {
+      "civilLawContractsElement": [
+       "SELF_EMPLOYED",
+       "INDIVIDUAL_ENTREPRENEUR",
+       "INDIVIDUAL_PERSON"
+      ]
+     }
+    ],
+    "autoResponse": {
+     "acceptAutoResponse": false
+    },
+    "contactInfo": null,
+    "responsesCount": 17,
+    "totalResponsesCount": 246,
+    "online_users_count": 22,
+    "searchRid": "1792835737655eb982881ce4bdbd1000",
+    "positionInRequest": 45
+   },
+   {
+    "@workSchedule": "fullDay",
+    "@showContact": false,
+    "@responseLetterRequired": true,
+    "vacancyId": 136962831,
+    "name": "Senior Python Backend Developer",
+    "company": {
+     "@showSimilarVacancies": true,
+     "@trusted": true,
+     "@category": "COMPANY",
+     "@countryId": 1,
+     "@employerWithSpecificCountryLaws": false,
+     "@state": "APPROVED",
+     "id": 1911705,
+     "name": "Хантфлоу",
+     "visibleName": "Хантфлоу",
+     "employerOrganizationFormId": 0,
+     "companySiteUrl": "https://huntflow.ru/career/",
+     "accreditedITEmployer": true,
+     "employerOnAdditionalCheck": false,
+     "employerReviews": {
+      "totalRating": "3.7",
+      "reviewsCount": 54
+     }
+    },
+    "compensation": {
+     "from": 350000,
+     "currencyCode": "RUR",
+     "gross": false,
+     "perModeFrom": 350000,
+     "mode": "MONTH"
+    },
+    "publicationTime": {
+     "@timestamp": 1792784860,
+     "$": "2026-10-23T22:47:40.259+03:00"
+    },
+    "area": {
+     "@id": 1,
+     "name": "Москва",
+     "path": ".113.232.1."
+    },
+    "acceptTemporary": false,
+    "address": {
+     "city": "Москва",
+     "street": "Огородный проезд",
+     "building": "16/1с6",
+     "displayName": "Москва, Огородный проезд, 16/1с6"
+    },
+    "creationSite": "hh.ru",
+    "creationSiteId": 1,
+    "displayHost": "hh.ru",
+    "lastChangeTime": {
+     "@timestamp": 1792788046,
+     "$": "2026-10-23T23:40:46.652+03:00"
+    },
+    "creationTime": "2026-09-03T16:38:24.148+03:00",
+    "canBeShared": true,
+    "inboxPossibility": true,
+    "chatWritePossibility": "ENABLED_AFTER_INVITATION",
+    "notify": false,
+    "links": {
+     "desktop": "https://hh.ru/vacancy/136962831",
+     "mobile": "https://m.hh.ru/vacancy/136962831"
+    },
+    "acceptIncompleteResumes": false,
+    "professionalRoleIds": [
+     {
+      "professionalRoleId": [
+       96
+      ]
+     }
+    ],
+    "workExperience": "moreThan6",
+    "employment": {
+     "@type": "FULL"
+    },
+    "closedForApplicants": false,
+    "userTestPresent": false,
+    "employmentForm": "FULL",
+    "internship": false,
+    "nightShifts": false,
+    "workFormats": [
+     {
+      "workFormatsElement": [
+       "ON_SITE"
+      ]
+     }
+    ],
+    "workScheduleByDays": [
+     {
+      "workScheduleByDaysElement": [
+       "FIVE_ON_TWO_OFF"
+      ]
+     }
+    ],
+    "workingHours": [
+     {
+      "workingHoursElement": [
+       "HOURS_8"
+      ]
+     }
+    ],
+    "acceptLaborContract": true,
+    "civilLawContracts": [
+     {}
+    ],
+    "autoResponse": {
+     "acceptAutoResponse": false
+    },
+    "contactInfo": null,
+    "responsesCount": 352,
+    "totalResponsesCount": 1360,
+    "online_users_count": 3,
+    "searchRid": "1792835737655eb982881ce4bdbd1000",
+    "positionInRequest": 48
+   }
+  ]
+ }
+}
