@@ -166,9 +166,16 @@ async def run_source(
             raise RunInProgress(source_id)
         try:
             return await _run_locked(
-                source_id, settings, env, sessionmaker, connector_factory,
-                trigger=trigger, batch_id=batch_id, run_id=run_id, options=options,
-            )  # fmt: skip
+                source_id,
+                settings,
+                env,
+                sessionmaker,
+                connector_factory,
+                trigger=trigger,
+                batch_id=batch_id,
+                run_id=run_id,
+                options=options,
+            )
         finally:
             await conn.scalar(select(func.pg_advisory_unlock(lock_key)))
 
@@ -190,8 +197,13 @@ async def _run_locked(
     async with sessionmaker.begin() as session:
         await sync_sources(session, settings)
         if run_id is None:
-            run = Run(source_id=source_id, batch_id=batch_id, trigger=trigger, status="running",
-                      started_at=now)  # fmt: skip
+            run = Run(
+                source_id=source_id,
+                batch_id=batch_id,
+                trigger=trigger,
+                status="running",
+                started_at=now,
+            )
             session.add(run)
         else:
             run = await session.get_one(Run, run_id)

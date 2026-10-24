@@ -1,6 +1,7 @@
 """`va` command line interface."""
 
 import asyncio
+import contextlib
 import logging
 from pathlib import Path
 from typing import Annotated
@@ -16,6 +17,8 @@ config_app = typer.Typer(help="settings.yaml", no_args_is_help=True)
 db_app = typer.Typer(help="Database migrations", no_args_is_help=True)
 app.add_typer(config_app, name="config")
 tg_app = typer.Typer(help="Telegram account", no_args_is_help=True)
+notify_app = typer.Typer(help="Notifications", no_args_is_help=True)
+app.add_typer(notify_app, name="notify")
 app.add_typer(db_app, name="db")
 app.add_typer(tg_app, name="tg")
 
@@ -177,6 +180,63 @@ def tg_login() -> None:
         return f"✓ вошли как @{me.username or me.id}, сессия: {path}"
 
     typer.secho(asyncio.run(_run()), fg=typer.colors.GREEN)
+
+
+@app.command()
+def worker(path: ConfigPath = None) -> None:
+    """Run the scheduler + manual run queue + config reload (long-running)."""
+    from vacancy_aggregator.db.session import get_sessionmaker
+    from vacancy_aggregator.scheduler.worker import Worker
+
+    loaded = _load(path)
+    env = get_env()
+    if path is not None:
+        env = env.model_copy(update={"config_path": path})
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(Worker(env, get_sessionmaker(), loaded.settings).run_forever())
+
+
+@notify_app.command("test")
+def notify_test(path: ConfigPath = None) -> None:
+    """Send a test message to notifications.chat_id."""
+    from vacancy_aggregator.notify.telegram_bot import send_message
+
+    settings = _load(path).settings
+    env = get_env()
+    if env.telegram_bot_token is None:
+        raise typer.BadParameter("TELEGRAM_BOT_TOKEN is not set in .env")
+    if settings.notifications.chat_id is None:
+        raise typer.BadParameter("notifications.chat_id is not set in settings.yaml")
+    asyncio.run(
+        send_message(
+            env.telegram_bot_token.get_secret_value(),
+            settings.notifications.chat_id,
+            "✅ Агрегатор вакансий: тестовое уведомление",
+        )
+    )
+    typer.secho("✓ sent", fg=typer.colors.GREEN)
+
+
+@notify_app.command("chat-id")
+def notify_chat_id() -> None:
+    """Show chat ids that recently wrote to the bot (send /start to the bot first)."""
+    import httpx
+
+    env = get_env()
+    if env.telegram_bot_token is None:
+        raise typer.BadParameter("TELEGRAM_BOT_TOKEN is not set in .env")
+    token = env.telegram_bot_token.get_secret_value()
+    updates = httpx.get(f"https://api.telegram.org/bot{token}/getUpdates", timeout=20).json()
+    chats = {}
+    for update in updates.get("result", []):
+        message = update.get("message") or update.get("my_chat_member") or {}
+        chat = message.get("chat")
+        if chat:
+            chats[chat["id"]] = chat.get("title") or chat.get("username") or chat.get("first_name")
+    if not chats:
+        typer.echo("no messages yet: write /start to the bot and run again")
+    for chat_id, name in chats.items():
+        typer.echo(f"{chat_id}\t{name}")
 
 
 if __name__ == "__main__":

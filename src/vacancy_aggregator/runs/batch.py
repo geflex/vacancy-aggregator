@@ -3,7 +3,7 @@
 import asyncio
 import uuid
 
-from vacancy_aggregator.config import Settings
+from vacancy_aggregator.config import Settings, get_env
 from vacancy_aggregator.connectors.base import DEFAULT_OPTIONS, FetchOptions
 from vacancy_aggregator.runs.pipeline import RunInProgress, RunResult, run_source
 
@@ -16,10 +16,16 @@ async def run_batch(
     batch_id: uuid.UUID | None = None,
     run_ids: dict[str, int] | None = None,
     options: FetchOptions = DEFAULT_OPTIONS,
+    semaphore: asyncio.Semaphore | None = None,
+    notify: bool = True,
 ) -> list[RunResult]:
-    """Run sources with `worker.concurrency` parallelism; failures never stop other sources."""
+    """Run sources with `worker.concurrency` parallelism; failures never stop other sources.
+
+    One notification is sent for the whole batch. The worker passes a shared semaphore so the
+    concurrency limit holds across batches.
+    """
     batch_id = batch_id or uuid.uuid4()
-    semaphore = asyncio.Semaphore(settings.worker.concurrency)
+    semaphore = semaphore or asyncio.Semaphore(settings.worker.concurrency)
 
     async def one(source_id: str) -> RunResult:
         async with semaphore:
@@ -43,4 +49,9 @@ async def run_batch(
                     error="уже выполняется",
                 )
 
-    return list(await asyncio.gather(*(one(sid) for sid in source_ids)))
+    results = list(await asyncio.gather(*(one(sid) for sid in source_ids)))
+    if notify:
+        from vacancy_aggregator.notify.telegram_bot import notify_results
+
+        await notify_results(results, settings, get_env())
+    return results

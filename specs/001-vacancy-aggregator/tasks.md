@@ -40,10 +40,11 @@
 
 ## M3. Воркер и уведомления
 
-- [ ] T3.1 `va worker`: APScheduler, интервалы/cron, `default_schedule` (S6)
-- [ ] T3.2 Очередь ручных запусков: `runs.queued`, `LISTEN/NOTIFY` + опрос, `batch_id` (P6)
-- [ ] T3.3 Перезагрузка конфига через `watchfiles` (S9)
-- [ ] T3.4 Уведомления: сводка по batch, режимы, лимит 4096, `va notify test` (S6.1)
+- [x] T3.1 `va worker`: APScheduler, интервалы/cron, `default_schedule` (S6)
+- [x] T3.2 Очередь ручных запусков: `runs.queued`, `LISTEN/NOTIFY` + опрос, `batch_id` (P6)
+- [x] T3.3 Перезагрузка конфига через `watchfiles` (S9)
+- [x] T3.4 Уведомления: сводка по batch, режимы, лимит 4096, `va notify test` (S6.1)
+  - [ ] живая проверка отправки (нужен chat_id: `/start` боту → `va notify chat-id`)
 
 ## M4. API
 
