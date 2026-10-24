@@ -1,0 +1,72 @@
+"""Field catalog and filter facets (spec §8.2)."""
+
+import time
+
+from fastapi import APIRouter
+from sqlalchemy import case, func, literal_column, select
+
+from vacancy_aggregator.api.deps import SessionDep
+from vacancy_aggregator.api.schemas import Facets, FieldOut
+from vacancy_aggregator.db.models import Vacancy
+from vacancy_aggregator.domain.fields import FIELDS
+
+router = APIRouter(tags=["metadata"])
+
+FACET_FIELDS = (
+    "company",
+    "location",
+    "work_format",
+    "employment",
+    "seniority",
+    "english_level",
+    "skills",
+    "tags",
+    "salary_currency",
+)
+FACET_LIMIT = 200
+_CACHE: dict[str | None, tuple[float, Facets]] = {}
+_CACHE_TTL_S = 60
+
+
+@router.get("/metadata/fields", response_model=list[FieldOut])
+async def fields() -> list[FieldOut]:
+    return [
+        FieldOut(name=f.name, type=f.type, label=f.label, values=list(f.values))
+        for f in FIELDS.values()
+    ]
+
+
+@router.get("/metadata/facets", response_model=Facets)
+async def facets(session: SessionDep, source_id: str | None = None) -> Facets:
+    cached = _CACHE.get(source_id)
+    if cached and time.monotonic() - cached[0] < _CACHE_TTL_S:
+        return cached[1]
+    where = [Vacancy.hidden.is_(False)]
+    if source_id:
+        where.append(Vacancy.source_id == source_id)
+    values: dict[str, list[tuple[str, int]]] = {}
+    for key in FACET_FIELDS:
+        node = Vacancy.effective_metadata[key]
+        elements = func.jsonb_array_elements_text(
+            case((func.jsonb_typeof(node) == "array", node), else_=func.jsonb_build_array(node))
+        ).table_valued("value")
+        stmt = (
+            select(elements.c.value, func.count())
+            .select_from(Vacancy)
+            .join(elements, literal_column("true"))
+            .where(*where, Vacancy.effective_metadata.has_key(key))
+            .group_by(elements.c.value)
+            .order_by(func.count().desc(), elements.c.value)
+            .limit(FACET_LIMIT)
+        )
+        values[key] = [(v, n) for v, n in (await session.execute(stmt)).all() if v]
+    extra_keys = sorted(
+        k
+        for k in await session.scalars(
+            select(func.jsonb_object_keys(Vacancy.effective_metadata)).where(*where).distinct()
+        )
+        if k not in FIELDS
+    )
+    result = Facets(values=values, extra_keys=extra_keys)
+    _CACHE[source_id] = (time.monotonic(), result)
+    return result

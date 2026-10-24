@@ -1,0 +1,189 @@
+"""Feed queries: filters on effective metadata, FTS, dedup by group, cursor paging (spec §8)."""
+
+import base64
+import json
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Literal
+
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    and_,
+    case,
+    cast,
+    func,
+    literal,
+    literal_column,
+    or_,
+    select,
+    true,
+)
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.types import Numeric, Text
+
+from vacancy_aggregator.db.models import Source, Vacancy, VacancyGroup
+from vacancy_aggregator.domain.fields import ENGLISH_LEVELS
+from vacancy_aggregator.matching.query import Node, compile_query, parse_query, rank_expression
+
+Sort = Literal["published", "first_seen", "relevance"]
+MD = Vacancy.effective_metadata
+
+
+@dataclass
+class FeedFilters:
+    source_id: str | None = None
+    platform: str | None = None
+    dedup: bool | None = None  # default: on for the common feed, off for a source feed
+    q: str | None = None
+    company: str | None = None
+    salary_min: float | None = None
+    salary_max: float | None = None
+    currency: str | None = None
+    location: list[str] = field(default_factory=list)
+    work_format: list[str] = field(default_factory=list)
+    employment: list[str] = field(default_factory=list)
+    seniority: list[str] = field(default_factory=list)
+    english_min: str | None = None
+    skills: list[str] = field(default_factory=list)
+    tags: list[str] = field(default_factory=list)
+    has_contacts: bool | None = None
+    published_from: datetime | None = None
+    published_to: datetime | None = None
+    only_overrides: bool = False
+    show_hidden: bool = False
+    show_archived: bool = True
+    extra: dict[str, str] = field(default_factory=dict)  # extra.<key> contains value
+
+    @property
+    def deduplicated(self) -> bool:
+        return self.dedup if self.dedup is not None else self.source_id is None
+
+    def parsed_query(self) -> Node | None:
+        return parse_query(self.q) if self.q else None
+
+
+def _any_of(key: str, values: list[str]) -> ColumnElement[bool]:
+    """Array field contains any value, or scalar field equals any value."""
+    arr = cast(values, ARRAY(Text))
+    return or_(MD[key].op("?|")(arr), MD[key].astext.in_(values))
+
+
+def _number(key: str) -> ColumnElement[Any]:
+    return cast(func.nullif(MD[key].astext, ""), Numeric)
+
+
+def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
+    c: list[ColumnElement[bool]] = []
+    if f.source_id:
+        c.append(Vacancy.source_id == f.source_id)
+    if f.platform:
+        c.append(Source.platform == f.platform)
+    if (node := f.parsed_query()) is not None:
+        c.append(compile_query(node, Vacancy.search_vector))
+    if f.company:
+        c.append(MD["company"].astext.ilike(f"%{f.company}%"))
+    if f.salary_min is not None:
+        c.append(func.coalesce(_number("salary_to"), _number("salary_from")) >= f.salary_min)
+    if f.salary_max is not None:
+        c.append(func.coalesce(_number("salary_from"), _number("salary_to")) <= f.salary_max)
+    if f.currency:
+        c.append(MD["salary_currency"].astext == f.currency)
+    for key in ("location", "work_format", "employment", "seniority", "skills", "tags"):
+        values = getattr(f, key)
+        if values:
+            c.append(_any_of(key, values))
+    if f.english_min:
+        levels = list(ENGLISH_LEVELS[ENGLISH_LEVELS.index(f.english_min) :])
+        c.append(MD["english_level"].astext.in_(levels))
+    if f.has_contacts is not None:
+        contacts = case(
+            (func.jsonb_typeof(MD["contacts"]) == "array", func.jsonb_array_length(MD["contacts"])),
+            else_=0,
+        )
+        c.append(contacts > 0 if f.has_contacts else contacts == 0)
+    if f.published_from:
+        c.append(Vacancy.published_at >= f.published_from)
+    if f.published_to:
+        c.append(Vacancy.published_at <= f.published_to)
+    if f.only_overrides:
+        c.append(Vacancy.manual_metadata != literal_column("'{}'::jsonb"))
+    if not f.show_hidden:
+        c.append(Vacancy.hidden.is_(False))
+    if not f.show_archived:
+        c.append(Vacancy.is_archived.is_(False))
+    for key, value in f.extra.items():
+        c.append(MD[key].astext.ilike(f"%{value}%"))
+    if f.deduplicated:
+        c.append(
+            or_(
+                Vacancy.group_id.is_(None),
+                Vacancy.id
+                == select(VacancyGroup.canonical_vacancy_id)
+                .where(VacancyGroup.id == Vacancy.group_id)
+                .scalar_subquery(),
+            )
+        )
+    return c
+
+
+def base_select(f: FeedFilters, *columns: Any) -> Select[Any]:
+    return (
+        select(*columns)
+        .select_from(Vacancy)
+        .join(Source, Source.id == Vacancy.source_id)
+        .where(and_(true(), *conditions(f)))
+    )
+
+
+# --- cursor paging ----------------------------------------------------------------------------
+
+
+def encode_cursor(data: dict[str, Any]) -> str:
+    return base64.urlsafe_b64encode(json.dumps(data).encode()).decode()
+
+
+def decode_cursor(cursor: str | None) -> dict[str, Any] | None:
+    if not cursor:
+        return None
+    try:
+        return json.loads(base64.urlsafe_b64decode(cursor.encode()))
+    except (ValueError, json.JSONDecodeError):
+        raise ValueError("invalid cursor") from None
+
+
+def _sort_column(sort: Sort) -> ColumnElement[Any]:
+    # Vacancies without a publication date sort as if published when first seen.
+    if sort == "first_seen":
+        return Vacancy.first_seen_at
+    return func.coalesce(Vacancy.published_at, Vacancy.first_seen_at)
+
+
+def paged_select(
+    f: FeedFilters, sort: Sort, cursor: str | None, limit: int
+) -> tuple[Select[Any], Sort]:
+    node = f.parsed_query()
+    if sort == "relevance" and node is None:
+        sort = "published"
+    pos = decode_cursor(cursor)
+    if sort == "relevance":
+        rank = rank_expression(node, Vacancy.search_vector)  # type: ignore[arg-type]
+        stmt = base_select(f, Vacancy, rank.label("rank")).order_by(rank.desc(), Vacancy.id.desc())
+        offset = int(pos["o"]) if pos else 0
+        return stmt.offset(offset).limit(limit + 1), sort
+    key = _sort_column(sort)
+    stmt = base_select(f, Vacancy, key.label("sort_key"), literal(0.0).label("rank"))
+    if pos:
+        k = datetime.fromisoformat(pos["k"])
+        stmt = stmt.where(or_(key < k, and_(key == k, Vacancy.id < int(pos["id"]))))
+    return stmt.order_by(key.desc(), Vacancy.id.desc()).limit(limit + 1), sort
+
+
+def next_cursor(rows: list[Any], sort: Sort, cursor: str | None, limit: int) -> str | None:
+    if len(rows) <= limit:
+        return None
+    if sort == "relevance":
+        pos = decode_cursor(cursor) or {"o": 0}
+        return encode_cursor({"o": int(pos["o"]) + limit})
+    last = rows[limit - 1]
+    return encode_cursor({"k": last.sort_key.isoformat(), "id": last.Vacancy.id})

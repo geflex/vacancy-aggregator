@@ -1,0 +1,112 @@
+"""Reading and saving settings.yaml from the API (plan §7).
+
+Saves merge the edited JSON into the round-trip YAML document node by node, so comments and key
+order survive; sources are matched by `id`. Writes are atomic (temp file + rename) and only
+happen after the merged document validates.
+"""
+
+import io
+import os
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
+from ruamel.yaml.comments import CommentedMap, CommentedSeq
+
+from vacancy_aggregator.config.loader import (
+    ConfigError,
+    LoadedConfig,
+    format_validation_error,
+    load_config,
+    make_yaml,
+    parse_config,
+)
+from vacancy_aggregator.config.models import Settings
+
+
+def to_plain(node: Any) -> Any:
+    """CommentedMap/Seq -> plain dict/list (what the file actually contains)."""
+    if isinstance(node, dict):
+        return {str(k): to_plain(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [to_plain(v) for v in node]
+    return node
+
+
+def _merge_list(current: CommentedSeq, new: list[Any], key: str) -> CommentedSeq:
+    if key == "sources" and all(isinstance(i, dict) and "id" in i for i in new):
+        by_id = {item.get("id"): item for item in current if isinstance(item, CommentedMap)}
+        merged = []
+        for item in new:
+            existing = by_id.get(item["id"])
+            merged.append(merge_into(existing, item) if existing is not None else item)
+    else:
+        merged = list(new)
+    del current[:]  # keep the sequence object: its comments stay attached
+    current.extend(merged)
+    return current
+
+
+def merge_into(doc: CommentedMap, data: dict[str, Any]) -> CommentedMap:
+    """Make `doc` equal to `data`, reusing existing nodes to preserve comments and order."""
+    for key in [k for k in doc if k not in data]:
+        del doc[key]
+    for key, value in data.items():
+        current = doc.get(key)
+        if isinstance(current, CommentedMap) and isinstance(value, dict):
+            merge_into(current, value)
+        elif isinstance(current, CommentedSeq) and isinstance(value, list):
+            _merge_list(current, value, key)
+        elif current != value or key not in doc:
+            doc[key] = value
+    return doc
+
+
+def dump(doc: CommentedMap) -> str:
+    buf = io.StringIO()
+    make_yaml().dump(doc, buf)
+    return buf.getvalue()
+
+
+class ConfigStore:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._cache: tuple[float, LoadedConfig] | None = None
+
+    def load(self) -> LoadedConfig:
+        """Cached by mtime: cheap enough to call on every request."""
+        mtime = self.path.stat().st_mtime
+        if self._cache is None or self._cache[0] != mtime:
+            self._cache = (mtime, load_config(self.path))
+        return self._cache[1]
+
+    @property
+    def settings(self) -> Settings:
+        return self.load().settings
+
+    def raw(self) -> str:
+        return self.path.read_text(encoding="utf-8")
+
+    def save_document(self, data: dict[str, Any]) -> LoadedConfig:
+        doc = load_config(self.path).document  # fresh copy to merge into
+        merge_into(doc, data)
+        try:
+            Settings.model_validate(to_plain(doc))
+        except ValidationError as exc:
+            raise ConfigError(self.path, format_validation_error(exc)) from exc
+        return self.save_raw(dump(doc))
+
+    def save_raw(self, text: str) -> LoadedConfig:
+        loaded = parse_config(text, self.path)  # raises ConfigError, file untouched
+        fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".settings.", suffix=".yaml")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(text)
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, self.path)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+        self._cache = None
+        return loaded

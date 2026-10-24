@@ -1,0 +1,214 @@
+"""API request/response models."""
+
+import uuid
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+from vacancy_aggregator.domain.feed import FeedFilters
+
+
+class FeedQuery(BaseModel):
+    """Feed filters as query parameters (spec §8.2). `extra` items are `key:value`."""
+
+    source_id: str | None = None
+    platform: str | None = None
+    dedup: bool | None = None
+    q: str | None = None
+    company: str | None = None
+    salary_min: float | None = None
+    salary_max: float | None = None
+    currency: str | None = None
+    location: list[str] = []
+    work_format: list[str] = []
+    employment: list[str] = []
+    seniority: list[str] = []
+    english_min: str | None = None
+    skills: list[str] = []
+    tags: list[str] = []
+    has_contacts: bool | None = None
+    published_from: datetime | None = None
+    published_to: datetime | None = None
+    only_overrides: bool = False
+    show_hidden: bool = False
+    show_archived: bool = True
+    extra: list[str] = []
+
+    def to_filters(self) -> FeedFilters:
+        data = self.model_dump(include=set(FeedQuery.model_fields) - {"extra"})
+        extra = dict(item.split(":", 1) for item in self.extra if ":" in item)
+        return FeedFilters(**data, extra=extra)
+
+
+class FeedPageQuery(FeedQuery):
+    sort: Literal["published", "first_seen", "relevance"] = "published"
+    cursor: str | None = None
+    limit: int = Field(30, ge=1, le=100)
+
+
+class VacancyItem(BaseModel):
+    id: int
+    source_id: str
+    source_name: str
+    platform: str
+    title: str
+    url: str | None
+    published_at: datetime | None
+    first_seen_at: datetime
+    snippet: str
+    metadata: dict[str, Any]
+    group_id: int | None
+    group_size: int = 1
+    is_canonical: bool = True
+    is_new: bool = False
+    hidden: bool
+    is_archived: bool
+    has_overrides: bool
+    rank: float | None = None
+
+
+class FeedPage(BaseModel):
+    items: list[VacancyItem]
+    next_cursor: str | None
+    total: int | None = None  # only on the first page
+
+
+class GroupMember(BaseModel):
+    id: int
+    source_id: str
+    source_name: str
+    title: str
+    url: str | None
+    published_at: datetime | None
+    is_canonical: bool
+
+
+class VacancyDetail(VacancyItem):
+    description_html: str | None
+    description_text: str
+    source_metadata: dict[str, Any]
+    manual_metadata: dict[str, Any]
+    metadata_origin: dict[str, str]
+    platform_title: str
+    group: list[GroupMember] = []
+
+
+class SimilarItem(BaseModel):
+    vacancy: VacancyItem
+    similarity: float
+
+
+class MetadataPatch(BaseModel):
+    """`set` values override platform data (`null` = explicitly empty); `reset` drops overrides."""
+
+    set: dict[str, Any] = {}
+    reset: list[str] = []
+
+
+class VacancyPatch(BaseModel):
+    hidden: bool | None = None
+
+
+class LinkRequest(BaseModel):
+    other_id: int
+
+
+class BulkDeleteRequest(BaseModel):
+    filters: FeedQuery = FeedQuery()
+    dry_run: bool = True
+
+
+class CountResult(BaseModel):
+    count: int
+
+
+class RunRequest(BaseModel):
+    source_ids: list[str] | None = None  # all enabled sources when empty
+
+
+class EnqueueResult(BaseModel):
+    batch_id: uuid.UUID
+    queued: list[str]
+    busy: list[str]
+
+
+class RunOut(BaseModel):
+    id: int
+    source_id: str
+    batch_id: uuid.UUID
+    trigger: str
+    status: str
+    requested_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    fetched: int
+    matched: int
+    created: int
+    updated: int
+    skipped: int
+    error: str | None
+
+    model_config = {"from_attributes": True}
+
+
+class SourceOut(BaseModel):
+    id: str
+    name: str
+    platform: str
+    enabled: bool
+    in_config: bool
+    schedule: str | None
+    url: str | None = None
+    total: int
+    new_count: int
+    last_run: RunOut | None
+    running: bool
+
+
+class ExclusionOut(BaseModel):
+    id: int
+    source_id: str
+    external_id: str
+    title: str
+    company: str | None
+    url: str | None
+    deleted_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class ExclusionPage(BaseModel):
+    items: list[ExclusionOut]
+    total: int
+
+
+class IdsRequest(BaseModel):
+    ids: list[int]
+
+
+class SettingsOut(BaseModel):
+    document: dict[str, Any]  # what the YAML file contains
+    effective: dict[str, Any]  # with defaults applied
+    raw: str
+    path: str
+
+
+class SettingsDocument(BaseModel):
+    document: dict[str, Any]
+
+
+class SettingsRaw(BaseModel):
+    text: str
+
+
+class FieldOut(BaseModel):
+    name: str
+    type: str
+    label: str
+    values: list[str]
+
+
+class Facets(BaseModel):
+    values: dict[str, list[tuple[str, int]]]
+    extra_keys: list[str]

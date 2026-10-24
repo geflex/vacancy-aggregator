@@ -183,6 +183,20 @@ def tg_login() -> None:
 
 
 @app.command()
+def api(
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    reload: Annotated[bool, typer.Option(help="Auto-reload on code changes (dev)")] = False,
+) -> None:
+    """Serve the HTTP API (and the built frontend)."""
+    import uvicorn
+
+    uvicorn.run(
+        "vacancy_aggregator.api.app:create_app", factory=True, host=host, port=port, reload=reload
+    )
+
+
+@app.command()
 def worker(path: ConfigPath = None) -> None:
     """Run the scheduler + manual run queue + config reload (long-running)."""
     from vacancy_aggregator.db.session import get_sessionmaker

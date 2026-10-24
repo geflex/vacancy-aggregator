@@ -27,7 +27,7 @@ class LoadedConfig:
     path: Path
 
 
-def _yaml() -> YAML:
+def make_yaml() -> YAML:
     yaml = YAML()  # round-trip mode
     yaml.preserve_quotes = True
     yaml.indent(mapping=2, sequence=4, offset=2)
@@ -42,7 +42,7 @@ def format_validation_error(exc: ValidationError) -> list[str]:
 
 def parse_config(text: str, path: Path) -> LoadedConfig:
     try:
-        document = _yaml().load(text)
+        document = make_yaml().load(text)
     except YAMLError as exc:
         raise ConfigError(path, [f"invalid YAML: {exc}"]) from exc
     if not isinstance(document, CommentedMap):

@@ -1,0 +1,106 @@
+"""Sources, starting runs and run history (spec §6, §8.4)."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query
+from sqlalchemy import and_, func, select
+
+from vacancy_aggregator.api.deps import SessionDep, SettingsDep
+from vacancy_aggregator.api.schemas import EnqueueResult, RunOut, RunRequest, SourceOut
+from vacancy_aggregator.db.models import FeedView, Run, Source, Vacancy
+from vacancy_aggregator.domain.sources import sync_sources
+from vacancy_aggregator.runs.queue import enqueue_runs
+
+router = APIRouter(tags=["sources"])
+
+
+@router.get("/sources", response_model=list[SourceOut])
+async def list_sources(session: SessionDep, settings: SettingsDep) -> list[SourceOut]:
+    await sync_sources(session, settings)
+    configured = {s.id: s for s in settings.sources}
+    totals = dict(
+        (
+            await session.execute(
+                select(Vacancy.source_id, func.count()).group_by(Vacancy.source_id)
+            )
+        ).all()
+    )
+    new_counts = dict(
+        (
+            await session.execute(
+                select(Vacancy.source_id, func.count())
+                .outerjoin(FeedView, FeedView.feed_key == func.concat("source:", Vacancy.source_id))
+                .where(
+                    Vacancy.hidden.is_(False),
+                    (FeedView.last_viewed_at.is_(None))
+                    | (Vacancy.first_seen_at > FeedView.last_viewed_at),
+                )
+                .group_by(Vacancy.source_id)
+            )
+        ).all()
+    )
+    latest = select(Run.source_id, func.max(Run.id).label("id")).group_by(Run.source_id).subquery()
+    last_runs = {
+        r.source_id: r
+        for r in await session.scalars(select(Run).join(latest, and_(Run.id == latest.c.id)))
+    }
+    running = set(
+        await session.scalars(select(Run.source_id).where(Run.status.in_(("queued", "running"))))
+    )
+    result = []
+    order = {sid: i for i, sid in enumerate(configured)}
+    for source in sorted(
+        await session.scalars(select(Source)), key=lambda s: order.get(s.id, 10**6)
+    ):
+        cfg = configured.get(source.id)
+        last = last_runs.get(source.id)
+        result.append(
+            SourceOut(
+                id=source.id,
+                name=source.name,
+                platform=source.platform,
+                enabled=source.enabled,
+                in_config=cfg is not None,
+                schedule=settings.schedule_for(cfg) if cfg else None,
+                url=getattr(cfg, "url", None),
+                total=totals.get(source.id, 0),
+                new_count=new_counts.get(source.id, 0),
+                last_run=RunOut.model_validate(last) if last else None,
+                running=source.id in running,
+            )
+        )
+    return result
+
+
+@router.post("/sources/{source_id}/runs", response_model=EnqueueResult)
+async def run_source(session: SessionDep, settings: SettingsDep, source_id: str) -> EnqueueResult:
+    try:
+        settings.source(source_id)
+    except KeyError:
+        raise HTTPException(404, f"source {source_id!r} is not in settings.yaml") from None
+    await sync_sources(session, settings)
+    result = await enqueue_runs(session, [source_id])
+    return EnqueueResult(batch_id=result.batch_id, queued=result.queued, busy=result.busy)
+
+
+@router.post("/runs", response_model=EnqueueResult)
+async def run_many(session: SessionDep, settings: SettingsDep, body: RunRequest) -> EnqueueResult:
+    ids = body.source_ids or [s.id for s in settings.sources if s.enabled]
+    unknown = [i for i in ids if i not in {s.id for s in settings.sources}]
+    if unknown:
+        raise HTTPException(404, f"unknown sources: {', '.join(unknown)}")
+    await sync_sources(session, settings)
+    result = await enqueue_runs(session, ids)
+    return EnqueueResult(batch_id=result.batch_id, queued=result.queued, busy=result.busy)
+
+
+@router.get("/runs", response_model=list[RunOut])
+async def list_runs(
+    session: SessionDep,
+    source_id: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 50,
+) -> list[Run]:
+    stmt = select(Run).order_by(Run.id.desc()).limit(limit)
+    if source_id:
+        stmt = stmt.where(Run.source_id == source_id)
+    return list(await session.scalars(stmt))

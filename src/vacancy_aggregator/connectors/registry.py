@@ -17,7 +17,6 @@ _CONNECTORS = {
 def get_connector(platform: str) -> Connector:
     try:
         module_name, class_name = _CONNECTORS[platform].split(":")
-        cls = getattr(importlib.import_module(module_name), class_name)
-    except (KeyError, ModuleNotFoundError, AttributeError):
-        raise ConnectorError(f"коннектор для платформы {platform!r} ещё не реализован") from None
-    return cls()
+    except KeyError:
+        raise ConnectorError(f"неизвестная платформа {platform!r}") from None
+    return getattr(importlib.import_module(module_name), class_name)()

@@ -1,0 +1,300 @@
+"""Feeds, vacancy cards, overrides, similar vacancies, groups, deletion (spec §5.3–§8)."""
+
+from datetime import UTC, datetime
+from typing import Annotated, Any
+
+import nh3
+from fastapi import APIRouter, HTTPException, Query
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from vacancy_aggregator.api.deps import SessionDep, SettingsDep
+from vacancy_aggregator.api.schemas import (
+    BulkDeleteRequest,
+    CountResult,
+    FeedPage,
+    FeedPageQuery,
+    GroupMember,
+    LinkRequest,
+    MetadataPatch,
+    SimilarItem,
+    VacancyDetail,
+    VacancyItem,
+    VacancyPatch,
+)
+from vacancy_aggregator.db.models import FeedView, Source, Vacancy, VacancyGroup
+from vacancy_aggregator.domain import groups
+from vacancy_aggregator.domain.deletion import delete_vacancies
+from vacancy_aggregator.domain.feed import base_select, next_cursor, paged_select
+from vacancy_aggregator.domain.fields import (
+    OVERRIDABLE_COLUMNS,
+    InvalidFieldValue,
+    is_valid_field_name,
+    validate_value,
+)
+from vacancy_aggregator.matching.query import QuerySyntaxError
+from vacancy_aggregator.similarity.search import find_similar
+
+router = APIRouter(tags=["vacancies"])
+
+SNIPPET_LEN = 300
+
+
+def sanitize_html(html: str | None) -> str | None:
+    if not html:
+        return None
+    return nh3.clean(
+        html,
+        link_rel="noopener noreferrer nofollow",
+        set_tag_attribute_values={"a": {"target": "_blank"}},
+    )
+
+
+async def _sources(session: AsyncSession) -> dict[str, Source]:
+    return {s.id: s for s in await session.scalars(select(Source))}
+
+
+async def _items(
+    session: AsyncSession,
+    vacancies: list[Vacancy],
+    *,
+    feed_key: str | None = None,
+    ranks: dict[int, float] | None = None,
+) -> list[VacancyItem]:
+    sources = await _sources(session)
+    group_ids = {v.group_id for v in vacancies if v.group_id is not None}
+    sizes = await groups.group_sizes(session, group_ids)
+    canonical = dict(
+        (
+            await session.execute(
+                select(VacancyGroup.id, VacancyGroup.canonical_vacancy_id).where(
+                    VacancyGroup.id.in_(group_ids)
+                )
+            )
+        ).all()
+    )
+    seen_at = None
+    if feed_key is not None:
+        seen_at = await session.scalar(
+            select(FeedView.last_viewed_at).where(FeedView.feed_key == feed_key)
+        )
+    items = []
+    for v in vacancies:
+        source = sources[v.source_id]
+        description = v.effective_description or ""
+        items.append(
+            VacancyItem(
+                id=v.id,
+                source_id=v.source_id,
+                source_name=source.name,
+                platform=source.platform,
+                title=v.effective_title,
+                url=v.url,
+                published_at=v.published_at,
+                first_seen_at=v.first_seen_at,
+                snippet=description[:SNIPPET_LEN] + ("…" if len(description) > SNIPPET_LEN else ""),
+                metadata=v.effective_metadata,
+                group_id=v.group_id,
+                group_size=sizes.get(v.group_id, 1) if v.group_id else 1,
+                is_canonical=v.group_id is None or canonical.get(v.group_id) == v.id,
+                is_new=feed_key is not None and (seen_at is None or v.first_seen_at > seen_at),
+                hidden=v.hidden,
+                is_archived=v.is_archived,
+                has_overrides=bool(v.manual_metadata),
+                rank=(ranks or {}).get(v.id),
+            )
+        )
+    return items
+
+
+def _feed_key(source_id: str | None) -> str:
+    return f"source:{source_id}" if source_id else "all"
+
+
+@router.get("/vacancies", response_model=FeedPage)
+async def feed(session: SessionDep, query: Annotated[FeedPageQuery, Query()]) -> FeedPage:
+    filters = query.to_filters()
+    try:
+        stmt, sort = paged_select(filters, query.sort, query.cursor, query.limit)
+    except QuerySyntaxError as exc:
+        raise HTTPException(422, f"Ошибка в поисковом запросе: {exc}") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    rows = (await session.execute(stmt)).all()
+    page = rows[: query.limit]
+    total = None
+    if query.cursor is None:
+        total = await session.scalar(base_select(filters, func.count(Vacancy.id)))
+    items = await _items(
+        session,
+        [r.Vacancy for r in page],
+        feed_key=_feed_key(query.source_id),
+        ranks={r.Vacancy.id: float(r.rank) for r in page} if sort == "relevance" else None,
+    )
+    return FeedPage(
+        items=items, next_cursor=next_cursor(rows, sort, query.cursor, query.limit), total=total
+    )
+
+
+@router.post("/feeds/{feed_key}/seen", status_code=204)
+async def mark_seen(session: SessionDep, feed_key: str) -> None:
+    now = datetime.now(UTC)
+    stmt = insert(FeedView).values(feed_key=feed_key, last_viewed_at=now)
+    await session.execute(
+        stmt.on_conflict_do_update(index_elements=[FeedView.feed_key], set_={"last_viewed_at": now})
+    )
+
+
+async def _get(session: AsyncSession, vacancy_id: int) -> Vacancy:
+    vacancy = await session.get(Vacancy, vacancy_id)
+    if vacancy is None:
+        raise HTTPException(404, "vacancy not found")
+    return vacancy
+
+
+async def _detail(session: AsyncSession, vacancy: Vacancy) -> VacancyDetail:
+    await session.refresh(vacancy)
+    (item,) = await _items(session, [vacancy])
+    members: list[GroupMember] = []
+    if vacancy.group_id is not None:
+        sources = await _sources(session)
+        group = await session.get_one(VacancyGroup, vacancy.group_id)
+        for m in await session.scalars(
+            select(Vacancy).where(Vacancy.group_id == vacancy.group_id).order_by(Vacancy.id)
+        ):
+            members.append(
+                GroupMember(
+                    id=m.id,
+                    source_id=m.source_id,
+                    source_name=sources[m.source_id].name,
+                    title=m.effective_title,
+                    url=m.url,
+                    published_at=m.published_at,
+                    is_canonical=m.id == group.canonical_vacancy_id,
+                )
+            )
+    manual_html = "description_text" in vacancy.manual_metadata
+    return VacancyDetail(
+        **item.model_dump(),
+        description_html=None if manual_html else sanitize_html(vacancy.description_html),
+        description_text=vacancy.effective_description,
+        source_metadata=vacancy.source_metadata,
+        manual_metadata=vacancy.manual_metadata,
+        metadata_origin=vacancy.metadata_origin,
+        platform_title=vacancy.title,
+        group=members,
+    )
+
+
+@router.get("/vacancies/{vacancy_id}", response_model=VacancyDetail)
+async def get_vacancy(session: SessionDep, vacancy_id: int) -> VacancyDetail:
+    return await _detail(session, await _get(session, vacancy_id))
+
+
+@router.patch("/vacancies/{vacancy_id}/metadata", response_model=VacancyDetail)
+async def patch_metadata(
+    session: SessionDep, vacancy_id: int, body: MetadataPatch
+) -> VacancyDetail:
+    vacancy = await _get(session, vacancy_id)
+    manual: dict[str, Any] = dict(vacancy.manual_metadata)
+    try:
+        for name, value in body.set.items():
+            if not is_valid_field_name(name):
+                raise InvalidFieldValue(f"invalid field name {name!r}")
+            if value is None and name in OVERRIDABLE_COLUMNS:
+                raise InvalidFieldValue(f"{name} cannot be cleared, reset it instead")
+            manual[name] = validate_value(name, value)
+    except InvalidFieldValue as exc:
+        raise HTTPException(422, str(exc)) from exc
+    for name in body.reset:
+        manual.pop(name, None)
+    vacancy.manual_metadata = manual  # reassign: JSONB changes are not tracked in place
+    await session.flush()
+    return await _detail(session, vacancy)
+
+
+@router.delete("/vacancies/{vacancy_id}/metadata/{field}", response_model=VacancyDetail)
+async def reset_field(session: SessionDep, vacancy_id: int, field: str) -> VacancyDetail:
+    return await patch_metadata(session, vacancy_id, MetadataPatch(reset=[field]))
+
+
+@router.patch("/vacancies/{vacancy_id}", response_model=VacancyDetail)
+async def patch_vacancy(session: SessionDep, vacancy_id: int, body: VacancyPatch) -> VacancyDetail:
+    vacancy = await _get(session, vacancy_id)
+    if body.hidden is not None:
+        vacancy.hidden = body.hidden
+    await session.flush()
+    return await _detail(session, vacancy)
+
+
+@router.delete("/vacancies/{vacancy_id}", status_code=204)
+async def delete_vacancy(session: SessionDep, vacancy_id: int) -> None:
+    await _get(session, vacancy_id)
+    await delete_vacancies(session, [vacancy_id])
+
+
+@router.post("/vacancies/delete", response_model=CountResult)
+async def bulk_delete(session: SessionDep, body: BulkDeleteRequest) -> CountResult:
+    """Delete everything matching the filters; `dry_run` only counts (for the confirmation)."""
+    filters = body.filters.to_filters()
+    try:
+        ids = list(await session.scalars(base_select(filters, Vacancy.id)))
+    except QuerySyntaxError as exc:
+        raise HTTPException(422, f"Ошибка в поисковом запросе: {exc}") from exc
+    if body.dry_run:
+        return CountResult(count=len(ids))
+    return CountResult(count=await delete_vacancies(session, ids))
+
+
+@router.get("/vacancies/{vacancy_id}/similar", response_model=list[SimilarItem])
+async def similar(
+    session: SessionDep,
+    settings: SettingsDep,
+    vacancy_id: int,
+    threshold: Annotated[float | None, Query(ge=0, le=1)] = None,
+    limit: Annotated[int | None, Query(ge=1, le=200)] = None,
+) -> list[SimilarItem]:
+    await _get(session, vacancy_id)
+    found = await find_similar(
+        session,
+        vacancy_id,
+        threshold=settings.dedup.similarity_threshold if threshold is None else threshold,
+        limit=limit or settings.dedup.max_candidates,
+    )
+    by_id = {
+        v.id: v
+        for v in await session.scalars(
+            select(Vacancy).where(Vacancy.id.in_([s.vacancy_id for s in found]))
+        )
+    }
+    items = {i.id: i for i in await _items(session, list(by_id.values()))}
+    return [SimilarItem(vacancy=items[s.vacancy_id], similarity=s.similarity) for s in found]
+
+
+@router.post("/vacancies/{vacancy_id}/links", response_model=VacancyDetail)
+async def link(session: SessionDep, vacancy_id: int, body: LinkRequest) -> VacancyDetail:
+    try:
+        await groups.link(session, vacancy_id, body.other_id)
+    except groups.GroupError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return await _detail(session, await _get(session, vacancy_id))
+
+
+@router.delete("/vacancies/{vacancy_id}/group", response_model=VacancyDetail)
+async def unlink(session: SessionDep, vacancy_id: int) -> VacancyDetail:
+    try:
+        await groups.unlink(session, vacancy_id)
+    except groups.GroupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return await _detail(session, await _get(session, vacancy_id))
+
+
+@router.post("/groups/{group_id}/canonical", response_model=VacancyDetail)
+async def set_canonical(session: SessionDep, group_id: int, body: LinkRequest) -> VacancyDetail:
+    """`other_id` is the vacancy to become canonical."""
+    try:
+        await groups.set_canonical(session, group_id, body.other_id)
+    except groups.GroupError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return await _detail(session, await _get(session, body.other_id))
