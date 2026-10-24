@@ -45,13 +45,13 @@ keywords: [python]
 default_schedule: 30m
 sources:
   - {id: a, platform: rvc}
-  - {id: b, platform: rvc, schedule: "0 9 * * 1-5", initial_depth: 7d}
+  - {id: b, platform: rvc, schedule: "0 9 * * 1-5", max_age: 7d}
 """).settings
     a, b = settings.sources
     assert settings.schedule_for(a) == "30m"
     assert settings.schedule_for(b) == "0 9 * * 1-5"
-    assert settings.initial_depth_for(a) == timedelta(days=30)
-    assert settings.initial_depth_for(b) == timedelta(days=7)
+    assert settings.max_age_for(a) == timedelta(days=30)
+    assert settings.max_age_for(b) == timedelta(days=7)
 
 
 def test_hh_params_pass_through() -> None:

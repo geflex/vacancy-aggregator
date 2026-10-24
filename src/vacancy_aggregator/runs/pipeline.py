@@ -97,12 +97,18 @@ async def _process_batch(
     source_id: str,
     keywords: list[str],
     exclude_keywords: list[str],
+    since: datetime,
     batch: list[NormalizedVacancy],
     result: RunResult,
 ) -> None:
     excluded = await excluded_ids(session, source_id, (i.external_id for i in batch))
-    candidates = [i for i in batch if i.external_id not in excluded]
-    result.skipped += len(batch) - len(candidates)
+    result.skipped += sum(i.external_id in excluded for i in batch)
+    # max_age holds for every connector, whatever its own paging does (spec §6).
+    candidates = [
+        i
+        for i in batch
+        if i.external_id not in excluded and (i.published_at is None or i.published_at >= since)
+    ]
     matches = await match_keywords(
         session, [_text_of(i) for i in candidates], keywords, exclude_keywords
     )
@@ -218,6 +224,7 @@ async def _run_locked(
     )
     keywords = settings.keywords_for(source)
     exclude_keywords = settings.exclude_keywords_for(source)
+    since = now - settings.max_age_for(source)
 
     async with sessionmaker() as known_session:
 
@@ -230,7 +237,7 @@ async def _run_locked(
             env=env,
             keywords=keywords,
             cursor=cursor,
-            since=now - settings.initial_depth_for(source),
+            since=since,
             max_items=settings.initial_max_items if cursor is None else INCREMENTAL_MAX_ITEMS,
             known=known,
             log=logging.getLogger(f"vacancy_aggregator.source.{source_id}"),
@@ -246,7 +253,14 @@ async def _run_locked(
                 if len(batch) >= BATCH_SIZE:
                     async with sessionmaker.begin() as session:
                         await _process_batch(
-                            session, settings, source_id, keywords, exclude_keywords, batch, result
+                            session,
+                            settings,
+                            source_id,
+                            keywords,
+                            exclude_keywords,
+                            since,
+                            batch,
+                            result,
                         )
                     batch = []
         except ConnectorError as exc:
@@ -262,7 +276,14 @@ async def _run_locked(
             try:
                 async with sessionmaker.begin() as session:
                     await _process_batch(
-                        session, settings, source_id, keywords, exclude_keywords, batch, result
+                        session,
+                        settings,
+                        source_id,
+                        keywords,
+                        exclude_keywords,
+                        since,
+                        batch,
+                        result,
                     )
             except Exception:
                 log.exception("source %s: failed to store the last batch", source_id)

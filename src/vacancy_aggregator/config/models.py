@@ -77,7 +77,7 @@ class SourceBase(_Model):
     name: str | None = None
     enabled: bool = True
     schedule: Schedule | None = None
-    initial_depth: Duration | None = None
+    max_age: Duration | None = None
     # `keywords` replaces the global list, `extra_keywords` extends it (spec §4).
     keywords: list[str] | None = None
     extra_keywords: list[str] = []
@@ -141,7 +141,8 @@ class Settings(_Model):
     keywords: list[str] = Field(min_length=1)
     exclude_keywords: list[str] = []
     default_schedule: Schedule = "2h"
-    initial_depth: Duration = "30d"
+    # Vacancies published earlier than now - max_age are never collected (spec §6).
+    max_age: Duration = "30d"
     initial_max_items: int = Field(500, ge=1)
     dedup: DedupSettings = DedupSettings()
     notifications: NotificationSettings = NotificationSettings()
@@ -186,8 +187,8 @@ class Settings(_Model):
     def schedule_for(self, source: SourceBase) -> str:
         return source.schedule or self.default_schedule
 
-    def initial_depth_for(self, source: SourceBase) -> timedelta:
-        return parse_duration(source.initial_depth or self.initial_depth)
+    def max_age_for(self, source: SourceBase) -> timedelta:
+        return parse_duration(source.max_age or self.max_age)
 
 
 def _dedupe(items: list[Any]) -> list[Any]:

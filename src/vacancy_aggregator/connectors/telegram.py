@@ -241,10 +241,9 @@ class TelegramConnector(Connector):
             async for msg in client.iter_messages(entity, **kwargs):
                 if not isinstance(msg, Message):
                     continue
-                if ctx.cursor is None:
-                    if msg.date < ctx.since or seen >= ctx.max_items:
-                        break
-                elif (msg.id <= last_id and msg.date < edit_cutoff) or seen >= ctx.max_items:
+                if msg.date < ctx.since or seen >= ctx.max_items:
+                    break  # older than max_age (every run, spec §6)
+                if ctx.cursor is not None and msg.id <= last_id and msg.date < edit_cutoff:
                     break  # older than the cursor and outside the edit window
                 seen += 1
                 max_id = max(max_id, msg.id)

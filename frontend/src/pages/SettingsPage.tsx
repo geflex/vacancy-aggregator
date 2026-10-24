@@ -81,8 +81,8 @@ function GeneralTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
         <SimpleGrid cols={{ base: 1, md: 4 }}>
           <TextInput label="Расписание по умолчанию" description="интервал (2h) или cron" placeholder="2h"
             value={doc.default_schedule ?? ''} onChange={(e) => set('default_schedule', e.currentTarget.value)} />
-          <TextInput label="Глубина первого прогона" placeholder="30d" value={doc.initial_depth ?? ''}
-            onChange={(e) => set('initial_depth', e.currentTarget.value)} />
+          <TextInput label="Не собирать вакансии старше" description="на всех прогонах: 7d, 30d" placeholder="30d"
+            value={doc.max_age ?? ''} onChange={(e) => set('max_age', e.currentTarget.value)} />
           <NumberInput label="Макс. вакансий в первом прогоне" placeholder="500" min={1} value={doc.initial_max_items ?? ''}
             onChange={(v) => set('initial_max_items', v === '' ? undefined : Number(v))} />
           <NumberInput label="Параллельных источников" placeholder="2" min={1} max={8} value={doc.worker?.concurrency ?? ''}

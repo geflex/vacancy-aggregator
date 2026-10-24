@@ -12,9 +12,10 @@ exclude_keywords:
   - стажёр
 
 # Расписание по умолчанию: интервал (30m, 2h, 1d) или cron ("0 9 * * 1-5").
+  - trainee
 default_schedule: 2h
-# Глубина первого прогона нового источника.
-initial_depth: 30d
+# Не собирать вакансии старше (на всех прогонах и площадках): 7d, 30d, ...
+max_age: 7d
 initial_max_items: 500
 
 dedup:
@@ -23,8 +24,8 @@ dedup:
   max_candidates: 20
 
 notifications:
-  enabled: false
-  chat_id:              # ID личного чата с ботом или группы
+  enabled: true
+  chat_id: 353457618    # ID личного чата с ботом или группы
   mode: changes         # always | changes | errors
   max_items: 10         # сколько новых вакансий перечислять в сообщении
   notify_manual_runs: true

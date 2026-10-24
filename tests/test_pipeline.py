@@ -1,7 +1,7 @@
 """Run pipeline against Postgres with a fake connector (plan §4.2, spec §4, §5.3, §5.4)."""
 
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -31,13 +31,17 @@ sources:
     Path("settings.yaml"),
 ).settings
 
+NOW = datetime.now(UTC)  # fixed per test session: repeated runs see identical items
 
-def item(external_id: str, title: str, text: str = "", **metadata) -> NormalizedVacancy:
+
+def item(
+    external_id: str, title: str, text: str = "", age_days: float = 1, **metadata
+) -> NormalizedVacancy:
     return NormalizedVacancy(
         external_id=external_id,
         title=title,
         description_text=text,
-        published_at=datetime(2026, 10, 1, tzinfo=UTC),
+        published_at=NOW - timedelta(days=age_days),
         metadata=metadata,
     )
 
@@ -177,3 +181,18 @@ async def test_concurrent_run_of_same_source_is_rejected(db) -> None:
     await run(db, FakeConnector([]), source="other")  # other sources are not blocked
     release.set()
     assert (await first).status == "success"
+
+
+async def test_vacancies_older_than_max_age_are_never_stored(db) -> None:
+    settings = parse_config(
+        "keywords: [python]\nmax_age: 7d\nsources: [{id: fake, platform: talanto, max_age: 3d}]",
+        Path("settings.yaml"),
+    ).settings
+    connector = FakeConnector(
+        [item("1", "Python dev", age_days=1), item("2", "Python lead", age_days=5)]
+    )
+    result = await run_source(
+        "fake", settings, env=EnvSettings(), sessionmaker=db, connector_factory=lambda _: connector
+    )
+    assert (result.fetched, result.matched, result.created) == (2, 1, 1)
+    assert set(await vacancies(db)) == {"1"}

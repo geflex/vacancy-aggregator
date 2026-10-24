@@ -44,7 +44,7 @@ class RunContext:
     env: EnvSettings
     keywords: list[str]
     cursor: Cursor | None
-    # Lower bound for the first run of a source (initial_depth); connectors stop going back here.
+    # now - max_age: older vacancies are never collected; connectors stop going back here.
     since: datetime
     max_items: int
     # True if (source, external_id) is already stored or excluded: lets connectors stop early.
