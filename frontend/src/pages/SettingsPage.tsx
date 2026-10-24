@@ -183,7 +183,7 @@ function SourceCard({ source, onChange, onRemove }: { source: SourceDocument; on
         <TextInput label="Название" value={(source.name as string) ?? ''} onChange={(e) => set('name', e.currentTarget.value)} />
         <TextInput label="Расписание" placeholder="по умолчанию" value={(source.schedule as string) ?? ''} onChange={(e) => set('schedule', e.currentTarget.value)} />
         {tg && (
-          <TextInput label="Ссылка на канал / топик" placeholder="https://t.me/channel/1" style={{ gridColumn: 'span 2' }}
+          <TextInput label="Канал / топик" description="@channel, @forum/1 или ссылка t.me" placeholder="@job_python" style={{ gridColumn: 'span 2' }}
             value={(source.url as string) ?? ''} onChange={(e) => set('url', e.currentTarget.value)} />
         )}
         {tg && <TextInput label="Окно правок" placeholder="3d" value={(source.edit_window as string) ?? ''} onChange={(e) => set('edit_window', e.currentTarget.value)} />}

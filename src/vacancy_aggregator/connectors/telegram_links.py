@@ -24,18 +24,22 @@ _RE = re.compile(
     r"^(?:https?://)?(?:t|telegram)\.me/"
     r"(?:(?P<s>s)/)?(?:(?P<c>c)/)?(?P<chat>[A-Za-z0-9_]+)(?:/(?P<topic>\d+))?/?(?:\?.*)?$"
 )
+_AT_RE = re.compile(r"^@(?P<chat>[A-Za-z0-9_]+)(?:/(?P<topic>\d+))?$")
 
 
 def parse_telegram_link(url: str) -> TelegramTarget:
-    """Accepts t.me/<user>, t.me/<user>/<topic>, t.me/c/<id>/<topic>, t.me/c/<user>/<topic>."""
+    """Parse a Telegram source.
+
+    Accepts @user, @user/<topic>, t.me/<user>[/<topic>], t.me/c/<id>/<topic>, t.me/c/<user>/<topic>.
+    """
     url = url.strip()
     if re.search(r"t\.me/(?:\+|joinchat/)", url):
         raise InvalidTelegramLink(f"{url}: invite links are not supported, use the chat link")
-    m = _RE.match(url)
+    m = _AT_RE.match(url) or _RE.match(url)
     if not m:
-        raise InvalidTelegramLink(f"{url}: not a t.me chat link")
+        raise InvalidTelegramLink(f"{url}: expected @channel or a t.me chat link")
     chat, topic = m["chat"], int(m["topic"]) if m["topic"] else None
-    if m["c"] and chat.isdigit():
+    if m.re is _RE and m["c"] and chat.isdigit():
         return TelegramTarget(chat_id=int(chat), topic_id=topic)
     if chat.isdigit() or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", chat):
         raise InvalidTelegramLink(f"{url}: invalid chat username {chat!r}")

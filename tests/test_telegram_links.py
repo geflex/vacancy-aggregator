@@ -18,6 +18,8 @@ from vacancy_aggregator.connectors.telegram_links import (
         ("https://t.me/c/belit_jobs/1", TelegramTarget(username="belit_jobs", topic_id=1)),
         ("https://t.me/c/1234567890/15", TelegramTarget(chat_id=1234567890, topic_id=15)),
         ("https://telegram.me/python_jobs?single", TelegramTarget(username="python_jobs")),
+        ("@job_python", TelegramTarget(username="job_python")),
+        (" @belit_jobs/1 ", TelegramTarget(username="belit_jobs", topic_id=1)),
     ],
 )
 def test_parse(url: str, expected: TelegramTarget) -> None:

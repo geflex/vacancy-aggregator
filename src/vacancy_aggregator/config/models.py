@@ -124,9 +124,10 @@ class TelegramSource(SourceBase):
     @field_validator("url")
     @classmethod
     def _check_url(cls, v: str) -> str:
-        if not re.match(r"^https://t\.me/\S+$", v):
-            raise ValueError("telegram url must look like https://t.me/<channel>[/<topic>]")
-        return v
+        from vacancy_aggregator.connectors.telegram_links import parse_telegram_link
+
+        parse_telegram_link(v)  # InvalidTelegramLink is a ValueError: reported per field
+        return v.strip()
 
 
 SourceConfig = Annotated[

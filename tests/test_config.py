@@ -80,6 +80,7 @@ sources:
             "duplicate source id",
         ),
         ("keywords: [x]\nsources: [{id: a, platform: telegram, url: 'http://example.com'}]", "url"),
+        ("keywords: [x]\nsources: [{id: a, platform: telegram, url: '@ab'}]", "url"),
         ("keywords: [x]\nnotifications: {enabled: true}", "chat_id"),
         ("keywords: [x]\nunknown_key: 1", "unknown_key"),
         ("keywords: [x\n", "invalid YAML"),
@@ -108,3 +109,8 @@ def test_parse_duration(value: str, expected: timedelta) -> None:
 def test_parse_duration_invalid(value: str) -> None:
     with pytest.raises(ValueError):
         parse_duration(value)
+
+
+def test_telegram_source_accepts_username() -> None:
+    source = _parse("keywords: [x]\nsources: [{id: a, platform: telegram, url: '@job_python'}]")
+    assert source.settings.sources[0].url == "@job_python"
