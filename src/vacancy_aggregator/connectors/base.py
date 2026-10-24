@@ -1,0 +1,73 @@
+"""Connector contract (plan §4.1). Connectors never touch the database."""
+
+import logging
+from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any, ClassVar
+
+from vacancy_aggregator.config import EnvSettings, Settings, SourceConfig
+
+Cursor = dict[str, Any]
+
+
+@dataclass
+class NormalizedVacancy:
+    external_id: str
+    title: str
+    url: str | None = None
+    description_text: str | None = None
+    description_html: str | None = None
+    published_at: datetime | None = None
+    # Normalized fields (domain.fields) plus flat platform extras like `tg.views`.
+    metadata: dict[str, Any] = field(default_factory=dict)
+    raw: dict[str, Any] | None = None
+    is_archived: bool = False
+
+
+@dataclass(frozen=True)
+class FetchOptions:
+    headed: bool = False  # visible browser for debugging
+    trace: bool = False  # Playwright trace into data/traces/
+    record_dir: Path | None = None  # save raw pages/responses as test fixtures
+
+
+DEFAULT_OPTIONS = FetchOptions()
+
+
+@dataclass
+class RunContext:
+    source: SourceConfig
+    settings: Settings
+    env: EnvSettings
+    keywords: list[str]
+    cursor: Cursor | None
+    # Lower bound for the first run of a source (initial_depth); connectors stop going back here.
+    since: datetime
+    max_items: int
+    # True if (source, external_id) is already stored or excluded: lets connectors stop early.
+    known: Callable[[str], Awaitable[bool]]
+    log: logging.Logger
+    options: FetchOptions = DEFAULT_OPTIONS
+    new_cursor: Cursor | None = None
+
+    def set_cursor(self, cursor: Cursor) -> None:
+        """Cursor to persist if the run finishes without a connector error."""
+        self.new_cursor = cursor
+
+
+class ConnectorError(Exception):
+    """Failure of a whole source run; the message is shown to the user as is."""
+
+
+class Connector(ABC):
+    platform: ClassVar[str]
+
+    @abstractmethod
+    def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
+        """Yield vacancies newest first. May yield already known ones (they are upserted)."""
+
+    async def close(self) -> None:  # noqa: B027 - optional hook
+        """Release clients/browsers."""

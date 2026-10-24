@@ -15,17 +15,18 @@
 
 ## M1. Ядро + Telegram
 
-- [ ] T1.1 Синхронизация `sources` с YAML (S9)
-- [ ] T1.2 Контракт коннектора, `NormalizedVacancy`, `RunContext` (P4.1)
-- [ ] T1.3 Keyword-фильтр в Postgres, фразы, `exclude_keywords` (P4.2, S4)
-- [ ] T1.4 Upsert по правилам merge, overrides не трогаются (P4.2, S5.3)
-- [ ] T1.5 Исключения: пропуск при сборе (S5.4)
-- [ ] T1.6 Пайплайн прогона: advisory lock, статусы, счётчики, курсор, `partial`/`failed` (P4.2)
-- [ ] T1.7 Разбор TG-ссылок, включая `t.me/c/<username>/<topic>` (S3.3)
-- [ ] T1.8 TG-коннектор: `va tg login`, сообщения, топики (General = 1), альбомы, правки, ошибки доступа (P4.5)
-- [ ] T1.9 Экстрактор: contacts, salary, work_format, english_level, location, company, tags (P4.6, S3.5)
-- [ ] T1.10 Корпус фикстур TG-постов + тесты экстрактора
-- [ ] T1.11 `va fetch <id> | --platform | --all`, `va extract`
+- [x] T1.1 Синхронизация `sources` с YAML (S9)
+- [x] T1.2 Контракт коннектора, `NormalizedVacancy`, `RunContext` (P4.1)
+- [x] T1.3 Keyword-фильтр в Postgres, фразы, `exclude_keywords` (P4.2, S4)
+- [x] T1.4 Upsert по правилам merge, overrides не трогаются (P4.2, S5.3)
+- [x] T1.5 Исключения: пропуск при сборе (S5.4)
+- [x] T1.6 Пайплайн прогона: advisory lock, статусы, счётчики, курсор, `partial`/`failed` (P4.2)
+- [x] T1.7 Разбор TG-ссылок, включая `t.me/c/<username>/<topic>` (S3.3)
+- [x] T1.8 TG-коннектор: `va tg login`, сообщения, топики (General = 1), альбомы, правки, ошибки доступа (P4.5)
+  - [ ] проверка на живом `belit_jobs` (нужен `va tg login`)
+- [x] T1.9 Экстрактор: contacts, salary, work_format, english_level, location, company, tags (P4.6, S3.5)
+- [ ] T1.10 Корпус фикстур TG-постов + тесты экстрактора (синтетический корпус есть, реальные посты — после входа в TG)
+- [x] T1.11 `va fetch <id> | --platform | --all`, `va extract`
 
 ## M2. Веб-площадки (Playwright)
 

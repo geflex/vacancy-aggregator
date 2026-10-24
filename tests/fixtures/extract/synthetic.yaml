@@ -1,0 +1,148 @@
+# Corpus for the metadata extractor: text -> expected fields (only the listed ones are checked).
+# `absent` lists fields that must NOT be extracted.
+- text: |
+    #вакансия #python #remote
+    🔥 Senior Python Developer
+    Компания: Acme Analytics
+    Формат: удалёнка (РФ, РБ)
+    ЗП: 4000-5500$ gross
+    English: B2+
+    Стек: Python, FastAPI, PostgreSQL, Kafka, Docker
+    Контакты: @acme_hr, hr@acme.io
+  expected:
+    company: Acme Analytics
+    work_format: [remote]
+    salary_from: 4000
+    salary_to: 5500
+    salary_currency: USD
+    salary_gross: true
+    english_level: B2
+    seniority: senior
+    contacts: ["@acme_hr", "hr@acme.io"]
+    location: [Россия, Беларусь]
+  tags_include: ["#вакансия", "#python", "#remote", python, fastapi, postgresql, kafka, docker]
+
+- text: |
+    Middle Backend-разработчик (Go)
+    В компанию «Ромашка» ищем разработчика в команду платежей.
+    Офис в Минске или гибрид, полная занятость.
+    Вилка: 3000 – 4000 BYN на руки
+    Английский не нужен.
+    Писать: t.me/romashka_recruit
+  expected:
+    company: Ромашка
+    work_format: [office, hybrid]
+    employment: full
+    location: [Минск]
+    salary_from: 3000
+    salary_to: 4000
+    salary_currency: BYN
+    salary_gross: false
+    seniority: middle
+    contacts: ["@romashka_recruit"]
+  absent: [english_level]
+
+- text: |
+    Data Engineer | Remote | EU timezone
+    Northwind is hiring! Fully remote, relocation to Poland possible.
+    Salary: €5k-7k per month
+    Upper-Intermediate English required
+    Apply: https://forms.gle/AbCdEf123
+  expected:
+    company: Northwind
+    work_format: [remote]
+    salary_from: 5000
+    salary_to: 7000
+    salary_currency: EUR
+    salary_period: month
+    english_level: B2
+    location: [Европа, Польша]  # "EU timezone"
+    contacts: ["https://forms.gle/AbCdEf123"]
+
+- text: |
+    Junior QA Engineer
+    Стажировка с последующим трудоустройством, Москва, офис.
+    Оплата: до 80к ₽
+    Резюме: +7 (912) 345-67-89
+  expected:
+    seniority: junior
+    employment: internship
+    location: [Москва]
+    work_format: [office]
+    salary_to: 80000
+    salary_currency: RUB
+    contacts: ["+79123456789"]
+  absent: [salary_from, company]
+
+- text: |
+    Ищем Python-разработчика на проект, почасовая оплата $40/час
+    Part-time, можно совмещать.
+    Пишите в лс @freelance_pm
+  expected:
+    salary_from: 40
+    salary_currency: USD
+    salary_period: hour
+    employment: part
+    contacts: ["@freelance_pm"]
+
+- text: |
+    Team Lead (Java)
+    Компания — Globex
+    Гибридный формат, Тбилиси. Релокация в Грузию оплачивается.
+    Компенсация от 6000 USD
+    English: Intermediate
+  expected:
+    company: Globex
+    seniority: lead
+    work_format: [hybrid]
+    location: [Тбилиси, Грузия]  # order of mention
+    salary_from: 6000
+    salary_currency: USD
+    english_level: B1
+  tags_include: [java]
+  absent: [salary_to]
+
+- text: |
+    DevOps-инженер
+    Опыт 3-5 лет, Kubernetes, Terraform, AWS.
+    Зарплата обсуждается по итогам собеседования.
+  expected:
+    tags_include_only: true
+  tags_include: [devops, kubernetes, terraform, aws]
+  absent: [salary_from, salary_to, salary_currency, company, contacts, english_level]
+
+- text: |
+    Frontend Developer (React, TypeScript)
+    Yearly salary: 120k$/year, fully remote from anywhere
+    English — fluent
+  expected:
+    salary_from: 120000
+    salary_currency: USD
+    salary_period: year
+    english_level: C1
+    work_format: [remote]
+  tags_include: [react, typescript]
+
+- text: |
+    #job
+    Product Analyst в продуктовую компанию Initech (Кипр, Лимасол)
+    150 000 - 200 000 руб., можно удалённо
+    Telegram: @initech_talent (не пишите в @initech_bot)
+  expected:
+    company: Initech
+    location: [Кипр]
+    salary_from: 150000
+    salary_to: 200000
+    salary_currency: RUB
+    work_format: [remote]
+    contacts: ["@initech_talent"]
+
+- text: |
+    Требуется 1С программист, опыт работы с 1С:Предприятие 8.3 от 2 лет.
+    Казань, офис, 5/2. Доход от 120 тыс. руб.
+  expected:
+    location: [Казань]
+    work_format: [office]
+    salary_from: 120000
+    salary_currency: RUB
+  tags_include: [1c]

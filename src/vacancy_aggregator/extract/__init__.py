@@ -1,1 +1,39 @@
-"""Rule-based metadata extraction from vacancy text."""
+"""Rule-based metadata extraction from vacancy text (spec §3.5).
+
+`text -> partial metadata`, independent of the source. Results only fill fields the platform
+did not provide (see domain.vacancies.build_source_metadata).
+"""
+
+from collections.abc import Iterable
+from typing import Any
+
+from vacancy_aggregator.extract.rules import (
+    extract_company,
+    extract_contacts,
+    extract_employment,
+    extract_english,
+    extract_location,
+    extract_seniority,
+    extract_tags,
+    extract_work_format,
+)
+from vacancy_aggregator.extract.salary import extract_salary
+
+
+def extract_metadata(text: str, *, ignore_usernames: Iterable[str] = ()) -> dict[str, Any]:
+    title = next((line for line in text.splitlines() if line.strip()), "")
+    result: dict[str, Any] = {
+        "contacts": extract_contacts(text, ignore=ignore_usernames),
+        "company": extract_company(text),
+        "location": extract_location(text),
+        "work_format": extract_work_format(text),
+        "english_level": extract_english(text),
+        "employment": extract_employment(text),
+        "seniority": extract_seniority(title, text),
+        "tags": extract_tags(text),
+        **extract_salary(text),
+    }
+    return {k: v for k, v in result.items() if v not in (None, [], "")}
+
+
+__all__ = ["extract_metadata"]

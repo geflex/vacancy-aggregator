@@ -1,0 +1,50 @@
+from pathlib import Path
+
+import pytest
+from ruamel.yaml import YAML
+
+from vacancy_aggregator.extract import extract_metadata
+from vacancy_aggregator.extract.salary import extract_salary
+
+FIXTURES = Path(__file__).parent / "fixtures" / "extract"
+CASES = [
+    (path.stem, i, case)
+    for path in sorted(FIXTURES.glob("*.yaml"))
+    for i, case in enumerate(YAML(typ="safe").load(path.read_text(encoding="utf-8")))
+]
+
+
+@pytest.mark.parametrize(("corpus", "index", "case"), CASES, ids=[f"{c}-{i}" for c, i, _ in CASES])
+def test_corpus(corpus: str, index: int, case: dict) -> None:
+    result = extract_metadata(case["text"])
+    for field, expected in (case.get("expected") or {}).items():
+        if field == "tags_include_only":
+            continue
+        assert result.get(field) == expected, f"{field}: {result.get(field)!r} != {expected!r}"
+    for tag in case.get("tags_include", []):
+        assert tag in result.get("tags", []), f"tag {tag!r} missing in {result.get('tags')}"
+    for field in case.get("absent", []):
+        assert field not in result, f"{field} should be absent, got {result[field]!r}"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("от 3000$", {"salary_from": 3000, "salary_currency": "USD"}),
+        ("до 250к ₽ net", {"salary_to": 250000, "salary_currency": "RUB", "salary_gross": False}),
+        ("Зарплата: 200 000 – 250 000 руб.", {"salary_from": 200000, "salary_to": 250000}),
+        ("Ставка 25-35 $/h", {"salary_from": 25, "salary_to": 35, "salary_period": "hour"}),
+        ("вилка 300-400к", {"salary_from": 300000, "salary_to": 400000}),
+        ("1,5k USD", {"salary_from": 1500}),
+    ],
+)
+def test_salary_forms(text: str, expected: dict) -> None:
+    result = extract_salary(text)
+    assert {k: result.get(k) for k in expected} == expected
+
+
+@pytest.mark.parametrize(
+    "text", ["Опыт 3-5 лет", "сумма 5 штук", "в тг 5 раз", "Офис на 2 этаже", "2026 год"]
+)
+def test_no_false_salary(text: str) -> None:
+    assert extract_salary(text) == {}

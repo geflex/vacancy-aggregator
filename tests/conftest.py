@@ -52,3 +52,18 @@ async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
         async with maker() as session:
             yield session
         await trans.rollback()
+
+
+@pytest.fixture
+async def db(engine: AsyncEngine) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """Committed-transactions sessionmaker over a clean database (for code that commits itself)."""
+    from sqlalchemy import text
+
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "TRUNCATE sources, vacancies, vacancy_groups, exclusions, runs, feed_views "
+                "RESTART IDENTITY CASCADE"
+            )
+        )
+    yield async_sessionmaker(engine, expire_on_commit=False)

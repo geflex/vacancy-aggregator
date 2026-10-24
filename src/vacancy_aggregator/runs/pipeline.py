@@ -1,0 +1,275 @@
+"""One run of one source (plan §4.2): connector -> exclusions -> keywords -> extract -> upsert."""
+
+import logging
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from vacancy_aggregator.config import EnvSettings, Settings, get_env
+from vacancy_aggregator.connectors.base import (
+    DEFAULT_OPTIONS,
+    Connector,
+    ConnectorError,
+    FetchOptions,
+    NormalizedVacancy,
+    RunContext,
+)
+from vacancy_aggregator.db.models import Run, Source
+from vacancy_aggregator.db.session import get_sessionmaker
+from vacancy_aggregator.domain.sources import sync_sources
+from vacancy_aggregator.domain.vacancies import excluded_ids, is_known, upsert_vacancy
+from vacancy_aggregator.extract import extract_metadata
+from vacancy_aggregator.matching.keywords import match_keywords
+
+log = logging.getLogger(__name__)
+
+BATCH_SIZE = 20
+# Upper bound for incremental runs; the first run uses settings.initial_max_items.
+INCREMENTAL_MAX_ITEMS = 2000
+
+
+class RunInProgress(Exception):
+    """Another run of this source holds the lock."""
+
+
+@dataclass(frozen=True)
+class NewVacancy:
+    id: int
+    title: str
+    company: str | None
+    salary: str | None
+    url: str | None
+
+
+@dataclass
+class RunResult:
+    run_id: int
+    source_id: str
+    source_name: str
+    trigger: str
+    status: str = "running"
+    fetched: int = 0
+    matched: int = 0
+    created: int = 0
+    updated: int = 0
+    skipped: int = 0
+    item_errors: int = 0
+    error: str | None = None
+    new: list[NewVacancy] = field(default_factory=list)
+
+
+ConnectorFactory = Callable[[str], Connector]
+
+
+def default_connector_factory(platform: str) -> Connector:
+    from vacancy_aggregator.connectors.registry import get_connector
+
+    return get_connector(platform)
+
+
+def format_salary(metadata: dict[str, Any]) -> str | None:
+    low, high = metadata.get("salary_from"), metadata.get("salary_to")
+    if low is None and high is None:
+        return None
+    currency = metadata.get("salary_currency") or ""
+    period = {"hour": "/час", "year": "/год"}.get(metadata.get("salary_period") or "", "")
+    if low is not None and high is not None and low != high:
+        amount = f"{low:,}–{high:,}"
+    elif low is not None:
+        amount = f"от {low:,}" if high is None else f"{low:,}"
+    else:
+        amount = f"до {high:,}"
+    return f"{amount} {currency}{period}".replace(",", " ").strip()
+
+
+def _text_of(item: NormalizedVacancy) -> str:
+    return f"{item.title}\n{item.description_text or ''}"
+
+
+async def _process_batch(
+    session: AsyncSession,
+    settings: Settings,
+    source_id: str,
+    keywords: list[str],
+    exclude_keywords: list[str],
+    batch: list[NormalizedVacancy],
+    result: RunResult,
+) -> None:
+    excluded = await excluded_ids(session, source_id, (i.external_id for i in batch))
+    candidates = [i for i in batch if i.external_id not in excluded]
+    result.skipped += len(batch) - len(candidates)
+    matches = await match_keywords(
+        session, [_text_of(i) for i in candidates], keywords, exclude_keywords
+    )
+    for item, match in zip(candidates, matches, strict=True):
+        if not match.accepted:
+            continue
+        result.matched += 1
+        try:
+            async with session.begin_nested():
+                # The channel's own @username is not a recruiter contact.
+                own = [u for u in [item.metadata.get("tg.channel")] if u]
+                extracted = extract_metadata(_text_of(item), ignore_usernames=own)
+                upserted = await upsert_vacancy(session, source_id, item, extracted)
+        except Exception:
+            result.item_errors += 1
+            log.exception("source %s: failed to store item %s", source_id, item.external_id)
+            continue
+        if upserted.status == "created":
+            result.created += 1
+            metadata = {**extracted, **item.metadata}
+            result.new.append(
+                NewVacancy(
+                    id=upserted.vacancy_id,
+                    title=item.title,
+                    company=metadata.get("company"),
+                    salary=format_salary(metadata),
+                    url=item.url,
+                )
+            )
+        elif upserted.status == "updated":
+            result.updated += 1
+
+
+async def run_source(
+    source_id: str,
+    settings: Settings,
+    *,
+    trigger: str = "cli",
+    batch_id: uuid.UUID | None = None,
+    run_id: int | None = None,
+    options: FetchOptions = DEFAULT_OPTIONS,
+    env: EnvSettings | None = None,
+    sessionmaker: async_sessionmaker[AsyncSession] | None = None,
+    connector_factory: ConnectorFactory = default_connector_factory,
+) -> RunResult:
+    """Run one source. `run_id` refers to an already queued run (from the API)."""
+    env = env or get_env()
+    sessionmaker = sessionmaker or get_sessionmaker()
+    settings.source(source_id)  # KeyError for unknown sources
+    batch_id = batch_id or uuid.uuid4()
+    lock_key = func.hashtext(f"run:{source_id}")
+
+    # Session-level advisory lock on an autocommit connection held for the whole run.
+    async with sessionmaker() as lock_session:
+        conn = await lock_session.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
+        locked = await conn.scalar(select(func.pg_try_advisory_lock(lock_key)))
+        if not locked:
+            if run_id is not None:
+                async with sessionmaker.begin() as session:
+                    await session.execute(delete(Run).where(Run.id == run_id))
+            raise RunInProgress(source_id)
+        try:
+            return await _run_locked(
+                source_id, settings, env, sessionmaker, connector_factory,
+                trigger=trigger, batch_id=batch_id, run_id=run_id, options=options,
+            )  # fmt: skip
+        finally:
+            await conn.scalar(select(func.pg_advisory_unlock(lock_key)))
+
+
+async def _run_locked(
+    source_id: str,
+    settings: Settings,
+    env: EnvSettings,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    connector_factory: ConnectorFactory,
+    *,
+    trigger: str,
+    batch_id: uuid.UUID,
+    run_id: int | None,
+    options: FetchOptions,
+) -> RunResult:
+    source = settings.source(source_id)
+    now = datetime.now(UTC)
+    async with sessionmaker.begin() as session:
+        await sync_sources(session, settings)
+        if run_id is None:
+            run = Run(source_id=source_id, batch_id=batch_id, trigger=trigger, status="running",
+                      started_at=now)  # fmt: skip
+            session.add(run)
+        else:
+            run = await session.get_one(Run, run_id)
+            run.status, run.started_at = "running", now
+        await session.flush()
+        run_id = run.id
+        db_source = await session.get_one(Source, source_id)
+        cursor = db_source.cursor
+
+    result = RunResult(
+        run_id=run_id, source_id=source_id, source_name=source.name or source_id, trigger=trigger
+    )
+    keywords = settings.keywords_for(source)
+    exclude_keywords = settings.exclude_keywords_for(source)
+
+    async with sessionmaker() as known_session:
+
+        async def known(external_id: str) -> bool:
+            return await is_known(known_session, source_id, external_id)
+
+        ctx = RunContext(
+            source=source,
+            settings=settings,
+            env=env,
+            keywords=keywords,
+            cursor=cursor,
+            since=now - settings.initial_depth_for(source),
+            max_items=settings.initial_max_items if cursor is None else INCREMENTAL_MAX_ITEMS,
+            known=known,
+            log=logging.getLogger(f"vacancy_aggregator.source.{source_id}"),
+            options=options,
+        )
+        connector: Connector | None = None
+        batch: list[NormalizedVacancy] = []
+        try:
+            connector = connector_factory(source.platform)
+            async for item in connector.fetch(ctx):
+                result.fetched += 1
+                batch.append(item)
+                if len(batch) >= BATCH_SIZE:
+                    async with sessionmaker.begin() as session:
+                        await _process_batch(
+                            session, settings, source_id, keywords, exclude_keywords, batch, result
+                        )
+                    batch = []
+        except ConnectorError as exc:
+            result.status, result.error = "failed", str(exc)
+        except Exception as exc:
+            log.exception("source %s: run failed", source_id)
+            result.status, result.error = "failed", f"{type(exc).__name__}: {exc}"
+        finally:
+            if connector is not None:
+                await connector.close()
+        # Items fetched before a connector error are stored too.
+        if batch:
+            try:
+                async with sessionmaker.begin() as session:
+                    await _process_batch(
+                        session, settings, source_id, keywords, exclude_keywords, batch, result
+                    )
+            except Exception:
+                log.exception("source %s: failed to store the last batch", source_id)
+                result.item_errors += len(batch)
+
+    if result.status != "failed":
+        result.status = "partial" if result.item_errors else "success"
+        if result.item_errors:
+            result.error = f"не удалось сохранить {result.item_errors} вакансий (см. лог)"
+
+    finished = datetime.now(UTC)
+    async with sessionmaker.begin() as session:
+        run = await session.get_one(Run, run_id)
+        run.status, run.finished_at, run.error = result.status, finished, result.error
+        run.fetched, run.matched, run.created = result.fetched, result.matched, result.created
+        run.updated, run.skipped = result.updated, result.skipped
+        db_source = await session.get_one(Source, source_id)
+        db_source.last_run_at, db_source.last_run_status = finished, result.status
+        # A failed run may have stopped half-way: keep the old cursor so nothing is skipped.
+        if result.status != "failed" and ctx.new_cursor is not None:
+            db_source.cursor = ctx.new_cursor
+    return result
