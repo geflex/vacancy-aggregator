@@ -37,7 +37,7 @@ cp .env.example .env          # TELEGRAM_API_ID/HASH, TELEGRAM_BOT_TOKEN, опц
 
 docker compose up -d postgres
 uv sync && uv run va db upgrade
-uv run va tg login            # интерактивно: телефон, код, 2FA — сессия в data/
+uv run va tg login            # QR-код в терминале (+ пароль 2FA); --phone — вход по коду
 uv run va notify chat-id      # после /start боту → chat_id в settings.yaml (notifications)
 
 docker compose up -d --build  # postgres + api + worker
@@ -55,7 +55,7 @@ hh.ru недоступен с не-российских IP: нужен сист�
 | `va api` | HTTP API + собранный фронт на `127.0.0.1:8077` |
 | `va config check` | Проверить `settings.yaml` |
 | `va extract [--source id]` | Перезапустить извлечение метаданных для сохранённых вакансий |
-| `va tg login` | Вход в Telegram-аккаунт |
+| `va tg login [--phone]` | Вход в Telegram-аккаунт по QR-коду (или по телефону и коду) |
 | `va notify test` / `chat-id` | Тестовое уведомление / узнать chat_id |
 | `va db upgrade` | Миграции |
 

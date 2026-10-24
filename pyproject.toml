@@ -17,6 +17,7 @@ dependencies = [
     "playwright>=1.64.1",
     "pydantic>=2.14.1",
     "pydantic-settings>=2.16.1",
+    "qrcode>=8.2",
     "ruamel-yaml>=0.19.1",
     "selectolax>=1.0.2",
     "sqlalchemy[asyncio]>=2.1.6",

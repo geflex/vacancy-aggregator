@@ -156,9 +156,55 @@ def extract(
     typer.echo(f"updated {asyncio.run(_run())} vacancies")
 
 
+def _show_qr(url: str, svg_path: Path) -> None:
+    import qrcode
+    import qrcode.image.svg
+
+    qr = qrcode.QRCode(border=2)
+    qr.add_data(url)
+    qr.make(fit=True)
+    svg_path.parent.mkdir(parents=True, exist_ok=True)
+    qr.make_image(image_factory=qrcode.image.svg.SvgPathImage).save(str(svg_path))
+    typer.echo("\033[2J\033[H", nl=False)  # clear screen: a fresh code replaces the old one
+    qr.print_ascii(invert=True)
+    typer.echo(
+        "Отсканируйте в приложении Telegram: Настройки → Устройства → Подключить устройство.\n"
+        f"Если код в терминале не читается, откройте картинку: {svg_path}\n"
+        "Код обновляется каждые ~30 секунд, ждём…"
+    )
+
+
+async def _qr_login(client, svg_path: Path) -> None:  # type: ignore[no-untyped-def]
+    from telethon import errors
+
+    qr = await client.qr_login()
+    try:
+        while True:
+            _show_qr(qr.url, svg_path)
+            try:
+                await qr.wait(timeout=30)
+                return
+            except TimeoutError:
+                await qr.recreate()  # the token expired: show a new code
+            except errors.SessionPasswordNeededError:
+                break
+        while True:  # 2FA: the QR scan is confirmed, now the cloud password
+            try:
+                await client.sign_in(password=typer.prompt("Пароль 2FA", hide_input=True))
+                return
+            except errors.PasswordHashInvalidError:
+                typer.secho("Неверный пароль", fg=typer.colors.RED)
+    finally:
+        await asyncio.to_thread(svg_path.unlink, missing_ok=True)
+
+
 @tg_app.command("login")
-def tg_login() -> None:
-    """Log into the Telegram user account (interactive: phone, code, 2FA password)."""
+def tg_login(
+    phone: Annotated[
+        bool, typer.Option("--phone", help="Log in with phone + code instead of QR")
+    ] = False,
+) -> None:
+    """Log into the Telegram user account (QR code by default; 2FA password if set)."""
     from vacancy_aggregator.connectors.base import ConnectorError
     from vacancy_aggregator.connectors.telegram import make_client, save_session
 
@@ -169,14 +215,20 @@ def tg_login() -> None:
             client = make_client(env)
         except ConnectorError as exc:
             raise typer.BadParameter(str(exc)) from exc
-        await client.start(
-            phone=lambda: typer.prompt("Телефон (+7...)"),
-            code_callback=lambda: typer.prompt("Код из Telegram"),
-            password=lambda: typer.prompt("Пароль 2FA", hide_input=True),
-        )
-        me = await client.get_me()
-        path = save_session(env, client)
-        await client.disconnect()
+        await client.connect()
+        try:
+            if phone:
+                await client.start(
+                    phone=lambda: typer.prompt("Телефон (+7...)"),
+                    code_callback=lambda: typer.prompt("Код из Telegram"),
+                    password=lambda: typer.prompt("Пароль 2FA", hide_input=True),
+                )
+            else:
+                await _qr_login(client, env.data_dir / "telegram-login-qr.svg")
+            me = await client.get_me()
+            path = save_session(env, client)
+        finally:
+            await client.disconnect()
         return f"✓ вошли как @{me.username or me.id}, сессия: {path}"
 
     typer.secho(asyncio.run(_run()), fg=typer.colors.GREEN)
