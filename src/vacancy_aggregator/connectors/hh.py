@@ -8,7 +8,6 @@ and the vacancy page `/vacancy/<id>` embed their state as JSON in
 """
 
 import json
-import re
 from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Any, ClassVar
@@ -27,7 +26,7 @@ from vacancy_aggregator.connectors.browser import (
     pause,
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
-from vacancy_aggregator.domain.fields import skill_list
+from vacancy_aggregator.domain.fields import seniority_from_title, skill_list
 
 BASE = "https://hh.ru"
 # Template content is parsed as text, so `textContent` gives the JSON with entities decoded.
@@ -45,14 +44,6 @@ _EMPLOYMENT = {"FULL": "full", "PART": "part", "SIDE_JOB": "part", "PROJECT": "p
 _EXPERIENCE = {"noExperience": 0, "between1And3": 1, "between3And6": 3, "moreThan6": 6}
 _SALARY_PERIOD = {"MONTH": "month", "YEAR": "year", "HOUR": "hour"}
 _CURRENCY = {"RUR": "RUB"}
-# Checked in order: "Senior Team Lead" is a lead.
-_SENIORITY = [
-    ("lead", re.compile(r"\b(team\s*lead|tech\s*lead|lead|тимлид|техлид|лид)\b", re.I)),
-    ("intern", re.compile(r"\b(intern|стаж[её]р\w*)\b", re.I)),
-    ("junior", re.compile(r"\b(junior|младш\w+)\b", re.I)),
-    ("senior", re.compile(r"\b(senior|старш\w+)\b", re.I)),
-    ("middle", re.compile(r"\bmiddle\b", re.I)),
-]
 
 
 def search_url(params: dict[str, Any], page: int = 0) -> str:
@@ -127,13 +118,6 @@ def _employment(data: dict[str, Any]) -> str | None:
     return _EMPLOYMENT.get(code or "")
 
 
-def _seniority(title: str) -> str | None:
-    for level, pattern in _SENIORITY:
-        if pattern.search(title):
-            return level
-    return None
-
-
 def _contacts(info: Any) -> list[str] | None:
     """Public contacts (rarely shown to anonymous users)."""
     if not isinstance(info, dict):
@@ -171,7 +155,7 @@ def to_vacancy(item: dict[str, Any], detail: dict[str, Any] | None) -> Normalize
         "work_format": _work_formats(data),
         "employment": _employment(data),
         "experience_min": _EXPERIENCE.get(data.get("workExperience") or ""),
-        "seniority": _seniority(title),
+        "seniority": seniority_from_title(title),
         "skills": skill_list(data.get("keySkills")),
         "contacts": _contacts(data.get("contactInfo")),
         "hh.experience": data.get("workExperience"),
@@ -202,9 +186,7 @@ class HhConnector(Connector):
 
     async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
         recorder = Recorder(ctx)
-        async with browser_context(ctx, proxy=ctx.env.hh_proxy_url) as context:
-            page = await context.new_page()
-
+        async with browser_context(ctx, proxy=ctx.env.hh_proxy_url) as page:
             # 1. Collect new list items for every preset (newest first, stop at known/old).
             new_items: dict[str, dict[str, Any]] = {}
             for preset_no, params in enumerate(ctx.source.search_params()):

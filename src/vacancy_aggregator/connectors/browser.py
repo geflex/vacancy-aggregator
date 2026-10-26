@@ -1,15 +1,23 @@
-"""Shared Playwright runtime for web platforms (plan §4.3).
+"""Shared browser runtime for web platforms (plan §4.3, spec 003 §3-§4).
 
-One Chromium per process; every run gets its own BrowserContext. Helpers cover the patterns of
-the target sites: capturing JSON the page loads by itself, infinite scroll, polite pauses and
-recognising blocks. Volumes are small, so we prefer being slow and unremarkable to being fast.
+Every run opens Google Chrome (patchright: Playwright without automation leaks) on the
+platform's persistent profile `VA_DATA_DIR/browser/<platform>/`, so the site sees the same
+visitor from run to run; one run at a time per profile. Chrome is not headless: it runs on a
+private virtual display (Xvfb) and falls back to headless only when Xvfb is missing. One tab per
+run. Helpers cover the patterns of the target sites: polite pauses, recognising blocks, infinite
+scroll. Volumes are small, so we prefer being slow and unremarkable to being fast.
 """
 
 import asyncio
+import fcntl
 import json
 import logging
+import os
 import random
 import re
+import shutil
+import subprocess
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
@@ -18,8 +26,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from playwright.async_api import (
-    Browser,
+from patchright.async_api import (
     BrowserContext,
     Page,
     Playwright,
@@ -27,17 +34,15 @@ from playwright.async_api import (
     Route,
     async_playwright,
 )
-from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import TimeoutError as PlaywrightTimeout
+from patchright.async_api import Error as PlaywrightError
+from patchright.async_api import TimeoutError as PlaywrightTimeout
 
 from vacancy_aggregator.connectors.base import ConnectorError, RunContext
 
 log = logging.getLogger(__name__)
 
-USER_AGENT = (
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/130.0.0.0 Safari/537.36"
-)
+CHANNEL = "chrome"  # the real Google Chrome; the bundled Chromium is a fallback
+WINDOW = (1440, 900)  # stable between runs, like one person's laptop
 _CAPTCHA_RE = re.compile(
     r"captcha|recaptcha|hcaptcha|cf-chl|challenge-platform|подтвердите,?\s+что\s+вы\s+не\s+робот|"
     r"are\s+you\s+a\s+robot|verify\s+you\s+are\s+human",
@@ -92,8 +97,8 @@ def _retry_after(response: Response) -> float | None:
     return min(float(value), 300.0) if value.isdigit() else None
 
 
-# Resources the parsers never need: skipping them spares the site (spec §6.0).
-_BLOCKED_TYPES = {"image", "media", "font"}
+# `block_resources` blocks analytics only: a page without images and fonts looks like a bot
+# (spec 003 §4).
 _TRACKER_RE = re.compile(
     r"google-analytics|googletagmanager|doubleclick|googlesyndication|mc\.yandex|metrika|"
     r"facebook\.(?:net|com)/(?:tr|signals)|connect\.facebook|hotjar|clarity\.ms|sentry|amplitude|"
@@ -102,81 +107,175 @@ _TRACKER_RE = re.compile(
 )
 
 
-def should_block(resource_type: str, url: str) -> bool:
-    return resource_type in _BLOCKED_TYPES or bool(_TRACKER_RE.search(url))
+def should_block(url: str) -> bool:
+    return bool(_TRACKER_RE.search(url))
 
 
 async def _route(route: Route) -> None:
-    if should_block(route.request.resource_type, route.request.url):
+    if should_block(route.request.url):
         await route.abort()
     else:
         await route.continue_()
 
 
+class _VirtualDisplay:
+    """A private Xvfb display: Chrome runs headed without a window on anyone's desktop."""
+
+    def __init__(self) -> None:
+        self.process: subprocess.Popen[bytes] | None = None
+        self.name: str | None = None
+
+    def start(self) -> str | None:
+        if self.process is not None and self.process.poll() is None:
+            return self.name
+        if shutil.which("Xvfb") is None:
+            return None
+        for number in range(99, 140):
+            if Path(f"/tmp/.X11-unix/X{number}").exists() or Path(f"/tmp/.X{number}-lock").exists():
+                continue
+            width, height = 1920, 1080
+            process = subprocess.Popen(
+                ["Xvfb", f":{number}", "-screen", "0", f"{width}x{height}x24", "-nolisten", "tcp"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            for _ in range(50):  # wait for the socket
+                if Path(f"/tmp/.X11-unix/X{number}").exists():
+                    self.process, self.name = process, f":{number}"
+                    log.info("virtual display %s started", self.name)
+                    return self.name
+                if process.poll() is not None:
+                    break
+                time.sleep(0.1)
+            process.kill()
+        return None
+
+    def stop(self) -> None:
+        if self.process is not None:
+            self.process.terminate()
+            with suppress(subprocess.TimeoutExpired):
+                self.process.wait(5)
+            self.process = self.name = None
+
+
 class _Runtime:
     def __init__(self) -> None:
         self._playwright: Playwright | None = None
-        self._browsers: dict[bool, Browser] = {}
+        self._display = _VirtualDisplay()
         self._lock = asyncio.Lock()
+        self._warned_headless = False
 
-    async def browser(self, headed: bool = False) -> Browser:
+    async def playwright(self) -> Playwright:
         async with self._lock:
             if self._playwright is None:
                 self._playwright = await async_playwright().start()
-            browser = self._browsers.get(headed)
-            if browser is None or not browser.is_connected():
-                try:
-                    browser = await self._playwright.chromium.launch(headless=not headed)
-                except PlaywrightError as exc:
-                    raise ConnectorError(
-                        f"не удалось запустить Chromium: {exc}. Выполните `uv run playwright "
-                        "install chromium`"
-                    ) from exc
-                self._browsers[headed] = browser
-            return browser
+            return self._playwright
+
+    async def display(self, headed: bool) -> str | None:
+        """DISPLAY for Chrome: the real one with `--headed` (debugging, passing a captcha by
+        hand), else a private Xvfb; None means headless (no Xvfb installed)."""
+        if headed:
+            return os.environ.get("DISPLAY")
+        async with self._lock:
+            name = await asyncio.to_thread(self._display.start)
+        if name is None and not self._warned_headless:
+            self._warned_headless = True
+            log.warning("Xvfb not found: Chrome runs headless, which sites detect more easily")
+        return name
 
     async def shutdown(self) -> None:
         async with self._lock:
-            for browser in self._browsers.values():
-                await browser.close()
-            self._browsers.clear()
             if self._playwright is not None:
                 await self._playwright.stop()
                 self._playwright = None
+            self._display.stop()
 
 
 runtime = _Runtime()
 
 
 @asynccontextmanager
-async def browser_context(
-    ctx: RunContext, *, proxy: str | None = None
-) -> AsyncIterator[BrowserContext]:
-    browser = await runtime.browser(headed=ctx.options.headed)
-    context = await browser.new_context(
-        locale="ru-RU",
-        timezone_id="Europe/Moscow",
-        user_agent=USER_AGENT,
-        viewport={"width": 1366, "height": 900},
-        proxy={"server": proxy} if proxy else None,
-    )
-    context.set_default_timeout(30_000)
-    if ctx.block_resources:
-        await context.route("**/*", _route)
-    if ctx.options.trace:
-        await context.tracing.start(screenshots=True, snapshots=True)
-    token = _throttle.set(Throttle(*ctx.request_delay))
+async def _profile_lock(profile: Path, ctx: RunContext) -> AsyncIterator[None]:
+    """One run per platform profile at a time, across processes (worker, CLI)."""
+    profile.mkdir(parents=True, exist_ok=True)  # noqa: ASYNC240 - instant, local
+    with (profile.parent / f".{profile.name}.lock").open("w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            ctx.log.info("browser profile %s is busy, waiting", profile.name)
+            await asyncio.to_thread(fcntl.flock, f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+async def _launch(
+    pw: Playwright, profile: Path, display: str | None, headed: bool, proxy: str | None
+) -> BrowserContext:
+    options: dict[str, Any] = {
+        "headless": display is None and not headed,
+        "no_viewport": True,  # the window size is the viewport, as in a real browser
+        # Software WebGL: a virtual display has no GPU, and no WebGL at all stands out more.
+        "args": [
+            f"--window-size={WINDOW[0]},{WINDOW[1]}",
+            "--use-angle=swiftshader",
+            "--enable-unsafe-swiftshader",
+        ],
+        "locale": "ru-RU",
+        "timezone_id": "Europe/Moscow",
+        "proxy": {"server": proxy} if proxy else None,
+    }
+    if display:
+        options["env"] = {**os.environ, "DISPLAY": display}
     try:
-        yield context
-    finally:
-        _throttle.reset(token)
+        return await pw.chromium.launch_persistent_context(str(profile), channel=CHANNEL, **options)
+    except PlaywrightError as exc:
+        if "chrome" not in str(exc).lower() or "executable" not in str(exc).lower():
+            raise ConnectorError(f"не удалось запустить браузер: {exc}") from exc
+        log.warning(
+            "Google Chrome not found, using the bundled Chromium (`patchright install chrome`)"
+        )
+    try:
+        return await pw.chromium.launch_persistent_context(str(profile), **options)
+    except PlaywrightError as exc:
+        raise ConnectorError(
+            f"не удалось запустить браузер: {exc}. Выполните `uv run patchright install chrome`"
+        ) from exc
+
+
+@asynccontextmanager
+async def browser_context(ctx: RunContext, *, proxy: str | None = None) -> AsyncIterator[Page]:
+    """The run's only tab, in Chrome on the platform's persistent profile (spec 003 §3)."""
+    profile = ctx.env.data_dir / "browser" / ctx.source.platform
+    async with _profile_lock(profile, ctx):
+        pw = await runtime.playwright()
+        display = await runtime.display(ctx.options.headed)
+        context = await _launch(pw, profile, display, ctx.options.headed, proxy)
+        context.set_default_timeout(30_000)
+        if ctx.block_resources:
+            await context.route("**/*", _route)
         if ctx.options.trace:
-            stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
-            path = ctx.env.data_dir / "traces" / f"{ctx.source.id}-{stamp}.zip"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            await context.tracing.stop(path=str(path))
-            ctx.log.info("trace saved to %s", path)
-        await context.close()
+            await context.tracing.start(screenshots=True, snapshots=True)
+        page = context.pages[0] if context.pages else await context.new_page()
+        for extra in context.pages[1:]:  # tabs restored from the previous session
+            await extra.close()
+        page.on(
+            "framenavigated",
+            lambda frame: frame == page.main_frame and ctx.log.debug("page: %s", frame.url),
+        )
+        token = _throttle.set(Throttle(*ctx.request_delay))
+        try:
+            yield page
+        finally:
+            _throttle.reset(token)
+            if ctx.options.trace:
+                stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+                path = ctx.env.data_dir / "traces" / f"{ctx.source.id}-{stamp}.zip"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                await context.tracing.stop(path=str(path))
+                ctx.log.info("trace saved to %s", path)
+            await context.close()
 
 
 async def pause() -> None:
@@ -288,6 +387,17 @@ async def scroll_until(
             return
 
 
+_SCRIPT_RE = re.compile(
+    r"<script(?![^>]*application/ld\+json)[^>]*>.*?</script>|<style[^>]*>.*?</style>|<svg.*?</svg>",
+    re.S | re.I,
+)
+
+
+def strip_page(html: str) -> str:
+    """Drop scripts (keeping JSON-LD), styles and inline SVG icons from a page snapshot."""
+    return _SCRIPT_RE.sub("", html)
+
+
 class Recorder:
     """Saves raw pages/JSON into `--record DIR/<source>/` for test fixtures."""
 
@@ -296,6 +406,11 @@ class Recorder:
             ctx.options.record_dir / ctx.source.id if ctx.options.record_dir else None
         )
         self._n = 0
+
+    def save_page(self, name: str, html: str) -> None:
+        """A DOM snapshot for parser fixtures: without scripts (except JSON-LD) and styles."""
+        if self.dir is not None:
+            self.save(name, strip_page(html))
 
     def save(self, name: str, content: str | Any) -> None:
         if self.dir is None:

@@ -166,7 +166,7 @@ max_items_per_run: 100
 initial_max_items: 50
 sources:
   - {id: a, platform: rvc}
-  - {id: b, platform: hh, request_delay: [5, 10], max_items_per_run: 20, block_resources: false}
+  - {id: b, platform: hh, request_delay: [5, 10], max_items_per_run: 20, block_resources: true}
 """).settings
     a, b = settings.sources
     assert settings.request_delay_for(a) == (2, 5)
@@ -174,8 +174,8 @@ sources:
     assert settings.max_items_for(a, first_run=True) == 50
     assert settings.max_items_for(a, first_run=False) == 100
     assert settings.max_items_for(b, first_run=True) == 20
-    assert settings.block_resources_for(a) is True
-    assert settings.block_resources_for(b) is False
+    assert settings.block_resources_for(a) is False  # off by default (spec 003 §4)
+    assert settings.block_resources_for(b) is True
 
 
 @pytest.mark.parametrize("delay", ["[5, 1]", "[-1, 2]", "[1]", "[1, 2, 3]"])

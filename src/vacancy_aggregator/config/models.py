@@ -188,7 +188,8 @@ class Settings(_Model):
     # Crawl pace (spec §6.0); each can be overridden per source.
     request_delay: RequestDelay = (1.5, 4.0)
     max_items_per_run: int = Field(300, ge=1)
-    block_resources: bool = True
+    # Block analytics counters only; off by default (spec 003 §4).
+    block_resources: bool = False
     dedup: DedupSettings = DedupSettings()
     notifications: NotificationSettings = NotificationSettings()
     worker: WorkerSettings = WorkerSettings()

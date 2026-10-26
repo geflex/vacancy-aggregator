@@ -7,8 +7,8 @@ COPY frontend/ ./
 RUN npm run build
 
 # --- backend: api and worker -----------------------------------------------------------------------
-# Playwright base image ships Chromium and its system deps; its tag must match the `playwright`
-# version in uv.lock.
+# Playwright base image ships Chromium and its system deps; its tag must match the version of
+# `patchright` (Playwright fork) in uv.lock.
 FROM mcr.microsoft.com/playwright/python:v1.64.1-noble
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.21 /uv /uvx /bin/
@@ -24,6 +24,12 @@ WORKDIR /app
 
 COPY pyproject.toml uv.lock .python-version README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
+
+# Sites see a real Google Chrome, headed on a private virtual display (spec 003 §4).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends xvfb \
+    && patchright install --with-deps chrome \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY src ./src
 RUN uv sync --frozen --no-dev

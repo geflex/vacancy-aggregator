@@ -127,8 +127,8 @@ function GeneralTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
           <DelayInput value={doc.request_delay} placeholder={[1.5, 4]} onChange={(v) => set('request_delay', v)} />
           <NumberInput label="Макс. новых вакансий за прогон" description="лимит отсекает самые старые" placeholder="300" min={1}
             value={doc.max_items_per_run ?? ''} onChange={(v) => set('max_items_per_run', v === '' ? undefined : Number(v))} />
-          <Switch mt="xl" label="Не загружать картинки, шрифты и аналитику" checked={doc.block_resources ?? true}
-            onChange={(e) => set('block_resources', e.currentTarget.checked ? undefined : false)} />
+          <Switch mt="xl" label="Блокировать счётчики аналитики" checked={doc.block_resources ?? false}
+            onChange={(e) => set('block_resources', e.currentTarget.checked ? true : undefined)} />
         </SimpleGrid>
       </Card>
       <Card withBorder>
@@ -240,7 +240,7 @@ function SourceCard({ source, onChange, onRemove }: { source: SourceDocument; on
             onChange={(v) => set('request_delay', v)} />
           <NumberInput label="Макс. новых за прогон" placeholder="как в «Основное»" min={1}
             value={(source.max_items_per_run as number) ?? ''} onChange={(v) => set('max_items_per_run', v === '' ? undefined : Number(v))} />
-          <Select label="Блокировать картинки и аналитику" value={source.block_resources === undefined ? 'default' : String(source.block_resources)}
+          <Select label="Блокировать аналитику" value={source.block_resources === undefined ? 'default' : String(source.block_resources)}
             onChange={(v) => set('block_resources', v === 'default' || v === null ? undefined : v === 'true')} allowDeselect={false}
             data={[{ value: 'default', label: 'как в «Основное»' }, { value: 'true', label: 'да' }, { value: 'false', label: 'нет' }]} />
         </SimpleGrid>

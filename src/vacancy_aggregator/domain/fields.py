@@ -5,6 +5,7 @@ platform-specific (`hh.schedule`, `tg.views`) or added by hand. Flat keys keep `
 merging per field, so a manual extra never hides other platform extras.
 """
 
+import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -126,3 +127,20 @@ def skill_list(names: Any) -> list[dict[str, Any]] | None:
 
 def is_valid_field_name(name: str) -> bool:
     return bool(name) and len(name) <= 64 and name.replace(".", "").replace("_", "").isalnum()
+
+
+# Checked in order: "Senior Team Lead" is a lead.
+_SENIORITY = [
+    ("lead", re.compile(r"\b(team\s*lead|tech\s*lead|lead|тимлид|техлид|лид)\b", re.I)),
+    ("intern", re.compile(r"\b(intern|стаж[её]р\w*)\b", re.I)),
+    ("junior", re.compile(r"\b(junior|младш\w+)\b", re.I)),
+    ("senior", re.compile(r"\b(senior|старш\w+)\b", re.I)),
+    ("middle", re.compile(r"\bmiddle\b", re.I)),
+]
+
+
+def seniority_from_title(title: str) -> str | None:
+    for level, pattern in _SENIORITY:
+        if pattern.search(title):
+            return level
+    return None

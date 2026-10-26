@@ -97,8 +97,7 @@ class TalantoConnector(Connector):
 
     async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
         recorder = Recorder(ctx)
-        async with browser_context(ctx) as context:
-            page = await context.new_page()
+        async with browser_context(ctx) as page:
             capture = JsonCapture(_LIST_RE).attach(page)
             detail_capture = JsonCapture(_DETAIL_RE).attach(page)
 

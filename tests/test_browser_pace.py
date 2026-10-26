@@ -39,18 +39,15 @@ async def test_pause_uses_the_run_throttle(monkeypatch) -> None:
 
 
 @pytest.mark.parametrize(
-    ("resource_type", "url", "blocked"),
+    ("url", "blocked"),
     [
-        ("image", "https://hh.ru/logo.png", True),
-        ("font", "https://fonts.example/x.woff2", True),
-        ("media", "https://x/video.mp4", True),
-        ("script", "https://mc.yandex.ru/metrika/tag.js", True),
-        ("script", "https://www.googletagmanager.com/gtm.js", True),
-        ("xhr", "https://talanto.work/api/jobs/?q=python", False),
-        ("document", "https://hh.ru/vacancy/1", False),
-        ("script", "https://hh.ru/static/app.js", False),
-        ("stylesheet", "https://hirify.me/_nuxt/app.css", False),
+        ("https://mc.yandex.ru/metrika/tag.js", True),
+        ("https://www.googletagmanager.com/gtm.js", True),
+        ("https://hh.ru/logo.png", False),  # images and fonts load: their absence looks like a bot
+        ("https://fonts.example/x.woff2", False),
+        ("https://talanto.work/api/jobs/?q=python", False),
+        ("https://hh.ru/static/app.js", False),
     ],
 )
-def test_should_block(resource_type: str, url: str, blocked: bool) -> None:
-    assert should_block(resource_type, url) is blocked
+def test_should_block_only_analytics(url: str, blocked: bool) -> None:
+    assert should_block(url) is blocked

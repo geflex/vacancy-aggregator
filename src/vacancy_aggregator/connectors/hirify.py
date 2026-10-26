@@ -189,8 +189,7 @@ class HirifyConnector(Connector):
         recorder = Recorder(ctx)
         marks: dict[str, str] = dict((ctx.cursor or {}).get("updated_at") or {})
         new_marks = dict(marks)
-        async with browser_context(ctx) as context:
-            page = await context.new_page()
+        async with browser_context(ctx) as page:
 
             async def payload(url: str) -> dict[str, Any]:
                 await goto(page, url, site="hirify")

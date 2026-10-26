@@ -53,7 +53,7 @@ class RunContext:
     options: FetchOptions = DEFAULT_OPTIONS
     # Crawl pace (spec §6.0), applied by connectors.browser.
     request_delay: tuple[float, float] = (1.5, 4.0)
-    block_resources: bool = True
+    block_resources: bool = False
     new_cursor: Cursor | None = None
 
     def set_cursor(self, cursor: Cursor) -> None:
