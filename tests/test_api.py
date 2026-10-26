@@ -10,9 +10,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.api.app import create_app
-from vacancy_aggregator.api.deps import get_session, get_store
+from vacancy_aggregator.api.deps import get_resumes, get_session, get_store
 from vacancy_aggregator.config.store import ConfigStore
 from vacancy_aggregator.db.models import Vacancy
+from vacancy_aggregator.domain.applications import ResumeStore
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.similarity.search import index_vacancy
 
@@ -45,6 +46,7 @@ async def client(
     app = create_app(frontend_dist=None, sync_on_start=False)
     app.dependency_overrides[get_session] = session
     app.dependency_overrides[get_store] = lambda: store
+    app.dependency_overrides[get_resumes] = lambda: ResumeStore(tmp_path)
     async with db.begin() as s:
         await sync_sources(s, store.settings)
         for i, (source, title, text, md) in enumerate(
@@ -100,6 +102,7 @@ async def client(
             await index_vacancy(s, vacancy_id)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
         c.store = store  # type: ignore[attr-defined]
+        c.uploads = tmp_path / "uploads"  # type: ignore[attr-defined]
         yield c
 
 
@@ -216,18 +219,19 @@ async def test_delete_exclusions_bulk(client) -> None:
     assert excl["items"][0]["company"] == "Globex"
 
     old = {"filters": {"published_to": (T0 - timedelta(days=15)).isoformat()}}
-    assert (await client.post("/api/vacancies/delete", json={**old, "dry_run": True})).json() == {
-        "count": 1
-    }
+    count = {"count": 1, "applications": 0}
+    assert (
+        await client.post("/api/vacancies/delete", json={**old, "dry_run": True})
+    ).json() == count
     assert len(await ids(client)) == 3
-    assert (await client.post("/api/vacancies/delete", json={**old, "dry_run": False})).json() == {
-        "count": 1
-    }
+    assert (
+        await client.post("/api/vacancies/delete", json={**old, "dry_run": False})
+    ).json() == count
     assert len(await ids(client)) == 2
 
     excl = (await client.get("/api/exclusions", params={"q": "java"})).json()
     r = await client.post("/api/exclusions/delete", json={"ids": [excl["items"][0]["id"]]})
-    assert r.json() == {"count": 1}
+    assert r.json()["count"] == 1
     assert (await client.get("/api/exclusions")).json()["total"] == 1
 
 
@@ -330,3 +334,143 @@ def test_manual_source_id_is_reserved() -> None:
 
     with pytest.raises(ConfigError, match="reserved"):
         parse_config("keywords: [x]\nsources: [{id: manual, platform: rvc}]", Path("s.yaml"))
+
+
+async def apply(client, vacancy_id: int, name: str = "cv.pdf", content: bytes = b"%PDF-1.4 cv"):
+    return await client.post(
+        f"/api/vacancies/{vacancy_id}/application",
+        files={"resume": (name, content, "application/pdf")},
+        data={"cover_letter": "Здравствуйте!"},
+    )
+
+
+async def test_application_rules_and_timeline(client) -> None:
+    v = await vid(client, "Senior Python Developer", "hh")
+    base = f"/api/vacancies/{v}/application"
+    # Nothing can change before applying (spec 002 §3 p.2-3).
+    no_app = await client.post(f"{base}/stage", json={"stage": "screening", "comment": "x"})
+    assert no_app.status_code == 409
+    assert (
+        await client.post(f"{base}/outcome", json={"outcome": "offer", "comment": "x"})
+    ).status_code == 409
+
+    assert (await apply(client, v, name="cv.exe")).status_code == 422
+    assert (await apply(client, v, content=b"")).status_code == 422
+    r = await apply(client, v)
+    assert r.status_code == 201, r.text
+    app = r.json()
+    assert (app["stage"], app["outcome"], app["cover_letter"]) == ("applied", None, "Здравствуйте!")
+    assert app["resume"]["name"] == "cv.pdf" and app["can_cancel"]
+    assert (await apply(client, v)).status_code == 409  # one application per vacancy
+
+    resume = await client.get(f"{base}/resume")
+    assert resume.content == b"%PDF-1.4 cv" and "cv.pdf" in resume.headers["content-disposition"]
+
+    assert (
+        await client.post(f"{base}/stage", json={"stage": "screening", "comment": " "})
+    ).status_code == 422
+    r = await client.post(f"{base}/stage", json={"stage": "technical", "comment": "позвали"})
+    assert r.json()["stage"] == "technical" and not r.json()["can_cancel"]
+    back = await client.post(f"{base}/stage", json={"stage": "screening", "comment": "ещё созвон"})
+    assert back.json()["stage"] == "screening"  # any direction (spec 002 §3 p.10)
+    assert (
+        await client.post(f"{base}/outcome", json={"outcome": "offer", "comment": ""})
+    ).status_code == 422
+    await client.post(f"{base}/outcome", json={"outcome": "offer", "comment": "ура"})
+    r = await client.post(f"{base}/outcome", json={"outcome": None, "comment": "отозвали"})
+    events = [(e["kind"], e["from_value"], e["to_value"], e["comment"]) for e in r.json()["events"]]
+    assert events == [
+        ("applied", None, "applied", ""),
+        ("stage", "applied", "technical", "позвали"),
+        ("stage", "technical", "screening", "ещё созвон"),
+        ("outcome", None, "offer", "ура"),
+        ("outcome", "offer", None, "отозвали"),
+    ]
+    assert (await client.delete(base)).status_code == 409  # not cancellable any more
+
+    detail = (await client.get(f"/api/vacancies/{v}")).json()
+    assert detail["application"]["stage"] == "screening" and detail["stage"] == "screening"
+    board = (await client.get("/api/applications")).json()
+    assert [b["vacancy"]["id"] for b in board] == [v]
+
+
+async def test_cancel_and_delete_remove_the_resume(client) -> None:
+    a = await vid(client, "Senior Python Developer", "hh")
+    b = await vid(client, "Java разработчик", "hh")
+    await apply(client, a)
+    await apply(client, b)
+    assert len(list(client.uploads.iterdir())) == 2
+    assert (await client.delete(f"/api/vacancies/{a}/application")).status_code == 204
+    assert (await client.get(f"/api/vacancies/{a}/application")).status_code == 404
+    count = await client.post(
+        "/api/vacancies/delete", json={"filters": {"q": "java"}, "dry_run": True}
+    )
+    assert count.json() == {"count": 1, "applications": 1}
+    assert (await client.delete(f"/api/vacancies/{b}")).status_code == 204
+    assert list(client.uploads.iterdir()) == []
+
+
+async def test_priority_notes_and_feed_filters(client) -> None:
+    py = await vid(client, "Senior Python Developer", "hh")
+    java = await vid(client, "Java разработчик", "hh")
+    tg = await vid(client, "Senior Python Developer", "tg")
+    assert (await client.patch(f"/api/vacancies/{py}", json={"priority": 6})).status_code == 422
+    await client.patch(f"/api/vacancies/{py}", json={"priority": 1, "notes": "созвон в пн"})
+    await client.patch(f"/api/vacancies/{java}", json={"priority": 5})
+    await client.patch(f"/api/vacancies/{tg}", json={"priority": 3, "hidden": False})
+    r = (await client.patch(f"/api/vacancies/{tg}", json={"hidden": False})).json()
+    assert r["priority"] == 3  # not sent -> unchanged
+
+    by_priority = await ids(client, sort="priority")
+    assert by_priority == [
+        "Java разработчик@hh",
+        "Senior Python Developer@tg",
+        "Senior Python Developer@hh",
+        "Старый Python стажёр@tg",
+    ]
+    page = (await client.get("/api/vacancies", params={"sort": "priority", "limit": 2})).json()
+    rest = await client.get(
+        "/api/vacancies", params={"sort": "priority", "limit": 2, "cursor": page["next_cursor"]}
+    )
+    assert [i["priority"] for i in page["items"] + rest.json()["items"]] == [5, 3, 1, None]
+
+    assert await ids(client, priority=[1, 3]) == [
+        "Senior Python Developer@hh",
+        "Senior Python Developer@tg",
+    ]
+    await apply(client, java)
+    await client.post(
+        f"/api/vacancies/{java}/application/stage", json={"stage": "final", "comment": "!"}
+    )
+    assert await ids(client, has_application="true") == ["Java разработчик@hh"]
+    assert await ids(client, stage="final") == ["Java разработчик@hh"]
+    assert await ids(client, outcome="none") == ["Java разработчик@hh"]
+    assert await ids(client, outcome="offer") == []
+    item = (await client.get("/api/vacancies", params={"source_id": "hh"})).json()["items"]
+    notes = {i["title"]: (i["notes"], i["stage"]) for i in item}
+    assert notes == {
+        "Senior Python Developer": ("созвон в пн", None),
+        "Java разработчик": ("", "final"),
+    }
+
+    await client.patch(f"/api/vacancies/{py}", json={"priority": None})
+    assert (await client.get(f"/api/vacancies/{py}")).json()["priority"] is None
+
+
+async def test_catalog(client) -> None:
+    catalog = (await client.get("/api/applications/catalog")).json()
+    assert [p["value"] for p in catalog["priorities"]] == [5, 3, 1]
+    assert catalog["priorities"][0]["label"] == "высокий"
+    assert catalog["stages"][0] == {"value": "applied", "label": "откликнулся"}
+
+
+async def test_application_in_another_group_member(client) -> None:
+    hh = await vid(client, "Senior Python Developer", "hh")
+    tg = await vid(client, "Senior Python Developer", "tg")
+    await client.post(f"/api/vacancies/{hh}/links", json={"other_id": tg})
+    await apply(client, tg)
+    common = (await client.get("/api/vacancies")).json()["items"]
+    card = next(i for i in common if i["id"] == hh)  # the canonical card of the group
+    assert card["stage"] is None and card["other_application"]
+    own = (await client.get("/api/vacancies", params={"source_id": "tg"})).json()["items"]
+    assert next(i for i in own if i["id"] == tg)["stage"] == "applied"

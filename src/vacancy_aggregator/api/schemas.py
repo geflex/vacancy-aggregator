@@ -31,6 +31,10 @@ class FeedQuery(BaseModel):
     skills: list[str] = []
     tags: list[str] = []
     has_contacts: bool | None = None
+    priority: list[int] = []
+    has_application: bool | None = None
+    stage: list[str] = []
+    outcome: list[str] = []  # "none": no outcome yet
     published_from: datetime | None = None
     published_to: datetime | None = None
     only_overrides: bool = False
@@ -45,7 +49,7 @@ class FeedQuery(BaseModel):
 
 
 class FeedPageQuery(FeedQuery):
-    sort: Literal["published", "first_seen", "relevance"] = "published"
+    sort: Literal["published", "first_seen", "relevance", "priority"] = "published"
     cursor: str | None = None
     limit: int = Field(30, ge=1, le=100)
 
@@ -69,6 +73,12 @@ class VacancyItem(BaseModel):
     is_archived: bool
     has_overrides: bool
     rank: float | None = None
+    # Spec 002: the user's own data.
+    priority: int | None = None
+    notes: str = ""
+    stage: str | None = None  # None: no application
+    outcome: str | None = None
+    other_application: bool = False  # another vacancy of the group has an application
 
 
 class FeedPage(BaseModel):
@@ -98,6 +108,7 @@ class VacancyDetail(VacancyItem):
     platform_description_html: str | None = None
     platform_description_text: str | None = None
     group: list[GroupMember] = []
+    application: "ApplicationOut | None" = None
 
 
 class SimilarItem(BaseModel):
@@ -123,7 +134,11 @@ class VacancyCreate(BaseModel):
 
 
 class VacancyPatch(BaseModel):
+    """Only the fields sent are changed; `priority: null` clears it."""
+
     hidden: bool | None = None
+    priority: int | None = Field(None, ge=1, le=5)
+    notes: str | None = None
 
 
 class LinkRequest(BaseModel):
@@ -137,6 +152,7 @@ class BulkDeleteRequest(BaseModel):
 
 class CountResult(BaseModel):
     count: int
+    applications: int = 0  # bulk deletion: how many of them have an application (spec 002 §3)
 
 
 class RunRequest(BaseModel):
@@ -238,3 +254,59 @@ class FieldOut(BaseModel):
 class Facets(BaseModel):
     values: dict[str, list[tuple[str, int]]]
     extra_keys: list[str]
+
+
+class ResumeOut(BaseModel):
+    name: str
+    content_type: str
+    size: int
+
+
+class ApplicationEventOut(BaseModel):
+    id: int
+    created_at: datetime
+    kind: str
+    from_value: str | None
+    to_value: str | None
+    comment: str
+
+
+class ApplicationOut(BaseModel):
+    vacancy_id: int
+    applied_at: datetime
+    stage: str
+    outcome: str | None
+    cover_letter: str
+    resume: ResumeOut
+    events: list[ApplicationEventOut]
+    can_cancel: bool
+
+
+class StageChange(BaseModel):
+    stage: str
+    comment: str
+
+
+class OutcomeChange(BaseModel):
+    outcome: str | None
+    comment: str
+
+
+class CatalogItem(BaseModel):
+    value: str | int
+    label: str
+
+
+class ApplicationCatalog(BaseModel):
+    priorities: list[CatalogItem]
+    stages: list[CatalogItem]
+    outcomes: list[CatalogItem]
+
+
+class BoardItem(BaseModel):
+    vacancy: VacancyItem
+    applied_at: datetime
+    last_event_at: datetime
+
+
+VacancyDetail.model_rebuild()  # `application` refers to ApplicationOut defined below it

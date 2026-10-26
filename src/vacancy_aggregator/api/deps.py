@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from vacancy_aggregator.config import Settings, get_env
 from vacancy_aggregator.config.store import ConfigStore
 from vacancy_aggregator.db.session import get_sessionmaker
+from vacancy_aggregator.domain.applications import ResumeStore
 
 
 @lru_cache
@@ -23,6 +24,10 @@ async def get_session() -> AsyncIterator[AsyncSession]:
         yield session
 
 
+def get_resumes() -> ResumeStore:
+    return ResumeStore(get_env().data_dir)
+
+
 def get_settings(store: Annotated[ConfigStore, Depends(get_store)]) -> Settings:
     return store.settings
 
@@ -30,3 +35,4 @@ def get_settings(store: Annotated[ConfigStore, Depends(get_store)]) -> Settings:
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 StoreDep = Annotated[ConfigStore, Depends(get_store)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
+ResumesDep = Annotated[ResumeStore, Depends(get_resumes)]

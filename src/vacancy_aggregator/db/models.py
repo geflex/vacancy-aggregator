@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Computed,
     DateTime,
     ForeignKey,
@@ -99,6 +100,13 @@ class Vacancy(Base):
         ),
         Index("ix_vacancies_published", text("published_at DESC"), text("id DESC")),
         Index("ix_vacancies_group_id", "group_id"),
+        Index(
+            "ix_vacancies_priority",
+            text("coalesce(priority, 0) DESC"),
+            text("published_at DESC"),
+            text("id DESC"),
+        ),
+        CheckConstraint("priority BETWEEN 1 AND 5", name="ck_vacancies_priority"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -117,6 +125,9 @@ class Vacancy(Base):
     group_id: Mapped[int | None] = mapped_column(
         ForeignKey("vacancy_groups.id", ondelete="SET NULL")
     )
+    # User's own data (spec 002 §2): never written by collectors.
+    priority: Mapped[int | None] = mapped_column(SmallInteger)  # 1..5, higher is more important
+    notes: Mapped[str] = mapped_column(Text, server_default=text("''"))
 
     # Platform data (rewritten on every run) vs manual overrides (never touched by collectors).
     source_metadata: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
@@ -152,6 +163,50 @@ class VacancyLsh(Base):
     )
     band: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
     hash: Mapped[int] = mapped_column(BigInteger)
+
+
+class Application(Base):
+    """The user's application to a vacancy, at most one per vacancy (spec 002 §2)."""
+
+    __tablename__ = "applications"
+    __table_args__ = (
+        CheckConstraint(
+            "stage IN ('applied', 'screening', 'technical', 'final', 'other')",
+            name="ck_applications_stage",
+        ),
+        CheckConstraint(
+            "outcome IN ('ignored', 'rejected', 'offer')", name="ck_applications_outcome"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    vacancy_id: Mapped[int] = mapped_column(
+        ForeignKey("vacancies.id", ondelete="CASCADE"), unique=True
+    )
+    applied_at: Mapped[datetime] = _now()
+    stage: Mapped[str] = mapped_column(Text)
+    outcome: Mapped[str | None] = mapped_column(Text)
+    cover_letter: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    # Resume file in VA_DATA_DIR/uploads/<resume_path>.
+    resume_name: Mapped[str] = mapped_column(Text)
+    resume_type: Mapped[str] = mapped_column(Text)
+    resume_size: Mapped[int] = mapped_column(Integer)
+    resume_path: Mapped[str] = mapped_column(Text)
+
+
+class ApplicationEvent(Base):
+    """Timeline of an application: applied, stage and outcome changes (spec 002 §3)."""
+
+    __tablename__ = "application_events"
+    __table_args__ = (Index("ix_application_events_application", "application_id", "id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = _now()
+    kind: Mapped[str] = mapped_column(Text)  # applied | stage | outcome
+    from_value: Mapped[str | None] = mapped_column(Text)
+    to_value: Mapped[str | None] = mapped_column(Text)
+    comment: Mapped[str] = mapped_column(Text, server_default=text("''"))
 
 
 class Exclusion(Base):

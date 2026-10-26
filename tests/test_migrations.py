@@ -84,3 +84,16 @@ def test_0003_experience_min_and_skill_objects(temporary_database) -> None:
         md = asyncio.run(_metadata(url))
         assert md["1"][0] == {"experience": "3+", "skills": ["Python", "SQL"], "company": "A"}
         assert md["1"][1] == {"experience": None, "skills": ["Go"]}
+
+
+async def test_models_match_migrations(engine) -> None:
+    from alembic.autogenerate import compare_metadata
+    from alembic.migration import MigrationContext
+
+    from vacancy_aggregator.db.models import Base
+
+    async with engine.connect() as conn:
+        diff = await conn.run_sync(
+            lambda sync: compare_metadata(MigrationContext.configure(sync), Base.metadata)
+        )
+    assert diff == []

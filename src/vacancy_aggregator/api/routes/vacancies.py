@@ -5,12 +5,13 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 import nh3
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vacancy_aggregator.api.deps import SessionDep, SettingsDep
+from vacancy_aggregator.api.deps import ResumesDep, SessionDep, SettingsDep
+from vacancy_aggregator.api.routes.applications import application_out
 from vacancy_aggregator.api.schemas import (
     BulkDeleteRequest,
     CountResult,
@@ -27,8 +28,9 @@ from vacancy_aggregator.api.schemas import (
 )
 from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
 from vacancy_aggregator.connectors.base import NormalizedVacancy
-from vacancy_aggregator.db.models import FeedView, Source, Vacancy, VacancyGroup
+from vacancy_aggregator.db.models import Application, FeedView, Source, Vacancy, VacancyGroup
 from vacancy_aggregator.domain import groups
+from vacancy_aggregator.domain.applications import ResumeStore
 from vacancy_aggregator.domain.deletion import delete_vacancies
 from vacancy_aggregator.domain.feed import base_select, next_cursor, paged_select
 from vacancy_aggregator.domain.fields import (
@@ -80,6 +82,19 @@ async def _items(
             )
         ).all()
     )
+    ids = [v.id for v in vacancies]
+    applications = {
+        a.vacancy_id: a
+        for a in await session.scalars(select(Application).where(Application.vacancy_id.in_(ids)))
+    }
+    # Groups where some member has an application: shown on the other members (spec 002 §3 p.8).
+    applied_groups = set(
+        await session.scalars(
+            select(Vacancy.group_id)
+            .join(Application, Application.vacancy_id == Vacancy.id)
+            .where(Vacancy.group_id.in_(group_ids))
+        )
+    )
     seen_at = None
     if feed_key is not None:
         seen_at = await session.scalar(
@@ -89,6 +104,7 @@ async def _items(
     for v in vacancies:
         source = sources[v.source_id]
         description = v.effective_description or ""
+        application = applications.get(v.id)
         items.append(
             VacancyItem(
                 id=v.id,
@@ -109,9 +125,28 @@ async def _items(
                 is_archived=v.is_archived,
                 has_overrides=bool(v.manual_metadata),
                 rank=(ranks or {}).get(v.id),
+                priority=v.priority,
+                notes=v.notes,
+                stage=application.stage if application else None,
+                outcome=application.outcome if application else None,
+                other_application=application is None and v.group_id in applied_groups,
             )
         )
     return items
+
+
+def _delete_files(resumes: ResumeStore, paths: list[str]) -> None:
+    for path in paths:
+        resumes.delete(path)
+
+
+async def resume_paths(session: AsyncSession, vacancy_ids: list[int]) -> list[str]:
+    """Resume files of the vacancies' applications: removed after the vacancies are deleted."""
+    return list(
+        await session.scalars(
+            select(Application.resume_path).where(Application.vacancy_id.in_(vacancy_ids))
+        )
+    )
 
 
 def _feed_key(source_id: str | None) -> str:
@@ -192,6 +227,7 @@ async def _detail(session: AsyncSession, vacancy: Vacancy) -> VacancyDetail:
         platform_description_html=sanitize_html(vacancy.description_html) if manual_html else None,
         platform_description_text=vacancy.description_text if manual_html else None,
         group=members,
+        application=await application_out(session, vacancy.id),
     )
 
 
@@ -263,27 +299,40 @@ async def patch_vacancy(session: SessionDep, vacancy_id: int, body: VacancyPatch
     vacancy = await _get(session, vacancy_id)
     if body.hidden is not None:
         vacancy.hidden = body.hidden
+    if "priority" in body.model_fields_set:
+        vacancy.priority = body.priority
+    if body.notes is not None:
+        vacancy.notes = body.notes
     await session.flush()
     return await _detail(session, vacancy)
 
 
 @router.delete("/vacancies/{vacancy_id}", status_code=204)
-async def delete_vacancy(session: SessionDep, vacancy_id: int) -> None:
+async def delete_vacancy(
+    session: SessionDep, resumes: ResumesDep, tasks: BackgroundTasks, vacancy_id: int
+) -> None:
     await _get(session, vacancy_id)
+    paths = await resume_paths(session, [vacancy_id])
     await delete_vacancies(session, [vacancy_id])
+    tasks.add_task(_delete_files, resumes, paths)  # after the transaction is committed
 
 
 @router.post("/vacancies/delete", response_model=CountResult)
-async def bulk_delete(session: SessionDep, body: BulkDeleteRequest) -> CountResult:
+async def bulk_delete(
+    session: SessionDep, resumes: ResumesDep, tasks: BackgroundTasks, body: BulkDeleteRequest
+) -> CountResult:
     """Delete everything matching the filters; `dry_run` only counts (for the confirmation)."""
     filters = body.filters.to_filters()
     try:
         ids = list(await session.scalars(base_select(filters, Vacancy.id)))
     except QuerySyntaxError as exc:
         raise HTTPException(422, f"Ошибка в поисковом запросе: {exc}") from exc
+    paths = await resume_paths(session, ids)
     if body.dry_run:
-        return CountResult(count=len(ids))
-    return CountResult(count=await delete_vacancies(session, ids))
+        return CountResult(count=len(ids), applications=len(paths))
+    count = await delete_vacancies(session, ids)
+    tasks.add_task(_delete_files, resumes, paths)
+    return CountResult(count=count, applications=len(paths))
 
 
 @router.get("/vacancies/{vacancy_id}/similar", response_model=list[SimilarItem])

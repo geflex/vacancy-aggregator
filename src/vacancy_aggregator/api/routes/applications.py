@@ -1,0 +1,193 @@
+"""Applications: apply, stages, outcomes, timeline, resume, board (spec 002)."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse
+from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from vacancy_aggregator.api.deps import ResumesDep, SessionDep
+from vacancy_aggregator.api.schemas import (
+    ApplicationCatalog,
+    ApplicationEventOut,
+    ApplicationOut,
+    BoardItem,
+    CatalogItem,
+    OutcomeChange,
+    ResumeOut,
+    StageChange,
+)
+from vacancy_aggregator.db.models import Application, ApplicationEvent, Vacancy
+from vacancy_aggregator.domain import applications as domain
+from vacancy_aggregator.domain.applications import ApplicationError
+
+router = APIRouter(tags=["applications"])
+
+_CHUNK = 64 * 1024
+
+
+async def application_out(session: AsyncSession, vacancy_id: int) -> ApplicationOut | None:
+    application = await domain.get_application(session, vacancy_id)
+    if application is None:
+        return None
+    events = await domain.events(session, application.id)
+    return ApplicationOut(
+        vacancy_id=vacancy_id,
+        applied_at=application.applied_at,
+        stage=application.stage,
+        outcome=application.outcome,
+        cover_letter=application.cover_letter,
+        resume=ResumeOut(
+            name=application.resume_name,
+            content_type=application.resume_type,
+            size=application.resume_size,
+        ),
+        events=[ApplicationEventOut.model_validate(e, from_attributes=True) for e in events],
+        can_cancel=len(events) <= 1,
+    )
+
+
+async def _vacancy(session: AsyncSession, vacancy_id: int) -> Vacancy:
+    vacancy = await session.get(Vacancy, vacancy_id)
+    if vacancy is None:
+        raise HTTPException(404, "vacancy not found")
+    return vacancy
+
+
+def _http(exc: ApplicationError) -> HTTPException:
+    return HTTPException(exc.status, str(exc))
+
+
+async def _out(session: AsyncSession, vacancy_id: int) -> ApplicationOut:
+    out = await application_out(session, vacancy_id)
+    if out is None:
+        raise HTTPException(404, "на вакансию нет отклика")
+    return out
+
+
+@router.get("/applications/catalog", response_model=ApplicationCatalog)
+async def catalog() -> ApplicationCatalog:
+    """Priority levels, stages and outcomes with their labels: the UI builds controls from it."""
+    return ApplicationCatalog(
+        priorities=[CatalogItem(value=v, label=lb) for v, lb in domain.PRIORITY_LEVELS.items()],
+        stages=[CatalogItem(value=v, label=lb) for v, lb in domain.STAGES.items()],
+        outcomes=[CatalogItem(value=v, label=lb) for v, lb in domain.OUTCOMES.items()],
+    )
+
+
+@router.post("/vacancies/{vacancy_id}/application", response_model=ApplicationOut, status_code=201)
+async def apply(
+    session: SessionDep,
+    resumes: ResumesDep,
+    vacancy_id: int,
+    resume: Annotated[UploadFile, File()],
+    cover_letter: Annotated[str, Form()] = "",
+) -> ApplicationOut:
+    await _vacancy(session, vacancy_id)
+
+    async def chunks():
+        while chunk := await resume.read(_CHUNK):
+            yield chunk
+
+    try:
+        if await domain.get_application(session, vacancy_id) is not None:
+            raise ApplicationError(409, "на вакансию уже есть отклик")
+        stored = await resumes.save(
+            resume.filename or "resume", resume.content_type or "application/octet-stream", chunks()
+        )
+        try:
+            await domain.apply(session, vacancy_id, stored, cover_letter)
+        except BaseException:
+            resumes.delete(stored.path)
+            raise
+    except ApplicationError as exc:
+        raise _http(exc) from exc
+    return await _out(session, vacancy_id)
+
+
+@router.get("/vacancies/{vacancy_id}/application", response_model=ApplicationOut)
+async def get_application(session: SessionDep, vacancy_id: int) -> ApplicationOut:
+    return await _out(session, vacancy_id)
+
+
+@router.delete("/vacancies/{vacancy_id}/application", status_code=204)
+async def cancel(
+    session: SessionDep, resumes: ResumesDep, tasks: BackgroundTasks, vacancy_id: int
+) -> None:
+    try:
+        path = await domain.cancel(session, vacancy_id)
+    except ApplicationError as exc:
+        raise _http(exc) from exc
+    tasks.add_task(resumes.delete, path)  # after the transaction is committed
+
+
+@router.post("/vacancies/{vacancy_id}/application/stage", response_model=ApplicationOut)
+async def set_stage(session: SessionDep, vacancy_id: int, body: StageChange) -> ApplicationOut:
+    try:
+        await domain.set_stage(session, vacancy_id, body.stage, body.comment)
+    except ApplicationError as exc:
+        raise _http(exc) from exc
+    return await _out(session, vacancy_id)
+
+
+@router.post("/vacancies/{vacancy_id}/application/outcome", response_model=ApplicationOut)
+async def set_outcome(session: SessionDep, vacancy_id: int, body: OutcomeChange) -> ApplicationOut:
+    try:
+        await domain.set_outcome(session, vacancy_id, body.outcome, body.comment)
+    except ApplicationError as exc:
+        raise _http(exc) from exc
+    return await _out(session, vacancy_id)
+
+
+@router.get("/vacancies/{vacancy_id}/application/resume")
+async def download_resume(
+    session: SessionDep, resumes: ResumesDep, vacancy_id: int
+) -> FileResponse:
+    application = await domain.get_application(session, vacancy_id)
+    if application is None:
+        raise HTTPException(404, "на вакансию нет отклика")
+    path = resumes.path(application.resume_path)
+    if not path.is_file():
+        raise HTTPException(404, "файл резюме не найден")
+    return FileResponse(path, media_type=application.resume_type, filename=application.resume_name)
+
+
+@router.get("/applications", response_model=list[BoardItem])
+async def board(
+    session: SessionDep,
+    source_id: str | None = None,
+    priority: Annotated[list[int], Query()] = [],  # noqa: B006
+    q: str | None = None,
+) -> list[BoardItem]:
+    """Vacancies with an application, for the board (spec 002 §4.3)."""
+    from vacancy_aggregator.api.routes.vacancies import _items
+
+    last_event = (
+        select(func.max(ApplicationEvent.created_at))
+        .where(ApplicationEvent.application_id == Application.id)
+        .scalar_subquery()
+    )
+    stmt = (
+        select(Vacancy, Application.applied_at, last_event.label("last_event_at"))
+        .join(Application, Application.vacancy_id == Vacancy.id)
+        .order_by(func.coalesce(Vacancy.priority, 0).desc(), last_event.desc())
+    )
+    if source_id:
+        stmt = stmt.where(Vacancy.source_id == source_id)
+    if priority:
+        stmt = stmt.where(Vacancy.priority.in_(priority))
+    if q:
+        pattern = f"%{q}%"
+        stmt = stmt.where(
+            or_(
+                Vacancy.effective_title.ilike(pattern),
+                Vacancy.effective_metadata["company"].astext.ilike(pattern),
+            )
+        )
+    rows = (await session.execute(stmt)).all()
+    items = await _items(session, [r.Vacancy for r in rows])
+    return [
+        BoardItem(vacancy=item, applied_at=r.applied_at, last_event_at=r.last_event_at)
+        for item, r in zip(items, rows, strict=True)
+    ]

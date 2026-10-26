@@ -12,21 +12,23 @@ from sqlalchemy import (
     and_,
     case,
     cast,
+    false,
     func,
     literal,
     literal_column,
     or_,
     select,
     true,
+    tuple_,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.types import Numeric, Text
 
-from vacancy_aggregator.db.models import Source, Vacancy, VacancyGroup
+from vacancy_aggregator.db.models import Application, Source, Vacancy, VacancyGroup
 from vacancy_aggregator.domain.fields import ENGLISH_LEVELS
 from vacancy_aggregator.matching.query import Node, compile_query, parse_query, rank_expression
 
-Sort = Literal["published", "first_seen", "relevance"]
+Sort = Literal["published", "first_seen", "relevance", "priority"]
 MD = Vacancy.effective_metadata
 
 
@@ -51,6 +53,10 @@ class FeedFilters:
     skills: list[str] = field(default_factory=list)  # by name
     tags: list[str] = field(default_factory=list)
     has_contacts: bool | None = None
+    priority: list[int] = field(default_factory=list)
+    has_application: bool | None = None
+    stage: list[str] = field(default_factory=list)
+    outcome: list[str] = field(default_factory=list)  # "none": applied, no outcome yet
     published_from: datetime | None = None
     published_to: datetime | None = None
     only_overrides: bool = False
@@ -114,6 +120,23 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
             else_=0,
         )
         c.append(contacts > 0 if f.has_contacts else contacts == 0)
+    if f.priority:
+        c.append(Vacancy.priority.in_(f.priority))
+    application = select(Application.id).where(Application.vacancy_id == Vacancy.id)
+    if f.has_application is not None:
+        c.append(application.exists() if f.has_application else ~application.exists())
+    if f.stage:
+        c.append(application.where(Application.stage.in_(f.stage)).exists())
+    if f.outcome:
+        outcomes = [o for o in f.outcome if o != "none"]
+        c.append(
+            application.where(
+                or_(
+                    Application.outcome.in_(outcomes),
+                    Application.outcome.is_(None) if "none" in f.outcome else false(),
+                )
+            ).exists()
+        )
     if f.published_from:
         c.append(Vacancy.published_at >= f.published_from)
     if f.published_to:
@@ -184,6 +207,15 @@ def paged_select(
         offset = int(pos["o"]) if pos else 0
         return stmt.offset(offset).limit(limit + 1), sort
     key = _sort_column(sort)
+    if sort == "priority":  # by priority, without one last, then newest first (spec 002 §4.2)
+        prio = func.coalesce(Vacancy.priority, 0)
+        stmt = base_select(
+            f, Vacancy, key.label("sort_key"), prio.label("prio"), literal(0.0).label("rank")
+        )
+        if pos:
+            k = datetime.fromisoformat(pos["k"])
+            stmt = stmt.where(tuple_(prio, key, Vacancy.id) < tuple_(pos["p"], k, int(pos["id"])))
+        return stmt.order_by(prio.desc(), key.desc(), Vacancy.id.desc()).limit(limit + 1), sort
     stmt = base_select(f, Vacancy, key.label("sort_key"), literal(0.0).label("rank"))
     if pos:
         k = datetime.fromisoformat(pos["k"])
@@ -198,4 +230,7 @@ def next_cursor(rows: list[Any], sort: Sort, cursor: str | None, limit: int) -> 
         pos = decode_cursor(cursor) or {"o": 0}
         return encode_cursor({"o": int(pos["o"]) + limit})
     last = rows[limit - 1]
-    return encode_cursor({"k": last.sort_key.isoformat(), "id": last.Vacancy.id})
+    data = {"k": last.sort_key.isoformat(), "id": last.Vacancy.id}
+    if sort == "priority":
+        data["p"] = last.prio
+    return encode_cursor(data)
