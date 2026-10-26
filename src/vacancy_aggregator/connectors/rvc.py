@@ -1,22 +1,24 @@
-"""rvc.global (plan §4.4).
+"""rvc.global (plan §4.4, spec 003 §4-§5).
 
-The public catalog `app.rvc.global/jobs?<params>&page=N` (N is 0-based, 15 items, newest first by
-`createdAt`) is Next.js SSR: the list props `{vacancies, total}` are embedded in the RSC flight data
-(`self.__next_f.push`). Search params of a preset go to that URL as is (lists joined with commas,
-bools as `true`/`false`), e.g. `jobFunction: Back-end Development`, `workArrangement: [HYBRID]`.
-The site's own "Load more" calls `/api/vacancies/browse`, which `robots.txt` disallows, so we only
-read the server-rendered pages. List items have every field except the description; a vacancy page
-`/vacancy/view/<maskedId>` adds it (JSON-LD `JobPosting`) plus a few fields from its flight data.
+Like a person in a browser: open the search page of a preset (`app.rvc.global/jobs?<params>`,
+newest first), click every new card — the app shows the vacancy in a side panel and puts
+`job=<maskedId>` into the URL, no page load — read it from the DOM, then turn the page with
+"Next" (or "Load more" when there is no pagination). The list shows 15 cards per page.
+
+Cards carry the masked id `<company>-<title>-<numeric id>` and a relative age ("2d 14h ago");
+the panel has the title, company and industry, arrangement, employment type, track, location,
+salary, the description and required skills/languages. The numeric id is the external id.
 """
 
-import json
 import re
 from collections.abc import AsyncIterator
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar
 from urllib.parse import urlencode
 
-from selectolax.lexbor import LexborHTMLParser
+from patchright.async_api import Page
+from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from vacancy_aggregator.connectors.base import (
     Connector,
@@ -24,132 +26,195 @@ from vacancy_aggregator.connectors.base import (
     NormalizedVacancy,
     RunContext,
 )
-from vacancy_aggregator.connectors.browser import Recorder, browser_context, goto, pause
+from vacancy_aggregator.connectors.browser import Recorder, browser_context, pause
 from vacancy_aggregator.connectors.htmltext import html_to_text
-from vacancy_aggregator.domain.fields import skill_list
+from vacancy_aggregator.connectors.human import click, open_start, read_pause
+from vacancy_aggregator.domain.fields import seniority_from_title, skill_list
 
 BASE = "https://app.rvc.global"
-PAGE_SIZE = 15
-_PUSH_RE = re.compile(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)')
 
-_WORK_FORMAT = {"ON_SITE": "office", "HYBRID": "hybrid", "FULLY_REMOTE": "remote",
-                "REMOTE_IN_COUNTRY": "remote"}  # fmt: skip
-_SENIORITY = {"INTERN": "intern", "JUNIOR": "junior", "MIDDLE": "middle", "SENIOR": "senior",
-              "LEAD": "lead", "HEAD": "lead"}  # fmt: skip
-_EMPLOYMENT = {"FULL_TIME": "full", "PART_TIME": "part", "CONTRACT": "project",
-               "FREELANCE": "project", "INTERNSHIP": "internship"}  # fmt: skip
-_PERIOD = {"annual": "year", "yearly": "year", "monthly": "month", "hourly": "hour"}
+# Selectors in one place: the layout is what breaks first.
+CARD = "article[data-testid=job-card]"
+DETAIL = "[data-testid=desktop-job-detail]"
+DETAIL_TITLE = "[data-testid=detail-title]"
+COOKIE_DECLINE = "[data-testid=cookie-banner] button:has-text('Decline')"
+
+_AGO_RE = re.compile(r"(\d+)\s*(mo|y|w|d|h|m)\b", re.I)
+_AGO_UNITS = {"m": 60, "h": 3600, "d": 86400, "w": 7 * 86400, "mo": 30 * 86400, "y": 365 * 86400}
+_ID_RE = re.compile(r"-(\d+)$")
+_SALARY_RE = re.compile(
+    r"(?P<from>[\d.,]+)\s*(?P<fk>k)?(?:\s*[-–]\s*\D*?(?P<to>[\d.,]+)\s*(?P<tk>k)?)?"
+    r"\s*(?P<cur>[A-Z]{3})?\s*/\s*(?P<per>yr|year|mo|month|hr|hour)",
+    re.I,
+)
+_PERIOD = {"yr": "year", "year": "year", "mo": "month", "month": "month", "hr": "hour",
+           "hour": "hour"}  # fmt: skip
+_EMPLOYMENT = {"full time": "full", "part time": "part", "contract": "project",
+               "freelance": "project", "internship": "internship"}  # fmt: skip
 
 
-def _parse_dt(value: str | None) -> datetime | None:
-    return datetime.fromisoformat(value.replace("Z", "+00:00")) if value else None
-
-
-def _flight(html: str) -> str:
-    """Concatenated RSC flight data of a Next.js page."""
-    return "".join(json.loads(m.group(1)) for m in _PUSH_RE.finditer(html))
-
-
-def _find_object(flight: str, key: str) -> dict[str, Any] | None:
-    """First JSON object in the flight data that starts with `key`."""
-    start = flight.find(f'{{"{key}":')
-    if start < 0:
+def parse_ago(text: str, now: datetime) -> datetime | None:
+    """`2d 14h ago` -> now - 2 days 14 hours; `just now` -> now; None if not a relative age."""
+    text = text.strip().lower()
+    if "just now" in text or text == "now":
+        return now
+    parts = _AGO_RE.findall(text)
+    if not parts or "ago" not in text:
         return None
-    try:
-        obj, _ = json.JSONDecoder().raw_decode(flight, start)
-    except ValueError:
-        return None
-    return obj if isinstance(obj, dict) else None
+    return now - timedelta(seconds=sum(int(n) * _AGO_UNITS[u.lower()] for n, u in parts))
 
 
-def parse_list(html: str) -> tuple[list[dict[str, Any]], int] | None:
-    """List page -> (items, total); None if the page has no list props (layout changed)."""
-    props = _find_object(_flight(html), "vacancies")
-    if props is None or not isinstance(props.get("vacancies"), list):
-        return None
-    if props.get("boardLoadFailed") and not props["vacancies"]:
-        raise ConnectorError("rvc: сайт не смог загрузить выдачу (boardLoadFailed)")
-    return props["vacancies"], int(props.get("total") or 0)
+def parse_salary(text: str) -> dict[str, Any]:
+    """`$169k - $216k USD/yr`, `$40 - $60 USD/hr` -> salary fields (spec §5.2)."""
+    m = _SALARY_RE.search(text.replace(" ", " "))
+    if not m:
+        return {}
+
+    def number(value: str | None, k: str | None) -> float | None:
+        if not value:
+            return None
+        n = float(value.replace(",", ""))
+        n = n * 1000 if k else n
+        return int(n) if n.is_integer() else n
+
+    return {
+        "salary_from": number(m["from"], m["fk"]),
+        "salary_to": number(m["to"], m["tk"]),
+        "salary_currency": (m["cur"] or "").upper() or None,
+        "salary_period": _PERIOD[m["per"].lower()],
+    }
 
 
-def _job_posting(html: str) -> dict[str, Any] | None:
-    for node in LexborHTMLParser(html).css('script[type="application/ld+json"]'):
-        try:
-            data = json.loads(node.text())
-        except ValueError:
+@dataclass(frozen=True)
+class Card:
+    masked_id: str
+    external_id: str
+    title: str
+    published_at: datetime | None
+
+    @property
+    def url(self) -> str:
+        return f"{BASE}/vacancy/view/{self.masked_id}"
+
+
+def parse_cards(html: str, now: datetime) -> list[Card]:
+    cards = []
+    for node in LexborHTMLParser(html).css(CARD):
+        masked = node.attributes.get("data-job-masked-id") or ""
+        match = _ID_RE.search(masked)
+        if not match:
             continue
-        if isinstance(data, dict) and data.get("@type") == "JobPosting":
-            return data
+        title = node.css_first("h3")
+        ago = next((d.text() for d in node.css("div") if "ago" in d.text(deep=False)), "")
+        cards.append(
+            Card(
+                masked_id=masked,
+                external_id=match.group(1),
+                title=(title.attributes.get("title") or title.text()).strip() if title else "",
+                published_at=parse_ago(ago, now),
+            )
+        )
+    return cards
+
+
+def _section(root: LexborNode, heading: str) -> LexborNode | None:
+    for h3 in root.css("h3"):
+        if h3.text().strip().lower() == heading.lower():
+            return h3.parent
     return None
 
 
-def parse_detail(html: str) -> dict[str, Any] | None:
-    """Vacancy page -> flight `vacancy` object + JSON-LD description; None if neither found."""
-    found = _find_object(_flight(html), "vacancy")
-    vacancy = found.get("vacancy") if found else None
-    # Long texts are references to other flight rows ("$66"); the description comes from JSON-LD.
-    detail = {
-        k: v
-        for k, v in (vacancy if isinstance(vacancy, dict) else {}).items()
-        if not (isinstance(v, str) and v.startswith("$"))
+def _chips(track: LexborNode | None) -> dict[str, str]:
+    """Chips next to the track, keyed by their icon (`bank`, `clock-circle`, `environment`)."""
+    chips: dict[str, str] = {}
+    if track is None or track.parent is None:
+        return chips
+    for chip in track.parent.iter():
+        icon = chip.css_first("[role=img]")
+        text = chip.text().strip()
+        if icon is not None:
+            chips[icon.attributes.get("aria-label") or ""] = text
+        elif chip is not track and re.search(r"/\s*(yr|year|mo|month|hr|hour)\b", text):
+            chips["salary"] = text
+    return chips
+
+
+def parse_detail(html: str, now: datetime) -> dict[str, Any] | None:
+    """The vacancy shown in the side panel; None if there is no panel."""
+    root = LexborHTMLParser(html).css_first(DETAIL)
+    title = root.css_first(DETAIL_TITLE) if root is not None else None
+    if root is None or title is None:
+        return None
+    company_line = root.css_first("[data-testid=detail-company-line]")
+    # <span>Company</span><span><span> | </span>Industry</span>
+    parts = [n for n in company_line.iter() if n.tag == "span"] if company_line else []
+    company = parts[0] if parts else None
+    industry = parts[1] if len(parts) > 1 else None
+    track = root.css_first("[data-testid=detail-contribution-track]")
+    chips = _chips(track)
+    description = root.css_first(".vacancy-description")
+    skills = _section(root, "Required Skills")
+    languages = _section(root, "Required Languages")
+    published = root.css_first("[data-testid=detail-published-ago]")
+    return {
+        "title": title.text().strip(),
+        "company": company.text(deep=False).strip() if company else None,
+        "industry": industry.text().replace("|", "").strip() if industry else None,
+        "published_at": parse_ago(published.text(), now) if published else None,
+        # The arrangement icon varies (bank, cloud, home...); clock = employment, pin = place.
+        "arrangement": next(
+            (v for k, v in chips.items() if k not in ("clock-circle", "environment", "salary")),
+            None,
+        ),
+        "employment": chips.get("clock-circle"),
+        "location": chips.get("environment"),
+        "salary": chips.get("salary"),
+        "track": track.text().strip() if track else None,
+        "description_html": description.html if description else None,
+        "skills": [s.text().strip() for s in skills.css("span")] if skills else [],
+        "languages": (
+            [re.sub(r"^\W+", "", p.text()).strip() for p in languages.css("p")] if languages else []
+        ),
     }
-    posting = _job_posting(html)
-    if posting:
-        detail["description"] = posting.get("description")
-        for key in ("datePosted", "validThrough"):
-            if posting.get(key):
-                detail.setdefault(key, posting[key])
-    return detail or None
 
 
-def to_vacancy(item: dict[str, Any], detail: dict[str, Any] | None) -> NormalizedVacancy:
-    """Map list item (+ detail if loaded) to a vacancy."""
-    data = {**item, **(detail or {})}
-    salary = data.get("salary") or {}
-    countries = data.get("eligibleCountries") or []
-    location = list(data.get("locations") or [])
-    if data.get("countryName") and data["countryName"] not in location:
-        location.append(data["countryName"])
-    experience = data.get("experienceInYears")
-    if not isinstance(experience, (int, float)) or isinstance(experience, bool):
-        experience = None
+def _work_format(arrangement: str | None) -> list[str] | None:
+    text = (arrangement or "").lower()
+    if "hybrid" in text:
+        return ["hybrid"]
+    if "remote" in text:
+        return ["remote"]
+    if "on-site" in text or "onsite" in text or "office" in text:
+        return ["office"]
+    return None
+
+
+def to_vacancy(card: Card, detail: dict[str, Any]) -> NormalizedVacancy:
+    title = detail["title"] or card.title
     metadata: dict[str, Any] = {
-        "company": data.get("companyName") or None,
-        "location": location or None,
-        "work_format": [_WORK_FORMAT[data["workArrangement"]]]
-        if data.get("workArrangement") in _WORK_FORMAT
-        else None,
-        "seniority": _SENIORITY.get(data.get("seniorityLevel") or ""),
-        "employment": _EMPLOYMENT.get(data.get("employmentType") or ""),
-        "experience_min": experience,
-        "salary_from": salary.get("min"),
-        "salary_to": salary.get("max"),
-        "salary_currency": salary.get("currencyCode"),
-        "salary_period": _PERIOD.get(salary.get("frequency") or "")
-        if salary.get("min") is not None or salary.get("max") is not None
-        else None,
-        "skills": skill_list(data.get("skills")),
-        "rvc.work_arrangement": data.get("workArrangement"),
-        "rvc.industry": data.get("industry"),
-        "rvc.job_function": data.get("jobFunction"),
-        "rvc.key_competency": data.get("keyCompetency"),
-        "rvc.track": data.get("contributionTrack"),
-        "rvc.languages": data.get("requiredLanguageCodes") or None,
-        "rvc.eligible_countries": [c["code"] for c in countries if c.get("code")] or None,
-        "rvc.relocation": True if data.get("relocationSupported") else None,
-        "rvc.date_posted": (data.get("datePosted") or "")[:10] or None,
-        "rvc.valid_through": (data.get("validThrough") or "")[:10] or None,
+        "company": detail["company"],
+        "location": [detail["location"]] if detail["location"] else None,
+        "work_format": _work_format(detail["arrangement"]),
+        "employment": _EMPLOYMENT.get((detail["employment"] or "").lower()),
+        "seniority": seniority_from_title(title),
+        **parse_salary(detail["salary"] or ""),
+        "skills": skill_list(detail["skills"]),
+        "rvc.work_arrangement": detail["arrangement"],
+        "rvc.industry": detail["industry"],
+        "rvc.track": detail["track"],
+        "rvc.languages": detail["languages"] or None,
     }
-    html = (detail or {}).get("description")
+    html = detail["description_html"]
+    raw = {k: v for k, v in detail.items() if k not in ("description_html", "published_at")}
     return NormalizedVacancy(
-        external_id=str(item["id"]),
-        title=data.get("position") or data.get("title") or "(без заголовка)",
-        url=f"{BASE}/vacancy/view/{item['maskedId']}",
+        external_id=card.external_id,
+        title=title,
+        url=card.url,
         description_text=html_to_text(html) or None,
         description_html=html,
-        published_at=_parse_dt(item.get("createdAt")),
+        published_at=detail["published_at"] or card.published_at,  # both to the minute/hour
         metadata={k: v for k, v in metadata.items() if v is not None},
-        raw={"list": item, "detail": detail},
+        raw={"masked_id": card.masked_id, **raw},
     )
 
 
@@ -161,10 +226,8 @@ def _query_value(value: Any) -> str:
     return str(value)
 
 
-def search_url(params: dict[str, Any], page: int = 0) -> str:
+def search_url(params: dict[str, Any]) -> str:
     query = {k: _query_value(v) for k, v in params.items()}
-    if page:
-        query["page"] = str(page)
     return f"{BASE}/jobs?{urlencode(query)}" if query else f"{BASE}/jobs"
 
 
@@ -173,58 +236,100 @@ class RvcConnector(Connector):
 
     async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
         recorder = Recorder(ctx)
-        async with browser_context(ctx) as context:
-            page = await context.new_page()
-
-            # 1. Collect new list items for every preset (newest first, stop at known/old).
-            new_items: dict[str, dict[str, Any]] = {}
-            first = True
+        seen: set[str] = set()
+        async with browser_context(ctx) as page:
             for preset_no, params in enumerate(ctx.source.search_params()):
+                if len(seen) >= ctx.max_items:
+                    break
+                if preset_no:
+                    await pause()
+                await open_start(page, search_url(params), site="rvc")
+                await self._dismiss_cookies(page)
                 page_no = 0
-                while len(new_items) < ctx.max_items:
-                    if not first:
-                        await pause()
-                    first = False
-                    response = await goto(page, search_url(params, page_no), site="rvc")
-                    html = await response.text() if response else await page.content()
-                    parsed = parse_list(html)
-                    if parsed is None:
+                while True:
+                    html = await page.content()
+                    recorder.save_page(f"list-p{preset_no}-{page_no}.html", html)
+                    cards = parse_cards(html, datetime.now(UTC))
+                    if not cards:
+                        if page_no == 0 and re.search(r">\s*0\s+jobs\s*<", html):
+                            break  # nothing matches the preset
                         raise ConnectorError(
-                            "rvc: страница поиска не содержит списка вакансий — "
+                            "rvc: на странице поиска нет карточек вакансий — "
                             "возможно, изменился сайт"
                         )
-                    items, total = parsed
-                    recorder.save(f"list-p{preset_no}-{page_no}.html", html)
-                    fresh = 0
-                    too_old = False
-                    for item in items:
-                        published = _parse_dt(item.get("createdAt"))
-                        if published and published < ctx.since:
+                    fresh, too_old = 0, False
+                    for card in cards:
+                        if card.published_at and card.published_at < ctx.since:
                             too_old = True
                             break
-                        job_id = str(item["id"])
-                        if job_id in new_items or await ctx.known(job_id):
+                        if card.external_id in seen or await ctx.known(card.external_id):
                             continue
-                        new_items[job_id] = item
+                        seen.add(card.external_id)
                         fresh += 1
-                        if len(new_items) >= ctx.max_items:
+                        vacancy = await self._open(page, card, ctx, recorder)
+                        if vacancy is not None:
+                            yield vacancy
+                        if len(seen) >= ctx.max_items:
                             break
-                    page_no += 1
-                    # Sorted newest first: a page without new items means we caught up.
-                    if too_old or fresh == 0 or page_no * PAGE_SIZE >= total:
+                    # Newest first: a page without new cards means we caught up.
+                    if too_old or not fresh or len(seen) >= ctx.max_items:
                         break
-            ctx.log.info("rvc: %d new vacancies to open", len(new_items))
+                    if not await self._next_page(page, cards):
+                        break
+                    page_no += 1
 
-            # 2. Open each new vacancy page for the description.
-            for job_id, item in new_items.items():
-                await pause()
-                url = f"{BASE}/vacancy/view/{item['maskedId']}"
-                response = await goto(page, url, site="rvc")
-                detail = None
-                if response is not None and response.ok:
-                    html = await response.text()
-                    detail = parse_detail(html)
-                    recorder.save(f"detail-{job_id}.html", html)
-                if detail is None:
-                    ctx.log.warning("rvc: no details on %s", url)
-                yield to_vacancy(item, detail)
+    async def _dismiss_cookies(self, page: Page) -> None:
+        button = page.locator(COOKIE_DECLINE)
+        if await button.count():
+            await click(page, button.first)
+
+    async def _open(
+        self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
+    ) -> NormalizedVacancy | None:
+        """Click the card; the side panel shows the vacancy and the URL gets `job=<maskedId>`."""
+        await pause()
+        await click(page, page.locator(f'{CARD}[data-job-masked-id="{card.masked_id}"]'))
+        try:
+            await page.wait_for_url(re.compile(f"job={re.escape(card.masked_id)}"), timeout=15_000)
+            await (
+                page.locator(DETAIL_TITLE).filter(has_text=card.title[:40]).wait_for(timeout=15_000)
+            )
+        except Exception:
+            ctx.log.warning("rvc: vacancy %s did not open, skipped", card.masked_id)
+            if "/vacancy/view/" in page.url:  # the app opened the full page: back to the list
+                await page.go_back()
+            return None
+        html = await page.content()
+        recorder.save_page(f"detail-{card.external_id}.html", html)
+        detail = parse_detail(html, datetime.now(UTC))
+        if detail is None:
+            ctx.log.warning("rvc: no details for %s", card.masked_id)
+            return None
+        await read_pause(len(detail["description_html"] or ""))
+        return to_vacancy(card, detail)
+
+    async def _next_page(self, page: Page, cards: list[Card]) -> bool:
+        """'Next' in the pagination, else 'Load more'; waits for the new cards."""
+        first = cards[0].masked_id
+        count = await page.locator(CARD).count()
+        next_button = page.locator("button, a").filter(has_text=re.compile(r"^\s*Next\s*$"))
+        if await next_button.count() and await next_button.first.is_enabled():
+            await pause()
+            await click(page, next_button.first)
+            await page.wait_for_function(
+                f"""() => {{
+                    const c = document.querySelector('{CARD}');
+                    return c && c.getAttribute('data-job-masked-id') !== {first!r};
+                }}""",
+                timeout=20_000,
+            )
+            return True
+        more = page.locator("button").filter(has_text=re.compile(r"Load more", re.I))
+        if await more.count():
+            await pause()
+            await click(page, more.first)
+            await page.wait_for_function(
+                f"() => document.querySelectorAll('{CARD}').length > {count}", timeout=20_000
+            )
+            return True
+        return False
