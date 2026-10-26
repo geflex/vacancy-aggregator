@@ -56,7 +56,8 @@ async def list_sources(session: SessionDep, settings: SettingsDep) -> list[Sourc
         await session.scalars(select(Run.source_id).where(Run.status.in_(("queued", "running"))))
     )
     result = []
-    order = {sid: i for i, sid in enumerate(configured)}
+    # Manual vacancies first (the user's own), then the YAML order, then sources removed from YAML.
+    order = {MANUAL_SOURCE_ID: -1, **{sid: i for i, sid in enumerate(configured)}}
     for source in sorted(
         await session.scalars(select(Source)), key=lambda s: order.get(s.id, 10**6)
     ):
