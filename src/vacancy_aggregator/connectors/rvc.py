@@ -18,6 +18,7 @@ from typing import Any, ClassVar
 from urllib.parse import urlencode
 
 from patchright.async_api import Page
+from patchright.async_api import TimeoutError as PlaywrightTimeout
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from vacancy_aggregator.connectors.base import (
@@ -233,10 +234,12 @@ def search_url(params: dict[str, Any]) -> str:
 
 class RvcConnector(Connector):
     platform: ClassVar[str] = "rvc"
+    _next_broken: bool = False
 
     async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
         recorder = Recorder(ctx)
         seen: set[str] = set()
+        self._next_broken = False
         async with browser_context(ctx) as page:
             for preset_no, params in enumerate(ctx.source.search_params()):
                 if len(seen) >= ctx.max_items:
@@ -274,7 +277,7 @@ class RvcConnector(Connector):
                     # Newest first: a page without new cards means we caught up.
                     if too_old or not fresh or len(seen) >= ctx.max_items:
                         break
-                    if not await self._next_page(page, cards):
+                    if not await self._next_page(page, cards, ctx):
                         break
                     page_no += 1
 
@@ -308,22 +311,31 @@ class RvcConnector(Connector):
         await read_pause(len(detail["description_html"] or ""))
         return to_vacancy(card, detail)
 
-    async def _next_page(self, page: Page, cards: list[Card]) -> bool:
-        """'Next' in the pagination, else 'Load more'; waits for the new cards."""
+    async def _next_page(self, page: Page, cards: list[Card], ctx: RunContext) -> bool:
+        """'Next' in the pagination, else 'Load more'; waits for the new cards.
+
+        After hydration the site's pagination links may only change the URL and keep the list
+        (seen 2026-10-27) — a person would then press "Load more", and so do we for the rest of
+        the run.
+        """
         first = cards[0].masked_id
         count = await page.locator(CARD).count()
         next_button = page.locator("button, a").filter(has_text=re.compile(r"^\s*Next\s*$"))
-        if await next_button.count() and await next_button.first.is_enabled():
+        if not self._next_broken and await next_button.count():
             await pause()
             await click(page, next_button.first)
-            await page.wait_for_function(
-                f"""() => {{
-                    const c = document.querySelector('{CARD}');
-                    return c && c.getAttribute('data-job-masked-id') !== {first!r};
-                }}""",
-                timeout=20_000,
-            )
-            return True
+            try:
+                await page.wait_for_function(
+                    f"""() => {{
+                        const c = document.querySelector('{CARD}');
+                        return c && c.getAttribute('data-job-masked-id') !== {first!r};
+                    }}""",
+                    timeout=10_000,
+                )
+                return True
+            except PlaywrightTimeout:
+                ctx.log.info("rvc: the pagination did not change the list, using 'Load more'")
+                self._next_broken = True
         more = page.locator("button").filter(has_text=re.compile(r"Load more", re.I))
         if await more.count():
             await pause()
