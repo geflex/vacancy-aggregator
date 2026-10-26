@@ -54,6 +54,8 @@ def test_salary_forms(text: str, expected: dict) -> None:
         "100% компенсация больничных",
         "Компенсация обучения 50 %",
         "Оплата 2 раза в месяц",
+        "We've raised $781M in funding and our last valuation was $22B",
+        "Компания привлекла 5 млн $ инвестиций",
     ],
 )
 def test_no_false_salary(text: str) -> None:

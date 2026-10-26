@@ -40,8 +40,13 @@ _BY_CODE = dict((code, rx) for rx, code in _CURRENCIES)
 # A currency word must not continue into a longer word ("сум" vs "сумма").
 _CUR = "(?:" + "|".join(_BY_CODE[c] for c in _CURRENCY_ORDER) + ")(?![a-zа-яё])"
 
-# Percentages ("100% компенсация больничных") are never amounts.
-_NUM = r"(?:\d{1,3}(?:[ \u00a0\u202f.,]\d{3})+(?![\d])|\d+(?:[.,]\d+)?)(?!\s?%|\d)"
+# Percentages ("100% компенсация больничных") and millions/billions ("raised $781M") are never
+# amounts.
+_BIG = r"(?:mm?|bn?|млн|млрд|million|billion|миллион\w*|миллиард\w*)(?![a-zа-яё])"
+_NUM = (
+    r"(?:\d{1,3}(?:[ \u00a0\u202f.,]\d{3})+(?![\d])|\d+(?:[.,]\d+)?)"
+    rf"(?!\s?%|\d|\s?{_BIG})"
+)
 _MULT = r"(?:\s?(?:k|к|тыс\.?|тысяч|thousand)(?![a-zа-яё]))"
 
 _SALARY_RE = re.compile(
