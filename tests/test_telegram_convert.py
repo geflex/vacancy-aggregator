@@ -74,3 +74,64 @@ def test_topic_filter() -> None:
 def test_post_json_roundtrip() -> None:
     original = post(3, "x", edit_date=T0, grouped_id=9, hashtags=["a"])
     assert TgPost.from_json(original.to_json()) == original
+
+
+def test_links_from_buttons_then_text() -> None:
+    from telethon.tl.types import (
+        InlineButtonTypeCallback,
+        InlineButtonTypeUrl,
+        KeyboardButton,
+        KeyboardButtonRow,
+        Message,
+        MessageEntityTextUrl,
+        MessageEntityUrl,
+        PeerUser,
+        ReplyInlineMarkup,
+    )
+
+    text = "🔥 Python dev https://example.com/a и подробнее"
+    url_offset = len("🔥 Python dev ".encode("utf-16-le")) // 2  # entity offsets are UTF-16
+    msg = Message(
+        id=5,
+        peer_id=PeerUser(1),
+        date=T0,
+        message=text,
+        out=False,
+        entities=[
+            MessageEntityUrl(offset=url_offset, length=len("https://example.com/a")),
+            MessageEntityTextUrl(offset=0, length=2, url="https://example.com/b"),
+        ],
+        reply_markup=ReplyInlineMarkup(
+            rows=[
+                KeyboardButtonRow(
+                    buttons=[
+                        KeyboardButton("Скрыть", InlineButtonTypeCallback(data=b"x")),
+                        KeyboardButton(
+                            "Откликнуться", InlineButtonTypeUrl("https://hh.ru/vacancy/1")
+                        ),
+                    ]
+                )
+            ]
+        ),
+    )
+    post_ = TgPost.from_message(msg)
+    assert post_.links[0] == "https://hh.ru/vacancy/1"  # buttons first
+    assert set(post_.links) == {
+        "https://hh.ru/vacancy/1",
+        "https://example.com/a",
+        "https://example.com/b",
+    }
+    assert not post_.outgoing
+
+
+def test_bot_chat_vacancy_links_to_the_button_url() -> None:
+    target = TelegramTarget(username="hh_jobs_bot")
+    links = ["https://hh.ru/vacancy/1", "https://example.com"]
+    vacancy = posts_to_vacancy(
+        [post(7, "Python dev", links=links)], target, is_group_chat=False, is_private=True
+    )
+    assert vacancy is not None
+    assert vacancy.url == "https://hh.ru/vacancy/1"
+    assert vacancy.metadata["tg.links"] == links
+    no_links = posts_to_vacancy([post(8, "Go dev")], target, is_group_chat=False, is_private=True)
+    assert no_links is not None and no_links.url is None

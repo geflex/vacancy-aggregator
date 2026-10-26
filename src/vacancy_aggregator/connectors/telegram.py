@@ -1,4 +1,4 @@
-"""Telegram channels and forum topics via MTProto from a user account (plan §4.5)."""
+"""Telegram channels, forum topics and bot chats via MTProto from a user account (plan §4.5)."""
 
 import json
 import re
@@ -11,7 +11,13 @@ from typing import Any, ClassVar
 from telethon import TelegramClient, errors
 from telethon.extensions import html as tg_html
 from telethon.sessions import StringSession
-from telethon.tl.types import Message, PeerChannel
+from telethon.tl.types import (
+    Message,
+    MessageEntityTextUrl,
+    MessageEntityUrl,
+    PeerChannel,
+    User,
+)
 
 from vacancy_aggregator.config import EnvSettings, parse_duration
 from vacancy_aggregator.connectors.base import (
@@ -70,6 +76,8 @@ class TgPost:
     forum_topic: bool = False  # reply header says the message belongs to a non-General topic
     topic_id: int | None = None
     hashtags: list[str] = field(default_factory=list)
+    outgoing: bool = False  # sent by our account (in a bot chat: our commands, not vacancies)
+    links: list[str] = field(default_factory=list)  # URL buttons first, then links in the text
 
     @classmethod
     def from_message(cls, msg: Message) -> "TgPost":
@@ -93,6 +101,8 @@ class TgPost:
             forum_topic=forum_topic,
             topic_id=topic_id,
             hashtags=re.findall(r"#(\w+)", text),
+            outgoing=bool(msg.out),
+            links=_links(msg),
         )
 
     def to_json(self) -> dict[str, Any]:
@@ -109,6 +119,26 @@ class TgPost:
             if data.get(key):
                 data[key] = datetime.fromisoformat(data[key])
         return cls(**data)
+
+
+def _button_url(button: Any) -> str | None:
+    # Layer 220+: KeyboardButton(type=InlineButtonTypeUrl(url)); older layers: KeyboardButtonUrl.
+    return getattr(button, "url", None) or getattr(getattr(button, "type", None), "url", None)
+
+
+def _links(msg: Message) -> list[str]:
+    urls = [
+        url
+        for row in getattr(msg.reply_markup, "rows", None) or []
+        for button in row.buttons
+        if (url := _button_url(button))
+    ]
+    for entity, text in msg.get_entities_text():
+        if isinstance(entity, MessageEntityTextUrl):
+            urls.append(entity.url)
+        elif isinstance(entity, MessageEntityUrl):
+            urls.append(text)
+    return list(dict.fromkeys(urls))
 
 
 def make_title(text: str) -> str:
@@ -133,8 +163,9 @@ def group_albums(posts: Iterable[TgPost]) -> list[list[TgPost]]:
 
 
 def posts_to_vacancy(
-    group: list[TgPost], target: TelegramTarget, *, is_group_chat: bool
+    group: list[TgPost], target: TelegramTarget, *, is_group_chat: bool, is_private: bool = False
 ) -> NormalizedVacancy | None:
+    """`is_private`: a chat with a bot (or a person): no public post links (spec §3.3)."""
     texts = [p for p in group if p.text.strip()]
     if not texts:
         return None
@@ -143,11 +174,13 @@ def posts_to_vacancy(
     html = "<br><br>".join(p.html for p in texts)
     edit_dates = [p.edit_date for p in group if p.edit_date]
     hashtags = list(dict.fromkeys(h for p in group for h in p.hashtags))
+    links = list(dict.fromkeys(link for p in group for link in p.links))
     metadata: dict[str, Any] = {
         "tg.views": max((p.views for p in group if p.views is not None), default=None),
         "tg.hashtags": [f"#{h.lower()}" for h in hashtags] or None,
         "tg.channel": f"@{target.username}" if target.username else None,
         "tg.author": first.author,
+        "tg.links": links or None,
     }
     # In group chats (forums) the post author is usually the recruiter.
     if is_group_chat and first.author:
@@ -155,7 +188,7 @@ def posts_to_vacancy(
     return NormalizedVacancy(
         external_id=str(first.id),
         title=make_title(text),
-        url=target.post_url(first.id),
+        url=(links[0] if links else None) if is_private else target.post_url(first.id),
         description_text=text,
         description_html=html.replace("\n", "<br>"),
         published_at=first.date,
@@ -227,6 +260,7 @@ class TelegramConnector(Connector):
                 f"Telegram: {url} — чат не форум, а ссылка вида t.me/<chat>/<N> указывает на пост"
             )
         is_group_chat = bool(getattr(entity, "megagroup", False))
+        is_private = isinstance(entity, User)  # a bot chat: only the bot's messages are vacancies
 
         last_id = int((ctx.cursor or {}).get("last_id", 0))
         now = datetime.now(UTC)
@@ -248,6 +282,8 @@ class TelegramConnector(Connector):
                 seen += 1
                 max_id = max(max_id, msg.id)
                 post = TgPost.from_message(msg)
+                if is_private and post.outgoing:
+                    continue
                 if in_target_topic(post, target):
                     posts.append(post)
         except errors.FloodWaitError as exc:
@@ -261,7 +297,9 @@ class TelegramConnector(Connector):
         if ctx.options.record_dir:
             _record(ctx.options.record_dir, ctx.source.id, posts)
         for group in group_albums(posts):
-            vacancy = posts_to_vacancy(group, target, is_group_chat=is_group_chat)
+            vacancy = posts_to_vacancy(
+                group, target, is_group_chat=is_group_chat, is_private=is_private
+            )
             if vacancy is not None:
                 yield vacancy
         ctx.set_cursor({"last_id": max_id})
