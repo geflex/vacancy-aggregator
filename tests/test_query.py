@@ -75,7 +75,10 @@ async def test_queries_against_postgres(session, query: str, ids: set[str]) -> N
     node = parse_query(query)
     found = set(
         await session.scalars(
-            select(Vacancy.external_id).where(compile_query(node, Vacancy.search_vector))
+            select(Vacancy.external_id).where(
+                Vacancy.source_id == "s",  # `db` tests may leave committed vacancies behind
+                compile_query(node, Vacancy.search_vector),
+            )
         )
     )
     assert found == ids

@@ -28,7 +28,9 @@
 - БД для разработки: `docker compose up -d postgres` (порт 5434), `uv run va db upgrade`.
   Новая миграция: `uv run va db revision -m "..."` (autogenerate) — всегда вычитывай результат:
   generated-колонки и выражения в `db/models.py` и миграциях должны совпадать.
-- Тесты с маркером `db` поднимают свой Postgres через testcontainers; `live` (реальные сайты/TG)
+- Тесты с маркером `db` поднимают свой Postgres через testcontainers; с `VA_TEST_DATABASE_URL`
+  (напр. `postgresql+asyncpg://va:va@127.0.0.1:5434/postgres` — дев-Postgres) вместо контейнера
+  создают временную базу на этом сервере и удаляют её после прогона. `live` (реальные сайты/TG)
   по умолчанию не запускаются (`pytest -m live`).
 - Backend: FastAPI, SQLAlchemy 2, Alembic, PostgreSQL. Frontend: React + TS + Vite + Mantine 9 в `frontend/`
   (`npm run dev`, проверка: `npx tsc -b && npx oxlint`). Типы API в `frontend/src/api/types.ts` —

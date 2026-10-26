@@ -1,4 +1,8 @@
+import asyncio
+import os
+import uuid
 from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 
 import pytest
 from sqlalchemy.ext.asyncio import (
@@ -11,14 +15,53 @@ from sqlalchemy.ext.asyncio import (
 POSTGRES_IMAGE = "postgres:17-alpine"
 
 
-@pytest.fixture(scope="session")
-def database_url() -> Iterator[str]:
-    """Fresh Postgres in Docker with all migrations applied."""
-    testcontainers = pytest.importorskip("testcontainers.postgres")
+def _migrate(url: str) -> None:
     from alembic import command
 
     from vacancy_aggregator.cli import alembic_config
 
+    cfg = alembic_config()
+    cfg.set_main_option("sqlalchemy.url", url)
+    command.upgrade(cfg, "head")
+
+
+@contextmanager
+def _temporary_database(server_url: str) -> Iterator[str]:
+    """A throwaway database on an existing server (`VA_TEST_DATABASE_URL`), dropped afterwards."""
+    import asyncpg
+    from sqlalchemy.engine import make_url
+
+    server = make_url(server_url)
+    name = f"va_test_{uuid.uuid4().hex[:12]}"
+    admin_dsn = server.set(drivername="postgresql").render_as_string(hide_password=False)
+
+    async def admin(sql: str) -> None:
+        conn = await asyncpg.connect(admin_dsn)
+        try:
+            await conn.execute(sql)
+        finally:
+            await conn.close()
+
+    asyncio.run(admin(f'CREATE DATABASE "{name}"'))
+    try:
+        yield server.set(database=name).render_as_string(hide_password=False)
+    finally:
+        asyncio.run(admin(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+
+
+@pytest.fixture(scope="session")
+def database_url() -> Iterator[str]:
+    """Fresh Postgres with all migrations applied.
+
+    By default a container (testcontainers). With `VA_TEST_DATABASE_URL` (e.g. the dev Postgres,
+    `postgresql+asyncpg://va:va@127.0.0.1:5434/postgres`) a temporary database on that server.
+    """
+    if server_url := os.environ.get("VA_TEST_DATABASE_URL"):
+        with _temporary_database(server_url) as url:
+            _migrate(url)
+            yield url
+        return
+    testcontainers = pytest.importorskip("testcontainers.postgres")
     try:
         container = testcontainers.PostgresContainer(POSTGRES_IMAGE, driver="asyncpg")
         container.start()
@@ -26,9 +69,7 @@ def database_url() -> Iterator[str]:
         pytest.skip(f"Docker is not available: {exc}")
     try:
         url = container.get_connection_url()
-        cfg = alembic_config()
-        cfg.set_main_option("sqlalchemy.url", url)
-        command.upgrade(cfg, "head")
+        _migrate(url)
         yield url
     finally:
         container.stop()
