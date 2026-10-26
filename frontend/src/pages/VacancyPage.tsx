@@ -39,6 +39,7 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { api } from '../api/client'
 import { keys, useFields, useInvalidateVacancies, useSettings, useSimilar, useVacancy } from '../api/hooks'
 import type { VacancyDetail } from '../api/types'
+import { ApplicationBadges, ApplicationBlock, NotesEditor, PrioritySelect } from '../components/Application'
 import { MetadataTable } from '../components/MetadataTable'
 import { MetaBadges } from '../components/VacancyCard'
 import { formatDate, formatSalary } from '../lib/format'
@@ -289,6 +290,9 @@ export function VacancyPage() {
             ? 'Созданная вручную вакансия будет удалена безвозвратно.'
             : 'Вакансия будет удалена вместе с ручными правками и добавлена в список исключённых, чтобы не собраться снова. ' +
               'Вернуть её можно, убрав из списка исключённых в настройках (тогда она соберётся заново, если ещё есть на площадке).'}
+          {v.application && (
+            <Text span c="red" fw={600}> У вакансии есть отклик — он удалится вместе с резюме и историей.</Text>
+          )}
         </Text>
       ),
       labels: { confirm: 'Удалить', cancel: 'Отмена' },
@@ -307,7 +311,9 @@ export function VacancyPage() {
             <MetaBadges md={v.metadata} />
             {v.is_archived && <Badge color="gray">архив</Badge>}
             {v.hidden && <Badge color="gray">скрыта</Badge>}
+            <ApplicationBadges v={v} />
           </Group>
+          <PrioritySelect vacancy={v} />
           <Group gap="md">
             <Text size="sm" c="dimmed">{v.source_name} · опубликовано {formatDate(v.published_at)} · найдено {formatDate(v.first_seen_at)}</Text>
             {v.url && (
@@ -330,6 +336,8 @@ export function VacancyPage() {
       </Grid.Col>
       <Grid.Col span={{ base: 12, lg: 5 }}>
         <Stack gap="md">
+          <ApplicationBlock vacancy={v} />
+          <NotesEditor key={v.notes} vacancy={v} />
           <GroupBlock
             vacancy={v}
             onUnlink={(memberId) => groupAction(`/vacancies/${memberId}/group`, 'DELETE')}

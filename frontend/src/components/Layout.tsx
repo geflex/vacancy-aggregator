@@ -1,7 +1,7 @@
 import { AppShell, Badge, Burger, Button, Group, NavLink, ScrollArea, Stack, Text, Title, Tooltip } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
-import { IconList, IconPlayerPlay, IconPlus, IconServer, IconSettings } from '@tabler/icons-react'
+import { IconLayoutKanban, IconList, IconPlayerPlay, IconPlus, IconServer, IconSettings } from '@tabler/icons-react'
 import { Link, Outlet, useLocation } from 'react-router'
 
 import { useRunSources, useSources } from '../api/hooks'
@@ -75,6 +75,14 @@ export function Layout() {
             label="Все вакансии"
             leftSection={<IconList size={16} />}
             active={location.pathname === '/'}
+            onClick={close}
+          />
+          <NavLink
+            component={Link}
+            to="/applications"
+            label="Отклики"
+            leftSection={<IconLayoutKanban size={16} />}
+            active={location.pathname === '/applications'}
             onClick={close}
           />
           {[...byPlatform.entries()].map(([platform, items]) => (

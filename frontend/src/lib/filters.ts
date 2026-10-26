@@ -3,9 +3,10 @@ import { useSearchParams } from 'react-router'
 
 import type { FeedFilters } from '../api/types'
 
-const LIST_KEYS = ['location', 'work_format', 'employment', 'seniority', 'specialization', 'skills', 'tags', 'extra'] as const
+const LIST_KEYS = ['location', 'work_format', 'employment', 'seniority', 'specialization', 'skills', 'tags', 'stage', 'outcome', 'extra'] as const
+const NUMBER_LIST_KEYS = ['priority'] as const
 const NUMBER_KEYS = ['salary_min', 'salary_max', 'experience_min', 'experience_max'] as const
-const BOOL_KEYS = ['has_contacts', 'only_overrides', 'show_hidden', 'show_archived', 'dedup'] as const
+const BOOL_KEYS = ['has_contacts', 'has_application', 'only_overrides', 'show_hidden', 'show_archived', 'dedup'] as const
 const STRING_KEYS = ['q', 'company', 'currency', 'english_min', 'published_from', 'published_to', 'sort'] as const
 
 /** Feed filters live in the URL, so a filtered feed can be bookmarked (spec §8.2). */
@@ -15,6 +16,7 @@ export function useFeedFilters(): [FeedFilters, (next: FeedFilters) => void, num
   const filters = useMemo(() => {
     const f: Record<string, unknown> = {}
     for (const k of LIST_KEYS) if (params.getAll(k).length) f[k] = params.getAll(k)
+    for (const k of NUMBER_LIST_KEYS) if (params.getAll(k).length) f[k] = params.getAll(k).map(Number)
     for (const k of NUMBER_KEYS) if (params.get(k)) f[k] = Number(params.get(k))
     for (const k of BOOL_KEYS) if (params.get(k)) f[k] = params.get(k) === 'true'
     for (const k of STRING_KEYS) if (params.get(k)) f[k] = params.get(k)

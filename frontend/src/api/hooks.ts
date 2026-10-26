@@ -2,7 +2,9 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 
 import { api, toQuery } from './client'
 import type {
+  ApplicationCatalog,
   Area,
+  BoardItem,
   EnqueueResult,
   ExclusionPage,
   Facets,
@@ -29,6 +31,8 @@ export const keys = {
   facets: (sourceId?: string) => ['facets', sourceId] as const,
   exclusions: (params: object) => ['exclusions', params] as const,
   areas: ['areas'] as const,
+  catalog: ['catalog'] as const,
+  board: (params: object) => ['board', params] as const,
 }
 
 export function useFeed(filters: FeedFilters) {
@@ -109,6 +113,25 @@ export function useInvalidateVacancies() {
       qc.invalidateQueries({ queryKey: ['facets'] }),
       qc.invalidateQueries({ queryKey: ['exclusions'] }),
     ])
+}
+
+export function useCatalog() {
+  return useQuery({ queryKey: keys.catalog, queryFn: () => api<ApplicationCatalog>('/applications/catalog'), staleTime: Infinity })
+}
+
+export function useBoard(params: { source_id?: string; priority?: number[]; q?: string }) {
+  return useQuery({ queryKey: keys.board(params), queryFn: () => api<BoardItem[]>(`/applications${toQuery(params)}`) })
+}
+
+/** Any change of a vacancy's application / priority / notes: refresh everything that shows it. */
+export function useApplicationMutation() {
+  const invalidate = useInvalidateVacancies()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ path, method, json, body }: { path: string; method: string; json?: unknown; body?: FormData }) =>
+      api<unknown>(path, { method, json, body }),
+    onSuccess: () => Promise.all([invalidate(), qc.invalidateQueries({ queryKey: ['board'] })]),
+  })
 }
 
 export function useCreateVacancy() {

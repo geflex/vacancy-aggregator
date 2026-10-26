@@ -18,7 +18,7 @@ import { fromNow, RUN_STATUS } from '../lib/format'
 function useBulkDelete(filters: FeedFilters) {
   const invalidate = useInvalidateVacancies()
   const count = useMutation({
-    mutationFn: () => api<{ count: number }>('/vacancies/delete', { method: 'POST', json: { filters, dry_run: true } }),
+    mutationFn: () => api<{ count: number; applications: number }>('/vacancies/delete', { method: 'POST', json: { filters, dry_run: true } }),
   })
   const remove = useMutation({
     mutationFn: () => api<{ count: number }>('/vacancies/delete', { method: 'POST', json: { filters, dry_run: false } }),
@@ -28,7 +28,7 @@ function useBulkDelete(filters: FeedFilters) {
     },
   })
   return async () => {
-    const { count: n } = await count.mutateAsync()
+    const { count: n, applications } = await count.mutateAsync()
     if (!n) {
       notifications.show({ message: 'Под фильтры не попадает ни одной вакансии' })
       return
@@ -39,6 +39,12 @@ function useBulkDelete(filters: FeedFilters) {
         <Text size="sm">
           Будет удалено <b>{n}</b> вакансий, подходящих под текущие фильтры. Они попадут в список исключённых и не будут
           собраны повторно. Ручные правки удаляются безвозвратно.
+          {applications > 0 && (
+            <>
+              <br />
+              <Text span c="red" fw={600}>У {applications} из них есть отклик</Text> — он удалится вместе с резюме и историей.
+            </>
+          )}
         </Text>
       ),
       labels: { confirm: `Удалить ${n}`, cancel: 'Отмена' },

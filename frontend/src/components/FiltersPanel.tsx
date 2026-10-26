@@ -22,6 +22,7 @@ import { useEffect, useState } from 'react'
 
 import { useFacets } from '../api/hooks'
 import type { FeedFilters } from '../api/types'
+import { useLabels } from '../lib/applications'
 import { VALUE_LABELS } from '../lib/format'
 
 const QUERY_HELP = (
@@ -59,6 +60,8 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
   const [q, setQ] = useState(filters.q ?? '')
   const facets = useFacets(sourceId)
   const fv = facets.data?.values ?? {}
+  const labels = useLabels()
+  const catalog = labels.catalog
 
   useEffect(() => setQ(filters.q ?? ''), [filters.q])
 
@@ -90,6 +93,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
             { value: 'published', label: 'По дате публикации' },
             { value: 'first_seen', label: 'По дате обнаружения' },
             { value: 'relevance', label: 'По релевантности', disabled: !filters.q },
+            { value: 'priority', label: 'По приоритету' },
           ]}
           allowDeselect={false}
         />
@@ -150,6 +154,27 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
               ]}
             />
           </div>
+          <MultiSelect label="Приоритет" data={(catalog?.priorities ?? []).map((p) => ({ value: String(p.value), label: p.label }))}
+            value={(filters.priority ?? []).map(String)} onChange={(v) => set({ priority: v.map(Number) })} />
+          <div>
+            <Text size="sm" fw={500} mb={4}>
+              Отклик
+            </Text>
+            <SegmentedControl
+              fullWidth
+              size="xs"
+              value={filters.has_application === undefined ? 'any' : String(filters.has_application)}
+              onChange={(v) => set({ has_application: v === 'any' ? undefined : v === 'true' })}
+              data={[
+                { value: 'any', label: 'Все' },
+                { value: 'true', label: 'Есть' },
+                { value: 'false', label: 'Нет' },
+              ]}
+            />
+          </div>
+          <MultiSelect label="Этап" data={catalog?.stages ?? []} value={filters.stage ?? []} onChange={(v) => set({ stage: v })} />
+          <MultiSelect label="Итог" data={[...(catalog?.outcomes ?? []), { value: 'none', label: 'итога нет' }]}
+            value={filters.outcome ?? []} onChange={(v) => set({ outcome: v })} />
           <Group gap="lg" style={{ gridColumn: '1 / -1' }}>
             <Switch label="Только с ручными правками" checked={!!filters.only_overrides} onChange={(e) => set({ only_overrides: e.currentTarget.checked || undefined })} />
             <Switch label="Показывать скрытые" checked={!!filters.show_hidden} onChange={(e) => set({ show_hidden: e.currentTarget.checked || undefined })} />

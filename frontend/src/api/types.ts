@@ -21,6 +21,12 @@ export interface VacancyItem {
   is_archived: boolean
   has_overrides: boolean
   rank: number | null
+  // Spec 002: the user's own data.
+  priority: number | null
+  notes: string
+  stage: string | null // null: no application
+  outcome: string | null
+  other_application: boolean
 }
 
 export interface FeedPage {
@@ -49,6 +55,45 @@ export interface VacancyDetail extends VacancyItem {
   platform_description_html: string | null
   platform_description_text: string | null
   group: GroupMember[]
+  application: ApplicationOut | null
+}
+
+export interface ApplicationEvent {
+  id: number
+  created_at: string
+  kind: 'applied' | 'stage' | 'outcome'
+  from_value: string | null
+  to_value: string | null
+  comment: string
+}
+
+export interface ApplicationOut {
+  vacancy_id: number
+  applied_at: string
+  stage: string
+  outcome: string | null
+  cover_letter: string
+  resume: { name: string; content_type: string; size: number }
+  events: ApplicationEvent[]
+  can_cancel: boolean
+}
+
+export interface CatalogItem<T = string> {
+  value: T
+  label: string
+}
+
+/** Priority levels, stages, outcomes with labels (GET /applications/catalog). */
+export interface ApplicationCatalog {
+  priorities: CatalogItem<number>[]
+  stages: CatalogItem[]
+  outcomes: CatalogItem[]
+}
+
+export interface BoardItem {
+  vacancy: VacancyItem
+  applied_at: string
+  last_event_at: string
 }
 
 export interface VacancyCreate {
@@ -182,6 +227,10 @@ export interface FeedFilters {
   skills?: string[]
   tags?: string[]
   has_contacts?: boolean
+  priority?: number[]
+  has_application?: boolean
+  stage?: string[]
+  outcome?: string[] // 'none': applied, no outcome yet
   published_from?: string
   published_to?: string
   only_overrides?: boolean
@@ -189,5 +238,5 @@ export interface FeedFilters {
   show_archived?: boolean
   extra?: string[]
   dedup?: boolean
-  sort?: 'published' | 'first_seen' | 'relevance'
+  sort?: 'published' | 'first_seen' | 'relevance' | 'priority'
 }

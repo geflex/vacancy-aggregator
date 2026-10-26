@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { useSetHidden } from '../api/hooks'
+import { ApplicationBadges, NotesPopover } from './Application'
 import type { VacancyItem } from '../api/types'
 import { PLATFORM_LABELS, asList, formatSalary, fromNow, valueLabel } from '../lib/format'
 
@@ -32,6 +33,7 @@ export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode })
             </Anchor>
           </Group>
           <Group gap={6} wrap="nowrap">
+            {v.notes.trim() && <NotesPopover notes={v.notes} />}
             <Tooltip label={v.hidden ? 'Показать в лентах' : 'Скрыть'}>
               <ActionIcon size="sm" variant="subtle" color="gray" loading={setHidden.isPending}
                 onClick={() => setHidden.mutate({ id: v.id, hidden: !v.hidden })}>
@@ -64,6 +66,7 @@ export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode })
           )}
           {v.is_archived && <Badge size="sm" color="gray">архив</Badge>}
           <MetaBadges md={v.metadata} />
+          <ApplicationBadges v={v} />
           <Text size="xs" c="dimmed" ml="auto">{fromNow(v.published_at ?? v.first_seen_at)}</Text>
         </Group>
         {v.snippet && (
