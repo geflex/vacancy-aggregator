@@ -25,6 +25,7 @@ from vacancy_aggregator.connectors.browser import (
     pause,
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
+from vacancy_aggregator.domain.fields import skill_list
 
 BASE = "https://talanto.work"
 PAGE_SIZE = 24
@@ -61,7 +62,7 @@ def to_vacancy(item: dict[str, Any], detail: dict[str, Any] | None) -> Normalize
         "salary_from": data.get("salary_min"),
         "salary_to": data.get("salary_max"),
         "salary_currency": _CURRENCY.get(currency, currency) if currency else None,
-        "skills": data.get("skills") or None,
+        "skills": skill_list(data.get("skills")),
         "contacts": [str(v) for v in contacts.values() if v]
         if isinstance(contacts, dict)
         else None,

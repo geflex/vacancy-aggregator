@@ -2,6 +2,7 @@ import {
   ActionIcon,
   Badge,
   Button,
+  Checkbox,
   Group,
   MultiSelect,
   NumberInput,
@@ -13,10 +14,11 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core'
-import { IconArrowBackUp, IconCheck, IconEraser, IconPencil, IconPlus, IconX } from '@tabler/icons-react'
+import { IconArrowBackUp, IconCheck, IconEraser, IconPencil, IconPlus, IconTrash, IconX } from '@tabler/icons-react'
 import { useState } from 'react'
 
-import type { FieldOut, FieldType, VacancyDetail } from '../api/types'
+import { useFacets } from '../api/hooks'
+import type { FieldOut, FieldType, Skill, VacancyDetail } from '../api/types'
 import { formatValue, valueLabel } from '../lib/format'
 
 type Value = unknown
@@ -34,6 +36,41 @@ function guessType(value: Value): FieldType {
   if (typeof value === 'number') return 'number'
   if (typeof value === 'boolean') return 'bool'
   return 'string'
+}
+
+/** Skills: name, minimum years, "nice to have" (spec §5.2). */
+function SkillsEditor({ value, onChange, suggestions }: { value: Skill[]; onChange: (v: Skill[]) => void; suggestions: string[] }) {
+  const update = (i: number, patch: Partial<Skill>) => onChange(value.map((s, j) => (j === i ? { ...s, ...patch } : s)))
+  return (
+    <Stack gap={4}>
+      {value.map((skill, i) => (
+        <Group key={i} gap={4} wrap="nowrap">
+          <TagsInput size="xs" flex={1} maxTags={1} data={suggestions} value={skill.name ? [skill.name] : []}
+            onChange={(v) => update(i, { name: v[0] ?? '' })} placeholder="навык" />
+          <NumberInput size="xs" w={70} min={0} placeholder="лет" value={skill.min_years ?? ''}
+            onChange={(v) => update(i, { min_years: v === '' ? undefined : Number(v) })} />
+          <Tooltip label="Необязательный (будет плюсом)">
+            <Checkbox size="xs" checked={!!skill.optional} onChange={(e) => update(i, { optional: e.currentTarget.checked || undefined })} />
+          </Tooltip>
+          <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => onChange(value.filter((_, j) => j !== i))}><IconTrash size={14} /></ActionIcon>
+        </Group>
+      ))}
+      <Button size="compact-xs" variant="subtle" leftSection={<IconPlus size={12} />} onClick={() => onChange([...value, { name: '' }])}>
+        навык
+      </Button>
+    </Stack>
+  )
+}
+
+/** Drop empty names and unset keys so the API validation passes. */
+function cleanSkills(skills: Skill[]): Skill[] {
+  return skills
+    .filter((s) => s.name.trim())
+    .map((s) => ({
+      name: s.name.trim(),
+      ...(s.min_years != null ? { min_years: s.min_years } : {}),
+      ...(s.optional ? { optional: true } : {}),
+    }))
 }
 
 function Editor({ type, values, field, initial, onSave, onCancel }: {
@@ -58,7 +95,9 @@ function Editor({ type, values, field, initial, onSave, onCancel }: {
       case 'enum_list':
         return <MultiSelect size="xs" data={options} value={(value as string[]) ?? []} onChange={setValue} />
       case 'string_list':
-        return <TagsInput size="xs" value={(value as string[]) ?? []} onChange={setValue} placeholder="Enter — добавить" autoFocus />
+        return <TagsInput size="xs" data={values} value={(value as string[]) ?? []} onChange={setValue} placeholder="Enter — добавить" autoFocus />
+      case 'skill_list':
+        return <SkillsEditor value={(value as Skill[]) ?? []} onChange={setValue} suggestions={values} />
       default:
         return <TextInput size="xs" value={String(value ?? '')} onChange={(e) => setValue(e.currentTarget.value)} autoFocus
           onKeyDown={(e) => e.key === 'Enter' && onSave(value)} />
@@ -67,13 +106,14 @@ function Editor({ type, values, field, initial, onSave, onCancel }: {
   return (
     <Group gap={4} wrap="nowrap">
       <div style={{ flex: 1 }}>{input}</div>
-      <ActionIcon color="green" variant="light" onClick={() => onSave(value)}><IconCheck size={14} /></ActionIcon>
+      <ActionIcon color="green" variant="light" onClick={() => onSave(type === 'skill_list' ? cleanSkills((value as Skill[]) ?? []) : value)}><IconCheck size={14} /></ActionIcon>
       <ActionIcon color="gray" variant="subtle" onClick={onCancel}><IconX size={14} /></ActionIcon>
     </Group>
   )
 }
 
 export function MetadataTable({ vacancy, fields, saving, onSet, onReset }: Props) {
+  const facets = useFacets()
   const [editing, setEditing] = useState<string | null>(null)
   const [newName, setNewName] = useState('')
   const [newValue, setNewValue] = useState('')
@@ -84,7 +124,7 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onReset }: Props
     .filter((k) => !known.has(k) && k !== 'title' && k !== 'description_text')
     .sort()
   const rows: { name: string; label: string; type: FieldType; values: string[] }[] = [
-    ...fields.map((f) => ({ name: f.name, label: f.label, type: f.type, values: f.values })),
+    ...fields.map((f) => ({ name: f.name, label: f.label, type: f.type, values: suggestions(f) })),
     ...extraNames.map((n) => ({
       name: n,
       label: n,
@@ -92,6 +132,13 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onReset }: Props
       values: [],
     })),
   ]
+
+  // Free-form lists autocomplete from the field's catalog and values already seen in the database.
+  function suggestions(f: FieldOut): string[] {
+    if (f.type !== 'string_list' && f.type !== 'skill_list') return f.values
+    const seen = (facets.data?.values[f.name] ?? []).map(([v]) => v)
+    return [...new Set([...f.values, ...seen])]
+  }
 
   const save = async (name: string, value: Value) => {
     await onSet(name, value)

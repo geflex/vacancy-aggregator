@@ -2,7 +2,7 @@ import dayjs from 'dayjs'
 import 'dayjs/locale/ru'
 import relativeTime from 'dayjs/plugin/relativeTime'
 
-import type { Metadata } from '../api/types'
+import type { Metadata, Skill } from '../api/types'
 
 dayjs.extend(relativeTime)
 dayjs.locale('ru')
@@ -66,10 +66,24 @@ export function asList(value: unknown): string[] {
   return [String(value)]
 }
 
+function isSkill(value: unknown): value is Skill {
+  return typeof value === 'object' && value !== null && 'name' in value
+}
+
+/** `Python (от 3 лет)`, `Kafka (необязательно)`. */
+export function formatSkill(skill: Skill): string {
+  const notes = [
+    skill.min_years != null ? `от ${nf.format(skill.min_years)} лет` : null,
+    skill.optional ? 'необязательно' : null,
+  ].filter(Boolean)
+  return notes.length ? `${skill.name} (${notes.join(', ')})` : skill.name
+}
+
 export function formatValue(field: string, value: unknown): string {
   if (value === null) return '— (очищено)'
   if (value === undefined) return '—'
   if (typeof value === 'boolean') return value ? 'да' : 'нет'
+  if (Array.isArray(value) && value.every(isSkill)) return value.map(formatSkill).join(', ')
   if (Array.isArray(value)) return value.map((v) => valueLabel(field, String(v))).join(', ')
   if (typeof value === 'number') return nf.format(value)
   return valueLabel(field, String(value))

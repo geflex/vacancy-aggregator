@@ -58,7 +58,7 @@ def test_detail_gives_description_and_experience() -> None:
     assert v.description_text and "<div" not in v.description_text
     assert v.metadata["work_format"] == ["remote"]
     assert v.metadata["rvc.work_arrangement"] == "REMOTE_IN_COUNTRY"
-    assert v.metadata["experience"] == "5+"
+    assert v.metadata["experience_min"] == 5
     assert v.metadata["salary_period"] == "year"
 
 

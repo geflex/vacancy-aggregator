@@ -19,6 +19,7 @@ FACET_FIELDS = (
     "employment",
     "seniority",
     "english_level",
+    "specialization",
     "skills",
     "tags",
     "salary_currency",
@@ -47,6 +48,8 @@ async def facets(session: SessionDep, source_id: str | None = None) -> Facets:
     values: dict[str, list[tuple[str, int]]] = {}
     for key in FACET_FIELDS:
         node = Vacancy.effective_metadata[key]
+        if key == "skills":  # [{"name": ...}] -> names
+            node = func.jsonb_path_query_array(node, literal_column("'$[*].name'"))
         elements = func.jsonb_array_elements_text(
             case((func.jsonb_typeof(node) == "array", node), else_=func.jsonb_build_array(node))
         ).table_valued("value")

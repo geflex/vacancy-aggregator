@@ -59,6 +59,9 @@ async def client(
                         "seniority": "senior",
                         "salary_from": 3000,
                         "salary_currency": "USD",
+                        "experience_min": 5,
+                        "skills": [{"name": "Python", "min_years": 3}, {"name": "Django"}],
+                        "specialization": ["Backend"],
                     },
                 ),
                 (
@@ -71,7 +74,13 @@ async def client(
                     "hh",
                     "Java разработчик",
                     "Spring, офис в Минске",
-                    {"company": "Globex", "work_format": ["office"], "english_level": "B2"},
+                    {
+                        "company": "Globex",
+                        "work_format": ["office"],
+                        "english_level": "B2",
+                        "experience_min": 1,
+                        "skills": [{"name": "Java"}],
+                    },
                 ),
                 ("tg", "Старый Python стажёр", "обучение", {}),
             ]
@@ -121,6 +130,16 @@ async def test_feed_filters_search_and_paging(client) -> None:
         "Senior Python Developer@hh",
         "Senior Python Developer@tg",
     }
+    assert await ids(client, skills=["Django", "Go"]) == ["Senior Python Developer@hh"]
+    assert await ids(client, specialization="Backend") == ["Senior Python Developer@hh"]
+    assert await ids(client, experience_min=2) == ["Senior Python Developer@hh"]
+    assert await ids(client, experience_max=3) == ["Java разработчик@hh"]
+    assert await ids(client, experience_min=1, experience_max=5) == [
+        "Senior Python Developer@hh",
+        "Java разработчик@hh",
+    ]
+    facets = (await client.get("/api/metadata/facets")).json()["values"]
+    assert dict(map(tuple, facets["skills"])) == {"Python": 1, "Django": 1, "Java": 1}
     r = await client.get("/api/vacancies", params={"q": "python AND ("})
     assert r.status_code == 422 and "поисковом запросе" in r.json()["detail"]
 

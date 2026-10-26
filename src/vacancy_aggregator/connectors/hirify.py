@@ -31,6 +31,7 @@ from vacancy_aggregator.connectors.browser import (
     pause,
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
+from vacancy_aggregator.domain.fields import skill_list
 
 BASE = "https://hirify.me"
 LIST_KEY = "feed-fetch-service"
@@ -149,7 +150,7 @@ def to_vacancy(item: dict[str, Any], detail: dict[str, Any] | None) -> Normalize
         "salary_from": salary.get("min"),
         "salary_to": salary.get("max"),
         "salary_currency": salary.get("currency"),
-        "skills": _names(data.get("tags")),
+        "skills": skill_list(_names(data.get("tags"))),
         "tags": _names(data.get("specializations")),
         "hirify.grades": grades or None,
         "hirify.remote_type": data.get("remote_type"),

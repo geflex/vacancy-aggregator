@@ -83,7 +83,7 @@ def test_premium_vacancy_hides_company_placeholder() -> None:
     assert v.metadata["work_format"] == ["hybrid"]
     assert v.metadata["english_level"] == "B2"
     assert v.metadata["location"] == ["Великобритания"]
-    assert "python" in v.metadata["skills"]
+    assert {"name": "python"} in v.metadata["skills"]
 
 
 def test_salary_without_period_is_monthly_and_grades() -> None:

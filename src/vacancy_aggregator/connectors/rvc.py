@@ -26,6 +26,7 @@ from vacancy_aggregator.connectors.base import (
 )
 from vacancy_aggregator.connectors.browser import Recorder, browser_context, goto, pause
 from vacancy_aggregator.connectors.htmltext import html_to_text
+from vacancy_aggregator.domain.fields import skill_list
 
 BASE = "https://app.rvc.global"
 PAGE_SIZE = 15
@@ -110,6 +111,8 @@ def to_vacancy(item: dict[str, Any], detail: dict[str, Any] | None) -> Normalize
     if data.get("countryName") and data["countryName"] not in location:
         location.append(data["countryName"])
     experience = data.get("experienceInYears")
+    if not isinstance(experience, (int, float)) or isinstance(experience, bool):
+        experience = None
     metadata: dict[str, Any] = {
         "company": data.get("companyName") or None,
         "location": location or None,
@@ -118,14 +121,14 @@ def to_vacancy(item: dict[str, Any], detail: dict[str, Any] | None) -> Normalize
         else None,
         "seniority": _SENIORITY.get(data.get("seniorityLevel") or ""),
         "employment": _EMPLOYMENT.get(data.get("employmentType") or ""),
-        "experience": f"{experience}+" if experience is not None else None,
+        "experience_min": experience,
         "salary_from": salary.get("min"),
         "salary_to": salary.get("max"),
         "salary_currency": salary.get("currencyCode"),
         "salary_period": _PERIOD.get(salary.get("frequency") or "")
         if salary.get("min") is not None or salary.get("max") is not None
         else None,
-        "skills": data.get("skills") or None,
+        "skills": skill_list(data.get("skills")),
         "rvc.work_arrangement": data.get("workArrangement"),
         "rvc.industry": data.get("industry"),
         "rvc.job_function": data.get("jobFunction"),

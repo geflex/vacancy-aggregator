@@ -8,7 +8,7 @@ merging per field, so a manual extra never hides other platform extras.
 from dataclasses import dataclass
 from typing import Any, Literal
 
-FieldType = Literal["string", "number", "bool", "enum", "string_list", "enum_list"]
+FieldType = Literal["string", "number", "bool", "enum", "string_list", "enum_list", "skill_list"]
 
 
 @dataclass(frozen=True)
@@ -16,6 +16,7 @@ class FieldSpec:
     name: str
     type: FieldType
     label: str
+    # enum/enum_list: allowed values; string_list: suggestions (any value is allowed)
     values: tuple[str, ...] = ()
 
 
@@ -24,6 +25,8 @@ EMPLOYMENT = ("full", "part", "project", "internship")
 SENIORITY = ("intern", "junior", "middle", "senior", "lead")
 ENGLISH_LEVELS = ("A1", "A2", "B1", "B2", "C1", "C2", "native")
 SALARY_PERIODS = ("month", "year", "hour")
+SPECIALIZATIONS = ("QA", "Data Engineer", "Backend", "Frontend", "Fullstack", "AI/ML")
+SKILL_KEYS = {"name", "min_years", "optional"}
 
 FIELDS: dict[str, FieldSpec] = {
     f.name: f
@@ -37,10 +40,11 @@ FIELDS: dict[str, FieldSpec] = {
         FieldSpec("location", "string_list", "Локация"),
         FieldSpec("work_format", "enum_list", "Формат работы", WORK_FORMATS),
         FieldSpec("employment", "enum", "Занятость", EMPLOYMENT),
-        FieldSpec("experience", "string", "Опыт"),
+        FieldSpec("experience_min", "number", "Мин. опыт, лет"),
         FieldSpec("seniority", "enum", "Грейд", SENIORITY),
         FieldSpec("english_level", "enum", "Английский", ENGLISH_LEVELS),
-        FieldSpec("skills", "string_list", "Навыки"),
+        FieldSpec("specialization", "string_list", "Специализация", SPECIALIZATIONS),
+        FieldSpec("skills", "skill_list", "Навыки"),
         FieldSpec("tags", "string_list", "Теги"),
         FieldSpec("contacts", "string_list", "Контакты"),
     ]
@@ -74,7 +78,7 @@ def validate_value(name: str, value: Any) -> Any:
             if isinstance(value, str):
                 return value
         case "number":
-            if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if _is_number(value):
                 return value
         case "bool":
             if isinstance(value, bool):
@@ -88,8 +92,36 @@ def validate_value(name: str, value: Any) -> Any:
         case "enum_list":
             if isinstance(value, list) and all(v in spec.values for v in value):
                 return value
+        case "skill_list":
+            if isinstance(value, list) and all(_is_skill(v) for v in value):
+                return value
     expected = f"one of {spec.values}" if spec.values else spec.type
     raise InvalidFieldValue(f"{name}: expected {expected}")
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_skill(value: Any) -> bool:
+    """`{name, min_years?, optional?}` (spec §5.2)."""
+    return (
+        isinstance(value, dict)
+        and set(value) <= SKILL_KEYS
+        and isinstance(value.get("name"), str)
+        and bool(value["name"].strip())
+        and (
+            value.get("min_years") is None
+            or (_is_number(value["min_years"]) and value["min_years"] >= 0)
+        )
+        and (value.get("optional") is None or isinstance(value["optional"], bool))
+    )
+
+
+def skill_list(names: Any) -> list[dict[str, Any]] | None:
+    """Skill names from a platform -> `[{name}]`; None when there are none."""
+    skills = [{"name": str(n).strip()} for n in names or [] if str(n).strip()]
+    return list({s["name"]: s for s in skills}.values()) or None
 
 
 def is_valid_field_name(name: str) -> bool:

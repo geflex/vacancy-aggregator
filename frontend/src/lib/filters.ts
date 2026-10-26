@@ -3,8 +3,8 @@ import { useSearchParams } from 'react-router'
 
 import type { FeedFilters } from '../api/types'
 
-const LIST_KEYS = ['location', 'work_format', 'employment', 'seniority', 'skills', 'tags', 'extra'] as const
-const NUMBER_KEYS = ['salary_min', 'salary_max'] as const
+const LIST_KEYS = ['location', 'work_format', 'employment', 'seniority', 'specialization', 'skills', 'tags', 'extra'] as const
+const NUMBER_KEYS = ['salary_min', 'salary_max', 'experience_min', 'experience_max'] as const
 const BOOL_KEYS = ['has_contacts', 'only_overrides', 'show_hidden', 'show_archived', 'dedup'] as const
 const STRING_KEYS = ['q', 'company', 'currency', 'english_min', 'published_from', 'published_to', 'sort'] as const
 

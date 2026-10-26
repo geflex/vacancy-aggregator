@@ -27,6 +27,7 @@ from vacancy_aggregator.connectors.browser import (
     pause,
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
+from vacancy_aggregator.domain.fields import skill_list
 
 BASE = "https://hh.ru"
 # Template content is parsed as text, so `textContent` gives the JSON with entities decoded.
@@ -40,8 +41,8 @@ _PARAM_ALIASES = {"period": "search_period"}
 _WORK_FORMAT = {"REMOTE": "remote", "ON_SITE": "office", "HYBRID": "hybrid"}
 _EMPLOYMENT = {"FULL": "full", "PART": "part", "SIDE_JOB": "part", "PROJECT": "project",
                "PROBATION": "internship"}  # fmt: skip
-_EXPERIENCE = {"noExperience": "0", "between1And3": "1-3", "between3And6": "3-6",
-               "moreThan6": "6+"}  # fmt: skip
+# Lower bound in years (spec §5.2 `experience_min`).
+_EXPERIENCE = {"noExperience": 0, "between1And3": 1, "between3And6": 3, "moreThan6": 6}
 _SALARY_PERIOD = {"MONTH": "month", "YEAR": "year", "HOUR": "hour"}
 _CURRENCY = {"RUR": "RUB"}
 # Checked in order: "Senior Team Lead" is a lead.
@@ -169,9 +170,9 @@ def to_vacancy(item: dict[str, Any], detail: dict[str, Any] | None) -> Normalize
         "location": [area["name"]] if area.get("name") else None,
         "work_format": _work_formats(data),
         "employment": _employment(data),
-        "experience": _EXPERIENCE.get(data.get("workExperience") or ""),
+        "experience_min": _EXPERIENCE.get(data.get("workExperience") or ""),
         "seniority": _seniority(title),
-        "skills": [str(s) for s in data.get("keySkills") or []] or None,
+        "skills": skill_list(data.get("keySkills")),
         "contacts": _contacts(data.get("contactInfo")),
         "hh.experience": data.get("workExperience"),
         "hh.schedule": _codes(data, "workScheduleByDays") or data.get("@workSchedule"),

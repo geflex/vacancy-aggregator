@@ -58,3 +58,22 @@ def test_salary_forms(text: str, expected: dict) -> None:
 )
 def test_no_false_salary(text: str) -> None:
     assert extract_salary(text) == {}
+
+
+def test_skill_list_validation() -> None:
+    import pytest
+
+    from vacancy_aggregator.domain.fields import InvalidFieldValue, skill_list, validate_value
+
+    skills = [{"name": "Python", "min_years": 3}, {"name": "Kafka", "optional": True}]
+    assert validate_value("skills", skills) == skills
+    for bad in (
+        ["Python"],
+        [{"name": ""}],
+        [{"name": "Go", "min_years": -1}],
+        [{"name": "Go", "x": 1}],
+    ):
+        with pytest.raises(InvalidFieldValue):
+            validate_value("skills", bad)
+    assert skill_list(["Python", " ", "Python", "SQL"]) == [{"name": "Python"}, {"name": "SQL"}]
+    assert skill_list(None) is None

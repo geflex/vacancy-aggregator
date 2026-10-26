@@ -45,7 +45,10 @@ class FeedFilters:
     employment: list[str] = field(default_factory=list)
     seniority: list[str] = field(default_factory=list)
     english_min: str | None = None
-    skills: list[str] = field(default_factory=list)
+    experience_min: float | None = None  # range over `experience_min`, years
+    experience_max: float | None = None
+    specialization: list[str] = field(default_factory=list)
+    skills: list[str] = field(default_factory=list)  # by name
     tags: list[str] = field(default_factory=list)
     has_contacts: bool | None = None
     published_from: datetime | None = None
@@ -89,10 +92,19 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
         c.append(func.coalesce(_number("salary_from"), _number("salary_to")) <= f.salary_max)
     if f.currency:
         c.append(MD["salary_currency"].astext == f.currency)
-    for key in ("location", "work_format", "employment", "seniority", "skills", "tags"):
+    for key in ("location", "work_format", "employment", "seniority", "specialization", "tags"):
         values = getattr(f, key)
         if values:
             c.append(_any_of(key, values))
+    if f.skills:  # skills are objects: [{"name": ...}, ...]
+        c.append(
+            or_(*(MD["skills"].op("@>")(func.jsonb_build_array(func.jsonb_build_object("name", s)))
+                  for s in f.skills))
+        )  # fmt: skip
+    if f.experience_min is not None:
+        c.append(_number("experience_min") >= f.experience_min)
+    if f.experience_max is not None:
+        c.append(_number("experience_min") <= f.experience_max)
     if f.english_min:
         levels = list(ENGLISH_LEVELS[ENGLISH_LEVELS.index(f.english_min) :])
         c.append(MD["english_level"].astext.in_(levels))

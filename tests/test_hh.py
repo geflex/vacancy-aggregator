@@ -81,21 +81,21 @@ def test_detail_gives_description_and_fields() -> None:
     assert m["company"] == "Хантфлоу"
     assert (m["salary_from"], m["salary_currency"], m["salary_period"]) == (350000, "RUB", "month")
     assert "salary_to" not in m and m["salary_gross"] is False
-    assert m["experience"] == "6+" and m["hh.experience"] == "moreThan6"
+    assert m["experience_min"] == 6 and m["hh.experience"] == "moreThan6"
     assert m["work_format"] == ["office"] and m["employment"] == "full"
     assert m["seniority"] == "senior"
-    assert "Python" in m["skills"] and "FastAPI" in m["skills"]
+    assert {"name": "Python"} in m["skills"] and {"name": "FastAPI"} in m["skills"]
     assert m["hh.address"].startswith("Москва")
 
 
 def test_side_job_remote_gross() -> None:
     m = _vacancies()["138802300"].metadata
     assert m["work_format"] == ["remote"] and m["employment"] == "part"
-    assert m["salary_gross"] is True and m["experience"] == "1-3"
+    assert m["salary_gross"] is True and m["experience_min"] == 1
 
 
 def test_search_item_without_detail() -> None:
     v = _vacancies()["138366564"]
     assert v.description_text is None
     assert v.metadata["work_format"] == ["remote"]
-    assert v.metadata["experience"] == "6+"
+    assert v.metadata["experience_min"] == 6

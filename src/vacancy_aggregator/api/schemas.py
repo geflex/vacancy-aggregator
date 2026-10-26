@@ -25,6 +25,9 @@ class FeedQuery(BaseModel):
     employment: list[str] = []
     seniority: list[str] = []
     english_min: str | None = None
+    experience_min: float | None = None
+    experience_max: float | None = None
+    specialization: list[str] = []
     skills: list[str] = []
     tags: list[str] = []
     has_contacts: bool | None = None

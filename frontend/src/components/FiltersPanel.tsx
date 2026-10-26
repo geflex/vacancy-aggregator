@@ -118,6 +118,11 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
           <Select label="Валюта" clearable data={options(fv.salary_currency)} value={filters.currency ?? null} onChange={(v) => set({ currency: v ?? undefined })} />
           <MultiSelect label="Занятость" data={enumOptions('employment', fv.employment)} value={filters.employment ?? []} onChange={(v) => set({ employment: v })} />
           <Select label="Английский" clearable data={ENGLISH} value={filters.english_min ?? null} onChange={(v) => set({ english_min: v ?? undefined })} />
+          <Group grow gap="xs" align="end">
+            <NumberInput label="Опыт от, лет" min={0} value={filters.experience_min ?? ''} onChange={(v) => set({ experience_min: v === '' ? undefined : Number(v) })} />
+            <NumberInput label="до" min={0} value={filters.experience_max ?? ''} onChange={(v) => set({ experience_max: v === '' ? undefined : Number(v) })} />
+          </Group>
+          <MultiSelect label="Специализация" searchable data={options(fv.specialization)} value={filters.specialization ?? []} onChange={(v) => set({ specialization: v })} />
           <MultiSelect label="Навыки" searchable data={options(fv.skills)} value={filters.skills ?? []} onChange={(v) => set({ skills: v })} />
           <MultiSelect label="Теги" searchable data={options(fv.tags)} value={filters.tags ?? []} onChange={(v) => set({ tags: v })} />
           <DateInput label="Опубликовано с" clearable valueFormat="DD.MM.YYYY" value={filters.published_from ? new Date(filters.published_from) : null} onChange={(v) => set({ published_from: date(v as string | null) })} />

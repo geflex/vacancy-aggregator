@@ -128,7 +128,14 @@ export interface SettingsOut {
   warnings: string[]
 }
 
-export type FieldType = 'string' | 'number' | 'bool' | 'enum' | 'string_list' | 'enum_list'
+export type FieldType = 'string' | 'number' | 'bool' | 'enum' | 'string_list' | 'enum_list' | 'skill_list'
+
+/** An item of `skills` (spec §5.2). */
+export interface Skill {
+  name: string
+  min_years?: number | null
+  optional?: boolean | null
+}
 
 export interface FieldOut {
   name: string
@@ -161,6 +168,9 @@ export interface FeedFilters {
   employment?: string[]
   seniority?: string[]
   english_min?: string
+  experience_min?: number
+  experience_max?: number
+  specialization?: string[]
   skills?: string[]
   tags?: string[]
   has_contacts?: boolean

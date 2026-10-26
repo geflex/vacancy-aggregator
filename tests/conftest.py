@@ -75,6 +75,12 @@ def database_url() -> Iterator[str]:
         container.stop()
 
 
+@pytest.fixture
+def temporary_database(database_url: str):
+    """Factory of extra empty databases on the test server (for migration tests)."""
+    return lambda: _temporary_database(database_url)
+
+
 @pytest.fixture(scope="session")
 async def engine(database_url: str) -> AsyncIterator[AsyncEngine]:
     engine = create_async_engine(database_url)
