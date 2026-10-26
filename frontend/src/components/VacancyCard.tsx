@@ -1,8 +1,9 @@
-import { Anchor, Badge, Card, Group, Stack, Text, Tooltip } from '@mantine/core'
-import { IconCopy, IconEdit, IconExternalLink, IconEyeOff } from '@tabler/icons-react'
+import { ActionIcon, Anchor, Badge, Card, Group, Stack, Text, Tooltip } from '@mantine/core'
+import { IconCopy, IconEdit, IconExternalLink, IconEye, IconEyeOff } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
+import { useSetHidden } from '../api/hooks'
 import type { VacancyItem } from '../api/types'
 import { PLATFORM_LABELS, asList, formatSalary, fromNow, valueLabel } from '../lib/format'
 
@@ -19,6 +20,7 @@ export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode })
   const salary = formatSalary(v.metadata)
   const location = asList(v.metadata.location).join(', ')
   const company = v.metadata.company as string | undefined
+  const setHidden = useSetHidden()
   return (
     <Card withBorder padding="md" opacity={v.hidden ? 0.55 : 1}>
       <Stack gap={6}>
@@ -30,10 +32,15 @@ export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode })
             </Anchor>
           </Group>
           <Group gap={6} wrap="nowrap">
+            <Tooltip label={v.hidden ? 'Показать в лентах' : 'Скрыть'}>
+              <ActionIcon size="sm" variant="subtle" color="gray" loading={setHidden.isPending}
+                onClick={() => setHidden.mutate({ id: v.id, hidden: !v.hidden })}>
+                {v.hidden ? <IconEye size={16} /> : <IconEyeOff size={16} />}
+              </ActionIcon>
+            </Tooltip>
             {v.has_overrides && (
               <Tooltip label="Есть ручные правки"><IconEdit size={16} color="var(--mantine-color-dimmed)" /></Tooltip>
             )}
-            {v.hidden && <Tooltip label="Скрыта"><IconEyeOff size={16} /></Tooltip>}
             {v.url && (
               <Anchor href={v.url} target="_blank" rel="noopener noreferrer" c="dimmed">
                 <IconExternalLink size={16} />

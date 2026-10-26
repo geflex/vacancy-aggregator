@@ -183,6 +183,8 @@ async def _detail(session: AsyncSession, vacancy: Vacancy) -> VacancyDetail:
         manual_metadata=vacancy.manual_metadata,
         metadata_origin=vacancy.metadata_origin,
         platform_title=vacancy.title,
+        platform_description_html=sanitize_html(vacancy.description_html) if manual_html else None,
+        platform_description_text=vacancy.description_text if manual_html else None,
         group=members,
     )
 

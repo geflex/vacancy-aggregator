@@ -90,11 +90,12 @@ export function Layout() {
                     </Group>
                   }
                   rightSection={
-                    s.new_count > 0 ? (
-                      <Badge size="sm" variant="light">
-                        {s.new_count}
-                      </Badge>
-                    ) : null
+                    <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
+                      {s.total}
+                      {s.new_count > 0 && (
+                        <Text span size="xs" c="orange" fw={600}> · +{s.new_count}</Text>
+                      )}
+                    </Text>
                   }
                 />
               ))}

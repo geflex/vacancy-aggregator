@@ -110,6 +110,15 @@ export function useInvalidateVacancies() {
     ])
 }
 
+export function useSetHidden() {
+  const invalidate = useInvalidateVacancies()
+  return useMutation({
+    mutationFn: ({ id, hidden }: { id: number; hidden: boolean }) =>
+      api<VacancyDetail>(`/vacancies/${id}`, { method: 'PATCH', json: { hidden } }),
+    onSuccess: invalidate,
+  })
+}
+
 export function useRunSources() {
   const qc = useQueryClient()
   return useMutation({

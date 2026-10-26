@@ -13,6 +13,7 @@ import {
   Slider,
   Stack,
   Text,
+  Textarea,
   TextInput,
   Title,
   Tooltip,
@@ -83,6 +84,90 @@ function TitleEditor({ vacancy, onSave, onReset }: { vacancy: VacancyDetail; onS
   )
 }
 
+function Description({ html, text }: { html: string | null; text: string | null }) {
+  return html ? (
+    <div className="description" dangerouslySetInnerHTML={{ __html: html }} />
+  ) : (
+    <Text className="description plain-text" size="sm">{text || 'Описание недоступно'}</Text>
+  )
+}
+
+/** Description with a manual override (spec §5.3 p.5): edit, show the platform's original, reset. */
+function DescriptionCard({ vacancy, onSave, onReset }: {
+  vacancy: VacancyDetail
+  onSave: (text: string) => Promise<unknown>
+  onReset: () => Promise<unknown>
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const [showOriginal, setShowOriginal] = useState(false)
+  const overridden = 'description_text' in vacancy.manual_metadata
+  if (draft !== null) {
+    return (
+      <Card withBorder>
+        <Stack gap="xs">
+          <Textarea autosize minRows={10} maxRows={40} value={draft} onChange={(e) => setDraft(e.currentTarget.value)} autoFocus />
+          <Group gap="xs">
+            <Button size="xs" disabled={!draft.trim()} onClick={() => onSave(draft).then(() => setDraft(null))}>Сохранить</Button>
+            <Button size="xs" variant="subtle" onClick={() => setDraft(null)}>Отмена</Button>
+          </Group>
+        </Stack>
+      </Card>
+    )
+  }
+  return (
+    <Card withBorder>
+      <Group gap="xs" justify="flex-end" mb="xs">
+        {overridden && <Badge size="sm" variant="light" color="orange" mr="auto">{showOriginal ? 'оригинал с площадки' : 'изменено вручную'}</Badge>}
+        {overridden && (
+          <Button size="compact-xs" variant="subtle" onClick={() => setShowOriginal((x) => !x)}>
+            {showOriginal ? 'Показать изменённое' : 'Показать оригинал'}
+          </Button>
+        )}
+        <Tooltip label="Изменить описание">
+          <ActionIcon variant="subtle" onClick={() => setDraft(vacancy.description_text)}><IconPencil size={16} /></ActionIcon>
+        </Tooltip>
+        {overridden && (
+          <Tooltip label="Вернуть описание с площадки">
+            <ActionIcon variant="subtle" color="orange" onClick={() => onReset().then(() => setShowOriginal(false))}><IconArrowBackUp size={16} /></ActionIcon>
+          </Tooltip>
+        )}
+      </Group>
+      {overridden && showOriginal ? (
+        <Description html={vacancy.platform_description_html} text={vacancy.platform_description_text} />
+      ) : (
+        <Description html={vacancy.description_html} text={vacancy.description_text} />
+      )}
+    </Card>
+  )
+}
+
+/** `497`, `#497` or a pasted link `.../vacancies/497` -> 497. */
+function parseVacancyId(value: string): number | null {
+  const match = value.trim().match(/^(?:.*\/vacancies\/|#)?(\d+)\/?$/)
+  return match ? Number(match[1]) : null
+}
+
+function LinkById({ vacancyId, onLink }: { vacancyId: number; onLink: (otherId: number) => void }) {
+  const [value, setValue] = useState('')
+  const otherId = parseVacancyId(value)
+  const valid = otherId !== null && otherId !== vacancyId
+  const submit = () => {
+    if (!valid) return
+    onLink(otherId)
+    setValue('')
+  }
+  return (
+    <Group gap="xs" mt="sm" wrap="nowrap" align="start">
+      <TextInput size="xs" flex={1} placeholder="id или ссылка на вакансию, напр. 497" value={value}
+        onChange={(e) => setValue(e.currentTarget.value)} onKeyDown={(e) => e.key === 'Enter' && submit()}
+        error={value.trim() && !valid ? (otherId === null ? 'не похоже на id' : 'это эта же вакансия') : null} />
+      <Button size="xs" variant="light" leftSection={<IconLink size={14} />} disabled={!valid} onClick={submit}>
+        Слинковать по id
+      </Button>
+    </Group>
+  )
+}
+
 function SimilarBlock({ vacancy, onLink }: { vacancy: VacancyDetail; onLink: (otherId: number) => void }) {
   const settings = useSettings()
   const defaultThreshold = settings.data?.effective.dedup?.similarity_threshold ?? 0.6
@@ -126,6 +211,7 @@ function SimilarBlock({ vacancy, onLink }: { vacancy: VacancyDetail; onLink: (ot
           </Group>
         ))}
       </Stack>
+      <LinkById vacancyId={vacancy.id} onLink={onLink} />
     </Card>
   )
 }
@@ -238,13 +324,7 @@ export function VacancyPage() {
               Удалить
             </Button>
           </Group>
-          <Card withBorder>
-            {v.description_html ? (
-              <div className="description" dangerouslySetInnerHTML={{ __html: v.description_html }} />
-            ) : (
-              <Text className="description plain-text" size="sm">{v.description_text || 'Описание недоступно'}</Text>
-            )}
-          </Card>
+          <DescriptionCard vacancy={v} onSave={(t) => setField('description_text', t)} onReset={() => resetField('description_text')} />
         </Stack>
       </Grid.Col>
       <Grid.Col span={{ base: 12, lg: 5 }}>

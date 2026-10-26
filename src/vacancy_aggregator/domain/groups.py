@@ -13,14 +13,14 @@ class GroupError(ValueError):
 async def _vacancy(session: AsyncSession, vacancy_id: int) -> Vacancy:
     vacancy = await session.get(Vacancy, vacancy_id, with_for_update=True)
     if vacancy is None:
-        raise GroupError(f"vacancy {vacancy_id} not found")
+        raise GroupError(f"вакансия {vacancy_id} не найдена")
     return vacancy
 
 
 async def link(session: AsyncSession, current_id: int, other_id: int) -> VacancyGroup:
     """Link `other` to `current`; the current vacancy's group (or the current itself) wins."""
     if current_id == other_id:
-        raise GroupError("cannot link a vacancy to itself")
+        raise GroupError("нельзя слинковать вакансию с самой собой")
     current, other = await _vacancy(session, current_id), await _vacancy(session, other_id)
 
     if current.group_id is None and other.group_id is None:
