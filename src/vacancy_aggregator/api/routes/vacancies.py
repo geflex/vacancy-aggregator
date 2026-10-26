@@ -1,5 +1,6 @@
 """Feeds, vacancy cards, overrides, similar vacancies, groups, deletion (spec §5.3–§8)."""
 
+import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -19,10 +20,13 @@ from vacancy_aggregator.api.schemas import (
     LinkRequest,
     MetadataPatch,
     SimilarItem,
+    VacancyCreate,
     VacancyDetail,
     VacancyItem,
     VacancyPatch,
 )
+from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
+from vacancy_aggregator.connectors.base import NormalizedVacancy
 from vacancy_aggregator.db.models import FeedView, Source, Vacancy, VacancyGroup
 from vacancy_aggregator.domain import groups
 from vacancy_aggregator.domain.deletion import delete_vacancies
@@ -33,6 +37,8 @@ from vacancy_aggregator.domain.fields import (
     is_valid_field_name,
     validate_value,
 )
+from vacancy_aggregator.domain.vacancies import upsert_vacancy
+from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.matching.query import QuerySyntaxError
 from vacancy_aggregator.similarity.search import find_similar, index_vacancy
 
@@ -221,6 +227,35 @@ async def patch_metadata(
 @router.delete("/vacancies/{vacancy_id}/metadata/{field}", response_model=VacancyDetail)
 async def reset_field(session: SessionDep, vacancy_id: int, field: str) -> VacancyDetail:
     return await patch_metadata(session, vacancy_id, MetadataPatch(reset=[field]))
+
+
+@router.post("/vacancies", response_model=VacancyDetail, status_code=201)
+async def create_vacancy(session: SessionDep, body: VacancyCreate) -> VacancyDetail:
+    title = body.title.strip()
+    if not title:
+        raise HTTPException(422, "title: expected non-empty string")
+    try:
+        metadata = {}
+        for name, value in body.metadata.items():
+            if not is_valid_field_name(name) or name in OVERRIDABLE_COLUMNS:
+                raise InvalidFieldValue(f"invalid field name {name!r}")
+            metadata[name] = validate_value(name, value)
+    except InvalidFieldValue as exc:
+        raise HTTPException(422, str(exc)) from exc
+    text = body.description_text or ""
+    item = NormalizedVacancy(
+        external_id=str(uuid.uuid4()),
+        title=title,
+        url=body.url or None,
+        description_text=text or None,
+        published_at=body.published_at or datetime.now(UTC),
+        metadata=metadata,
+    )
+    # Like collected vacancies: the extractor fills fields left empty (spec §3.5).
+    result = await upsert_vacancy(
+        session, MANUAL_SOURCE_ID, item, extract_metadata(f"{title}\n{text}")
+    )
+    return await _detail(session, await _get(session, result.vacancy_id))
 
 
 @router.patch("/vacancies/{vacancy_id}", response_model=VacancyDetail)

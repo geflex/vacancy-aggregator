@@ -13,6 +13,7 @@ from vacancy_aggregator.api.schemas import (
     SearchUrl,
     SourceOut,
 )
+from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
 from vacancy_aggregator.connectors.registry import search_urls
 from vacancy_aggregator.db.models import FeedView, Run, Source, Vacancy
 from vacancy_aggregator.domain.sources import sync_sources
@@ -59,6 +60,8 @@ async def list_sources(session: SessionDep, settings: SettingsDep) -> list[Sourc
     for source in sorted(
         await session.scalars(select(Source)), key=lambda s: order.get(s.id, 10**6)
     ):
+        if source.id == MANUAL_SOURCE_ID and not totals.get(source.id):
+            continue  # shown once something was created by hand (spec §5.5)
         cfg = configured.get(source.id)
         last = last_runs.get(source.id)
         result.append(

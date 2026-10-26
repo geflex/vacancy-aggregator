@@ -10,6 +10,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 _DURATION_RE = re.compile(r"^(\d+)\s*([smhdw])$")
 _DURATION_UNITS = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days", "w": "weeks"}
 _SOURCE_ID_RE = r"^[a-z0-9][a-z0-9_-]*$"
+MANUAL_SOURCE_ID = "manual"  # reserved: vacancies created by hand (spec §5.5)
 
 
 def parse_duration(value: str) -> timedelta:
@@ -205,6 +206,8 @@ class Settings(_Model):
     def _unique_source_ids(self) -> "Settings":
         seen: set[str] = set()
         for source in self.sources:
+            if source.id == MANUAL_SOURCE_ID:
+                raise ValueError(f"source id {MANUAL_SOURCE_ID!r} is reserved for manual vacancies")
             if source.id in seen:
                 raise ValueError(f"duplicate source id {source.id!r}")
             seen.add(source.id)

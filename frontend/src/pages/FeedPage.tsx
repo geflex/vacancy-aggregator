@@ -95,7 +95,7 @@ export function FeedPage() {
           </Text>
         </div>
         <Group gap="xs">
-          {sourceId && (
+          {sourceId && source?.platform !== 'manual' && (
             <Button
               size="xs"
               variant="light"

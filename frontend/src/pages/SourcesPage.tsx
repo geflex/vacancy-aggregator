@@ -66,7 +66,7 @@ export function SourcesPage() {
                   <Text size="xs" c="dimmed">
                     {PLATFORM_LABELS[s.platform] ?? s.platform} · {s.id}
                     {!s.enabled && ' · выключен'}
-                    {!s.in_config && ' · удалён из настроек'}
+                    {!s.in_config && s.platform !== 'manual' && ' · удалён из настроек'}
                   </Text>
                   {s.url && <Anchor size="xs" href={s.url} target="_blank">{s.url}</Anchor>}
                   {s.search_urls.map((u) => (
@@ -89,10 +89,12 @@ export function SourcesPage() {
                   {s.last_run?.error && <Text size="xs" c="red" lineClamp={2}>{s.last_run.error}</Text>}
                 </Table.Td>
                 <Table.Td>
-                  <Button size="xs" variant="light" disabled={!s.in_config} loading={s.running}
-                    onClick={() => run.mutate([s.id], { onSuccess: report })}>
-                    Запустить
-                  </Button>
+                  {s.platform !== 'manual' && (
+                    <Button size="xs" variant="light" disabled={!s.in_config} loading={s.running}
+                      onClick={() => run.mutate([s.id], { onSuccess: report })}>
+                      Запустить
+                    </Button>
+                  )}
                 </Table.Td>
               </Table.Tr>
             ))}

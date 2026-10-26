@@ -1,12 +1,13 @@
 import { AppShell, Badge, Burger, Button, Group, NavLink, ScrollArea, Stack, Text, Title, Tooltip } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
-import { IconList, IconPlayerPlay, IconServer, IconSettings } from '@tabler/icons-react'
+import { IconList, IconPlayerPlay, IconPlus, IconServer, IconSettings } from '@tabler/icons-react'
 import { Link, Outlet, useLocation } from 'react-router'
 
 import { useRunSources, useSources } from '../api/hooks'
 import type { SourceOut } from '../api/types'
 import { PLATFORM_LABELS, RUN_STATUS } from '../lib/format'
+import { CreateVacancyModal } from './CreateVacancyModal'
 
 function StatusDot({ source }: { source: SourceOut }) {
   const status = source.running ? 'running' : source.last_run?.status
@@ -23,6 +24,7 @@ function StatusDot({ source }: { source: SourceOut }) {
 
 export function Layout() {
   const [opened, { toggle, close }] = useDisclosure()
+  const [creating, creatingHandlers] = useDisclosure()
   const location = useLocation()
   const sources = useSources()
   const run = useRunSources()
@@ -53,10 +55,16 @@ export function Layout() {
               <Title order={4}>Агрегатор вакансий</Title>
             </Link>
           </Group>
-          <Button size="xs" leftSection={<IconPlayerPlay size={14} />} loading={run.isPending} onClick={runAll}>
-            Обновить всё
-          </Button>
+          <Group gap="xs">
+            <Button size="xs" variant="default" leftSection={<IconPlus size={14} />} onClick={creatingHandlers.open}>
+              Создать вакансию
+            </Button>
+            <Button size="xs" leftSection={<IconPlayerPlay size={14} />} loading={run.isPending} onClick={runAll}>
+              Обновить всё
+            </Button>
+          </Group>
         </Group>
+        <CreateVacancyModal opened={creating} onClose={creatingHandlers.close} />
       </AppShell.Header>
 
       <AppShell.Navbar p="xs">

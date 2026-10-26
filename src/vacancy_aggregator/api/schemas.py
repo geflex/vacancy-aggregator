@@ -112,6 +112,16 @@ class MetadataPatch(BaseModel):
     reset: list[str] = []
 
 
+class VacancyCreate(BaseModel):
+    """A vacancy created by hand (spec §5.5); what is entered is its "original"."""
+
+    title: str = Field(min_length=1)
+    url: str | None = None
+    description_text: str | None = None
+    published_at: datetime | None = None  # default: now
+    metadata: dict[str, Any] = {}
+
+
 class VacancyPatch(BaseModel):
     hidden: bool | None = None
 

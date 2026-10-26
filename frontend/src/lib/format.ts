@@ -13,6 +13,7 @@ export const PLATFORM_LABELS: Record<string, string> = {
   hirify: 'Hirify',
   rvc: 'RVC',
   telegram: 'Telegram',
+  manual: 'Вручную',
 }
 
 export const VALUE_LABELS: Record<string, Record<string, string>> = {

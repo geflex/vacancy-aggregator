@@ -293,3 +293,40 @@ async def test_stale_settings_are_not_saved(client) -> None:
         "/api/settings", json={"document": fresh["document"], "version": fresh["version"]}
     )
     assert r.status_code == 200
+
+
+async def test_manual_vacancy(client) -> None:
+    r = await client.post(
+        "/api/vacancies",
+        json={
+            "title": "  Backend Python (из рассылки)  ",
+            "url": "https://example.com/job",
+            "description_text": "Удалённо, пишите @recruiter",
+            "metadata": {"company": "Initech", "skills": [{"name": "Python", "min_years": 2}]},
+        },
+    )
+    assert r.status_code == 201, r.text
+    v = r.json()
+    assert (v["source_id"], v["title"]) == ("manual", "Backend Python (из рассылки)")
+    assert v["source_metadata"]["company"] == "Initech" and v["manual_metadata"] == {}
+    assert v["metadata"]["contacts"] == ["@recruiter"]  # the extractor fills empty fields
+    assert v["metadata_origin"]["contacts"] == "extracted"
+    assert await ids(client, source_id="manual") == ["Backend Python (из рассылки)@manual"]
+
+    sources = {s["id"]: s for s in (await client.get("/api/sources")).json()}
+    assert sources["manual"]["platform"] == "manual" and sources["manual"]["total"] == 1
+    assert (await client.post("/api/sources/manual/runs")).status_code == 404
+
+    bad = await client.post("/api/vacancies", json={"title": "x", "metadata": {"skills": ["Go"]}})
+    assert bad.status_code == 422
+    assert (await client.post("/api/vacancies", json={"title": " "})).status_code == 422
+
+    assert (await client.delete(f"/api/vacancies/{v['id']}")).status_code == 204
+    assert (await client.get("/api/exclusions")).json()["total"] == 0  # never collected again
+
+
+def test_manual_source_id_is_reserved() -> None:
+    from vacancy_aggregator.config import ConfigError, parse_config
+
+    with pytest.raises(ConfigError, match="reserved"):
+        parse_config("keywords: [x]\nsources: [{id: manual, platform: rvc}]", Path("s.yaml"))

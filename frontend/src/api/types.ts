@@ -51,6 +51,14 @@ export interface VacancyDetail extends VacancyItem {
   group: GroupMember[]
 }
 
+export interface VacancyCreate {
+  title: string
+  url?: string | null
+  description_text?: string | null
+  published_at?: string | null
+  metadata?: Metadata
+}
+
 export interface SimilarItem {
   vacancy: VacancyItem
   similarity: number

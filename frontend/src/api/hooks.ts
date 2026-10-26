@@ -14,6 +14,7 @@ import type {
   SettingsOut,
   SimilarItem,
   SourceOut,
+  VacancyCreate,
   VacancyDetail,
 } from './types'
 
@@ -108,6 +109,14 @@ export function useInvalidateVacancies() {
       qc.invalidateQueries({ queryKey: ['facets'] }),
       qc.invalidateQueries({ queryKey: ['exclusions'] }),
     ])
+}
+
+export function useCreateVacancy() {
+  const invalidate = useInvalidateVacancies()
+  return useMutation({
+    mutationFn: (body: VacancyCreate) => api<VacancyDetail>('/vacancies', { method: 'POST', json: body }),
+    onSuccess: invalidate,
+  })
 }
 
 export function useSetHidden() {

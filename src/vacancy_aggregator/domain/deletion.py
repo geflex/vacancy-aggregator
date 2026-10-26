@@ -6,12 +6,16 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
 from vacancy_aggregator.db.models import Exclusion, Vacancy
 from vacancy_aggregator.domain.groups import repair_groups
 
 
 async def delete_vacancies(session: AsyncSession, ids: Sequence[int]) -> int:
-    """Delete vacancies for good, leaving exclusion records so collectors skip them."""
+    """Delete vacancies for good, leaving exclusion records so collectors skip them.
+
+    Manual vacancies (spec §5.5) are never collected, so they leave no exclusion record.
+    """
     if not ids:
         return 0
     rows = (
@@ -30,11 +34,13 @@ async def delete_vacancies(session: AsyncSession, ids: Sequence[int]) -> int:
     if not rows:
         return 0
     keys = ("source_id", "external_id", "title", "company", "url")
-    await session.execute(
-        insert(Exclusion)
-        .values([{k: r._mapping[k] for k in keys} for r in rows])
-        .on_conflict_do_nothing(index_elements=[Exclusion.source_id, Exclusion.external_id])
-    )
+    excluded = [{k: r._mapping[k] for k in keys} for r in rows if r.source_id != MANUAL_SOURCE_ID]
+    if excluded:
+        await session.execute(
+            insert(Exclusion)
+            .values(excluded)
+            .on_conflict_do_nothing(index_elements=[Exclusion.source_id, Exclusion.external_id])
+        )
     groups = {r.group_id for r in rows if r.group_id is not None}
     await session.execute(delete(Vacancy).where(Vacancy.id.in_([r.id for r in rows])))
     await session.flush()
