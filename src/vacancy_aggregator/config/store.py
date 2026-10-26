@@ -5,6 +5,7 @@ order survive; sources are matched by `id`. Writes are atomic (temp file + renam
 happen after the merged document validates.
 """
 
+import contextlib
 import hashlib
 import io
 import os
@@ -22,6 +23,7 @@ from vacancy_aggregator.config.loader import (
     load_config,
     make_yaml,
     parse_config,
+    validate_settings,
 )
 from vacancy_aggregator.config.models import Settings
 
@@ -80,6 +82,14 @@ def dump(doc: CommentedMap) -> str:
     return buf.getvalue()
 
 
+def _keep_owner(tmp: str, path: Path) -> None:
+    """The api in docker runs as root: give the new file the owner of the old one, not root."""
+    with contextlib.suppress(OSError):  # not root / file missing: the default owner is fine
+        st = path.stat()
+        if (st.st_uid, st.st_gid) != (os.getuid(), os.getgid()):
+            os.chown(tmp, st.st_uid, st.st_gid)
+
+
 class StaleConfigError(Exception):
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -117,7 +127,7 @@ class ConfigStore:
         doc = load_config(self.path).document  # fresh copy to merge into
         merge_into(doc, data)
         try:
-            Settings.model_validate(to_plain(doc))
+            validate_settings(to_plain(doc))
         except ValidationError as exc:
             raise ConfigError(self.path, format_validation_error(exc)) from exc
         return self.save_raw(dump(doc))
@@ -129,6 +139,7 @@ class ConfigStore:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(text)
             os.chmod(tmp, 0o644)
+            _keep_owner(tmp, self.path)
             os.replace(tmp, self.path)
         except BaseException:
             Path(tmp).unlink(missing_ok=True)

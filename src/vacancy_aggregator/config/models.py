@@ -92,7 +92,8 @@ class SourceBase(_Model):
     request_delay: RequestDelay | None = None
     max_items_per_run: int | None = Field(None, ge=1)
     block_resources: bool | None = None
-    # `keywords` replaces the global list, `extra_keywords` extends it (spec §4).
+    # `keywords` replaces the global list, `extra_keywords` extends it (spec §4);
+    # an empty list turns the keyword filter off (003 §2).
     keywords: list[str] | None = None
     extra_keywords: list[str] = []
     exclude_keywords: list[str] | None = None
@@ -105,28 +106,52 @@ class WebParams(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
+def preset_key(params: dict[str, Any]) -> str:
+    """Stable key of a search (sorted query string): cursors survive reordering presets."""
+    return "&".join(f"{k}={params[k]}" for k in sorted(params))
+
+
 class HhParams(WebParams):
-    mode: Literal["scrape", "api"] = "scrape"
+    area: list[int] | None = None
+    work_format: list[str] | None = None
+    search_field: list[str] | None = None
 
 
-class HhSource(SourceBase):
+class WebSource(SourceBase):
+    """Web platform: `params` common to every search, `param_presets` laid over them (003 §2)."""
+
+    params: WebParams = WebParams()
+    param_presets: list[WebParams] = []
+
+    def search_params(self) -> list[dict[str, Any]]:
+        """One dict per search: preset over params, `None` dropped; no presets -> params alone.
+
+        Only keys written in the preset count: `key: null` there removes a common param.
+        """
+        common = self.params.model_dump()
+        searches = []
+        for preset in self.param_presets or [WebParams()]:
+            merged = {**common, **preset.model_dump(exclude_unset=True)}
+            searches.append({k: v for k, v in merged.items() if v is not None})
+        return searches
+
+
+class HhSource(WebSource):
     platform: Literal["hh"]
     params: HhParams = HhParams()
+    param_presets: list[HhParams] = []
 
 
-class TalantoSource(SourceBase):
+class TalantoSource(WebSource):
     platform: Literal["talanto"]
-    params: WebParams = WebParams()
 
 
-class HirifySource(SourceBase):
+class HirifySource(WebSource):
     platform: Literal["hirify"]
-    params: WebParams = WebParams()
 
 
-class RvcSource(SourceBase):
+class RvcSource(WebSource):
     platform: Literal["rvc"]
-    params: WebParams = WebParams()
 
 
 class TelegramSource(SourceBase):

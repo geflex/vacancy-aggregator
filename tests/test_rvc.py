@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from vacancy_aggregator.connectors.base import ConnectorError
-from vacancy_aggregator.connectors.rvc import list_url, parse_detail, parse_list, to_vacancy
+from vacancy_aggregator.connectors.rvc import parse_detail, parse_list, search_url, to_vacancy
 from vacancy_aggregator.domain.fields import validate_value
 
 FIXTURES = Path(__file__).parent / "fixtures" / "rvc"
@@ -74,10 +74,11 @@ def test_without_detail_and_salary() -> None:
     assert "salary_from" not in v.metadata and "salary_period" not in v.metadata
 
 
-def test_list_url() -> None:
-    url = list_url("data engineer", {"workArrangement": ["FULLY_REMOTE", "HYBRID"]}, 2)
-    assert url == (
-        "https://app.rvc.global/jobs?keyword=data+engineer"
-        "&workArrangement=FULLY_REMOTE%2CHYBRID&page=2"
+def test_search_url() -> None:
+    params = {"jobFunction": "Back-end Development", "workArrangement": ["FULLY_REMOTE", "HYBRID"],
+              "includeWithoutSalary": True}  # fmt: skip
+    assert search_url(params, 2) == (
+        "https://app.rvc.global/jobs?jobFunction=Back-end+Development"
+        "&workArrangement=FULLY_REMOTE%2CHYBRID&includeWithoutSalary=true&page=2"
     )
-    assert list_url("python", {}, 0) == "https://app.rvc.global/jobs?keyword=python"
+    assert search_url({}) == "https://app.rvc.global/jobs"

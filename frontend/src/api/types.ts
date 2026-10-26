@@ -46,6 +46,8 @@ export interface VacancyDetail extends VacancyItem {
   manual_metadata: Metadata
   metadata_origin: Record<string, string>
   platform_title: string
+  platform_description_html: string | null
+  platform_description_text: string | null
   group: GroupMember[]
 }
 
@@ -79,6 +81,7 @@ export interface SourceOut {
   in_config: boolean
   schedule: string | null
   url: string | null
+  search_urls: { label: string; url: string }[]
   total: number
   new_count: number
   last_run: RunOut | null
@@ -122,6 +125,7 @@ export interface SettingsOut {
   raw: string
   path: string
   version: string
+  warnings: string[]
 }
 
 export type FieldType = 'string' | 'number' | 'bool' | 'enum' | 'string_list' | 'enum_list'

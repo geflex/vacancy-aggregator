@@ -1,7 +1,10 @@
 """Load `settings.yaml` keeping the round-trip document (comments, key order) for later saves."""
 
-from dataclasses import dataclass
+import copy
+import logging
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 from ruamel.yaml import YAML
@@ -9,6 +12,8 @@ from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.error import YAMLError
 
 from vacancy_aggregator.config.models import Settings
+
+log = logging.getLogger(__name__)
 
 
 class ConfigError(Exception):
@@ -25,6 +30,8 @@ class LoadedConfig:
     settings: Settings
     document: CommentedMap
     path: Path
+    # Unknown keys, ignored (spec §9): `sources.2.shedule: неизвестный ключ, игнорируется`.
+    warnings: list[str] = field(default_factory=list)
 
 
 def make_yaml() -> YAML:
@@ -40,6 +47,48 @@ def format_validation_error(exc: ValidationError) -> list[str]:
     ]
 
 
+def _drop_key(data: Any, loc: tuple[Any, ...]) -> list[Any] | None:
+    """Delete the key at a pydantic error location; return its path in the file (None if absent).
+
+    Locations of discriminated unions contain the tag (`sources.2.rvc.foo`): it is not a key of
+    the data, so it is skipped.
+    """
+    node, path = data, []
+    for i, part in enumerate(loc):
+        last = i == len(loc) - 1
+        if isinstance(node, dict) and part in node:
+            if last:
+                del node[part]
+                return [*path, part]
+            node = node[part]
+        elif isinstance(node, list) and isinstance(part, int) and 0 <= part < len(node):
+            node = node[part]
+        elif isinstance(part, str) and not last:
+            continue  # union tag
+        else:
+            return None
+        path.append(part)
+    return None
+
+
+def validate_settings(data: Any) -> tuple[Settings, list[str]]:
+    """Validate; unknown keys are dropped with a warning instead of failing (spec §9)."""
+    try:
+        return Settings.model_validate(data), []
+    except ValidationError as exc:
+        extra = [err for err in exc.errors() if err["type"] == "extra_forbidden"]
+        if not extra:
+            raise
+    data = copy.deepcopy(data)
+    warnings = []
+    for err in extra:
+        path = _drop_key(data, tuple(err["loc"]))
+        if path is not None:
+            warnings.append(f"{'.'.join(map(str, path))}: неизвестный ключ, игнорируется")
+    # Raises again with the remaining (real) errors only.
+    return Settings.model_validate(data), warnings
+
+
 def parse_config(text: str, path: Path) -> LoadedConfig:
     try:
         document = make_yaml().load(text)
@@ -48,10 +97,12 @@ def parse_config(text: str, path: Path) -> LoadedConfig:
     if not isinstance(document, CommentedMap):
         raise ConfigError(path, ["top level must be a mapping"])
     try:
-        settings = Settings.model_validate(document)
+        settings, warnings = validate_settings(document)
     except ValidationError as exc:
         raise ConfigError(path, format_validation_error(exc)) from exc
-    return LoadedConfig(settings=settings, document=document, path=path)
+    for warning in warnings:
+        log.warning("%s: %s", path, warning)
+    return LoadedConfig(settings=settings, document=document, path=path, warnings=warnings)
 
 
 def load_config(path: Path) -> LoadedConfig:

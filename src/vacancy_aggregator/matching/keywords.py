@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 @dataclass(frozen=True)
 class KeywordMatch:
-    included: bool  # at least one keyword/phrase found
+    included: bool  # at least one keyword/phrase found, or there are no keywords
     excluded: bool  # an exclude keyword found
 
     @property
@@ -49,12 +49,17 @@ async def match_keywords(
     stmt = text(
         f"""
         SELECT t.i,
-               coalesce(s.v @@ ({include_sql}), false) AS included,
+               coalesce(s.v @@ ({include_sql}), :no_keywords) AS included,
                coalesce(s.v @@ ({exclude_sql}), false) AS excluded
         FROM unnest(CAST(:texts AS text[])) WITH ORDINALITY AS t(txt, i),
              LATERAL (SELECT to_tsvector('russian', t.txt) || to_tsvector('english', t.txt) AS v) s
         ORDER BY t.i
         """
-    ).bindparams(bindparam("texts", value=list(texts)), **include_params, **exclude_params)
+    ).bindparams(
+        bindparam("texts", value=list(texts)),
+        bindparam("no_keywords", value=not keywords),
+        **include_params,
+        **exclude_params,
+    )
     rows = (await session.execute(stmt)).all()
     return [KeywordMatch(included=row.included, excluded=row.excluded) for row in rows]

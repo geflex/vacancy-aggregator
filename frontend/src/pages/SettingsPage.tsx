@@ -427,6 +427,11 @@ export function SettingsPage() {
         )}
       </Group>
       {formTab && <SaveErrors error={save.error} onReload={reload} />}
+      {settings.data!.warnings.length > 0 && (
+        <Alert color="yellow" title="Неизвестные ключи в settings.yaml — игнорируются">
+          {settings.data!.warnings.map((w) => <Text key={w} size="sm">{w}</Text>)}
+        </Alert>
+      )}
       <Tabs value={tab} onChange={setTab}>
         <Tabs.List mb="md">
           <Tabs.Tab value="general">Основное</Tabs.Tab>

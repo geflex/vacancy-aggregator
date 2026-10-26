@@ -57,6 +57,8 @@ def config_check(path: ConfigPath = None) -> None:
     loaded = _load(path)
     settings = loaded.settings
     typer.secho(f"✓ {loaded.path}", fg=typer.colors.GREEN)
+    for warning in loaded.warnings:
+        typer.secho(f"  ! {warning}", fg=typer.colors.YELLOW)
     typer.echo(f"keywords: {', '.join(settings.keywords)}")
     if settings.exclude_keywords:
         typer.echo(f"exclude:  {', '.join(settings.exclude_keywords)}")

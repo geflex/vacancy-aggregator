@@ -69,6 +69,11 @@ export function SourcesPage() {
                     {!s.in_config && ' · удалён из настроек'}
                   </Text>
                   {s.url && <Anchor size="xs" href={s.url} target="_blank">{s.url}</Anchor>}
+                  {s.search_urls.map((u) => (
+                    <Anchor key={u.url} size="xs" href={u.url} target="_blank" rel="noopener noreferrer" display="block" lineClamp={1}>
+                      Выдача: {u.label}
+                    </Anchor>
+                  ))}
                 </Table.Td>
                 <Table.Td><Text size="sm">{s.schedule ?? '—'}</Text></Table.Td>
                 <Table.Td>

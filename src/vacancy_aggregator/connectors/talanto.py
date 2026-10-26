@@ -1,8 +1,8 @@
 """talanto.work (plan §4.4).
 
-The search page `/?q=<kw>&offset=N` loads `/api/jobs/?...` (24 items, newest first); a vacancy page
-`/jobs/<uuid>` loads `/api/jobs/<uuid>` with the description. We open the pages in a browser and
-read those JSON responses.
+The search page `/?<params>&offset=N` (e.g. `q: python`) loads `/api/jobs/?...` (24 items, newest
+first); a vacancy page `/jobs/<uuid>` loads `/api/jobs/<uuid>` with the description. We open the
+pages in a browser and read those JSON responses.
 """
 
 import re
@@ -86,24 +86,27 @@ def to_vacancy(item: dict[str, Any], detail: dict[str, Any] | None) -> Normalize
     )
 
 
+def search_url(params: dict[str, Any], offset: int = 0) -> str:
+    query = {**params, "offset": offset} if offset else params
+    return f"{BASE}/?{urlencode(query, doseq=True)}" if query else f"{BASE}/"
+
+
 class TalantoConnector(Connector):
     platform: ClassVar[str] = "talanto"
 
     async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
         recorder = Recorder(ctx)
-        params = {k: v for k, v in ctx.source.params.model_dump().items() if v is not None}
         async with browser_context(ctx) as context:
             page = await context.new_page()
             capture = JsonCapture(_LIST_RE).attach(page)
             detail_capture = JsonCapture(_DETAIL_RE).attach(page)
 
-            # 1. Collect new list items for every keyword (newest first, stop at known/old).
+            # 1. Collect new list items for every preset (newest first, stop at known/old).
             new_items: dict[str, dict[str, Any]] = {}
-            for keyword in ctx.keywords:
+            for preset_no, params in enumerate(ctx.source.search_params()):
                 offset = 0
                 while len(new_items) < ctx.max_items:
-                    query = urlencode({"q": keyword, **params, "offset": offset}, doseq=True)
-                    await goto(page, f"{BASE}/?{query}", site="talanto")
+                    await goto(page, search_url(params, offset), site="talanto")
                     await page.wait_for_load_state("networkidle")
                     await capture.settle()
                     pages = [d for _, d in capture.take() if isinstance(d, dict) and "items" in d]
@@ -115,7 +118,7 @@ class TalantoConnector(Connector):
                             )
                         break
                     data = pages[-1]
-                    recorder.save(f"list-{keyword}-{offset}", data)
+                    recorder.save(f"list-p{preset_no}-{offset}", data)
                     items = data.get("items") or []
                     fresh = 0
                     too_old = False

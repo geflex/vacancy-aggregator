@@ -105,8 +105,9 @@ def test_onsite_maps_to_office() -> None:
 
 
 def test_search_url_passes_params() -> None:
-    assert search_url("python", {}, 1) == "https://hirify.me/?search=python"
-    url = search_url("data engineer", {"work_format": ["remote", "hybrid"], "grade": "senior"}, 3)
+    assert search_url({"search": "python"}) == "https://hirify.me/?search=python"
+    params = {"search": "data engineer", "work_format": ["remote", "hybrid"], "grade": "senior"}
+    url = search_url(params, 3)
     assert url == (
         "https://hirify.me/?search=data+engineer&work_format=remote%2Chybrid&grade=senior&page=3"
     )

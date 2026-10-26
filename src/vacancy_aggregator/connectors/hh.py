@@ -1,7 +1,7 @@
 """hh.ru via the website (plan §4.4, spec §3.1).
 
 The API's vacancy search needs an application token, so we open the site in a browser. Both the
-search page `/search/vacancy?text=<kw>&order_by=publication_time&page=N` (50 items, newest first)
+search page `/search/vacancy?<params>&order_by=publication_time&page=N` (50 items, newest first)
 and the vacancy page `/vacancy/<id>` embed their state as JSON in
 `<template id="HH-Lux-InitialState">`: `vacancySearchResult.vacancies` and
 `vacancyView.vacancyFull.vacancy` (with the description HTML). We read that instead of the DOM.
@@ -54,18 +54,18 @@ _SENIORITY = [
 ]
 
 
-def search_query(keyword: str, params: dict[str, Any], page: int = 0) -> str:
-    """Query string of the search page: every source param except `mode`, lists repeated."""
-    query: dict[str, Any] = {"text": keyword, "order_by": "publication_time"}
+def search_url(params: dict[str, Any], page: int = 0) -> str:
+    """Search page of one preset: every param as is (lists repeated), newest first."""
+    query: dict[str, Any] = {"order_by": "publication_time"}
     for key, value in params.items():
-        if key == "mode" or value is None:
+        if value is None:
             continue
         if isinstance(value, bool):
             value = str(value).lower()
         query[_PARAM_ALIASES.get(key, key)] = value
     if page:
         query["page"] = page
-    return urlencode(query, doseq=True)
+    return f"{BASE}/search/vacancy?{urlencode(query, doseq=True)}"
 
 
 def parse_state(text: str | None) -> dict[str, Any]:
@@ -200,26 +200,19 @@ class HhConnector(Connector):
     platform: ClassVar[str] = "hh"
 
     async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
-        params = ctx.source.params.model_dump()
-        if params.get("mode") == "api":
-            raise ConnectorError(
-                "hh: режим api требует токена приложения hh и не реализован — используйте "
-                "mode: scrape"
-            )
         recorder = Recorder(ctx)
         async with browser_context(ctx, proxy=ctx.env.hh_proxy_url) as context:
             page = await context.new_page()
 
-            # 1. Collect new list items for every keyword (newest first, stop at known/old).
+            # 1. Collect new list items for every preset (newest first, stop at known/old).
             new_items: dict[str, dict[str, Any]] = {}
-            for keyword in ctx.keywords:
+            for preset_no, params in enumerate(ctx.source.search_params()):
                 page_no = 0
                 while len(new_items) < ctx.max_items:
-                    url = f"{BASE}/search/vacancy?{search_query(keyword, params, page_no)}"
-                    await goto(page, url, site="hh")
+                    await goto(page, search_url(params, page_no), site="hh")
                     state = parse_state(await page.evaluate(_STATE_JS))
                     items, has_next = search_page(state)
-                    recorder.save(f"search-{keyword}-{page_no}", state["vacancySearchResult"])
+                    recorder.save(f"search-p{preset_no}-{page_no}", state["vacancySearchResult"])
                     fresh = 0
                     too_old = False
                     for item in items:

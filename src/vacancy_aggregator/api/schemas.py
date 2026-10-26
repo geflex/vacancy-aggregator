@@ -91,6 +91,9 @@ class VacancyDetail(VacancyItem):
     manual_metadata: dict[str, Any]
     metadata_origin: dict[str, str]
     platform_title: str
+    # The platform's description when it is overridden by hand (spec §8.3: "show the original").
+    platform_description_html: str | None = None
+    platform_description_text: str | None = None
     group: list[GroupMember] = []
 
 
@@ -152,6 +155,11 @@ class RunOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class SearchUrl(BaseModel):
+    label: str
+    url: str
+
+
 class SourceOut(BaseModel):
     id: str
     name: str
@@ -160,6 +168,7 @@ class SourceOut(BaseModel):
     in_config: bool
     schedule: str | None
     url: str | None = None
+    search_urls: list[SearchUrl] = []  # web platforms: first page of every preset
     total: int
     new_count: int
     last_run: RunOut | None
@@ -193,6 +202,7 @@ class SettingsOut(BaseModel):
     raw: str
     path: str
     version: str  # hash of the file text: sent back on save to detect concurrent edits
+    warnings: list[str] = []  # unknown keys, ignored (spec §9)
 
 
 class SettingsDocument(BaseModel):

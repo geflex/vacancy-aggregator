@@ -1,12 +1,13 @@
 """hirify.me (plan §4.4).
 
-Nuxt SSR: the search page `/?search=<kw>&page=N` (15 items) and a vacancy page `/jobs/<id>-<slug>`
-embed the API response in `<script id="__NUXT_DATA__">` (devalue-serialized). We open the pages in
-a browser and read that payload instead of the DOM; the site loads no list/detail XHR by itself.
+Nuxt SSR: the search page `/?<params>&page=N` (e.g. `search: python`; 15 items) and a vacancy
+page `/jobs/<id>-<slug>` embed the API response in `<script id="__NUXT_DATA__">`
+(devalue-serialized). We open the pages in a browser and read that payload instead of the DOM;
+the site loads no list/detail XHR by itself.
 
 The feed is sorted by `updated_at` desc ("newest"), and the site bumps `updated_at` of old
 vacancies every few hours, so a page of known items does not mean we caught up. The cursor keeps
-per keyword the newest `updated_at` seen; paging stops below it.
+per preset the newest `updated_at` seen; paging stops below it.
 """
 
 import json
@@ -16,6 +17,7 @@ from datetime import datetime
 from typing import Any, ClassVar
 from urllib.parse import urlencode
 
+from vacancy_aggregator.config.models import preset_key
 from vacancy_aggregator.connectors.base import (
     Connector,
     ConnectorError,
@@ -32,7 +34,7 @@ from vacancy_aggregator.connectors.htmltext import html_to_text
 
 BASE = "https://hirify.me"
 LIST_KEY = "feed-fetch-service"
-# Safety cap per keyword when there is no cursor to stop at (15 items per page).
+# Safety cap per preset when there is no cursor to stop at (15 items per page).
 MAX_PAGES = 20
 _NUXT_JS = "() => document.getElementById('__NUXT_DATA__')?.textContent ?? null"
 # Premium vacancies hide the recruiter behind a placeholder: "%hirify_global% is recruiting…".
@@ -109,13 +111,12 @@ def detail_of(payload: dict[str, Any], vacancy_id: int | str) -> dict[str, Any] 
     return None
 
 
-def search_url(keyword: str, params: dict[str, Any], page: int) -> str:
+def search_url(params: dict[str, Any], page: int = 1) -> str:
     # Multi-valued filters go comma-joined: `work_format=remote,hybrid`.
-    flat = {k: ",".join(map(str, v)) if isinstance(v, list) else v for k, v in params.items()}
-    query = {"search": keyword, **flat}
+    query = {k: ",".join(map(str, v)) if isinstance(v, list) else v for k, v in params.items()}
     if page > 1:
         query["page"] = page
-    return f"{BASE}/?{urlencode(query)}"
+    return f"{BASE}/?{urlencode(query)}" if query else f"{BASE}/"
 
 
 def _parse_dt(value: str | None) -> datetime | None:
@@ -185,7 +186,6 @@ class HirifyConnector(Connector):
 
     async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
         recorder = Recorder(ctx)
-        params = {k: v for k, v in ctx.source.params.model_dump().items() if v is not None}
         marks: dict[str, str] = dict((ctx.cursor or {}).get("updated_at") or {})
         new_marks = dict(marks)
         async with browser_context(ctx) as context:
@@ -196,21 +196,22 @@ class HirifyConnector(Connector):
                 text = await page.evaluate(_NUXT_JS)
                 return parse_nuxt_data(text) if text else {}
 
-            # 1. Collect new list items for every keyword (stop at the cursor/since/max_items).
+            # 1. Collect new list items for every preset (stop at the cursor/since/max_items).
             new_items: dict[str, dict[str, Any]] = {}
-            for keyword in ctx.keywords:
-                mark = _parse_dt(marks.get(keyword))
+            for preset_no, params in enumerate(ctx.source.search_params()):
+                key = preset_key(params)
+                mark = _parse_dt(marks.get(key))
                 newest: str | None = None
                 for page_no in range(1, MAX_PAGES + 1):
                     if len(new_items) >= ctx.max_items:
                         break
-                    data = list_page(await payload(search_url(keyword, params, page_no)))
+                    data = list_page(await payload(search_url(params, page_no)))
                     if data is None:
                         raise ConnectorError(
                             "hirify: страница поиска не содержит списка вакансий — "
                             "возможно, изменился сайт"
                         )
-                    recorder.save(f"list-{keyword}-{page_no}", data)
+                    recorder.save(f"list-p{preset_no}-{page_no}", data)
                     items = data["data"]
                     if page_no == 1 and items:
                         newest = items[0].get("updated_at")
@@ -240,7 +241,7 @@ class HirifyConnector(Connector):
                     await pause()
                 # Even when cut by max_items: like telegram, the first run takes only the newest.
                 if newest:
-                    new_marks[keyword] = newest
+                    new_marks[key] = newest
                 await pause()
             ctx.log.info("hirify: %d new vacancies to open", len(new_items))
 

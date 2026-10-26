@@ -1,9 +1,9 @@
 """rvc.global (plan §4.4).
 
-The public catalog `app.rvc.global/jobs?keyword=<kw>&page=N` (N is 0-based, 15 items, newest
-first by `createdAt`) is Next.js SSR: the list props `{vacancies, total}` are embedded in the RSC
-flight data (`self.__next_f.push`). `source.params` are added to that URL as is (lists joined with
-commas), e.g. `searchIn: title`, `workArrangement: [FULLY_REMOTE]`, `includeLanguages: [EN, RU]`.
+The public catalog `app.rvc.global/jobs?<params>&page=N` (N is 0-based, 15 items, newest first by
+`createdAt`) is Next.js SSR: the list props `{vacancies, total}` are embedded in the RSC flight data
+(`self.__next_f.push`). Search params of a preset go to that URL as is (lists joined with commas,
+bools as `true`/`false`), e.g. `jobFunction: Back-end Development`, `workArrangement: [HYBRID]`.
 The site's own "Load more" calls `/api/vacancies/browse`, which `robots.txt` disallows, so we only
 read the server-rendered pages. List items have every field except the description; a vacancy page
 `/vacancy/view/<maskedId>` adds it (JSON-LD `JobPosting`) plus a few fields from its flight data.
@@ -150,12 +150,19 @@ def to_vacancy(item: dict[str, Any], detail: dict[str, Any] | None) -> Normalize
     )
 
 
-def list_url(keyword: str, params: dict[str, Any], page_no: int) -> str:
-    query = {k: ",".join(map(str, v)) if isinstance(v, list) else v for k, v in params.items()}
-    query = {"keyword": keyword, **query}
-    if page_no:
-        query["page"] = page_no
-    return f"{BASE}/jobs?{urlencode(query)}"
+def _query_value(value: Any) -> str:
+    if isinstance(value, list):
+        return ",".join(map(str, value))
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def search_url(params: dict[str, Any], page: int = 0) -> str:
+    query = {k: _query_value(v) for k, v in params.items()}
+    if page:
+        query["page"] = str(page)
+    return f"{BASE}/jobs?{urlencode(query)}" if query else f"{BASE}/jobs"
 
 
 class RvcConnector(Connector):
@@ -163,20 +170,19 @@ class RvcConnector(Connector):
 
     async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
         recorder = Recorder(ctx)
-        params = {k: v for k, v in ctx.source.params.model_dump().items() if v is not None}
         async with browser_context(ctx) as context:
             page = await context.new_page()
 
-            # 1. Collect new list items for every keyword (newest first, stop at known/old).
+            # 1. Collect new list items for every preset (newest first, stop at known/old).
             new_items: dict[str, dict[str, Any]] = {}
             first = True
-            for keyword in ctx.keywords:
+            for preset_no, params in enumerate(ctx.source.search_params()):
                 page_no = 0
                 while len(new_items) < ctx.max_items:
                     if not first:
                         await pause()
                     first = False
-                    response = await goto(page, list_url(keyword, params, page_no), site="rvc")
+                    response = await goto(page, search_url(params, page_no), site="rvc")
                     html = await response.text() if response else await page.content()
                     parsed = parse_list(html)
                     if parsed is None:
@@ -185,7 +191,7 @@ class RvcConnector(Connector):
                             "возможно, изменился сайт"
                         )
                     items, total = parsed
-                    recorder.save(f"list-{keyword}-{page_no}.html", html)
+                    recorder.save(f"list-p{preset_no}-{page_no}.html", html)
                     fresh = 0
                     too_old = False
                     for item in items:

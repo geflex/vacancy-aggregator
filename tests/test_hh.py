@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -10,7 +10,7 @@ from vacancy_aggregator.connectors.base import ConnectorError
 from vacancy_aggregator.connectors.hh import (
     parse_state,
     search_page,
-    search_query,
+    search_url,
     to_vacancy,
     vacancy_detail,
 )
@@ -34,10 +34,12 @@ def _vacancies():
     }
 
 
-def test_search_query_passes_params() -> None:
-    params = {"mode": "scrape", "area": [1, 2], "search_field": ["name", "description"],
+def test_search_url_passes_params() -> None:
+    params = {"text": "python dev", "area": [1, 2], "search_field": ["name", "description"],
               "period": 7, "only_with_salary": True}  # fmt: skip
-    query = parse_qs(search_query("python dev", params, page=2))
+    url = search_url(params, page=2)
+    assert url.startswith("https://hh.ru/search/vacancy?")
+    query = parse_qs(urlsplit(url).query)
     assert query == {
         "text": ["python dev"],
         "order_by": ["publication_time"],
@@ -47,7 +49,7 @@ def test_search_query_passes_params() -> None:
         "only_with_salary": ["true"],
         "page": ["2"],
     }
-    assert "page" not in parse_qs(search_query("python", {}))
+    assert search_url({}) == "https://hh.ru/search/vacancy?order_by=publication_time"
 
 
 def test_search_page() -> None:

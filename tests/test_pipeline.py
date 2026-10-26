@@ -196,3 +196,17 @@ async def test_vacancies_older_than_max_age_are_never_stored(db) -> None:
     )
     assert (result.fetched, result.matched, result.created) == (2, 1, 1)
     assert set(await vacancies(db)) == {"1"}
+
+
+async def test_empty_source_keywords_turn_the_filter_off(db) -> None:
+    settings = parse_config(
+        "keywords: [python]\nexclude_keywords: [стажёр]\n"
+        "sources: [{id: fake, platform: rvc, keywords: []}]",
+        Path("settings.yaml"),
+    ).settings
+    connector = FakeConnector([item("1", "Go developer"), item("2", "Go стажёр")])
+    result = await run_source(
+        "fake", settings, env=EnvSettings(), sessionmaker=db, connector_factory=lambda _: connector
+    )
+    assert (result.fetched, result.matched) == (2, 1)  # exclude keywords still apply
+    assert set(await vacancies(db)) == {"1"}

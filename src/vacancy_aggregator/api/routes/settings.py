@@ -34,6 +34,7 @@ def _out(store: ConfigStore) -> SettingsOut:
         raw=store.raw(),
         path=str(store.path),
         version=store.version(),
+        warnings=loaded.warnings,
     )
 
 

@@ -60,13 +60,56 @@ keywords: [python]
 sources:
   - id: hh
     platform: hh
-    params: {area: [1, 2], experience: between3And6}
+    params: {area: [1, 2], experience: between3And6, search_field: [name]}
+    param_presets: [{area: [3]}, {text: python}]
 """).settings.sources[0]
-    assert source.params.model_dump() == {
-        "mode": "scrape",
-        "area": [1, 2],
-        "experience": "between3And6",
-    }
+    common = {"experience": "between3And6", "search_field": ["name"]}
+    assert source.search_params() == [  # typed fields left out in a preset keep the common value
+        {"area": [3], **common},
+        {"area": [1, 2], **common, "text": "python"},
+    ]
+
+
+def test_presets_lay_over_params() -> None:
+    source = _parse("""
+keywords: [python]
+sources:
+  - id: rvc
+    platform: rvc
+    params: {countries: [BY], size: 15}
+    param_presets:
+      - {jobFunction: Back-end Development, keyCompetency: Python}
+      - {jobFunction: Data Engineering, size: null}
+""").settings.sources[0]
+    assert source.search_params() == [
+        {"countries": ["BY"], "size": 15, "jobFunction": "Back-end Development",
+         "keyCompetency": "Python"},
+        {"countries": ["BY"], "jobFunction": "Data Engineering"},
+    ]  # fmt: skip
+
+
+def test_unknown_keys_are_warnings() -> None:
+    loaded = _parse("""
+keywords: [x]
+shedule: 2h
+dedup: {similarity_threshold: 0.5, typo: 1}
+sources:
+  - {id: rvc, platform: rvc, param_variations: [], params: {anything: 1}}
+""")
+    assert sorted(loaded.warnings) == [
+        "dedup.typo: неизвестный ключ, игнорируется",
+        "shedule: неизвестный ключ, игнорируется",
+        "sources.0.param_variations: неизвестный ключ, игнорируется",
+    ]
+    assert loaded.settings.dedup.similarity_threshold == 0.5
+    assert "shedule" in loaded.document  # the file is not changed
+
+
+def test_unknown_keys_do_not_hide_real_errors() -> None:
+    with pytest.raises(ConfigError) as exc_info:
+        _parse("keywords: [x]\nshedule: 2h\ndefault_schedule: sometimes")
+    [error] = exc_info.value.errors  # the unknown key is not reported as an error
+    assert error.startswith("default_schedule:")
 
 
 @pytest.mark.parametrize(
@@ -82,7 +125,6 @@ sources:
         ("keywords: [x]\nsources: [{id: a, platform: telegram, url: 'http://example.com'}]", "url"),
         ("keywords: [x]\nsources: [{id: a, platform: telegram, url: '@ab'}]", "url"),
         ("keywords: [x]\nnotifications: {enabled: true}", "chat_id"),
-        ("keywords: [x]\nunknown_key: 1", "unknown_key"),
         ("keywords: [x\n", "invalid YAML"),
     ],
 )
@@ -140,3 +182,21 @@ sources:
 def test_invalid_request_delay(delay: str) -> None:
     with pytest.raises(ConfigError, match="request_delay"):
         _parse(f"keywords: [x]\nrequest_delay: {delay}")
+
+
+def test_search_urls_per_preset() -> None:
+    from vacancy_aggregator.connectors.registry import search_urls
+
+    settings = _parse("""
+keywords: [python]
+sources:
+  - {id: rvc, platform: rvc, params: {countries: [BY]}, param_presets: [{keyCompetency: Python}]}
+  - {id: talanto, platform: talanto}
+  - {id: tg, platform: telegram, url: '@python_jobs'}
+""").settings
+    rvc, talanto, tg = settings.sources
+    assert search_urls(rvc) == [
+        ("keyCompetency: Python", "https://app.rvc.global/jobs?countries=BY&keyCompetency=Python")
+    ]
+    assert search_urls(talanto) == [("выдача", "https://talanto.work/")]
+    assert search_urls(tg) == []

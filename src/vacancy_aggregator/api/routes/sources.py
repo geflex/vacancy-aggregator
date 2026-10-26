@@ -6,7 +6,14 @@ from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import and_, func, select
 
 from vacancy_aggregator.api.deps import SessionDep, SettingsDep
-from vacancy_aggregator.api.schemas import EnqueueResult, RunOut, RunRequest, SourceOut
+from vacancy_aggregator.api.schemas import (
+    EnqueueResult,
+    RunOut,
+    RunRequest,
+    SearchUrl,
+    SourceOut,
+)
+from vacancy_aggregator.connectors.registry import search_urls
 from vacancy_aggregator.db.models import FeedView, Run, Source, Vacancy
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.runs.queue import enqueue_runs
@@ -63,6 +70,9 @@ async def list_sources(session: SessionDep, settings: SettingsDep) -> list[Sourc
                 in_config=cfg is not None,
                 schedule=settings.schedule_for(cfg) if cfg else None,
                 url=getattr(cfg, "url", None),
+                search_urls=[SearchUrl(label=lb, url=u) for lb, u in search_urls(cfg)]
+                if cfg
+                else [],
                 total=totals.get(source.id, 0),
                 new_count=new_counts.get(source.id, 0),
                 last_run=RunOut.model_validate(last) if last else None,
