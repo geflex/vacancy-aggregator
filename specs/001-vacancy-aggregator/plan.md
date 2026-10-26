@@ -315,3 +315,30 @@ class Connector(Protocol):
 | hh недоступен из docker через VPN | проверка в M2, фоллбек — прокси или воркер вне docker |
 | Медленный поиск похожих | бенчмарк в M4, план B — MinHash |
 | Качество экстракции `company`/`location` | допускаем пустые значения + ручное заполнение; LLM — отдельная спека |
+
+## 12. Правки 2026-10-27 (бэклог B1–B5, B7, B8)
+
+- **Счётчики** — `GET /api/sources` уже отдаёт `total` (все вакансии источника); сайдбар: `всего · +новых`.
+- **«Скрыть» в ленте** — хук `useSetHidden` (PATCH `/vacancies/{id}`), инвалидирует ленты и карточку.
+- **Описание** — `VacancyDetail.platform_description_text`; редактор текста в карточке пишет override
+  `description_text` (PATCH metadata уже переиндексирует похожие — `similarity_text` generated
+  из эффективного текста).
+- **Линковка по id** — поле в блоке «Похожие» (число или вставленная ссылка `/vacancies/<id>`),
+  тот же `POST /links`; проверка существования и «уже в группе» — в `domain/groups.py`.
+- **Источник `manual`** — служебная строка `sources` (`platform = manual`), создаётся при синхронизации
+  с YAML; id `manual` в YAML запрещён. `POST /api/vacancies`: `external_id = uuid4`, введённое —
+  в колонки и `source_metadata`. Для `manual` нет коннектора и прогонов (409), удаление — без
+  записи в исключения.
+- **Метаданные** — `fields.py`: `experience` → `experience_min` (`number`), `skills` — новый тип
+  `skill_list` (`{name: str, min_years?: number ≥ 0, optional?: bool}`), `specialization` —
+  `string_list` с подсказками `SPECIALIZATIONS`. Миграция `0003` переписывает `source_metadata`
+  и `manual_metadata` (SQL на jsonb): опыт → нижняя граница (`0`, `1-3` → 1, `6+` → 6, `5+` → 5),
+  строки навыков → `{name}`. Коннекторы отдают `experience_min` и `[{name}]` (общий хелпер в
+  `connectors/base.py`). Фильтры: `experience_min`/`experience_max` (числовой диапазон),
+  `specialization` (`?|`), `skills` — `jsonb_path_exists` по `$.skills[*].name`. Фасеты навыков —
+  по `name`. Фронт: редактор `skill_list` в `MetadataTable` (навык + лет + «необязательный»),
+  автокомплит специализации (справочник ∪ фасет).
+- **Неизвестные ключи настроек** — `_Model` остаётся `extra="forbid"`; `parse_config` отделяет ошибки
+  `extra_forbidden`, удаляет эти ключи из копии и валидирует повторно. `LoadedConfig.warnings`
+  логируются api/воркером при загрузке и перезагрузке; `GET/PUT /api/settings` отдают `warnings`,
+  UI показывает их над формой. Остальные ошибки — как раньше.
