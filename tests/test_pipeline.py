@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.config import EnvSettings, parse_config
@@ -210,3 +210,16 @@ async def test_empty_source_keywords_turn_the_filter_off(db) -> None:
     )
     assert (result.fetched, result.matched) == (2, 1)  # exclude keywords still apply
     assert set(await vacancies(db)) == {"1"}
+
+
+async def test_vacancy_without_description_is_not_known(db) -> None:
+    from vacancy_aggregator.domain.vacancies import is_known
+
+    await run(db, FakeConnector([item("1", "Python dev", "text"), item("2", "Python lead")]))
+    async with db() as s:
+        await s.execute(
+            update(Vacancy).where(Vacancy.external_id == "2").values(description_text=None)
+        )
+        await s.commit()
+        assert await is_known(s, "fake", "1")
+        assert not await is_known(s, "fake", "2")  # reopened next run to get the description

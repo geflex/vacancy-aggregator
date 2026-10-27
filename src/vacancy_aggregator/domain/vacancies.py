@@ -123,10 +123,18 @@ async def excluded_ids(
 
 
 async def is_known(session: AsyncSession, source_id: str, external_id: str) -> bool:
-    """Already stored or excluded — lets connectors stop paging early."""
+    """Already stored or excluded — lets connectors stop paging early.
+
+    A stored vacancy without a description counts as unknown: the connector opens it again and
+    the upsert completes it (e.g. pages where the description failed to load).
+    """
     stmt = select(
         or_(
-            exists().where(Vacancy.source_id == source_id, Vacancy.external_id == external_id),
+            exists().where(
+                Vacancy.source_id == source_id,
+                Vacancy.external_id == external_id,
+                Vacancy.description_text.is_not(None),
+            ),
             exists().where(Exclusion.source_id == source_id, Exclusion.external_id == external_id),
         )
     )
