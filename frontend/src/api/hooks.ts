@@ -18,6 +18,7 @@ import type {
   SourceOut,
   VacancyCreate,
   VacancyDetail,
+  VacancyItem,
 } from './types'
 
 export const keys = {
@@ -33,6 +34,7 @@ export const keys = {
   areas: ['areas'] as const,
   catalog: ['catalog'] as const,
   board: (params: object) => ['board', params] as const,
+  candidates: (params: object) => ['board', 'candidates', params] as const,
 }
 
 export function useFeed(filters: FeedFilters) {
@@ -121,6 +123,13 @@ export function useCatalog() {
 
 export function useBoard(params: { source_id?: string; priority?: number[]; q?: string }) {
   return useQuery({ queryKey: keys.board(params), queryFn: () => api<BoardItem[]>(`/applications${toQuery(params)}`) })
+}
+
+export function useBoardCandidates(params: { source_id?: string; priority?: number[]; q?: string }) {
+  return useQuery({
+    queryKey: keys.candidates(params),
+    queryFn: () => api<VacancyItem[]>(`/applications/candidates${toQuery(params)}`),
+  })
 }
 
 /** Any change of a vacancy's application / priority / notes: refresh everything that shows it. */

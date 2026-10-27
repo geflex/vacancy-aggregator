@@ -474,3 +474,21 @@ async def test_application_in_another_group_member(client) -> None:
     assert card["stage"] is None and card["other_application"]
     own = (await client.get("/api/vacancies", params={"source_id": "tg"})).json()["items"]
     assert next(i for i in own if i["id"] == tg)["stage"] == "applied"
+
+
+async def test_board_candidates(client) -> None:
+    py = await vid(client, "Senior Python Developer", "hh")
+    java = await vid(client, "Java разработчик", "hh")
+    tg = await vid(client, "Senior Python Developer", "tg")
+    old = await vid(client, "Старый Python стажёр", "tg")
+    for vacancy_id, priority in ((py, 3), (java, 5), (tg, 3), (old, 1)):
+        await client.patch(f"/api/vacancies/{vacancy_id}", json={"priority": priority})
+    await apply(client, java)  # with an application: in the stage columns, not here
+
+    items = (await client.get("/api/applications/candidates")).json()
+    # by priority, newest first within a level (hh is newer than tg in the fixture)
+    assert [(i["id"], i["priority"]) for i in items] == [(py, 3), (tg, 3), (old, 1)]
+    filtered = await client.get(
+        "/api/applications/candidates", params={"source_id": "tg", "q": "стаж"}
+    )
+    assert [i["id"] for i in filtered.json()] == [old]

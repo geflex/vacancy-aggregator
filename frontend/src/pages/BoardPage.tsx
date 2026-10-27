@@ -5,17 +5,19 @@ import { IconSearch } from '@tabler/icons-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 
-import { useBoard, useSources } from '../api/hooks'
-import type { BoardItem } from '../api/types'
-import { ChangeModal, type ChangeRequest } from '../components/Application'
+import { notifications } from '@mantine/notifications'
+
+import { useBoard, useBoardCandidates, useSources } from '../api/hooks'
+import type { BoardItem, VacancyItem } from '../api/types'
+import { ApplyModal, ChangeModal, type ChangeRequest } from '../components/Application'
 import { OUTCOME_COLORS, priorityColor, useLabels } from '../lib/applications'
 import { formatSalary, fromNow } from '../lib/format'
 
 const OUTCOME_COLUMN = 'outcome'
+const CANDIDATES_COLUMN = 'candidates'
 
-function BoardCard({ item }: { item: BoardItem }) {
+function BoardCard({ v, applied }: { v: VacancyItem; applied?: BoardItem }) {
   const labels = useLabels()
-  const v = item.vacancy
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: v.id })
   const style = transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: 10 } : undefined
   const salary = formatSalary(v.metadata)
@@ -30,7 +32,11 @@ function BoardCard({ item }: { item: BoardItem }) {
           {v.priority != null && <Badge size="xs" variant="light" color={priorityColor(v.priority)}>{labels.priority(v.priority)}</Badge>}
           {v.outcome && <Badge size="xs" variant="outline" color={OUTCOME_COLORS[v.outcome] ?? 'gray'}>{labels.outcome(v.outcome)}</Badge>}
         </Group>
-        <Text size="xs" c="dimmed">отклик {fromNow(item.applied_at)} · изменено {fromNow(item.last_event_at)}</Text>
+        <Text size="xs" c="dimmed">
+          {applied
+            ? `отклик ${fromNow(applied.applied_at)} · изменено ${fromNow(applied.last_event_at)}`
+            : `опубликовано ${fromNow(v.published_at ?? v.first_seen_at)}`}
+        </Text>
       </Stack>
     </Card>
   )
@@ -45,7 +51,30 @@ function Column({ id, title, items }: { id: string; title: string; items: BoardI
         <Badge size="sm" variant="light" color="gray">{items.length}</Badge>
       </Group>
       <Stack gap="xs" mih={80}>
-        {items.map((item) => <BoardCard key={item.vacancy.id} item={item} />)}
+        {items.map((item) => <BoardCard key={item.vacancy.id} v={item.vacancy} applied={item} />)}
+      </Stack>
+    </Paper>
+  )
+}
+
+/** Vacancies with a priority and no application yet, grouped by priority level (spec 002 §4.3). */
+function CandidatesColumn({ items }: { items: VacancyItem[] }) {
+  const labels = useLabels()
+  const { setNodeRef } = useDroppable({ id: CANDIDATES_COLUMN })
+  const levels = [...new Set(items.map((v) => v.priority!))]
+  return (
+    <Paper ref={setNodeRef} withBorder p="xs" w={260} miw={260}>
+      <Group justify="space-between" mb="xs">
+        <Text fw={600} size="sm">С приоритетом</Text>
+        <Badge size="sm" variant="light" color="gray">{items.length}</Badge>
+      </Group>
+      <Stack gap="xs" mih={80}>
+        {levels.map((level) => (
+          <Stack key={level} gap="xs">
+            <Text size="xs" c="dimmed" tt="uppercase" fw={700}>{labels.priority(level)}</Text>
+            {items.filter((v) => v.priority === level).map((v) => <BoardCard key={v.id} v={v} />)}
+          </Stack>
+        ))}
       </Stack>
     </Paper>
   )
@@ -59,7 +88,11 @@ export function BoardPage() {
   const [priority, setPriority] = useState<string[]>([])
   const [q, setQ] = useState('')
   const [outcomesInStages, setOutcomesInStages] = useState(false)
-  const board = useBoard({ source_id: sourceId ?? undefined, priority: priority.map(Number), q: q.trim() || undefined })
+  const filters = { source_id: sourceId ?? undefined, priority: priority.map(Number), q: q.trim() || undefined }
+  const board = useBoard(filters)
+  const candidates = useBoardCandidates(filters)
+  // A candidate dropped on "applied": the apply dialog; cancel leaves it in its column.
+  const [applying, setApplying] = useState<VacancyItem | null>(null)
   // A dropped card stays in the target column while the comment dialog is open; cancel moves it back.
   const [pending, setPending] = useState<{ item: BoardItem; column: string; request: ChangeRequest } | null>(null)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
@@ -74,8 +107,15 @@ export function BoardPage() {
   const inColumn = (id: string) => items.filter((i) => columnOf(i) === id)
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
+    const candidate = candidates.data?.find((v) => v.id === active.id)
+    if (candidate) {
+      if (!over || over.id === CANDIDATES_COLUMN) return
+      if (over.id === 'applied') setApplying(candidate)
+      else notifications.show({ message: 'Сначала отклик: перетащите вакансию в «откликнулся»' })
+      return
+    }
     const item = items.find((i) => i.vacancy.id === active.id)
-    if (!item || !over || over.id === columnOf(item)) return
+    if (!item || !over || over.id === columnOf(item) || over.id === CANDIDATES_COLUMN) return
     const column = String(over.id)
     const request: ChangeRequest = column === OUTCOME_COLUMN ? { kind: 'outcome' } : { kind: 'stage', value: column }
     if (request.kind === 'stage' && request.value === item.vacancy.stage) {
@@ -96,15 +136,21 @@ export function BoardPage() {
           data={(labels.catalog?.priorities ?? []).map((p) => ({ value: String(p.value), label: p.label }))} />
         <Switch label="Вакансии с итогом — в колонках этапов" checked={outcomesInStages} onChange={(e) => setOutcomesInStages(e.currentTarget.checked)} />
       </Group>
-      {board.data?.length === 0 && <Text c="dimmed">Откликов пока нет — нажмите «Откликнуться» в карточке вакансии.</Text>}
+      {board.data?.length === 0 && candidates.data?.length === 0 && (
+        <Text c="dimmed">Пусто: задайте вакансиям приоритет или откликнитесь в карточке вакансии.</Text>
+      )}
       <DndContext sensors={sensors} onDragEnd={onDragEnd}>
         <ScrollArea type="auto" offsetScrollbars>
           <Group align="start" wrap="nowrap" gap="sm">
+            <CandidatesColumn items={candidates.data ?? []} />
             {stages.map((s) => <Column key={s.value} id={s.value} title={s.label} items={inColumn(s.value)} />)}
             {!outcomesInStages && <Column id={OUTCOME_COLUMN} title="Итог" items={inColumn(OUTCOME_COLUMN)} />}
           </Group>
         </ScrollArea>
       </DndContext>
+      {applying && (
+        <ApplyModal vacancyId={applying.id} opened onClose={() => setApplying(null)} />
+      )}
       {pending && (
         <ChangeModal
           vacancyId={pending.item.vacancy.id}

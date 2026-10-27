@@ -96,7 +96,7 @@ export function PrioritySelect({ vacancy }: { vacancy: VacancyDetail }) {
   )
 }
 
-function ApplyModal({ vacancyId, opened, onClose }: { vacancyId: number; opened: boolean; onClose: () => void }) {
+export function ApplyModal({ vacancyId, opened, onClose, onDone }: { vacancyId: number; opened: boolean; onClose: () => void; onDone?: () => void }) {
   const [resume, setResume] = useState<File | null>(null)
   const [letter, setLetter] = useState('')
   const mutate = useApplicationMutation()
@@ -108,6 +108,7 @@ function ApplyModal({ vacancyId, opened, onClose }: { vacancyId: number; opened:
       onSuccess: () => {
         setResume(null)
         setLetter('')
+        onDone?.()
         onClose()
       },
     })

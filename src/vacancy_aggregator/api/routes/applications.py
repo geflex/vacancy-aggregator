@@ -1,6 +1,6 @@
 """Applications: apply, stages, outcomes, timeline, resume, board (spec 002)."""
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
@@ -17,6 +17,7 @@ from vacancy_aggregator.api.schemas import (
     OutcomeChange,
     ResumeOut,
     StageChange,
+    VacancyItem,
 )
 from vacancy_aggregator.db.models import Application, ApplicationEvent, Vacancy
 from vacancy_aggregator.domain import applications as domain
@@ -25,6 +26,7 @@ from vacancy_aggregator.domain.applications import ApplicationError
 router = APIRouter(tags=["applications"])
 
 _CHUNK = 64 * 1024
+CANDIDATES_LIMIT = 500
 
 
 async def application_out(session: AsyncSession, vacancy_id: int) -> ApplicationOut | None:
@@ -153,6 +155,22 @@ async def download_resume(
     return FileResponse(path, media_type=application.resume_type, filename=application.resume_name)
 
 
+def _board_filters(stmt: Any, source_id: str | None, priority: list[int], q: str | None) -> Any:
+    if source_id:
+        stmt = stmt.where(Vacancy.source_id == source_id)
+    if priority:
+        stmt = stmt.where(Vacancy.priority.in_(priority))
+    if q:
+        pattern = f"%{q}%"
+        stmt = stmt.where(
+            or_(
+                Vacancy.effective_title.ilike(pattern),
+                Vacancy.effective_metadata["company"].astext.ilike(pattern),
+            )
+        )
+    return stmt
+
+
 @router.get("/applications", response_model=list[BoardItem])
 async def board(
     session: SessionDep,
@@ -173,21 +191,35 @@ async def board(
         .join(Application, Application.vacancy_id == Vacancy.id)
         .order_by(func.coalesce(Vacancy.priority, 0).desc(), last_event.desc())
     )
-    if source_id:
-        stmt = stmt.where(Vacancy.source_id == source_id)
-    if priority:
-        stmt = stmt.where(Vacancy.priority.in_(priority))
-    if q:
-        pattern = f"%{q}%"
-        stmt = stmt.where(
-            or_(
-                Vacancy.effective_title.ilike(pattern),
-                Vacancy.effective_metadata["company"].astext.ilike(pattern),
-            )
-        )
-    rows = (await session.execute(stmt)).all()
+    rows = (await session.execute(_board_filters(stmt, source_id, priority, q))).all()
     items = await _items(session, [r.Vacancy for r in rows])
     return [
         BoardItem(vacancy=item, applied_at=r.applied_at, last_event_at=r.last_event_at)
         for item, r in zip(items, rows, strict=True)
     ]
+
+
+@router.get("/applications/candidates", response_model=list[VacancyItem])
+async def candidates(
+    session: SessionDep,
+    source_id: str | None = None,
+    priority: Annotated[list[int], Query()] = [],  # noqa: B006
+    q: str | None = None,
+) -> list[VacancyItem]:
+    """The board's first column: vacancies with a priority and no application yet, by priority,
+    newest first within a level (spec 002 §4.3)."""
+    from vacancy_aggregator.api.routes.vacancies import _items
+
+    applied = select(Application.id).where(Application.vacancy_id == Vacancy.id).exists()
+    stmt = (
+        select(Vacancy)
+        .where(Vacancy.priority.is_not(None), ~applied, Vacancy.hidden.is_(False))
+        .order_by(
+            Vacancy.priority.desc(),
+            func.coalesce(Vacancy.published_at, Vacancy.first_seen_at).desc(),
+            Vacancy.id.desc(),
+        )
+        .limit(CANDIDATES_LIMIT)
+    )
+    vacancies = list(await session.scalars(_board_filters(stmt, source_id, priority, q)))
+    return await _items(session, vacancies)

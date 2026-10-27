@@ -107,8 +107,10 @@ function GeneralTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
       <Card withBorder>
         <Title order={5} mb="sm">Сбор</Title>
         <SimpleGrid cols={{ base: 1, md: 4 }}>
-          <TextInput label="Расписание по умолчанию" description="интервал (2h) или cron" placeholder="2h"
+          <TextInput label="Расписание по умолчанию" description="интервал (2h) от начала прошлого прогона или cron" placeholder="2h"
             value={doc.default_schedule ?? ''} onChange={(e) => set('default_schedule', e.currentTarget.value)} />
+          <TextInput label="Разброс запуска" description="± случайно к каждому запуску: 20m" placeholder="нет"
+            value={doc.schedule_jitter ?? ''} onChange={(e) => set('schedule_jitter', e.currentTarget.value)} />
           <TextInput label="Не собирать вакансии старше" description="на всех прогонах: 7d, 30d" placeholder="30d"
             value={doc.max_age ?? ''} onChange={(e) => set('max_age', e.currentTarget.value)} />
           <NumberInput label="Макс. вакансий в первом прогоне" placeholder="500" min={1} value={doc.initial_max_items ?? ''}
@@ -171,9 +173,14 @@ function flattenAreas(areas: Area[], parents: string[] = []): { value: string; l
   ])
 }
 
-function ParamsEditor({ source, onChange }: { source: SourceDocument; onChange: (params: Doc | undefined) => void }) {
-  const params: Doc = (source.params as Doc) ?? {}
-  const isHh = source.platform === 'hh'
+function ParamsEditor({ platform, value, label, onChange }: {
+  platform: string
+  value: Doc | undefined
+  label?: string
+  onChange: (params: Doc | undefined) => void
+}) {
+  const params: Doc = value ?? {}
+  const isHh = platform === 'hh'
   const areas = useAreas(isHh)
   const areaOptions = useMemo(() => flattenAreas(areas.data ?? []), [areas.data])
   const { area, ...rest } = params
@@ -198,9 +205,50 @@ function ParamsEditor({ source, onChange }: { source: SourceDocument; onChange: 
           data={areaOptions} value={(area ?? []).map(String)}
           onChange={(v) => onChange({ ...params, area: v.length ? v.map(Number) : undefined })} />
       )}
-      <JsonInput label={isHh ? 'Прочие параметры поиска hh' : 'Параметры поиска площадки'}
+      <JsonInput label={label ?? (isHh ? 'Прочие параметры поиска hh' : 'Параметры поиска площадки')}
         description="Передаются в URL поиска как есть" autosize minRows={2} value={text}
         onChange={setText} onBlur={() => commit(text)} error={error} formatOnBlur />
+    </Stack>
+  )
+}
+
+/** Presets laid over the common params, one search per preset (spec 003 §2). */
+function PresetsEditor({ platform, presets, onChange }: {
+  platform: string
+  presets: Doc[]
+  onChange: (presets: Doc[] | undefined) => void
+}) {
+  // Stable keys: a removed preset must not leave its JSON text in the next one's editor.
+  const [keys, setKeys] = useState(() => presets.map((_, i) => i))
+  const [nextKey, setNextKey] = useState(presets.length)
+  const update = (list: Doc[], nextKeys: number[]) => {
+    setKeys(nextKeys)
+    onChange(list.length ? list : undefined)
+  }
+  return (
+    <Stack gap="xs">
+      <Text size="sm" fw={500}>Пресеты</Text>
+      <Text size="xs" c="dimmed">
+        Каждый пресет накладывается на общие параметры и даёт отдельный поиск; без пресетов — один поиск по общим.
+      </Text>
+      {presets.map((preset, i) => (
+        <Card key={keys[i]} withBorder p="xs">
+          <Group justify="space-between" mb={4}>
+            <Text size="sm" c="dimmed">Пресет {i + 1}</Text>
+            <ActionIcon color="red" variant="subtle" onClick={() => update(presets.filter((_, j) => j !== i), keys.filter((_, j) => j !== i))}>
+              <IconTrash size={14} />
+            </ActionIcon>
+          </Group>
+          <ParamsEditor platform={platform} value={preset} label="Параметры пресета"
+            onChange={(p) => update(presets.map((x, j) => (j === i ? p ?? {} : x)), keys)} />
+        </Card>
+      ))}
+      <Group>
+        <Button size="xs" variant="light" leftSection={<IconPlus size={14} />}
+          onClick={() => (update([...presets, {}], [...keys, nextKey]), setNextKey(nextKey + 1))}>
+          Добавить пресет
+        </Button>
+      </Group>
     </Stack>
   )
 }
@@ -224,6 +272,7 @@ function SourceCard({ source, onChange, onRemove }: { source: SourceDocument; on
         <TextInput label="ID" description="латиница, цифры, - и _" value={source.id} onChange={(e) => set('id', e.currentTarget.value)} />
         <TextInput label="Название" value={(source.name as string) ?? ''} onChange={(e) => set('name', e.currentTarget.value)} />
         <TextInput label="Расписание" placeholder="по умолчанию" value={(source.schedule as string) ?? ''} onChange={(e) => set('schedule', e.currentTarget.value)} />
+        <TextInput label="Разброс запуска" placeholder="как в «Основное»" value={(source.schedule_jitter as string) ?? ''} onChange={(e) => set('schedule_jitter', e.currentTarget.value)} />
         {tg && (
           <TextInput label="Канал / топик" description="@channel, @forum/1 или ссылка t.me" placeholder="@job_python" style={{ gridColumn: 'span 2' }}
             value={(source.url as string) ?? ''} onChange={(e) => set('url', e.currentTarget.value)} />
@@ -247,7 +296,12 @@ function SourceCard({ source, onChange, onRemove }: { source: SourceDocument; on
       )}
       {!tg && (
         <div style={{ marginTop: 12 }}>
-          <ParamsEditor source={source} onChange={(p) => set('params', p)} />
+          <ParamsEditor platform={source.platform} value={source.params as Doc | undefined} label={source.platform === 'hh' ? 'Общие прочие параметры hh' : 'Общие параметры поиска'}
+            onChange={(p) => set('params', p)} />
+          <div style={{ marginTop: 12 }}>
+            <PresetsEditor platform={source.platform} presets={(source.param_presets as Doc[]) ?? []}
+              onChange={(p) => set('param_presets', p)} />
+          </div>
         </div>
       )}
     </Card>
