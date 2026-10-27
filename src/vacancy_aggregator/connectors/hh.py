@@ -1,17 +1,27 @@
-"""hh.ru via the website (plan §4.4, spec §3.1).
+"""hh.ru via the website (plan §4.4, spec §3.1, spec 003 §4-§5).
 
-The API's vacancy search needs an application token, so we open the site in a browser. Both the
-search page `/search/vacancy?<params>&order_by=publication_time&page=N` (50 items, newest first)
-and the vacancy page `/vacancy/<id>` embed their state as JSON in
-`<template id="HH-Lux-InitialState">`: `vacancySearchResult.vacancies` and
-`vacancyView.vacancyFull.vacancy` (with the description HTML). We read that instead of the DOM.
+The API's vacancy search needs an application token, so we use the site like a person: open the
+search page of a preset (`/search/vacancy?<params>&order_by=publication_time`, 50 cards per page),
+click a vacancy title — hh opens it in a new tab — read it, close the tab, turn pages with
+"дальше". Two popups are answered on the way (cookies, "Ваш регион — Москва?").
+
+Cards carry no date; the vacancy page has a JSON-LD `JobPosting` (publication date, description,
+employer, place) and `data-qa` fields (salary, experience, employment, formats, skills). Premium
+vacancies may sit on top regardless of the date, so the date does not end the paging: a page
+without new cards does; keep the feed short with the site's `period` (days). Vacancies older than
+`max_age` are remembered in the cursor so they are not reopened.
 """
 
 import json
+import re
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, ClassVar
 from urllib.parse import urlencode
+
+from patchright.async_api import Page
+from selectolax.lexbor import LexborHTMLParser
 
 from vacancy_aggregator.connectors.base import (
     Connector,
@@ -22,28 +32,39 @@ from vacancy_aggregator.connectors.base import (
 from vacancy_aggregator.connectors.browser import (
     Recorder,
     browser_context,
-    goto,
+    check_not_blocked,
     pause,
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
+from vacancy_aggregator.connectors.human import click, open_start, read_pause
 from vacancy_aggregator.domain.fields import seniority_from_title, skill_list
 
 BASE = "https://hh.ru"
-# Template content is parsed as text, so `textContent` gives the JSON with entities decoded.
-_STATE_JS = """() => {
-  const t = document.getElementById('HH-Lux-InitialState');
-  return t ? (t.content ? t.content.textContent : t.textContent) : null;
-}"""
+MAX_PAGES = 10  # per preset, 50 cards each
+OLD_IDS_KEPT = 1000
 # The API calls it `period`, the site `search_period`; config uses the API name.
 _PARAM_ALIASES = {"period": "search_period"}
 
-_WORK_FORMAT = {"REMOTE": "remote", "ON_SITE": "office", "HYBRID": "hybrid"}
-_EMPLOYMENT = {"FULL": "full", "PART": "part", "SIDE_JOB": "part", "PROJECT": "project",
-               "PROBATION": "internship"}  # fmt: skip
-# Lower bound in years (spec §5.2 `experience_min`).
-_EXPERIENCE = {"noExperience": 0, "between1And3": 1, "between3And6": 3, "moreThan6": 6}
-_SALARY_PERIOD = {"MONTH": "month", "YEAR": "year", "HOUR": "hour"}
-_CURRENCY = {"RUR": "RUB"}
+# Selectors in one place: the layout is what breaks first.
+CARD = "[data-qa~='vacancy-serp__vacancy']"
+CARD_TITLE = "[data-qa='serp-item__title']"
+NEXT_PAGE = "[data-qa='pager-next']"
+POPUP_BUTTONS = ("Понятно", "Да, верно")  # cookies, region
+_ID_RE = re.compile(r"/vacancy/(\d+)")
+
+_WORK_FORMAT = {"удал": "remote", "гибрид": "hybrid", "на месте работодателя": "office",
+                "офис": "office"}  # fmt: skip
+_EMPLOYMENT = {"полная": "full", "частичная": "part", "проект": "project",
+               "стажировка": "internship", "подработка": "part"}  # fmt: skip
+_LD_EMPLOYMENT = {"FULL_TIME": "full", "PART_TIME": "part", "CONTRACTOR": "project",
+                  "TEMPORARY": "project", "INTERN": "internship"}  # fmt: skip
+_CURRENCY = {"₽": "RUB", "$": "USD", "€": "EUR", "₸": "KZT", "Br": "BYN", "₴": "UAH",
+             "сум": "UZS", "₾": "GEL", "֏": "AMD", "₼": "AZN", "сом": "KGS"}  # fmt: skip
+_PERIOD = {"месяц": "month", "год": "year", "час": "hour"}
+_SALARY_RE = re.compile(
+    r"(?:от\s*(?P<from>\d[\d\s]*))?\s*(?:до\s*(?P<to>\d[\d\s]*))?\s*(?P<cur>₽|\$|€|₸|Br|₴|сум|₾|֏|₼|сом)",
+    re.I,
+)
 
 
 def search_url(params: dict[str, Any], page: int = 0) -> str:
@@ -60,124 +81,141 @@ def search_url(params: dict[str, Any], page: int = 0) -> str:
     return f"{BASE}/search/vacancy?{urlencode(query, doseq=True)}"
 
 
-def parse_state(text: str | None) -> dict[str, Any]:
+@dataclass(frozen=True)
+class Card:
+    external_id: str
+    title: str
+
+
+def parse_cards(html: str) -> list[Card]:
+    cards = []
+    for node in LexborHTMLParser(html).css(CARD):
+        title = node.css_first(CARD_TITLE)
+        m = _ID_RE.search(title.attributes.get("href") or "") if title else None
+        if m:
+            cards.append(Card(m.group(1), title.text().strip()))
+    return list({c.external_id: c for c in cards}.values())
+
+
+def _qa(tree: LexborHTMLParser, name: str) -> str | None:
+    node = tree.css_first(f"[data-qa='{name}']")
+    return re.sub(r"\s+", " ", node.text(separator=" ")).strip() if node else None
+
+
+def _after_colon(text: str | None) -> str:
+    return text.split(":", 1)[1].strip() if text and ":" in text else (text or "")
+
+
+def parse_salary(text: str | None) -> dict[str, Any]:
+    """`от 400 000 ₽ за месяц, на руки`, `до 5 000 $ за месяц, до вычета налогов`."""
     if not text:
-        raise ConnectorError(
-            "hh: на странице нет встроенного состояния (HH-Lux-InitialState) — "
-            "возможно, изменился сайт"
-        )
-    return json.loads(text)
-
-
-def search_page(state: dict[str, Any]) -> tuple[list[dict[str, Any]], bool]:
-    """List items of a search page and whether there is a next page."""
-    result = state.get("vacancySearchResult")
-    if not isinstance(result, dict):
-        raise ConnectorError(
-            "hh: страница поиска без vacancySearchResult — возможно, изменился сайт"
-        )
-    next_page = (result.get("paging") or {}).get("next") or {}
-    return result.get("vacancies") or [], bool(next_page) and not next_page.get("disabled")
-
-
-def vacancy_detail(state: dict[str, Any]) -> dict[str, Any] | None:
-    return ((state.get("vacancyView") or {}).get("vacancyFull") or {}).get("vacancy")
-
-
-def _parse_dt(value: str | None) -> datetime | None:
-    return datetime.fromisoformat(value) if value else None
-
-
-def _published(data: dict[str, Any]) -> datetime | None:
-    # Vacancy page: `publicationTimeIso`; search item: `publicationTime.$`.
-    value = data.get("publicationTimeIso") or (data.get("publicationTime") or {}).get("$")
-    return _parse_dt(value)
-
-
-def _codes(data: dict[str, Any], key: str) -> list[str]:
-    """Enum list: flat on the vacancy page, wrapped in search items: [{"<key>Element": [...]}]."""
-    return [
-        str(c)
-        for r in data.get(key) or []
-        for c in (r.get(f"{key}Element", []) if isinstance(r, dict) else [r])
-    ]
-
-
-def _work_formats(data: dict[str, Any]) -> list[str] | None:
-    codes = _codes(data, "workFormats")
-    if not codes and data.get("@workSchedule") == "remote":
-        codes = ["REMOTE"]
-    formats = list(dict.fromkeys(_WORK_FORMAT[c] for c in codes if c in _WORK_FORMAT))
-    return formats or None
-
-
-def _employment(data: dict[str, Any]) -> str | None:
-    if data.get("internship"):
-        return "internship"
-    code = data.get("employmentForm") or (data.get("employment") or {}).get("@type")
-    return _EMPLOYMENT.get(code or "")
-
-
-def _contacts(info: Any) -> list[str] | None:
-    """Public contacts (rarely shown to anonymous users)."""
-    if not isinstance(info, dict):
-        return None
-    contacts = [info["email"]] if info.get("email") else []
-    for phone in info.get("phones") or []:
-        if isinstance(phone, dict):
-            number = phone.get("formatted") or "".join(
-                str(phone.get(k) or "") for k in ("country", "city", "number")
-            )
-            if number:
-                contacts.append(number if number.startswith("+") else f"+{number}")
-    return contacts or None
-
-
-def to_vacancy(item: dict[str, Any], detail: dict[str, Any] | None) -> NormalizedVacancy:
-    """Map search item (+ vacancy page state if loaded) to a vacancy."""
-    data = {**item, **(detail or {})}
-    vacancy_id = str(data["vacancyId"])
-    title = data.get("name") or "(без заголовка)"
-    company = data.get("company") or {}
-    salary = data.get("compensation") or {}
-    has_salary = salary.get("from") is not None or salary.get("to") is not None
-    currency = salary.get("currencyCode") if has_salary else None
-    address = data.get("address") or {}
-    area = data.get("area") or {}
-    metadata: dict[str, Any] = {
-        "company": company.get("visibleName") or company.get("name"),
-        "salary_from": salary.get("from"),
-        "salary_to": salary.get("to"),
-        "salary_currency": _CURRENCY.get(currency, currency) if currency else None,
-        "salary_gross": salary.get("gross") if has_salary else None,
-        "salary_period": _SALARY_PERIOD.get(salary.get("mode") or "") if has_salary else None,
-        "location": [area["name"]] if area.get("name") else None,
-        "work_format": _work_formats(data),
-        "employment": _employment(data),
-        "experience_min": _EXPERIENCE.get(data.get("workExperience") or ""),
-        "seniority": seniority_from_title(title),
-        "skills": skill_list(data.get("keySkills")),
-        "contacts": _contacts(data.get("contactInfo")),
-        "hh.experience": data.get("workExperience"),
-        "hh.schedule": _codes(data, "workScheduleByDays") or data.get("@workSchedule"),
-        "hh.working_hours": _codes(data, "workingHours") or None,
-        "hh.employment_form": data.get("employmentForm"),
-        "hh.address": address.get("displayName"),
-        "hh.employer_id": str(company["id"]) if company.get("id") else None,
-        "hh.it_accredited": True if company.get("accreditedITEmployer") else None,
+        return {}
+    text = text.replace(" ", " ").replace(" ", " ")
+    m = _SALARY_RE.search(text)
+    if not m or not (m["from"] or m["to"]):
+        return {}
+    number = lambda s: int(re.sub(r"\s", "", s)) if s else None  # noqa: E731
+    period = next((p for word, p in _PERIOD.items() if f"за {word}" in text.lower()), "month")
+    gross = True if "до вычета" in text else False if "на руки" in text else None
+    return {
+        "salary_from": number(m["from"]),
+        "salary_to": number(m["to"]),
+        "salary_currency": _CURRENCY.get(m["cur"], m["cur"]),
+        "salary_period": period,
+        "salary_gross": gross,
     }
-    status = (detail or {}).get("status") or {}
-    html = (detail or {}).get("description")
+
+
+def _experience_min(text: str) -> int | None:
+    """`более 6 лет` -> 6, `1–3 года` -> 1, `не требуется` -> 0."""
+    text = text.lower()
+    if "не требуется" in text or "без опыта" in text:
+        return 0
+    m = re.search(r"\d+", text)
+    return int(m.group()) if m else None
+
+
+def _job_posting(tree: LexborHTMLParser) -> dict[str, Any]:
+    for node in tree.css('script[type="application/ld+json"]'):
+        try:
+            data = json.loads(node.text())
+        except ValueError:
+            continue
+        if isinstance(data, dict) and data.get("@type") == "JobPosting":
+            return data
+    return {}
+
+
+def parse_detail(html: str) -> dict[str, Any] | None:
+    """The vacancy page; None if it is not one."""
+    tree = LexborHTMLParser(html)
+    title = _qa(tree, "vacancy-title")
+    if not title:
+        return None
+    description = tree.css_first("[data-qa='vacancy-description']")
+    return {
+        "title": title,
+        "posting": _job_posting(tree),
+        "company": _qa(tree, "vacancy-company-name"),
+        "salary": _qa(tree, "vacancy-salary"),
+        "experience": _after_colon(_qa(tree, "work-experience-text")),
+        "employment": _qa(tree, "common-employment-text") or "",
+        "work_formats": _after_colon(_qa(tree, "work-formats-text")),
+        "schedule": _after_colon(_qa(tree, "work-schedule-by-days-text")) or None,
+        "working_hours": _after_colon(_qa(tree, "working-hours-text")) or None,
+        "hiring_formats": _after_colon(_qa(tree, "vacancy-hiring-formats")) or None,
+        "address": _qa(tree, "vacancy-view-raw-address"),
+        "skills": [n.text().strip() for n in tree.css("[data-qa='skills-element']")],
+        "description_html": description.html if description else None,
+        "archived": tree.css_first("[data-qa='vacancy-archive-description']") is not None,
+    }
+
+
+def _published(posting: dict[str, Any]) -> datetime | None:
+    value = posting.get("datePosted")
+    try:
+        return datetime.fromisoformat(value) if value else None
+    except ValueError:
+        return None
+
+
+def to_vacancy(card: Card, detail: dict[str, Any]) -> NormalizedVacancy:
+    posting = detail["posting"]
+    title = detail["title"] or card.title or "(без заголовка)"
+    place = ((posting.get("jobLocation") or {}).get("address") or {}).get("addressLocality")
+    formats = [f for word, f in _WORK_FORMAT.items() if word in detail["work_formats"].lower()]
+    employment = next(
+        (e for word, e in _EMPLOYMENT.items() if word in detail["employment"].lower()), None
+    )
+    ld_type = posting.get("employmentType")
+    if employment is None and isinstance(ld_type, str):
+        employment = _LD_EMPLOYMENT.get(ld_type)
+    metadata: dict[str, Any] = {
+        "company": detail["company"] or (posting.get("hiringOrganization") or {}).get("name"),
+        **parse_salary(detail["salary"]),
+        "location": [place] if place else None,
+        "work_format": list(dict.fromkeys(formats)) or None,
+        "employment": employment,
+        "experience_min": _experience_min(detail["experience"]) if detail["experience"] else None,
+        "seniority": seniority_from_title(title),
+        "skills": skill_list(detail["skills"]),
+        "hh.experience": detail["experience"] or None,
+        "hh.schedule": detail["schedule"],
+        "hh.working_hours": detail["working_hours"],
+        "hh.hiring_formats": detail["hiring_formats"],
+        "hh.address": detail["address"],
+    }
+    html = posting.get("description") or detail["description_html"]
     return NormalizedVacancy(
-        external_id=vacancy_id,
+        external_id=card.external_id,
         title=title,
-        url=f"{BASE}/vacancy/{vacancy_id}",
+        url=f"{BASE}/vacancy/{card.external_id}",
         description_text=html_to_text(html) or None,
         description_html=html,
-        published_at=_published(data),
+        published_at=_published(posting),
         metadata={k: v for k, v in metadata.items() if v is not None},
-        raw={"list": item, "detail": detail},
-        is_archived=bool(status.get("archived")),
+        raw={k: v for k, v in detail.items() if k not in ("posting", "description_html")},
+        is_archived=detail["archived"],
     )
 
 
@@ -186,46 +224,104 @@ class HhConnector(Connector):
 
     async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
         recorder = Recorder(ctx)
+        old_ids: list[str] = list((ctx.cursor or {}).get("old") or [])
+        old = set(old_ids)
+        seen: set[str] = set()
         async with browser_context(ctx, proxy=ctx.env.hh_proxy_url) as page:
-            # 1. Collect new list items for every preset (newest first, stop at known/old).
-            new_items: dict[str, dict[str, Any]] = {}
             for preset_no, params in enumerate(ctx.source.search_params()):
-                page_no = 0
-                while len(new_items) < ctx.max_items:
-                    await goto(page, search_url(params, page_no), site="hh")
-                    state = parse_state(await page.evaluate(_STATE_JS))
-                    items, has_next = search_page(state)
-                    recorder.save(f"search-p{preset_no}-{page_no}", state["vacancySearchResult"])
-                    fresh = 0
-                    too_old = False
-                    for item in items:
-                        published = _published(item)
-                        if published and published < ctx.since:
-                            too_old = True
-                            break
-                        vacancy_id = str(item["vacancyId"])
-                        if vacancy_id in new_items or await ctx.known(vacancy_id):
-                            continue
-                        new_items[vacancy_id] = item
-                        fresh += 1
-                        if len(new_items) >= ctx.max_items:
-                            break
-                    page_no += 1
-                    # Sorted newest first: a page without new items means we caught up.
-                    if too_old or fresh == 0 or not has_next:
-                        break
+                if len(seen) >= ctx.max_items:
+                    break
+                if preset_no:
                     await pause()
-            ctx.log.info("hh: %d new vacancies to open", len(new_items))
+                await open_start(page, search_url(params), site="hh")
+                await self._answer_popups(page)
+                for page_no in range(MAX_PAGES):
+                    html = await page.content()
+                    recorder.save_page(f"search-p{preset_no}-{page_no}.html", html)
+                    cards = parse_cards(html)
+                    if not cards:
+                        if page_no or "не найден" in html.lower():
+                            break
+                        await check_not_blocked(page, "hh")
+                        raise ConnectorError(
+                            "hh: на странице поиска нет вакансий — возможно, изменился сайт"
+                        )
+                    fresh = 0
+                    for card in cards:
+                        vid = card.external_id
+                        if vid in seen or vid in old or await ctx.known(vid):
+                            continue
+                        seen.add(vid)
+                        fresh += 1
+                        vacancy = await self._open(page, card, ctx, recorder)
+                        if vacancy is None:
+                            continue
+                        if vacancy.published_at and vacancy.published_at < ctx.since:
+                            old.add(vid)
+                            old_ids.append(vid)
+                            continue
+                        yield vacancy
+                        if len(seen) >= ctx.max_items:
+                            break
+                    # A page without new cards means we caught up.
+                    if not fresh or len(seen) >= ctx.max_items:
+                        break
+                    if not await self._next_page(page, cards):
+                        break
+        ctx.set_cursor({"old": old_ids[-OLD_IDS_KEPT:]})
 
-            # 2. Open each new vacancy for the description. Without it we skip the item: it stays
-            # unknown and is retried next run.
-            for vacancy_id, item in new_items.items():
-                await pause()
-                await goto(page, f"{BASE}/vacancy/{vacancy_id}", site="hh")
-                text = await page.evaluate(_STATE_JS)
-                detail = vacancy_detail(parse_state(text)) if text else None
-                if detail is None or str(detail.get("vacancyId")) != vacancy_id:
-                    ctx.log.warning("hh: vacancy %s page has no vacancy data, skipped", vacancy_id)
-                    continue
-                recorder.save(f"vacancy-{vacancy_id}", detail)
-                yield to_vacancy(item, detail)
+    async def _answer_popups(self, page: Page) -> None:
+        for text in POPUP_BUTTONS:
+            button = page.get_by_role("button", name=text, exact=True)
+            if await button.count() and await button.first.is_visible():
+                await click(page, button.first)
+
+    async def _open(
+        self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
+    ) -> NormalizedVacancy | None:
+        """Click the title: hh opens the vacancy in a new tab; read it and close the tab."""
+        await pause()
+        title = page.locator(f"{CARD_TITLE}[href*='/vacancy/{card.external_id}']").first
+        try:
+            async with page.context.expect_page(timeout=20_000) as new_tab:
+                await click(page, title)
+            tab = await new_tab.value
+        except Exception:
+            ctx.log.warning("hh: vacancy %s did not open, skipped", card.external_id)
+            return None
+        try:
+            await tab.locator("[data-qa='vacancy-title']").wait_for(timeout=20_000)
+            html = await tab.content()
+            recorder.save_page(f"vacancy-{card.external_id}.html", html)
+            detail = parse_detail(html)
+            if detail is None:
+                await check_not_blocked(tab, "hh")
+                ctx.log.warning("hh: vacancy %s page has no vacancy data", card.external_id)
+                return None
+            vacancy = to_vacancy(card, detail)
+            await read_pause(len(vacancy.description_text or ""))
+            return vacancy
+        except Exception as exc:
+            if isinstance(exc, ConnectorError):
+                raise
+            ctx.log.warning("hh: vacancy %s: %s", card.external_id, exc)
+            return None
+        finally:
+            await tab.close()
+            await page.bring_to_front()
+
+    async def _next_page(self, page: Page, cards: list[Card]) -> bool:
+        button = page.locator(NEXT_PAGE)
+        if not await button.count():
+            return False
+        await pause()
+        await click(page, button.first)
+        first = cards[0].external_id
+        await page.wait_for_function(
+            f"""() => {{
+                const a = document.querySelector("{CARD} {CARD_TITLE}");
+                return a && !a.getAttribute('href').includes('/vacancy/{first}');
+            }}""",
+            timeout=30_000,
+        )
+        return True

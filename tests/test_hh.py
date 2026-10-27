@@ -1,37 +1,27 @@
-"""hh mapping on recorded page states (no browser, no network)."""
+"""hh parsing/mapping on DOM snapshots of the rendered site (no browser, no network)."""
 
-import json
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from vacancy_aggregator.connectors.base import ConnectorError
 from vacancy_aggregator.connectors.hh import (
-    parse_state,
-    search_page,
+    parse_cards,
+    parse_detail,
+    parse_salary,
     search_url,
     to_vacancy,
-    vacancy_detail,
 )
 from vacancy_aggregator.domain.fields import validate_value
 
 FIXTURES = Path(__file__).parent / "fixtures" / "hh"
-SEARCH = json.loads((FIXTURES / "search.json").read_text(encoding="utf-8"))
-STATES = json.loads((FIXTURES / "vacancies.json").read_text(encoding="utf-8"))
+SEARCH = (FIXTURES / "search.html").read_text(encoding="utf-8")
 
 
-def _vacancies():
-    items, _ = search_page(SEARCH)
-    return {
-        str(item["vacancyId"]): to_vacancy(
-            item,
-            vacancy_detail(STATES[str(item["vacancyId"])])
-            if str(item["vacancyId"]) in STATES
-            else None,
-        )
-        for item in items
-    }
+def _vacancy(vacancy_id: str):
+    card = next(c for c in parse_cards(SEARCH) if c.external_id == vacancy_id)
+    html = (FIXTURES / f"vacancy-{vacancy_id}.html").read_text(encoding="utf-8")
+    return to_vacancy(card, parse_detail(html))
 
 
 def test_search_url_passes_params() -> None:
@@ -39,8 +29,7 @@ def test_search_url_passes_params() -> None:
               "period": 7, "only_with_salary": True}  # fmt: skip
     url = search_url(params, page=2)
     assert url.startswith("https://hh.ru/search/vacancy?")
-    query = parse_qs(urlsplit(url).query)
-    assert query == {
+    assert parse_qs(urlsplit(url).query) == {
         "text": ["python dev"],
         "order_by": ["publication_time"],
         "area": ["1", "2"],
@@ -52,50 +41,60 @@ def test_search_url_passes_params() -> None:
     assert search_url({}) == "https://hh.ru/search/vacancy?order_by=publication_time"
 
 
-def test_search_page() -> None:
-    items, has_next = search_page(SEARCH)
-    assert len(items) == 4 and has_next
-    with pytest.raises(ConnectorError):
-        search_page({"vacancyView": {}})
-    with pytest.raises(ConnectorError):
-        parse_state(None)
+def test_cards() -> None:
+    cards = parse_cards(SEARCH)
+    assert len(cards) == 50 and len({c.external_id for c in cards}) == 50
+    assert cards[0].external_id == "138858145"
+    assert cards[0].title == "Senior Python Backend-разработчик"
+    assert parse_cards("<html><body>nothing</body></html>") == []
 
 
-def test_all_vacancies_valid() -> None:
-    vacancies = _vacancies()
-    assert len(vacancies) == 4
-    for v in vacancies.values():
-        assert v.url == f"https://hh.ru/vacancy/{v.external_id}"
-        assert v.published_at is not None and v.published_at.tzinfo is not None
-        assert v.metadata["company"] and v.metadata["location"] == ["Москва"]
-        for key, value in v.metadata.items():
-            validate_value(key, value)  # normalized fields have valid types/enums
-
-
-def test_detail_gives_description_and_fields() -> None:
-    v = _vacancies()["136962831"]
-    assert v.description_html and "<p>" in v.description_html
-    assert v.description_text and "<" not in v.description_text and "&lt;" not in v.description_text
-    assert not v.is_archived
+def test_vacancy_page() -> None:
+    v = _vacancy("138858145")
+    assert v.url == "https://hh.ru/vacancy/138858145" and not v.is_archived
+    assert v.published_at is not None and v.published_at.tzinfo is not None
+    assert v.description_text and "Nepsell" in v.description_text
     m = v.metadata
-    assert m["company"] == "Хантфлоу"
-    assert (m["salary_from"], m["salary_currency"], m["salary_period"]) == (350000, "RUB", "month")
-    assert "salary_to" not in m and m["salary_gross"] is False
-    assert m["experience_min"] == 6 and m["hh.experience"] == "moreThan6"
-    assert m["work_format"] == ["office"] and m["employment"] == "full"
-    assert m["seniority"] == "senior"
-    assert {"name": "Python"} in m["skills"] and {"name": "FastAPI"} in m["skills"]
-    assert m["hh.address"].startswith("Москва")
+    assert m["company"] == "Nepsell" and m["location"] == ["Москва"]
+    assert (m["salary_from"], m["salary_currency"], m["salary_period"], m["salary_gross"]) == (
+        400000,
+        "RUB",
+        "month",
+        False,
+    )
+    assert m["experience_min"] == 6 and m["hh.experience"] == "более 6 лет"
+    assert m["employment"] == "full" and m["work_format"] == ["remote"]
+    assert m["seniority"] == "senior" and {"name": "FastAPI"} in m["skills"]
+    for key, value in m.items():
+        validate_value(key, value)
 
 
-def test_side_job_remote_gross() -> None:
-    m = _vacancies()["138802300"].metadata
-    assert m["work_format"] == ["remote"] and m["employment"] == "part"
-    assert m["salary_gross"] is True and m["experience_min"] == 1
+def test_part_time_and_upper_salary_bound() -> None:
+    m = _vacancy("138493506").metadata
+    assert m["employment"] == "part" and m["experience_min"] == 1
+    assert "salary_from" not in m and m["salary_to"] == 200000
 
 
-def test_search_item_without_detail() -> None:
-    v = _vacancies()["138366564"]
-    assert v.description_text is None
-    assert v.metadata["work_format"] == ["remote"]
-    assert v.metadata["experience_min"] == 6
+def test_project_remote_or_hybrid_without_salary() -> None:
+    m = _vacancy("138856360").metadata
+    assert m["employment"] == "project" and m["work_format"] == ["remote", "hybrid"]
+    assert m["experience_min"] == 3 and "salary_from" not in m
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("от 400 000 ₽ за месяц, на руки", (400000, None, "RUB", "month", False)),
+        ("от 3 000 до 4 500 $ за месяц, до вычета налогов", (3000, 4500, "USD", "month", True)),
+        ("до 1 500 € за час", (None, 1500, "EUR", "hour", None)),
+    ],
+)
+def test_parse_salary(text: str, expected) -> None:
+    s = parse_salary(text)
+    assert (s["salary_from"], s["salary_to"], s["salary_currency"], s["salary_period"],
+            s["salary_gross"]) == expected  # fmt: skip
+
+
+def test_parse_salary_without_amount() -> None:
+    assert parse_salary("Уровень дохода не указан") == {}
+    assert parse_salary(None) == {}
