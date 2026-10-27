@@ -3,16 +3,16 @@
 import asyncio
 import contextlib
 import logging
+import random
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 import asyncpg
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from apscheduler.triggers.base import BaseTrigger
 from apscheduler.triggers.cron import CronTrigger
-from apscheduler.triggers.interval import IntervalTrigger
-from sqlalchemy import select
+from apscheduler.triggers.date import DateTrigger
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from watchfiles import awatch
 
@@ -21,9 +21,9 @@ from vacancy_aggregator.config import (
     EnvSettings,
     Settings,
     load_config,
-    parse_duration,
 )
-from vacancy_aggregator.db.models import Source
+from vacancy_aggregator.config.models import schedule_interval
+from vacancy_aggregator.db.models import Run
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.runs.batch import run_batch
 from vacancy_aggregator.runs.pipeline import RunResult
@@ -39,23 +39,29 @@ FIRST_RUN_DELAY_S = 15
 RunBatch = Callable[..., Awaitable[list[RunResult]]]
 
 
-def make_trigger(schedule: str) -> BaseTrigger:
-    try:
-        return IntervalTrigger(seconds=int(parse_duration(schedule).total_seconds()))
-    except ValueError:
-        return CronTrigger.from_crontab(schedule)
+def next_run_time(
+    schedule: str,
+    last_start: datetime | None,
+    now: datetime,
+    jitter: timedelta = timedelta(0),
+    rng: random.Random | None = None,
+) -> datetime:
+    """When a source runs next (spec §6).
 
-
-def first_run_time(
-    trigger: BaseTrigger, last_run_at: datetime | None, now: datetime
-) -> datetime | None:
-    """Interval sources resume where they left off: overdue ones start soon after startup."""
-    if not isinstance(trigger, IntervalTrigger):
-        return None  # cron: the trigger knows best
+    Interval: from the start of its last run (any trigger), so a manual run moves the schedule;
+    never ran — soon after startup. Cron: the next cron time. Both are shifted by a random value
+    in [-jitter, +jitter], and never earlier than `FIRST_RUN_DELAY_S` from now.
+    """
     soon = now + timedelta(seconds=FIRST_RUN_DELAY_S)
-    if last_run_at is None:
+    interval = schedule_interval(schedule)
+    if interval is None:
+        base = CronTrigger.from_crontab(schedule, timezone=UTC).get_next_fire_time(None, now)
+    elif last_start is None:
         return soon
-    return max(soon, last_run_at + trigger.interval)
+    else:
+        base = last_start + interval
+    shift = (rng or random).uniform(-1, 1) * jitter.total_seconds()
+    return max(soon, base + timedelta(seconds=shift))
 
 
 class Worker:
@@ -76,35 +82,64 @@ class Worker:
         self._pending_scheduled: set[str] = set()
         self._flush_task: asyncio.Task[None] | None = None
         self._claimed_runs: set[int] = set()
+        # The last run start each source's next run was planned from: a newer one (e.g. a CLI
+        # run) at fire time means the plan is stale.
+        self._planned_from: dict[str, datetime | None] = {}
         self._wakeup = asyncio.Event()
         self._tasks: set[asyncio.Task[object]] = set()
 
     # --- scheduling ---------------------------------------------------------------------------
 
+    async def _last_starts(self, source_ids: list[str] | None = None) -> dict[str, datetime]:
+        stmt = select(Run.source_id, func.max(Run.started_at)).group_by(Run.source_id)
+        if source_ids is not None:
+            stmt = stmt.where(Run.source_id.in_(source_ids))
+        async with self.sessionmaker() as session:
+            return {sid: at for sid, at in (await session.execute(stmt)).all() if at}
+
+    def _plan(self, source_id: str, last_start: datetime | None) -> None:
+        """(Re)place the source's single job at its next run time."""
+        source = next((s for s in self.settings.sources if s.id == source_id), None)
+        if source is None or not source.enabled:
+            return
+        at = next_run_time(
+            self.settings.schedule_for(source),
+            last_start,
+            datetime.now(UTC),
+            self.settings.jitter_for(source),
+        )
+        self._planned_from[source_id] = last_start
+        self.scheduler.add_job(
+            self._on_schedule,
+            DateTrigger(at, timezone=UTC),
+            args=[source_id],
+            id=f"source:{source_id}",
+            replace_existing=True,
+            misfire_grace_time=3600,
+        )
+        log.debug("source %s: next run at %s", source_id, at.isoformat())
+
     async def apply_schedules(self) -> None:
         async with self.sessionmaker.begin() as session:
             await sync_sources(session, self.settings)
-            last_runs = dict((await session.execute(select(Source.id, Source.last_run_at))).all())
         self.scheduler.remove_all_jobs()
-        now = datetime.now(UTC)
+        self._planned_from.clear()
+        last_starts = await self._last_starts()
         for source in self.settings.sources:
-            if not source.enabled:
-                continue
-            trigger = make_trigger(self.settings.schedule_for(source))
-            self.scheduler.add_job(
-                self._on_schedule,
-                trigger,
-                args=[source.id],
-                id=f"source:{source.id}",
-                next_run_time=first_run_time(trigger, last_runs.get(source.id), now)
-                or trigger.get_next_fire_time(None, now),
-                coalesce=True,
-                max_instances=1,
-                misfire_grace_time=3600,
-            )
+            self._plan(source.id, last_starts.get(source.id))
         log.info("scheduled %d sources", len(self.scheduler.get_jobs()))
 
+    async def replan(self, source_ids: list[str]) -> None:
+        """After runs (any trigger): count the next ones from their start."""
+        last_starts = await self._last_starts(source_ids)
+        for source_id in source_ids:
+            self._plan(source_id, last_starts.get(source_id))
+
     async def _on_schedule(self, source_id: str) -> None:
+        last_start = (await self._last_starts([source_id])).get(source_id)
+        if last_start != self._planned_from.get(source_id):
+            self._plan(source_id, last_start)  # it ran meanwhile (e.g. from the CLI)
+            return
         self._pending_scheduled.add(source_id)
         if self._flush_task is None or self._flush_task.done():
             self._flush_task = asyncio.create_task(self._flush_scheduled())
@@ -206,6 +241,10 @@ class Worker:
             )
         except Exception:
             log.exception("batch %s failed", source_ids)
+        try:
+            await self.replan(source_ids)
+        except Exception:
+            log.exception("failed to replan %s", source_ids)
 
     def _spawn(self, coro: Awaitable[object]) -> None:
         task = asyncio.ensure_future(coro)
@@ -217,8 +256,8 @@ class Worker:
             interrupted = await fail_interrupted_runs(session)
         if interrupted:
             log.warning("marked %d interrupted runs as failed", interrupted)
+        self.scheduler.start()  # before the jobs: replace_existing works on a started scheduler
         await self.apply_schedules()
-        self.scheduler.start()
         try:
             await asyncio.gather(self._listen(), self._queue_loop(), self._watch_config())
         finally:

@@ -29,6 +29,11 @@ def _validate_duration(value: str) -> str:
     return value
 
 
+def schedule_interval(schedule: str) -> timedelta | None:
+    """The interval of an interval schedule (`2h`); None for cron."""
+    return parse_duration(schedule) if _DURATION_RE.match(schedule.strip()) else None
+
+
 def _validate_schedule(value: str) -> str:
     """A schedule is either an interval (`2h`) or a 5-field cron expression."""
     if _DURATION_RE.match(value.strip()):
@@ -89,6 +94,7 @@ class SourceBase(_Model):
     name: str | None = None
     enabled: bool = True
     schedule: Schedule | None = None
+    schedule_jitter: Duration | None = None
     max_age: Duration | None = None
     request_delay: RequestDelay | None = None
     max_items_per_run: int | None = Field(None, ge=1)
@@ -182,6 +188,8 @@ class Settings(_Model):
     keywords: list[str] = Field(min_length=1)
     exclude_keywords: list[str] = []
     default_schedule: Schedule = "2h"
+    # Each next run is shifted by a random value in [-jitter, +jitter] (spec §6); none by default.
+    schedule_jitter: Duration | None = None
     # Vacancies published earlier than now - max_age are never collected (spec §6).
     max_age: Duration = "30d"
     initial_max_items: int = Field(500, ge=1)
@@ -202,6 +210,16 @@ class Settings(_Model):
         if any(not k for k in cleaned):
             raise ValueError("keywords must not be empty strings")
         return cleaned
+
+    @model_validator(mode="after")
+    def _jitter_below_interval(self) -> "Settings":
+        for source in self.sources:
+            interval = schedule_interval(self.schedule_for(source))
+            if interval is not None and self.jitter_for(source) >= interval:
+                raise ValueError(
+                    f"source {source.id!r}: schedule_jitter must be less than the interval"
+                )
+        return self
 
     @model_validator(mode="after")
     def _unique_source_ids(self) -> "Settings":
@@ -234,6 +252,10 @@ class Settings(_Model):
 
     def schedule_for(self, source: SourceBase) -> str:
         return source.schedule or self.default_schedule
+
+    def jitter_for(self, source: SourceBase) -> timedelta:
+        jitter = source.schedule_jitter or self.schedule_jitter
+        return parse_duration(jitter) if jitter else timedelta(0)
 
     def max_age_for(self, source: SourceBase) -> timedelta:
         return parse_duration(source.max_age or self.max_age)

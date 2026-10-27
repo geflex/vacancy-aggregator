@@ -1,18 +1,17 @@
 import asyncio
+import random
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from apscheduler.triggers.cron import CronTrigger
-from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import func, select
 
 from vacancy_aggregator.config import EnvSettings, parse_config
 from vacancy_aggregator.db.models import Run
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.runs.queue import enqueue_runs, fail_interrupted_runs
-from vacancy_aggregator.scheduler.worker import Worker, first_run_time, make_trigger
+from vacancy_aggregator.scheduler.worker import Worker, next_run_time
 
 SETTINGS = parse_config(
     """
@@ -28,17 +27,41 @@ sources:
 NOW = datetime(2026, 10, 24, 12, 0, tzinfo=UTC)
 
 
-def test_make_trigger() -> None:
-    assert isinstance(make_trigger("2h"), IntervalTrigger)
-    assert isinstance(make_trigger("0 9 * * 1-5"), CronTrigger)
+def test_interval_counts_from_the_last_run_start() -> None:
+    soon = NOW + timedelta(seconds=15)
+    assert next_run_time("2h", None, NOW) == soon  # never ran
+    assert next_run_time("2h", NOW - timedelta(hours=5), NOW) == soon  # overdue
+    # e.g. started by hand 30 minutes ago: the next one is 2h after that start
+    assert next_run_time("2h", NOW - timedelta(minutes=30), NOW) == NOW + timedelta(minutes=90)
 
 
-def test_first_run_time() -> None:
-    interval = make_trigger("2h")
-    assert first_run_time(interval, None, NOW) == NOW + timedelta(seconds=15)
-    assert first_run_time(interval, NOW - timedelta(hours=5), NOW) == NOW + timedelta(seconds=15)
-    assert first_run_time(interval, NOW - timedelta(minutes=30), NOW) == NOW + timedelta(minutes=90)
-    assert first_run_time(make_trigger("0 9 * * *"), None, NOW) is None
+def test_cron_keeps_to_the_calendar() -> None:
+    assert next_run_time("0 9 * * *", NOW - timedelta(minutes=5), NOW) == datetime(
+        2026, 10, 25, 9, 0, tzinfo=UTC
+    )
+
+
+def test_jitter_shifts_both_ways_within_the_bound() -> None:
+    rng = random.Random(1)
+    base = NOW + timedelta(minutes=90)
+    times = [
+        next_run_time("2h", NOW - timedelta(minutes=30), NOW, timedelta(minutes=20), rng)
+        for _ in range(200)
+    ]
+    assert all(abs(t - base) <= timedelta(minutes=20) for t in times)
+    assert min(times) < base - timedelta(minutes=15) and max(times) > base + timedelta(minutes=15)
+    cron = next_run_time("0 9 * * *", None, NOW, timedelta(minutes=10), rng)
+    assert abs(cron - datetime(2026, 10, 25, 9, 0, tzinfo=UTC)) <= timedelta(minutes=10)
+
+
+def test_jitter_must_be_less_than_the_interval() -> None:
+    from vacancy_aggregator.config import ConfigError
+
+    with pytest.raises(ConfigError, match="schedule_jitter"):
+        parse_config(
+            "keywords: [x]\nschedule_jitter: 2h\nsources: [{id: a, platform: rvc, schedule: 1h}]",
+            Path("s.yaml"),
+        )
 
 
 @pytest.mark.db
@@ -101,3 +124,37 @@ async def test_interrupted_runs_are_failed_but_live_ones_kept(db, engine) -> Non
     async with db() as s:
         statuses = dict((await s.execute(select(Run.source_id, Run.status))).all())
     assert statuses == {"a": "failed", "b": "running"}
+
+
+@pytest.mark.db
+async def test_a_run_moves_the_schedule(db) -> None:
+    """A manual run at 12:00 with a 2h interval: the next scheduled one is at 14:00."""
+
+    async def fake_run_batch(ids, settings, **kw):
+        async with db.begin() as s:
+            s.add(Run(source_id=ids[0], batch_id=uuid.uuid4(), trigger=kw["trigger"],
+                      status="success", started_at=started))  # fmt: skip
+        return []
+
+    worker = Worker(EnvSettings(), db, SETTINGS, run_batch_fn=fake_run_batch)
+    worker.scheduler.start(paused=True)  # jobs are replaced only in a started scheduler
+    await worker.apply_schedules()
+    started = datetime.now(UTC)
+    await worker._run(["a"], trigger="manual")
+    job = worker.scheduler.get_job("source:a")
+    assert abs(job.trigger.run_date - (started + timedelta(hours=2))) < timedelta(seconds=1)
+
+
+@pytest.mark.db
+async def test_stale_plan_is_replanned_instead_of_running(db) -> None:
+    worker = Worker(EnvSettings(), db, SETTINGS)
+    worker.scheduler.start(paused=True)
+    await worker.apply_schedules()
+    started = datetime.now(UTC) - timedelta(minutes=10)
+    async with db.begin() as s:  # a CLI run the worker did not see
+        s.add(Run(source_id="a", batch_id=uuid.uuid4(), trigger="cli", status="success",
+                  started_at=started))  # fmt: skip
+    await worker._on_schedule("a")
+    assert worker._pending_scheduled == set()
+    job = worker.scheduler.get_job("source:a")
+    assert abs(job.trigger.run_date - (started + timedelta(hours=2))) < timedelta(seconds=1)
