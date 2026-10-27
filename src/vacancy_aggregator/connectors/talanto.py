@@ -1,15 +1,28 @@
-"""talanto.work (plan §4.4).
+"""talanto.work (plan §4.4, spec 003 §4-§5).
 
-The search page `/?<params>&offset=N` (e.g. `q: python`) loads `/api/jobs/?...` (24 items, newest
-first); a vacancy page `/jobs/<uuid>` loads `/api/jobs/<uuid>` with the description. We open the
-pages in a browser and read those JSON responses.
+Like a person in a browser: open the search page of a preset (`/?<params>`, e.g. `q: python`),
+click each new card — the app opens the vacancy page `/jobs/<uuid>` — read it, go
+back, turn pages with the "next page" arrow of the pagination.
+
+The feed is sorted by when talanto picked a vacancy up, while its date ("7 дн. назад", on the
+vacancy page only) is the original publication: old vacancies keep appearing on top, so the date
+cannot end the paging. Paging stops at a page without new cards or after `MAX_PAGES`; vacancies
+older than `max_age` are skipped and remembered in the cursor so they are not reopened. Use the
+site's own filter to keep the feed short, e.g. `params: {period: week}` (day, week, month...).
+The vacancy page has the company, the line "Полная · Middle · Удалённо · City", skills, salary
+and the description; no JSON-LD. (The previous connector read the site's JSON API and saw a
+single item: the site changed what it loads — 2026-10-27.)
 """
 
 import re
 from collections.abc import AsyncIterator
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar
 from urllib.parse import urlencode
+
+from patchright.async_api import Page
+from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from vacancy_aggregator.connectors.base import (
     Connector,
@@ -18,78 +31,161 @@ from vacancy_aggregator.connectors.base import (
     RunContext,
 )
 from vacancy_aggregator.connectors.browser import (
-    JsonCapture,
     Recorder,
     browser_context,
-    goto,
+    check_not_blocked,
     pause,
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
+from vacancy_aggregator.connectors.human import click, open_start, read_pause
 from vacancy_aggregator.domain.fields import skill_list
 
 BASE = "https://talanto.work"
-PAGE_SIZE = 24
-_LIST_RE = re.compile(r"/api/jobs/\?")
-_DETAIL_RE = re.compile(r"/api/jobs/[0-9a-f-]{36}$")
+MAX_PAGES = 10  # per preset, 24 cards each
+OLD_IDS_KEPT = 1000
 
-_WORK_FORMAT = {"remote": "remote", "office": "office", "hybrid": "hybrid", "onsite": "office"}
-_SENIORITY = {"intern": "intern", "junior": "junior", "mid": "middle", "middle": "middle",
-              "senior": "senior", "lead": "lead"}  # fmt: skip
-_EMPLOYMENT = {"full": "full", "part": "part", "contract": "project", "project": "project",
-               "internship": "internship"}  # fmt: skip
-_CURRENCY = {"$": "USD", "€": "EUR", "₽": "RUB", "£": "GBP"}
+# Selectors in one place: the layout is what breaks first.
+CARD_LINK = "article > a[href^='/jobs/']"
+NEXT_PAGE = "nav[aria-label='Пагинация'] button[aria-label='Следующая страница']"
+_UUID_RE = re.compile(r"/jobs/([0-9a-f-]{36})")
+
+_AGO_RE = re.compile(r"(\d+)\s*(мин|ч|час|дн|д|нед|мес|г|лет)\w*\.?\s+назад", re.I)
+_AGO_UNITS = {"мин": 60, "ч": 3600, "час": 3600, "дн": 86400, "д": 86400, "нед": 7 * 86400,
+              "мес": 30 * 86400, "г": 365 * 86400, "лет": 365 * 86400}  # fmt: skip
+_EMPLOYMENT = {"полная": "full", "частичная": "part", "проектная": "project",
+               "проект": "project", "контракт": "project", "стажировка": "internship"}  # fmt: skip
+_SENIORITY = {"intern": "intern", "junior": "junior", "middle": "middle", "senior": "senior",
+              "lead": "lead"}  # fmt: skip
+_WORK_FORMAT = {"удалённо": "remote", "удаленно": "remote", "гибрид": "hybrid", "офис": "office"}
+_CURRENCY = {"$": "USD", "€": "EUR", "₽": "RUB", "£": "GBP", "₸": "KZT", "Br": "BYN"}
+_SALARY_RE = re.compile(
+    r"(?:(?P<pre>от|до)\s*)?(?P<a>\d[\d\s]*)(?:\s*[–-]\s*(?P<b>\d[\d\s]*))?"
+    r"\s*(?P<cur>[$€₽£₸]|Br|[A-Z]{3}\b)",
+    re.I,
+)
 
 
-def _parse_dt(value: str | None) -> datetime | None:
-    return datetime.fromisoformat(value.replace("Z", "+00:00")) if value else None
+def parse_ago(text: str, now: datetime) -> datetime | None:
+    """`7 дн. назад`, `3 ч. назад`, `15 мин. назад`, `вчера`, `только что` -> datetime."""
+    text = text.strip().lower()
+    if "только что" in text or text == "сейчас":
+        return now
+    if "вчера" in text:
+        return now - timedelta(days=1)
+    m = _AGO_RE.search(text)
+    if not m:
+        return None
+    return now - timedelta(seconds=int(m[1]) * _AGO_UNITS[m[2].lower()])
 
 
-def to_vacancy(item: dict[str, Any], detail: dict[str, Any] | None) -> NormalizedVacancy:
-    """Map list item (+ detail if loaded) to a vacancy."""
-    data = {**item, **(detail or {})}
-    contacts = data.get("contacts") or {}
-    currency = data.get("salary_currency")
-    company = data.get("company")
+def parse_salary(text: str) -> dict[str, Any]:
+    """`2 975 – 3 967$`, `от 2 318$`, `До 220 000 ₽`, `33 333 – 50 000 INR` -> monthly fields."""
+    m = _SALARY_RE.search(text.replace(" ", " ").replace(" ", " "))
+    if not m:
+        return {}
+    a = int(re.sub(r"\s", "", m["a"]))
+    b = int(re.sub(r"\s", "", m["b"])) if m["b"] else None
+    low, high = (None, a) if (m["pre"] or "").lower() == "до" else (a, b)
+    return {
+        "salary_from": low,
+        "salary_to": high,
+        "salary_currency": _CURRENCY.get(m["cur"], m["cur"].upper()),
+        "salary_period": "month",
+    }
+
+
+@dataclass(frozen=True)
+class Card:
+    external_id: str
+    path: str
+    label: str  # "Company: Title"
+
+
+def parse_cards(html: str) -> list[Card]:
+    cards = []
+    for link in LexborHTMLParser(html).css(CARD_LINK):
+        href = link.attributes.get("href") or ""
+        m = _UUID_RE.search(href)
+        if m:
+            cards.append(Card(m.group(1), href, link.attributes.get("aria-label") or ""))
+    return list({c.external_id: c for c in cards}.values())
+
+
+def _meta(line: str) -> dict[str, Any]:
+    """`Полная · Middle · Офис · Новосибирск +1` -> employment, seniority, format, location."""
+    out: dict[str, Any] = {"location": []}
+    for part in (p.strip() for p in re.split(r"[·•]", line) if p.strip()):
+        low = part.lower()
+        if low in _EMPLOYMENT:
+            out["employment"] = _EMPLOYMENT[low]
+        elif low in _SENIORITY:
+            out["seniority"] = _SENIORITY[low]
+        elif low in _WORK_FORMAT:
+            out.setdefault("work_format", []).append(_WORK_FORMAT[low])
+        else:
+            out["location"].append(re.sub(r"\s*\+\d+$", "", part))
+    return out
+
+
+def parse_detail(html: str, now: datetime) -> dict[str, Any] | None:
+    """The vacancy page; None if it is not one."""
+    tree = LexborHTMLParser(html)
+    title = tree.css_first("h1")
+    if title is None or title.parent is None:
+        return None
+    # <div><div><span>7 дн. назад</span></div><div><div>company</div><h1/></div><div>meta</div>…
+    header: LexborNode | None = title.parent.parent
+    spans = [s.text().strip() for s in header.css("span")] if header else []
+    published = next((t for s in spans if (t := parse_ago(s, now))), None)
+    company = None
+    if title.prev is not None:
+        names = [s.text().strip() for s in title.prev.css("span:not([aria-hidden]), a")]
+        company = next((n for n in names if n), None)
+    meta = title.parent.next
+    skills = [s.attributes.get("title") or "" for s in header.css("span[title]")] if header else []
+    salary = header.css_first("span[tabindex]") if header else None
+    heading = next((h for h in tree.css("h2") if h.text().strip() == "Описание вакансии"), None)
+    description = heading.next if heading is not None else None
+    return {
+        "title": title.text().strip(),
+        "company": company,
+        "published_at": published,
+        "meta": meta.text().strip() if meta is not None else "",
+        "skills": [s for s in skills if s],
+        "salary": salary.text().strip() if salary else None,
+        "description_html": description.html if description is not None else None,
+    }
+
+
+def to_vacancy(card: Card, detail: dict[str, Any]) -> NormalizedVacancy:
+    meta = _meta(detail["meta"])
+    company = detail["company"]
     metadata: dict[str, Any] = {
         # Locked (premium) vacancies come with a masked company: "•••••".
         "company": company if company and company.strip("•· ") else None,
-        "location": [data["location"]] if data.get("location") else None,
-        "work_format": [_WORK_FORMAT[data["remote_type"]]]
-        if data.get("remote_type") in _WORK_FORMAT
-        else None,
-        "seniority": _SENIORITY.get(data.get("level") or ""),
-        "employment": _EMPLOYMENT.get(data.get("employment_type") or ""),
-        "salary_from": data.get("salary_min"),
-        "salary_to": data.get("salary_max"),
-        "salary_currency": _CURRENCY.get(currency, currency) if currency else None,
-        "skills": skill_list(data.get("skills")),
-        "contacts": [str(v) for v in contacts.values() if v]
-        if isinstance(contacts, dict)
-        else None,
-        "talanto.source": data.get("job_source"),
-        "talanto.original_url": data.get("url"),
-        "talanto.locked": True if data.get("is_locked") else None,
+        "location": meta["location"] or None,
+        "work_format": meta.get("work_format"),
+        "seniority": meta.get("seniority"),
+        "employment": meta.get("employment"),
+        **parse_salary(detail["salary"] or ""),
+        "skills": skill_list(detail["skills"]),
+        "talanto.meta": detail["meta"] or None,
     }
-    if data.get("salary_min") is not None or data.get("salary_max") is not None:
-        metadata["salary_period"] = "month"
-    html = (detail or {}).get("description")
+    html = detail["description_html"]
     return NormalizedVacancy(
-        external_id=data["id"],
-        title=data.get("title") or "(без заголовка)",
-        url=f"{BASE}/jobs/{data['id']}",
+        external_id=card.external_id,
+        title=detail["title"] or "(без заголовка)",
+        url=f"{BASE}/jobs/{card.external_id}",
         description_text=html_to_text(html) or None,
         description_html=html,
-        published_at=_parse_dt(data.get("published_at")),
+        published_at=detail["published_at"],
         metadata={k: v for k, v in metadata.items() if v is not None},
-        raw={"list": item, "detail": detail},
-        is_archived=bool((detail or {}).get("closed_at"))
-        or (detail or {}).get("is_active") is False,
+        raw={"meta": detail["meta"], "salary": detail["salary"]},
     )
 
 
-def search_url(params: dict[str, Any], offset: int = 0) -> str:
-    query = {**params, "offset": offset} if offset else params
-    return f"{BASE}/?{urlencode(query, doseq=True)}" if query else f"{BASE}/"
+def search_url(params: dict[str, Any]) -> str:
+    return f"{BASE}/?{urlencode(params, doseq=True)}" if params else f"{BASE}/"
 
 
 class TalantoConnector(Connector):
@@ -97,59 +193,92 @@ class TalantoConnector(Connector):
 
     async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
         recorder = Recorder(ctx)
+        old_ids: list[str] = list((ctx.cursor or {}).get("old") or [])
+        old = set(old_ids)
+        seen: set[str] = set()
         async with browser_context(ctx) as page:
-            capture = JsonCapture(_LIST_RE).attach(page)
-            detail_capture = JsonCapture(_DETAIL_RE).attach(page)
-
-            # 1. Collect new list items for every preset (newest first, stop at known/old).
-            new_items: dict[str, dict[str, Any]] = {}
             for preset_no, params in enumerate(ctx.source.search_params()):
-                offset = 0
-                while len(new_items) < ctx.max_items:
-                    await goto(page, search_url(params, offset), site="talanto")
-                    await page.wait_for_load_state("networkidle")
-                    await capture.settle()
-                    pages = [d for _, d in capture.take() if isinstance(d, dict) and "items" in d]
-                    if not pages:
-                        if offset == 0:
-                            raise ConnectorError(
-                                "talanto: страница поиска не загрузила список вакансий — "
-                                "возможно, изменился сайт"
-                            )
-                        break
-                    data = pages[-1]
-                    recorder.save(f"list-p{preset_no}-{offset}", data)
-                    items = data.get("items") or []
+                if len(seen) >= ctx.max_items:
+                    break
+                if preset_no:
+                    await pause()
+                await open_start(page, search_url(params), site="talanto")
+                page_no = 0
+                while True:
+                    html = await page.content()
+                    recorder.save_page(f"list-p{preset_no}-{page_no}.html", html)
+                    cards = parse_cards(html)
+                    if not cards:
+                        if page_no or "не найден" in html.lower():  # "Вакансии не найдены"
+                            break
+                        await check_not_blocked(page, "talanto")
+                        raise ConnectorError(
+                            "talanto: на странице поиска нет карточек вакансий — "
+                            "возможно, изменился сайт"
+                        )
                     fresh = 0
-                    too_old = False
-                    for item in items:
-                        published = _parse_dt(item.get("published_at"))
-                        if published and published < ctx.since:
-                            too_old = True
-                            break
-                        if item["id"] in new_items or await ctx.known(item["id"]):
+                    for card in cards:
+                        vid = card.external_id
+                        if vid in seen or vid in old or await ctx.known(vid):
                             continue
-                        new_items[item["id"]] = item
+                        seen.add(vid)
                         fresh += 1
-                        if len(new_items) >= ctx.max_items:
+                        vacancy = await self._open(page, card, ctx, recorder)
+                        if vacancy is None:
+                            continue
+                        if vacancy.published_at and vacancy.published_at < ctx.since:
+                            old.add(vid)
+                            old_ids.append(vid)
+                            continue
+                        yield vacancy
+                        if len(seen) >= ctx.max_items:
                             break
-                    offset += PAGE_SIZE
-                    # Sorted newest first: a page without new items means we caught up.
-                    if too_old or fresh == 0 or offset >= int(data.get("total") or 0):
+                    # A page without new cards means we caught up.
+                    if not fresh or len(seen) >= ctx.max_items or page_no + 1 >= MAX_PAGES:
                         break
-                    await pause()
-            ctx.log.info("talanto: %d new vacancies to open", len(new_items))
+                    if not await self._next_page(page, cards):
+                        break
+                    page_no += 1
+        ctx.set_cursor({"old": old_ids[-OLD_IDS_KEPT:]})
 
-            # 2. Open each new vacancy for the description (locked ones have none).
-            for job_id, item in new_items.items():
-                detail = None
-                if not item.get("is_locked"):
-                    await pause()
-                    await goto(page, f"{BASE}/jobs/{job_id}", site="talanto")
-                    await page.wait_for_load_state("networkidle")
-                    await detail_capture.settle()
-                    details = [d for u, d in detail_capture.take() if u.endswith(job_id)]
-                    detail = details[-1] if details else None
-                    if detail is not None:
-                        recorder.save(f"detail-{job_id}", detail)
-                yield to_vacancy(item, detail)
+    async def _open(
+        self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
+    ) -> NormalizedVacancy | None:
+        """Click the card (the app opens the vacancy page), read it, go back to the list."""
+        await pause()
+        # The title: the card's text lets clicks through to its link, unlike the company link.
+        await click(page, page.locator(f'article:has(> a[href="{card.path}"]) h3'))
+        try:
+            await page.wait_for_url(re.compile(re.escape(card.path)), timeout=20_000)
+            await page.locator("h1").first.wait_for(timeout=20_000)
+        except Exception:
+            await check_not_blocked(page, "talanto")
+            ctx.log.warning("talanto: vacancy %s did not open, skipped", card.external_id)
+            return None
+        html = await page.content()
+        recorder.save_page(f"detail-{card.external_id}.html", html)
+        detail = parse_detail(html, datetime.now(UTC))
+        vacancy = to_vacancy(card, detail) if detail else None
+        if vacancy is None:
+            await check_not_blocked(page, "talanto")
+            ctx.log.warning("talanto: no details on %s", page.url)
+        else:
+            await read_pause(len(vacancy.description_text or ""))
+        await page.go_back(wait_until="domcontentloaded")  # the browser's Back
+        await page.locator(CARD_LINK).first.wait_for(timeout=20_000)
+        return vacancy
+
+    async def _next_page(self, page: Page, cards: list[Card]) -> bool:
+        button = page.locator(NEXT_PAGE)
+        if not await button.count() or not await button.first.is_enabled():
+            return False
+        await pause()
+        await click(page, button.first)
+        await page.wait_for_function(
+            f"""() => {{
+                const a = document.querySelector("{CARD_LINK}");
+                return a && a.getAttribute('href') !== {cards[0].path!r};
+            }}""",
+            timeout=20_000,
+        )
+        return True
