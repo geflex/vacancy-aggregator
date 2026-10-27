@@ -26,13 +26,17 @@ router = APIRouter(tags=["sources"])
 async def list_sources(session: SessionDep, settings: SettingsDep) -> list[SourceOut]:
     await sync_sources(session, settings)
     configured = {s.id: s for s in settings.sources}
-    totals = dict(
-        (
-            await session.execute(
-                select(Vacancy.source_id, func.count()).group_by(Vacancy.source_id)
-            )
-        ).all()
-    )
+    # Hidden vacancies are not counted (spec §8.1), but still keep the manual source listed.
+    totals: dict[str, int] = {}
+    with_vacancies: set[str] = set()
+    for source_id, hidden, count in await session.execute(
+        select(Vacancy.source_id, Vacancy.hidden, func.count()).group_by(
+            Vacancy.source_id, Vacancy.hidden
+        )
+    ):
+        with_vacancies.add(source_id)
+        if not hidden:
+            totals[source_id] = count
     new_counts = dict(
         (
             await session.execute(
@@ -71,7 +75,7 @@ async def list_sources(session: SessionDep, settings: SettingsDep) -> list[Sourc
     for source in sorted(
         await session.scalars(select(Source)), key=lambda s: order.get(s.id, 10**6)
     ):
-        if source.id == MANUAL_SOURCE_ID and not totals.get(source.id):
+        if source.id == MANUAL_SOURCE_ID and source.id not in with_vacancies:
             continue  # shown once something was created by hand (spec §5.5)
         cfg = configured.get(source.id)
         last = last_runs.get(source.id)

@@ -321,6 +321,11 @@ async def test_manual_vacancy(client) -> None:
     assert sources["manual"]["platform"] == "manual" and sources["manual"]["total"] == 1
     assert (await client.post("/api/sources/manual/runs")).status_code == 404
 
+    # Hidden vacancies are not counted, but the source stays listed.
+    await client.patch(f"/api/vacancies/{v['id']}", json={"hidden": True})
+    sources = {s["id"]: s for s in (await client.get("/api/sources")).json()}
+    assert (sources["manual"]["total"], sources["manual"]["new_count"]) == (0, 0)
+
     bad = await client.post("/api/vacancies", json={"title": "x", "metadata": {"skills": ["Go"]}})
     assert bad.status_code == 422
     assert (await client.post("/api/vacancies", json={"title": " "})).status_code == 422

@@ -31,7 +31,7 @@ export function Layout() {
 
   const byPlatform = new Map<string, SourceOut[]>()
   for (const s of sources.data ?? []) {
-    if (!s.in_config && s.total === 0) continue
+    if (!s.in_config && s.platform !== 'manual' && s.total === 0) continue
     byPlatform.set(s.platform, [...(byPlatform.get(s.platform) ?? []), s])
   }
 
