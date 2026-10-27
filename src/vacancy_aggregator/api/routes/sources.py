@@ -47,13 +47,23 @@ async def list_sources(session: SessionDep, settings: SettingsDep) -> list[Sourc
             )
         ).all()
     )
-    latest = select(Run.source_id, func.max(Run.id).label("id")).group_by(Run.source_id).subquery()
+    # One-vacancy refreshes are not runs of the source (spec §8.3).
+    latest = (
+        select(Run.source_id, func.max(Run.id).label("id"))
+        .where(Run.vacancy_id.is_(None))
+        .group_by(Run.source_id)
+        .subquery()
+    )
     last_runs = {
         r.source_id: r
         for r in await session.scalars(select(Run).join(latest, and_(Run.id == latest.c.id)))
     }
     running = set(
-        await session.scalars(select(Run.source_id).where(Run.status.in_(("queued", "running"))))
+        await session.scalars(
+            select(Run.source_id).where(
+                Run.status.in_(("queued", "running")), Run.vacancy_id.is_(None)
+            )
+        )
     )
     result = []
     # Manual vacancies first (the user's own), then the YAML order, then sources removed from YAML.
@@ -106,6 +116,14 @@ async def run_many(session: SessionDep, settings: SettingsDep, body: RunRequest)
     await sync_sources(session, settings)
     result = await enqueue_runs(session, ids)
     return EnqueueResult(batch_id=result.batch_id, queued=result.queued, busy=result.busy)
+
+
+@router.get("/runs/{run_id}", response_model=RunOut)
+async def get_run(session: SessionDep, run_id: int) -> Run:
+    run = await session.get(Run, run_id)
+    if run is None:
+        raise HTTPException(404, "run not found")
+    return run
 
 
 @router.get("/runs", response_model=list[RunOut])

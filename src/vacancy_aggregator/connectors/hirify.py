@@ -30,6 +30,7 @@ from vacancy_aggregator.connectors.base import (
     ConnectorError,
     NormalizedVacancy,
     RunContext,
+    StoredVacancy,
 )
 from vacancy_aggregator.connectors.browser import (
     Recorder,
@@ -331,6 +332,17 @@ class HirifyConnector(Connector):
                 if newest:
                     marks[key] = (newest - MARK_MARGIN).isoformat()
         ctx.set_cursor({"updated_at": marks, "old": old_ids[-OLD_IDS_KEPT:]})
+
+    async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
+        if not vacancy.url:
+            raise ConnectorError("hirify: у вакансии нет ссылки")
+        path = vacancy.url.removeprefix(BASE)
+        async with browser_context(ctx) as page:
+            await open_start(page, vacancy.url, site="hirify")
+            detail = parse_detail(await page.content())
+        if detail is None or not detail["title"]:
+            return None
+        return to_vacancy(Card(vacancy.external_id, path, vacancy.title, None), detail)
 
     async def _open(
         self, page: Page, card: Card, ctx: RunContext, recorder: Recorder

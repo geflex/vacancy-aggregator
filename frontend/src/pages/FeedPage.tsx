@@ -10,6 +10,7 @@ import { useParams } from 'react-router'
 import { api } from '../api/client'
 import { useFeed, useInvalidateVacancies, useMarkSeen, useRunSources, useSources } from '../api/hooks'
 import type { FeedFilters } from '../api/types'
+import { DontExclude } from '../components/DontExclude'
 import { FiltersPanel } from '../components/FiltersPanel'
 import { VacancyCard } from '../components/VacancyCard'
 import { useFeedFilters } from '../lib/filters'
@@ -21,9 +22,10 @@ function useBulkDelete(filters: FeedFilters) {
     mutationFn: () => api<{ count: number; applications: number }>('/vacancies/delete', { method: 'POST', json: { filters, dry_run: true } }),
   })
   const remove = useMutation({
-    mutationFn: () => api<{ count: number }>('/vacancies/delete', { method: 'POST', json: { filters, dry_run: false } }),
-    onSuccess: (r) => {
-      notifications.show({ message: `Удалено вакансий: ${r.count}. Они добавлены в список исключённых.` })
+    mutationFn: (exclude: boolean) =>
+      api<{ count: number }>('/vacancies/delete', { method: 'POST', json: { filters, dry_run: false, exclude } }),
+    onSuccess: (r, exclude) => {
+      notifications.show({ message: `Удалено вакансий: ${r.count}.${exclude ? ' Они добавлены в список исключённых.' : ''}` })
       invalidate()
     },
   })
@@ -33,9 +35,11 @@ function useBulkDelete(filters: FeedFilters) {
       notifications.show({ message: 'Под фильтры не попадает ни одной вакансии' })
       return
     }
+    const choice = { keep: false } // the modal content is not reactive: read on confirm
     modals.openConfirmModal({
       title: 'Удалить отфильтрованные вакансии?',
       children: (
+        <Stack gap="sm">
         <Text size="sm">
           Будет удалено <b>{n}</b> вакансий, подходящих под текущие фильтры. Они попадут в список исключённых и не будут
           собраны повторно. Ручные правки удаляются безвозвратно.
@@ -46,10 +50,12 @@ function useBulkDelete(filters: FeedFilters) {
             </>
           )}
         </Text>
+        <DontExclude onChange={(keep) => (choice.keep = keep)} />
+        </Stack>
       ),
       labels: { confirm: `Удалить ${n}`, cancel: 'Отмена' },
       confirmProps: { color: 'red' },
-      onConfirm: () => remove.mutate(),
+      onConfirm: () => remove.mutate(!choice.keep),
     })
   }
 }

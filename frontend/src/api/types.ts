@@ -124,6 +124,7 @@ export interface RunOut {
   updated: number
   skipped: number
   error: string | null
+  vacancy_id: number | null // a one-vacancy refresh
 }
 
 export interface SourceOut {

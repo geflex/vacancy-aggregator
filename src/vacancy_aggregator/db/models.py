@@ -236,7 +236,7 @@ class Run(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     source_id: Mapped[str] = mapped_column(ForeignKey("sources.id"))
     batch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
-    trigger: Mapped[str] = mapped_column(Text)  # schedule | manual | cli
+    trigger: Mapped[str] = mapped_column(Text)  # schedule | manual | cli | refresh
     status: Mapped[str] = mapped_column(Text)  # queued | running | success | partial | failed
     requested_at: Mapped[datetime] = _now()
     started_at: Mapped[datetime | None]
@@ -248,6 +248,8 @@ class Run(Base):
     skipped: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     error: Mapped[str | None] = mapped_column(Text)
     notify: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    # A refresh of one vacancy (spec §8.3): not a run of the source's schedule.
+    vacancy_id: Mapped[int | None] = mapped_column(ForeignKey("vacancies.id", ondelete="SET NULL"))
 
 
 class FeedView(Base):

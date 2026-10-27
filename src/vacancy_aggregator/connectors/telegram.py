@@ -25,6 +25,7 @@ from vacancy_aggregator.connectors.base import (
     ConnectorError,
     NormalizedVacancy,
     RunContext,
+    StoredVacancy,
 )
 from vacancy_aggregator.connectors.telegram_links import (
     InvalidTelegramLink,
@@ -303,6 +304,35 @@ class TelegramConnector(Connector):
             if vacancy is not None:
                 yield vacancy
         ctx.set_cursor({"last_id": max_id})
+
+    async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
+        """The same message again (its album too, if it has one)."""
+        url = getattr(ctx.source, "url", "")
+        try:
+            target = parse_telegram_link(url)
+        except InvalidTelegramLink as exc:
+            raise ConnectorError(f"Telegram: {exc}") from exc
+        client = await self._connect(ctx.env)
+        entity = await self._resolve(client, target)
+        try:
+            msg = await client.get_messages(entity, ids=int(vacancy.external_id))
+            if not isinstance(msg, Message):
+                return None
+            messages = [msg]
+            if msg.grouped_id:  # an album: its messages have neighbouring ids
+                around = range(msg.id - 9, msg.id + 10)
+                found = await client.get_messages(entity, ids=list(around))
+                messages = [m for m in found if isinstance(m, Message)
+                            and m.grouped_id == msg.grouped_id]  # fmt: skip
+        except errors.RPCError as exc:
+            raise ConnectorError(f"Telegram: {exc.__class__.__name__}: {exc}") from exc
+        posts = sorted((TgPost.from_message(m) for m in messages), key=lambda p: p.id)
+        return posts_to_vacancy(
+            posts,
+            target,
+            is_group_chat=bool(getattr(entity, "megagroup", False)),
+            is_private=isinstance(entity, User),
+        )
 
     async def close(self) -> None:
         if self._client is not None:

@@ -23,7 +23,7 @@ function counters(r: RunOut) {
     (r.skipped ? ` · исключено ${r.skipped}` : '')
 }
 
-const TRIGGERS: Record<string, string> = { schedule: 'по расписанию', manual: 'вручную', cli: 'CLI' }
+const TRIGGERS: Record<string, string> = { schedule: 'по расписанию', manual: 'вручную', cli: 'CLI', refresh: 'обновление вакансии' }
 
 export function SourcesPage() {
   const sources = useSources()

@@ -146,6 +146,7 @@ class LinkRequest(BaseModel):
 
 
 class BulkDeleteRequest(BaseModel):
+    exclude: bool = True  # False: "не исключать" (spec §5.4)
     filters: FeedQuery = FeedQuery()
     dry_run: bool = True
 
@@ -180,6 +181,7 @@ class RunOut(BaseModel):
     updated: int
     skipped: int
     error: str | None
+    vacancy_id: int | None = None  # a one-vacancy refresh (spec §8.3)
 
     model_config = {"from_attributes": True}
 

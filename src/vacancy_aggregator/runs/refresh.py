@@ -1,0 +1,138 @@
+"""Refreshing one vacancy from its platform (spec §8.3).
+
+A run of the source with one vacancy: queued by the API (`runs.vacancy_id`), executed by the
+worker. Platform data is upserted by the merge rules (manual edits stay), no keyword filter, no
+notification, and it does not move the source's schedule. A vacancy gone from the platform is
+marked archived.
+"""
+
+import logging
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from vacancy_aggregator.config import EnvSettings, Settings
+from vacancy_aggregator.connectors.base import (
+    DEFAULT_OPTIONS,
+    ConnectorError,
+    FetchOptions,
+    RunContext,
+    StoredVacancy,
+)
+from vacancy_aggregator.db.models import Run, Vacancy
+from vacancy_aggregator.domain.vacancies import upsert_vacancy
+from vacancy_aggregator.extract import extract_metadata
+from vacancy_aggregator.runs.pipeline import ConnectorFactory, default_connector_factory
+from vacancy_aggregator.runs.queue import CHANNEL
+
+log = logging.getLogger(__name__)
+
+TRIGGER = "refresh"
+
+
+class RefreshError(ValueError):
+    """The vacancy cannot be refreshed (manual, source not in settings.yaml)."""
+
+
+async def enqueue_refresh(session: AsyncSession, vacancy: Vacancy, settings: Settings) -> Run:
+    """Queue a refresh run (an active one for the same vacancy is reused)."""
+    try:
+        settings.source(vacancy.source_id)
+    except KeyError:
+        raise RefreshError("источника вакансии нет в settings.yaml") from None
+    active = await session.scalar(
+        select(Run.id).where(Run.vacancy_id == vacancy.id, Run.status.in_(("queued", "running")))
+    )
+    if active is not None:
+        return await session.get_one(Run, active)
+    run = Run(
+        source_id=vacancy.source_id,
+        batch_id=uuid.uuid4(),
+        trigger=TRIGGER,
+        status="queued",
+        notify=False,
+        vacancy_id=vacancy.id,
+    )
+    session.add(run)
+    await session.flush()
+    await session.execute(text(f"NOTIFY {CHANNEL}"))  # delivered on commit
+    return run
+
+
+async def refresh_vacancy(
+    run_id: int,
+    settings: Settings,
+    env: EnvSettings,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    *,
+    connector_factory: ConnectorFactory = default_connector_factory,
+    options: FetchOptions = DEFAULT_OPTIONS,
+) -> str:
+    """Execute a queued refresh run; returns its final status."""
+    async with sessionmaker.begin() as session:
+        run = await session.get_one(Run, run_id)
+        run.status, run.started_at = "running", datetime.now(UTC)
+        vacancy = await session.get(Vacancy, run.vacancy_id) if run.vacancy_id else None
+        stored = (
+            StoredVacancy(vacancy.external_id, vacancy.url, vacancy.title, vacancy.raw)
+            if vacancy
+            else None
+        )
+        source_id = run.source_id
+
+    status, error, fetched, updated = "success", None, 0, 0
+    connector = None
+    try:
+        if stored is None:
+            raise ConnectorError("вакансия удалена")
+        source = settings.source(source_id)
+        connector = connector_factory(source.platform)
+        ctx = RunContext(
+            source=source,
+            settings=settings,
+            env=env,
+            keywords=[],
+            cursor=None,
+            since=datetime.now(UTC) - timedelta(days=36500),
+            max_items=1,
+            known=_never_known,
+            log=logging.getLogger(f"vacancy_aggregator.source.{source_id}"),
+            options=options,
+            request_delay=settings.request_delay_for(source),
+            block_resources=settings.block_resources_for(source),
+        )
+        item = await connector.fetch_one(ctx, stored)
+        async with sessionmaker.begin() as session:
+            if item is None:
+                vacancy = await session.get_one(Vacancy, run.vacancy_id)
+                vacancy.is_archived = True
+                error = "вакансии больше нет на площадке — помечена архивной"
+            else:
+                fetched = 1
+                item.external_id = stored.external_id  # the platform id is the same vacancy
+                own = [u for u in [item.metadata.get("tg.channel")] if u]
+                text_ = f"{item.title}\n{item.description_text or ''}"
+                extracted = extract_metadata(text_, ignore_usernames=own)
+                result = await upsert_vacancy(session, source_id, item, extracted)
+                updated = int(result.status == "updated")
+    except (ConnectorError, KeyError) as exc:
+        status, error = "failed", str(exc)
+    except Exception as exc:
+        log.exception("refresh of vacancy %s failed", run_id)
+        status, error = "failed", f"{type(exc).__name__}: {exc}"
+    finally:
+        if connector is not None:
+            await connector.close()
+
+    async with sessionmaker.begin() as session:
+        run = await session.get_one(Run, run_id)
+        run.status, run.finished_at, run.error = status, datetime.now(UTC), error
+        run.fetched = run.matched = fetched
+        run.updated = updated
+    return status
+
+
+async def _never_known(_: str) -> bool:
+    return False

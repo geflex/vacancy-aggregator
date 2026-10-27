@@ -492,3 +492,24 @@ async def test_board_candidates(client) -> None:
         "/api/applications/candidates", params={"source_id": "tg", "q": "стаж"}
     )
     assert [i["id"] for i in filtered.json()] == [old]
+
+
+async def test_refresh_endpoint_and_delete_without_excluding(client) -> None:
+    v = await vid(client, "Senior Python Developer", "hh")
+    r = await client.post(f"/api/vacancies/{v}/refresh")
+    assert r.status_code == 202 and r.json()["vacancy_id"] == v and r.json()["status"] == "queued"
+    assert (await client.get(f"/api/runs/{r.json()['id']}")).json()["trigger"] == "refresh"
+    sources = {s["id"]: s for s in (await client.get("/api/sources")).json()}
+    assert not sources["hh"]["running"] and sources["hh"]["last_run"] is None  # not a source run
+
+    manual = (await client.post("/api/vacancies", json={"title": "Mine"})).json()
+    assert (await client.post(f"/api/vacancies/{manual['id']}/refresh")).status_code == 409
+
+    java = await vid(client, "Java разработчик", "hh")
+    assert (
+        await client.delete(f"/api/vacancies/{java}", params={"exclude": "false"})
+    ).status_code == 204
+    assert (await client.get("/api/exclusions")).json()["total"] == 0
+    bulk = {"filters": {"q": "стажёр"}, "dry_run": False, "exclude": False}
+    assert (await client.post("/api/vacancies/delete", json=bulk)).json()["count"] == 1
+    assert (await client.get("/api/exclusions")).json()["total"] == 0

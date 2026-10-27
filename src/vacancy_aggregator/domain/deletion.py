@@ -11,10 +11,13 @@ from vacancy_aggregator.db.models import Exclusion, Vacancy
 from vacancy_aggregator.domain.groups import repair_groups
 
 
-async def delete_vacancies(session: AsyncSession, ids: Sequence[int]) -> int:
+async def delete_vacancies(
+    session: AsyncSession, ids: Sequence[int], *, exclude: bool = True
+) -> int:
     """Delete vacancies for good, leaving exclusion records so collectors skip them.
 
-    Manual vacancies (spec §5.5) are never collected, so they leave no exclusion record.
+    Manual vacancies (spec §5.5) are never collected, so they leave no exclusion record; with
+    `exclude=False` no vacancy does ("не исключать", spec §5.4).
     """
     if not ids:
         return 0
@@ -34,7 +37,11 @@ async def delete_vacancies(session: AsyncSession, ids: Sequence[int]) -> int:
     if not rows:
         return 0
     keys = ("source_id", "external_id", "title", "company", "url")
-    excluded = [{k: r._mapping[k] for k in keys} for r in rows if r.source_id != MANUAL_SOURCE_ID]
+    excluded = [
+        {k: r._mapping[k] for k in keys}
+        for r in rows
+        if exclude and r.source_id != MANUAL_SOURCE_ID
+    ]
     if excluded:
         await session.execute(
             insert(Exclusion)

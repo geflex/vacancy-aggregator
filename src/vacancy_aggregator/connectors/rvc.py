@@ -26,6 +26,7 @@ from vacancy_aggregator.connectors.base import (
     ConnectorError,
     NormalizedVacancy,
     RunContext,
+    StoredVacancy,
 )
 from vacancy_aggregator.connectors.browser import Recorder, browser_context, pause
 from vacancy_aggregator.connectors.htmltext import html_to_text
@@ -141,8 +142,9 @@ def _chips(track: LexborNode | None) -> dict[str, str]:
 
 
 def parse_detail(html: str, now: datetime) -> dict[str, Any] | None:
-    """The vacancy shown in the side panel; None if there is no panel."""
-    root = LexborHTMLParser(html).css_first(DETAIL)
+    """The vacancy in the side panel (or on its own page); None if there is none."""
+    tree = LexborHTMLParser(html)
+    root = tree.css_first(DETAIL) or tree.body
     title = root.css_first(DETAIL_TITLE) if root is not None else None
     if root is None or title is None:
         return None
@@ -232,6 +234,16 @@ def search_url(params: dict[str, Any]) -> str:
     return f"{BASE}/jobs?{urlencode(query)}" if query else f"{BASE}/jobs"
 
 
+def masked_id_of(vacancy: StoredVacancy) -> str | None:
+    """The masked id of a stored vacancy (raw of either connector version, or its URL)."""
+    raw = vacancy.raw or {}
+    masked = raw.get("masked_id") or (raw.get("list") or {}).get("maskedId")
+    if not masked and vacancy.url:
+        m = re.search(r"/vacancy/view/([^/?#]+)", vacancy.url)
+        masked = m.group(1) if m else None
+    return masked
+
+
 class RvcConnector(Connector):
     platform: ClassVar[str] = "rvc"
     _next_broken: bool = False
@@ -280,6 +292,27 @@ class RvcConnector(Connector):
                     if not await self._next_page(page, cards, ctx):
                         break
                     page_no += 1
+
+    async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
+        """The site's own link to a vacancy: the list with `job=<maskedId>` in the side panel."""
+        masked = masked_id_of(vacancy)
+        if not masked:
+            raise ConnectorError("rvc: у вакансии нет идентификатора площадки")
+        async with browser_context(ctx) as page:
+            await open_start(page, f"{BASE}/jobs?{urlencode({'job': masked})}", site="rvc")
+            await self._dismiss_cookies(page)
+            try:
+                await page.locator(DETAIL_TITLE).first.wait_for(timeout=20_000)
+            except PlaywrightTimeout:
+                return None
+            # The site redirects to the vacancy page `/vacancy/view/<maskedId>` (same markup) or,
+            # for an unknown job, drops it and shows the list.
+            if masked not in page.url:
+                return None
+            detail = parse_detail(await page.content(), datetime.now(UTC))
+        if detail is None:
+            return None
+        return to_vacancy(Card(masked, vacancy.external_id, vacancy.title, None), detail)
 
     async def _dismiss_cookies(self, page: Page) -> None:
         button = page.locator(COOKIE_DECLINE)

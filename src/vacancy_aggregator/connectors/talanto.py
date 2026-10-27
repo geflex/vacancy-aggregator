@@ -29,6 +29,7 @@ from vacancy_aggregator.connectors.base import (
     ConnectorError,
     NormalizedVacancy,
     RunContext,
+    StoredVacancy,
 )
 from vacancy_aggregator.connectors.browser import (
     Recorder,
@@ -240,6 +241,16 @@ class TalantoConnector(Connector):
                         break
                     page_no += 1
         ctx.set_cursor({"old": old_ids[-OLD_IDS_KEPT:]})
+
+    async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
+        url = vacancy.url or f"{BASE}/jobs/{vacancy.external_id}"
+        async with browser_context(ctx) as page:
+            await open_start(page, url, site="talanto")
+            detail = parse_detail(await page.content(), datetime.now(UTC))
+        if detail is None:
+            return None
+        card = Card(vacancy.external_id, f"/jobs/{vacancy.external_id}", vacancy.title)
+        return to_vacancy(card, detail)
 
     async def _open(
         self, page: Page, card: Card, ctx: RunContext, recorder: Recorder

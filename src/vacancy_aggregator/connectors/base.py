@@ -61,6 +61,16 @@ class RunContext:
         self.new_cursor = cursor
 
 
+@dataclass(frozen=True)
+class StoredVacancy:
+    """What a connector gets to refresh one vacancy (spec §8.3)."""
+
+    external_id: str
+    url: str | None
+    title: str
+    raw: dict[str, Any] | None
+
+
 class ConnectorError(Exception):
     """Failure of a whole source run; the message is shown to the user as is."""
 
@@ -71,6 +81,10 @@ class Connector(ABC):
     @abstractmethod
     def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
         """Yield vacancies newest first. May yield already known ones (they are upserted)."""
+
+    async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
+        """The vacancy again from the platform (opening its own link); None if it is gone."""
+        raise ConnectorError(f"{self.platform}: обновление одной вакансии не поддерживается")
 
     async def close(self) -> None:  # noqa: B027 - optional hook
         """Release clients/browsers."""

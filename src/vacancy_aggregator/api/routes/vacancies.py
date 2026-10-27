@@ -20,6 +20,7 @@ from vacancy_aggregator.api.schemas import (
     GroupMember,
     LinkRequest,
     MetadataPatch,
+    RunOut,
     SimilarItem,
     VacancyCreate,
     VacancyDetail,
@@ -28,7 +29,14 @@ from vacancy_aggregator.api.schemas import (
 )
 from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
 from vacancy_aggregator.connectors.base import NormalizedVacancy
-from vacancy_aggregator.db.models import Application, FeedView, Source, Vacancy, VacancyGroup
+from vacancy_aggregator.db.models import (
+    Application,
+    FeedView,
+    Run,
+    Source,
+    Vacancy,
+    VacancyGroup,
+)
 from vacancy_aggregator.domain import groups
 from vacancy_aggregator.domain.applications import ResumeStore
 from vacancy_aggregator.domain.deletion import delete_vacancies
@@ -42,6 +50,7 @@ from vacancy_aggregator.domain.fields import (
 from vacancy_aggregator.domain.vacancies import upsert_vacancy
 from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.matching.query import QuerySyntaxError
+from vacancy_aggregator.runs.refresh import RefreshError, enqueue_refresh
 from vacancy_aggregator.similarity.search import find_similar, index_vacancy
 
 router = APIRouter(tags=["vacancies"])
@@ -309,11 +318,16 @@ async def patch_vacancy(session: SessionDep, vacancy_id: int, body: VacancyPatch
 
 @router.delete("/vacancies/{vacancy_id}", status_code=204)
 async def delete_vacancy(
-    session: SessionDep, resumes: ResumesDep, tasks: BackgroundTasks, vacancy_id: int
+    session: SessionDep,
+    resumes: ResumesDep,
+    tasks: BackgroundTasks,
+    vacancy_id: int,
+    exclude: bool = True,
 ) -> None:
+    """`exclude=false`: no exclusion record, the vacancy may be collected again (spec §5.4)."""
     await _get(session, vacancy_id)
     paths = await resume_paths(session, [vacancy_id])
-    await delete_vacancies(session, [vacancy_id])
+    await delete_vacancies(session, [vacancy_id], exclude=exclude)
     tasks.add_task(_delete_files, resumes, paths)  # after the transaction is committed
 
 
@@ -330,9 +344,21 @@ async def bulk_delete(
     paths = await resume_paths(session, ids)
     if body.dry_run:
         return CountResult(count=len(ids), applications=len(paths))
-    count = await delete_vacancies(session, ids)
+    count = await delete_vacancies(session, ids, exclude=body.exclude)
     tasks.add_task(_delete_files, resumes, paths)
     return CountResult(count=count, applications=len(paths))
+
+
+@router.post("/vacancies/{vacancy_id}/refresh", response_model=RunOut, status_code=202)
+async def refresh(session: SessionDep, settings: SettingsDep, vacancy_id: int) -> Run:
+    """Queue a refresh of this vacancy from its platform (spec §8.3); poll `/runs/{id}`."""
+    vacancy = await _get(session, vacancy_id)
+    if vacancy.source_id == MANUAL_SOURCE_ID:
+        raise HTTPException(409, "вакансия создана вручную — обновлять её неоткуда")
+    try:
+        return await enqueue_refresh(session, vacancy, settings)
+    except RefreshError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @router.get("/vacancies/{vacancy_id}/similar", response_model=list[SimilarItem])

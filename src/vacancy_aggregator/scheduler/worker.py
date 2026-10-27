@@ -27,7 +27,13 @@ from vacancy_aggregator.db.models import Run
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.runs.batch import run_batch
 from vacancy_aggregator.runs.pipeline import RunResult
-from vacancy_aggregator.runs.queue import CHANNEL, fail_interrupted_runs, queued_batches
+from vacancy_aggregator.runs.queue import (
+    CHANNEL,
+    fail_interrupted_runs,
+    queued_batches,
+    queued_refreshes,
+)
+from vacancy_aggregator.runs.refresh import refresh_vacancy
 
 log = logging.getLogger(__name__)
 
@@ -72,11 +78,13 @@ class Worker:
         settings: Settings,
         *,
         run_batch_fn: RunBatch = run_batch,
+        refresh_fn: Callable[..., Awaitable[str]] = refresh_vacancy,
     ) -> None:
         self.env = env
         self.sessionmaker = sessionmaker
         self.settings = settings
         self.run_batch_fn = run_batch_fn
+        self.refresh_fn = refresh_fn
         self.scheduler = AsyncIOScheduler(timezone=UTC)
         self.semaphore = asyncio.Semaphore(settings.worker.concurrency)
         self._pending_scheduled: set[str] = set()
@@ -91,7 +99,12 @@ class Worker:
     # --- scheduling ---------------------------------------------------------------------------
 
     async def _last_starts(self, source_ids: list[str] | None = None) -> dict[str, datetime]:
-        stmt = select(Run.source_id, func.max(Run.started_at)).group_by(Run.source_id)
+        # One-vacancy refreshes do not count: they do not move the schedule (spec §8.3).
+        stmt = (
+            select(Run.source_id, func.max(Run.started_at))
+            .where(Run.vacancy_id.is_(None))
+            .group_by(Run.source_id)
+        )
         if source_ids is not None:
             stmt = stmt.where(Run.source_id.in_(source_ids))
         async with self.sessionmaker() as session:
@@ -158,6 +171,11 @@ class Worker:
     async def process_queue(self) -> None:
         async with self.sessionmaker() as session:
             batches = await queued_batches(session)
+            refreshes = await queued_refreshes(session)
+        for run_id in refreshes:
+            if run_id not in self._claimed_runs:
+                self._claimed_runs.add(run_id)
+                self._spawn(self._refresh(run_id))
         known = {s.id for s in self.settings.sources}
         for batch_id, runs in batches.items():
             runs = {sid: rid for sid, rid in runs.items() if rid not in self._claimed_runs}
@@ -245,6 +263,13 @@ class Worker:
             await self.replan(source_ids)
         except Exception:
             log.exception("failed to replan %s", source_ids)
+
+    async def _refresh(self, run_id: int) -> None:
+        async with self.semaphore:
+            try:
+                await self.refresh_fn(run_id, self.settings, self.env, self.sessionmaker)
+            except Exception:
+                log.exception("refresh run %s failed", run_id)
 
     def _spawn(self, coro: Awaitable[object]) -> None:
         task = asyncio.ensure_future(coro)

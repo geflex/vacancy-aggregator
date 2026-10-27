@@ -28,6 +28,7 @@ from vacancy_aggregator.connectors.base import (
     ConnectorError,
     NormalizedVacancy,
     RunContext,
+    StoredVacancy,
 )
 from vacancy_aggregator.connectors.browser import (
     Recorder,
@@ -269,6 +270,14 @@ class HhConnector(Connector):
                     if not await self._next_page(page, cards):
                         break
         ctx.set_cursor({"old": old_ids[-OLD_IDS_KEPT:]})
+
+    async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
+        async with browser_context(ctx, proxy=ctx.env.hh_proxy_url) as page:
+            await open_start(page, f"{BASE}/vacancy/{vacancy.external_id}", site="hh")
+            detail = parse_detail(await page.content())
+        if detail is None:
+            return None
+        return to_vacancy(Card(vacancy.external_id, vacancy.title), detail)
 
     async def _answer_popups(self, page: Page) -> None:
         for text in POPUP_BUTTONS:

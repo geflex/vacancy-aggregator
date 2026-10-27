@@ -40,7 +40,9 @@ import { api } from '../api/client'
 import { keys, useFields, useInvalidateVacancies, useSettings, useSimilar, useVacancy } from '../api/hooks'
 import type { VacancyDetail } from '../api/types'
 import { ApplicationBadges, ApplicationBlock, NotesEditor, PrioritySelect } from '../components/Application'
+import { DontExclude } from '../components/DontExclude'
 import { MetadataTable } from '../components/MetadataTable'
+import { RefreshButton } from '../components/RefreshButton'
 import { MetaBadges } from '../components/VacancyCard'
 import { formatDate, formatSalary } from '../lib/format'
 
@@ -262,9 +264,9 @@ export function VacancyPage() {
   const mutate = useVacancyMutation(id)
   const invalidate = useInvalidateVacancies()
   const remove = useMutation({
-    mutationFn: () => api<void>(`/vacancies/${id}`, { method: 'DELETE' }),
-    onSuccess: () => {
-      notifications.show({ message: vacancy.data?.platform === 'manual' ? 'Вакансия удалена' : 'Вакансия удалена и добавлена в список исключённых' })
+    mutationFn: (exclude: boolean) => api<void>(`/vacancies/${id}?exclude=${exclude}`, { method: 'DELETE' }),
+    onSuccess: (_, exclude) => {
+      notifications.show({ message: exclude && vacancy.data?.platform !== 'manual' ? 'Вакансия удалена и добавлена в список исключённых' : 'Вакансия удалена' })
       invalidate()
       navigate(-1)
     },
@@ -281,10 +283,12 @@ export function VacancyPage() {
     mutate.mutateAsync({ path: `/vacancies/${id}/metadata`, method: 'PATCH', json: { reset: [name] } })
   const groupAction = (path: string, method: string, json?: unknown) => mutate.mutate({ path, method, json })
 
+  const deleteChoice = { keep: false } // the modal content is not reactive: read on confirm
   const confirmDelete = () =>
     modals.openConfirmModal({
       title: 'Удалить вакансию?',
       children: (
+        <Stack gap="sm">
         <Text size="sm">
           {v.platform === 'manual'
             ? 'Созданная вручную вакансия будет удалена безвозвратно.'
@@ -294,10 +298,12 @@ export function VacancyPage() {
             <Text span c="red" fw={600}> У вакансии есть отклик — он удалится вместе с резюме и историей.</Text>
           )}
         </Text>
+        {v.platform !== 'manual' && <DontExclude onChange={(keep) => (deleteChoice.keep = keep)} />}
+        </Stack>
       ),
       labels: { confirm: 'Удалить', cancel: 'Отмена' },
       confirmProps: { color: 'red' },
-      onConfirm: () => remove.mutate(),
+      onConfirm: () => remove.mutate(!deleteChoice.keep),
     })
 
   return (
@@ -327,6 +333,7 @@ export function VacancyPage() {
               onClick={() => mutate.mutate({ path: `/vacancies/${id}`, method: 'PATCH', json: { hidden: !v.hidden } })}>
               {v.hidden ? 'Показать в лентах' : 'Скрыть'}
             </Button>
+            {v.platform !== 'manual' && <RefreshButton vacancyId={id} />}
             <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={confirmDelete} loading={remove.isPending}>
               Удалить
             </Button>
