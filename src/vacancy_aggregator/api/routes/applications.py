@@ -22,6 +22,7 @@ from vacancy_aggregator.api.schemas import (
 from vacancy_aggregator.db.models import Application, ApplicationEvent, Vacancy
 from vacancy_aggregator.domain import applications as domain
 from vacancy_aggregator.domain.applications import ApplicationError
+from vacancy_aggregator.domain.feed import group_application, is_group_representative
 
 router = APIRouter(tags=["applications"])
 
@@ -35,7 +36,7 @@ async def application_out(session: AsyncSession, vacancy_id: int) -> Application
         return None
     events = await domain.events(session, application.id)
     return ApplicationOut(
-        vacancy_id=vacancy_id,
+        vacancy_id=application.vacancy_id,  # the member it was made through
         applied_at=application.applied_at,
         stage=application.stage,
         outcome=application.outcome,
@@ -94,7 +95,7 @@ async def apply(
 
     try:
         if await domain.get_application(session, vacancy_id) is not None:
-            raise ApplicationError(409, "на вакансию уже есть отклик")
+            raise ApplicationError(409, domain.ALREADY_APPLIED)
         stored = await resumes.save(
             resume.filename or "resume", resume.content_type or "application/octet-stream", chunks()
         )
@@ -210,10 +211,10 @@ async def candidates(
     newest first within a level (spec 002 §4.3)."""
     from vacancy_aggregator.api.routes.vacancies import _items
 
-    applied = select(Application.id).where(Application.vacancy_id == Vacancy.id).exists()
     stmt = (
         select(Vacancy)
-        .where(Vacancy.priority.is_not(None), ~applied, Vacancy.hidden.is_(False))
+        .where(Vacancy.priority.is_not(None), ~group_application().exists())
+        .where(Vacancy.hidden.is_(False))
         .order_by(
             Vacancy.priority.desc(),
             func.coalesce(Vacancy.published_at, Vacancy.first_seen_at).desc(),
@@ -221,5 +222,7 @@ async def candidates(
         )
         .limit(CANDIDATES_LIMIT)
     )
+    if not source_id:  # a group once, like in the common feed (spec 002 §4.3)
+        stmt = stmt.where(is_group_representative())
     vacancies = list(await session.scalars(_board_filters(stmt, source_id, priority, q)))
     return await _items(session, vacancies)

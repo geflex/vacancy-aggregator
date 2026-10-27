@@ -474,11 +474,86 @@ async def test_application_in_another_group_member(client) -> None:
     tg = await vid(client, "Senior Python Developer", "tg")
     await client.post(f"/api/vacancies/{hh}/links", json={"other_id": tg})
     await apply(client, tg)
+    # The group's application is seen and changed from any member (spec 002 §3 p.8).
     common = (await client.get("/api/vacancies")).json()["items"]
     card = next(i for i in common if i["id"] == hh)  # the canonical card of the group
-    assert card["stage"] is None and card["other_application"]
+    assert card["stage"] == "applied" and card["other_application"]
     own = (await client.get("/api/vacancies", params={"source_id": "tg"})).json()["items"]
-    assert next(i for i in own if i["id"] == tg)["stage"] == "applied"
+    mine = next(i for i in own if i["id"] == tg)
+    assert mine["stage"] == "applied" and not mine["other_application"]
+    assert (await apply(client, hh)).status_code == 409
+    r = await client.post(
+        f"/api/vacancies/{hh}/application/stage", json={"stage": "screening", "comment": "!"}
+    )
+    assert r.json()["stage"] == "screening" and r.json()["vacancy_id"] == tg
+    assert (await client.get(f"/api/vacancies/{hh}/application/resume")).status_code == 200
+    assert set(await ids(client, has_application="true", dedup="false")) == {
+        "Senior Python Developer@hh",
+        "Senior Python Developer@tg",
+    }
+    assert await ids(client, stage="screening") == ["Senior Python Developer@hh"]
+
+
+async def test_group_shares_priority_notes_hidden(client) -> None:
+    hh = await vid(client, "Senior Python Developer", "hh")
+    tg = await vid(client, "Senior Python Developer", "tg")
+    java = await vid(client, "Java разработчик", "hh")
+    await client.patch(f"/api/vacancies/{hh}", json={"priority": 1, "notes": "hh: созвон"})
+    await client.patch(f"/api/vacancies/{tg}", json={"priority": 3, "notes": "tg: через @hr"})
+    await client.patch(f"/api/vacancies/{java}", json={"hidden": True})
+
+    # Linking merges: max priority, hidden if any, notes of the current one first.
+    d = (await client.post(f"/api/vacancies/{tg}/links", json={"other_id": hh})).json()
+    assert (d["priority"], d["notes"]) == (3, "tg: через @hr\n\n---\n\nhh: созвон")
+    other = (await client.get(f"/api/vacancies/{hh}")).json()
+    assert (other["priority"], other["notes"]) == (3, d["notes"])
+    d = (await client.post(f"/api/vacancies/{hh}/links", json={"other_id": java})).json()
+    assert d["hidden"] and d["group_size"] == 3  # a new duplicate of a hidden one disappears
+    for v in (hh, tg, java):
+        assert (await client.get(f"/api/vacancies/{v}")).json()["hidden"]
+
+    # A change on any member applies to the whole group.
+    await client.patch(f"/api/vacancies/{java}", json={"hidden": False, "priority": 5})
+    await client.patch(f"/api/vacancies/{hh}", json={"notes": "общие"})
+    for v in (hh, tg, java):
+        d = (await client.get(f"/api/vacancies/{v}")).json()
+        assert (d["hidden"], d["priority"], d["notes"]) == (False, 5, "общие")
+
+    # Unlinked: keeps the values, then lives on its own.
+    await client.delete(f"/api/vacancies/{java}/group")
+    await client.patch(f"/api/vacancies/{java}", json={"priority": 1})
+    assert (await client.get(f"/api/vacancies/{java}")).json()["notes"] == "общие"
+    assert (await client.get(f"/api/vacancies/{hh}")).json()["priority"] == 5
+
+
+def test_merge_notes() -> None:
+    from vacancy_aggregator.domain.groups import merge_notes
+
+    assert merge_notes("a", "") == "a"
+    assert merge_notes("  ", "b") == "b"
+    assert merge_notes("a\n", " a ") == "a\n"
+    assert merge_notes("a\n", "b") == "a\n\n---\n\nb"
+
+
+async def test_link_with_two_applications_and_delete_hands_over(client) -> None:
+    hh = await vid(client, "Senior Python Developer", "hh")
+    tg = await vid(client, "Senior Python Developer", "tg")
+    java = await vid(client, "Java разработчик", "hh")
+    await apply(client, hh)
+    await apply(client, java)
+    r = await client.post(f"/api/vacancies/{java}/links", json={"other_id": hh})
+    assert r.status_code == 409 and "отклик" in r.json()["detail"]
+    assert (await client.get(f"/api/vacancies/{java}")).json()["group_id"] is None
+
+    await client.post(f"/api/vacancies/{tg}/links", json={"other_id": hh})  # tg is canonical
+    count = await client.post(
+        "/api/vacancies/delete", json={"filters": {"source_id": "hh"}, "dry_run": True}
+    )
+    assert count.json() == {"count": 2, "applications": 1}  # only java's is lost
+    assert (await client.delete(f"/api/vacancies/{hh}")).status_code == 204
+    app = (await client.get(f"/api/vacancies/{tg}/application")).json()
+    assert app["vacancy_id"] == tg and app["stage"] == "applied"
+    assert len(list(client.uploads.iterdir())) == 2  # both resumes are still there
 
 
 async def test_board_candidates(client) -> None:
@@ -493,6 +568,15 @@ async def test_board_candidates(client) -> None:
     items = (await client.get("/api/applications/candidates")).json()
     # by priority, newest first within a level (hh is newer than tg in the fixture)
     assert [(i["id"], i["priority"]) for i in items] == [(py, 3), (tg, 3), (old, 1)]
+
+    # A group once (its canonical); out of the column if any member has an application.
+    await client.post(f"/api/vacancies/{tg}/links", json={"other_id": py})
+    items = (await client.get("/api/applications/candidates")).json()
+    assert [i["id"] for i in items] == [tg, old]
+    by_source = await client.get("/api/applications/candidates", params={"source_id": "hh"})
+    assert [i["id"] for i in by_source.json()] == [py]
+    await apply(client, py)
+    assert [i["id"] for i in (await client.get("/api/applications/candidates")).json()] == [old]
     filtered = await client.get(
         "/api/applications/candidates", params={"source_id": "tg", "q": "стаж"}
     )

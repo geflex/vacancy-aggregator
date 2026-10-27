@@ -265,6 +265,12 @@ export function ApplicationBlock({ vacancy }: { vacancy: VacancyDetail }) {
 export function NotesEditor({ vacancy }: { vacancy: VacancyDetail }) {
   const mutate = useApplicationMutation()
   const [draft, setDraft] = useState(vacancy.notes)
+  const [saved, setSaved] = useState(vacancy.notes)
+  if (vacancy.notes !== saved) {
+    // Changed on the server (e.g. merged on linking, spec 002 §3 p.8): follow it unless edited.
+    setSaved(vacancy.notes)
+    if (draft === saved) setDraft(vacancy.notes)
+  }
   const dirty = draft !== vacancy.notes
   return (
     <Card withBorder>

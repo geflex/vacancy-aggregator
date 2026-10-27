@@ -2,13 +2,59 @@
 
 from collections.abc import Sequence
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
-from vacancy_aggregator.db.models import Exclusion, Vacancy
+from vacancy_aggregator.db.models import Application, Exclusion, Vacancy, VacancyGroup
 from vacancy_aggregator.domain.groups import repair_groups
+
+
+async def _handover(session: AsyncSession, ids: Sequence[int]) -> dict[int, int | None]:
+    """Where each application of the deleted vacancies goes: application id -> surviving member.
+
+    A group's application survives its vacancy while the group has other members (spec 002 §3
+    p.8): it moves to the canonical one, else to the member with the smallest id — one without
+    an application of its own. `None`: the application is deleted with the vacancy.
+    """
+    owned = (
+        await session.execute(
+            select(Application.id, Vacancy.group_id, VacancyGroup.canonical_vacancy_id)
+            .join(Vacancy, Vacancy.id == Application.vacancy_id)
+            .outerjoin(VacancyGroup, VacancyGroup.id == Vacancy.group_id)
+            .where(Application.vacancy_id.in_(ids))
+        )
+    ).all()
+    group_ids = {r.group_id for r in owned if r.group_id is not None}
+    candidates: dict[int, list[int]] = {}
+    if group_ids:
+        applied = select(Application.id).where(Application.vacancy_id == Vacancy.id).exists()
+        for vacancy_id, group_id in await session.execute(
+            select(Vacancy.id, Vacancy.group_id)
+            .where(Vacancy.group_id.in_(group_ids), Vacancy.id.not_in(ids), ~applied)
+            .order_by(Vacancy.id)
+        ):
+            candidates.setdefault(group_id, []).append(vacancy_id)
+    targets: dict[int, int | None] = {}
+    for r in owned:
+        free = candidates.get(r.group_id, [])
+        canonical = r.canonical_vacancy_id
+        target = canonical if canonical in free else next(iter(free), None)
+        if target is not None:
+            free.remove(target)
+        targets[r.id] = target
+    return targets
+
+
+async def resume_paths(session: AsyncSession, ids: Sequence[int]) -> list[str]:
+    """Resume files of the applications deleted along with the vacancies (not handed over)."""
+    lost = [a for a, target in (await _handover(session, ids)).items() if target is None]
+    if not lost:
+        return []
+    return list(
+        await session.scalars(select(Application.resume_path).where(Application.id.in_(lost)))
+    )
 
 
 async def delete_vacancies(
@@ -48,6 +94,13 @@ async def delete_vacancies(
             .values(excluded)
             .on_conflict_do_nothing(index_elements=[Exclusion.source_id, Exclusion.external_id])
         )
+    for application_id, target in (await _handover(session, ids)).items():
+        if target is not None:
+            await session.execute(
+                update(Application)
+                .where(Application.id == application_id)
+                .values(vacancy_id=target)
+            )
     groups = {r.group_id for r in rows if r.group_id is not None}
     await session.execute(delete(Vacancy).where(Vacancy.id.in_([r.id for r in rows])))
     await session.flush()

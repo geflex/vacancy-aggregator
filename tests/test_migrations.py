@@ -86,6 +86,44 @@ def test_0003_experience_min_and_skill_objects(temporary_database) -> None:
         assert md["1"][1] == {"experience": None, "skills": ["Go"]}
 
 
+def test_0006_groups_share_priority_notes_hidden(temporary_database) -> None:
+    with temporary_database() as url:
+        cfg = _alembic(url)
+        command.upgrade(cfg, "0005")
+
+        def row(id_: int, group: str, priority: str, hidden: str, notes: str) -> str:
+            return (
+                "INSERT INTO vacancies (id, source_id, external_id, title, group_id, priority,"
+                f" hidden, notes) VALUES ({id_}, 's', '{id_}', 't', {group}, {priority},"
+                f" {hidden}, '{notes}')"
+            )
+
+        asyncio.run(
+            _execute(
+                url,
+                "INSERT INTO sources (id, platform, name) VALUES ('s', 'hh', 's')",
+                "INSERT INTO vacancy_groups (id, canonical_vacancy_id) VALUES (1, NULL)",
+                row(1, "1", "1", "false", "first"),
+                row(2, "1", "NULL", "true", " canonical "),
+                row(3, "1", "3", "false", "first"),
+                row(4, "NULL", "5", "false", "alone"),
+                "UPDATE vacancy_groups SET canonical_vacancy_id = 2",
+            )
+        )
+        command.upgrade(cfg, "0006")
+
+        async def fetch():
+            conn = await asyncpg.connect(_dsn(url))
+            try:
+                return await conn.fetch("SELECT id, priority, hidden, notes FROM vacancies")
+            finally:
+                await conn.close()
+
+        rows = {r["id"]: tuple(r)[1:] for r in asyncio.run(fetch())}
+        shared = (3, True, "canonical\n\n---\n\nfirst")
+        assert rows == {1: shared, 2: shared, 3: shared, 4: (5, False, "alone")}
+
+
 async def test_models_match_migrations(engine) -> None:
     from alembic.autogenerate import compare_metadata
     from alembic.migration import MigrationContext

@@ -6,7 +6,7 @@ from typing import Annotated, Any
 
 import nh3
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,7 +39,7 @@ from vacancy_aggregator.db.models import (
 )
 from vacancy_aggregator.domain import groups
 from vacancy_aggregator.domain.applications import ResumeStore
-from vacancy_aggregator.domain.deletion import delete_vacancies
+from vacancy_aggregator.domain.deletion import delete_vacancies, resume_paths
 from vacancy_aggregator.domain.feed import base_select, next_cursor, paged_select
 from vacancy_aggregator.domain.fields import (
     OVERRIDABLE_COLUMNS,
@@ -92,18 +92,20 @@ async def _items(
         ).all()
     )
     ids = [v.id for v in vacancies]
-    applications = {
-        a.vacancy_id: a
-        for a in await session.scalars(select(Application).where(Application.vacancy_id.in_(ids)))
-    }
-    # Groups where some member has an application: shown on the other members (spec 002 §3 p.8).
-    applied_groups = set(
-        await session.scalars(
-            select(Vacancy.group_id)
-            .join(Application, Application.vacancy_id == Vacancy.id)
-            .where(Vacancy.group_id.in_(group_ids))
+    # A group's application is shown on all its members (spec 002 §3 p.8).
+    own: dict[int, Application] = {}
+    by_group: dict[int, Application] = {}
+    for a, group_id in (
+        await session.execute(
+            select(Application, Vacancy.group_id)
+            .join(Vacancy, Vacancy.id == Application.vacancy_id)
+            .where(or_(Vacancy.id.in_(ids), Vacancy.group_id.in_(group_ids)))
+            .order_by(Application.applied_at.desc(), Application.id.desc())
         )
-    )
+    ).all():  # the earliest one of a group wins, like in domain.applications.get_application
+        own[a.vacancy_id] = a
+        if group_id is not None:
+            by_group[group_id] = a
     seen_at = None
     if feed_key is not None:
         seen_at = await session.scalar(
@@ -113,7 +115,7 @@ async def _items(
     for v in vacancies:
         source = sources[v.source_id]
         description = v.effective_description or ""
-        application = applications.get(v.id)
+        application = by_group.get(v.group_id) if v.group_id else own.get(v.id)
         items.append(
             VacancyItem(
                 id=v.id,
@@ -138,7 +140,7 @@ async def _items(
                 notes=v.notes,
                 stage=application.stage if application else None,
                 outcome=application.outcome if application else None,
-                other_application=application is None and v.group_id in applied_groups,
+                other_application=application is not None and application.vacancy_id != v.id,
             )
         )
     return items
@@ -147,15 +149,6 @@ async def _items(
 def _delete_files(resumes: ResumeStore, paths: list[str]) -> None:
     for path in paths:
         resumes.delete(path)
-
-
-async def resume_paths(session: AsyncSession, vacancy_ids: list[int]) -> list[str]:
-    """Resume files of the vacancies' applications: removed after the vacancies are deleted."""
-    return list(
-        await session.scalars(
-            select(Application.resume_path).where(Application.vacancy_id.in_(vacancy_ids))
-        )
-    )
 
 
 def _feed_key(source_id: str | None) -> str:
@@ -306,13 +299,14 @@ async def create_vacancy(session: SessionDep, body: VacancyCreate) -> VacancyDet
 @router.patch("/vacancies/{vacancy_id}", response_model=VacancyDetail)
 async def patch_vacancy(session: SessionDep, vacancy_id: int, body: VacancyPatch) -> VacancyDetail:
     vacancy = await _get(session, vacancy_id)
+    values: dict[str, Any] = {}
     if body.hidden is not None:
-        vacancy.hidden = body.hidden
+        values["hidden"] = body.hidden
     if "priority" in body.model_fields_set:
-        vacancy.priority = body.priority
+        values["priority"] = body.priority
     if body.notes is not None:
-        vacancy.notes = body.notes
-    await session.flush()
+        values["notes"] = body.notes
+    await groups.share(session, vacancy, **values)  # the whole group (spec 002 §3 p.8)
     return await _detail(session, vacancy)
 
 
@@ -390,6 +384,8 @@ async def similar(
 async def link(session: SessionDep, vacancy_id: int, body: LinkRequest) -> VacancyDetail:
     try:
         await groups.link(session, vacancy_id, body.other_id)
+    except groups.GroupConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
     except groups.GroupError as exc:
         raise HTTPException(422, str(exc)) from exc
     return await _detail(session, await _get(session, vacancy_id))

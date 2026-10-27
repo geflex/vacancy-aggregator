@@ -294,9 +294,10 @@ export function VacancyPage() {
             ? 'Созданная вручную вакансия будет удалена безвозвратно.'
             : 'Вакансия будет удалена вместе с ручными правками и добавлена в список исключённых, чтобы не собраться снова. ' +
               'Вернуть её можно, убрав из списка исключённых в настройках (тогда она соберётся заново, если ещё есть на площадке).'}
-          {v.application && (
-            <Text span c="red" fw={600}> У вакансии есть отклик — он удалится вместе с резюме и историей.</Text>
-          )}
+          {/* The group's application survives while the group has other members (spec 002 §3 p.8). */}
+          {v.application?.vacancy_id === v.id && (v.group.length > 1
+            ? <Text span fw={600}> Отклик с этой вакансии перейдёт к другой вакансии группы.</Text>
+            : <Text span c="red" fw={600}> У вакансии есть отклик — он удалится вместе с резюме и историей.</Text>)}
         </Text>
         {v.platform !== 'manual' && <DontExclude onChange={(keep) => (deleteChoice.keep = keep)} />}
         </Stack>

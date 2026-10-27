@@ -6,10 +6,11 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
-from vacancy_aggregator.db.models import Application, ApplicationEvent
+from vacancy_aggregator.db.models import Application, ApplicationEvent, Vacancy
 
 # Single catalog of values and their labels; the UI builds its controls from it, so a new level
 # (e.g. priority 4) is one line here (spec 002 §2).
@@ -25,6 +26,7 @@ OUTCOMES = {"ignored": "игнор", "rejected": "отказ", "offer": "офф�
 
 RESUME_EXTENSIONS = {".pdf", ".doc", ".docx", ".odt", ".rtf", ".txt"}
 RESUME_MAX_BYTES = 10 * 1024 * 1024
+ALREADY_APPLIED = "на вакансию или её дубль уже есть отклик"
 
 
 class ApplicationError(Exception):
@@ -43,7 +45,16 @@ def _required(comment: str, what: str) -> str:
 
 
 async def get_application(session: AsyncSession, vacancy_id: int) -> Application | None:
-    return await session.scalar(select(Application).where(Application.vacancy_id == vacancy_id))
+    """The application of the vacancy or of its duplicate group (spec 002 §3 p.8)."""
+    owner = aliased(Vacancy)
+    group_id = select(Vacancy.group_id).where(Vacancy.id == vacancy_id).scalar_subquery()
+    return await session.scalar(
+        select(Application)
+        .join(owner, owner.id == Application.vacancy_id)
+        .where(or_(owner.id == vacancy_id, owner.group_id == group_id))
+        .order_by(Application.applied_at, Application.id)
+        .limit(1)
+    )
 
 
 async def _existing(session: AsyncSession, vacancy_id: int) -> Application:
@@ -113,7 +124,7 @@ async def apply(
     session: AsyncSession, vacancy_id: int, resume: StoredFile, cover_letter: str
 ) -> Application:
     if await get_application(session, vacancy_id) is not None:
-        raise ApplicationError(409, "на вакансию уже есть отклик")
+        raise ApplicationError(409, ALREADY_APPLIED)
     application = Application(
         vacancy_id=vacancy_id,
         stage="applied",

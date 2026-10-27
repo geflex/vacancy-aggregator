@@ -22,6 +22,7 @@ from sqlalchemy import (
     tuple_,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.orm import aliased
 from sqlalchemy.types import Numeric, Text
 
 from vacancy_aggregator.db.models import Application, Source, Vacancy, VacancyGroup
@@ -82,6 +83,27 @@ def _number(key: str) -> ColumnElement[Any]:
     return cast(func.nullif(MD[key].astext, ""), Numeric)
 
 
+def group_application() -> Select[Any]:
+    """Applications of the vacancy or of its duplicate group (spec 002 §3 p.8); add `.exists()`."""
+    owner = aliased(Vacancy)
+    return (
+        select(Application.id)
+        .join(owner, owner.id == Application.vacancy_id)
+        .where(or_(owner.id == Vacancy.id, owner.group_id == Vacancy.group_id))
+    )
+
+
+def is_group_representative() -> ColumnElement[bool]:
+    """Not in a group, or its canonical vacancy: one card per group (spec §7)."""
+    return or_(
+        Vacancy.group_id.is_(None),
+        Vacancy.id
+        == select(VacancyGroup.canonical_vacancy_id)
+        .where(VacancyGroup.id == Vacancy.group_id)
+        .scalar_subquery(),
+    )
+
+
 def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
     c: list[ColumnElement[bool]] = []
     if f.source_id:
@@ -122,7 +144,7 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
         c.append(contacts > 0 if f.has_contacts else contacts == 0)
     if f.priority:
         c.append(Vacancy.priority.in_(f.priority))
-    application = select(Application.id).where(Application.vacancy_id == Vacancy.id)
+    application = group_application()
     if f.has_application is not None:
         c.append(application.exists() if f.has_application else ~application.exists())
     if f.stage:
@@ -150,15 +172,7 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
     for key, value in f.extra.items():
         c.append(MD[key].astext.ilike(f"%{value}%"))
     if f.deduplicated:
-        c.append(
-            or_(
-                Vacancy.group_id.is_(None),
-                Vacancy.id
-                == select(VacancyGroup.canonical_vacancy_id)
-                .where(VacancyGroup.id == Vacancy.group_id)
-                .scalar_subquery(),
-            )
-        )
+        c.append(is_group_representative())
     return c
 
 
