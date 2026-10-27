@@ -4,8 +4,8 @@ Every run opens Google Chrome (patchright: Playwright without automation leaks) 
 platform's persistent profile `VA_DATA_DIR/browser/<platform>/`, so the site sees the same
 visitor from run to run; one run at a time per profile. Chrome is not headless: it runs on a
 private virtual display (Xvfb) and falls back to headless only when Xvfb is missing. One tab per
-run. Helpers cover the patterns of the target sites: polite pauses, recognising blocks, infinite
-scroll. Volumes are small, so we prefer being slow and unremarkable to being fast.
+run. Helpers: polite pauses, recognising blocks, page snapshots for fixtures.
+Volumes are small, so we prefer being slow and unremarkable to being fast.
 """
 
 import asyncio
@@ -18,10 +18,10 @@ import re
 import shutil
 import subprocess
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -84,7 +84,7 @@ class Throttle:
         return max(retry_after or 0.0, self.delay())
 
 
-# Set by browser_context for the duration of a run, so connectors just call pause()/goto().
+# Set by browser_context for the duration of a run, so connectors just call pause().
 _throttle: ContextVar[Throttle | None] = ContextVar("throttle", default=None)
 
 
@@ -328,74 +328,19 @@ async def check_not_blocked(page: Page, site: str = "") -> None:
         )
 
 
-@dataclass
-class JsonCapture:
-    """Collects JSON bodies of responses whose URL matches `pattern` (plan §4.3 capture_json)."""
-
-    pattern: re.Pattern[str]
-    items: list[tuple[str, Any]] = field(default_factory=list)
-    _tasks: set[asyncio.Task[None]] = field(default_factory=set)
-
-    def attach(self, page: Page) -> "JsonCapture":
-        page.on("response", self._on_response)
-        return self
-
-    def _on_response(self, response: Response) -> None:
-        if self.pattern.search(response.url) and response.request.resource_type in ("xhr", "fetch"):
-            task = asyncio.ensure_future(self._read(response))
-            self._tasks.add(task)
-            task.add_done_callback(self._tasks.discard)
-
-    async def _read(self, response: Response) -> None:
-        try:
-            self.items.append((response.url, await response.json()))
-        except (PlaywrightError, json.JSONDecodeError, UnicodeDecodeError):
-            log.debug("non-JSON response from %s", response.url)
-
-    async def settle(self, wait_s: float = 5.0) -> None:
-        """Wait for pending body reads."""
-        if self._tasks:
-            await asyncio.wait(set(self._tasks), timeout=wait_s)
-
-    def take(self) -> list[tuple[str, Any]]:
-        items, self.items = self.items, []
-        return items
-
-
-async def scroll_until(
-    page: Page,
-    *,
-    count: Callable[[], Awaitable[int]],
-    stop: Callable[[], Awaitable[bool]],
-    max_rounds: int = 40,
-    idle_rounds: int = 3,
-) -> None:
-    """Scroll to the bottom until `stop()` or the item count stops growing for `idle_rounds`."""
-    previous, idle = await count(), 0
-    for _ in range(max_rounds):
-        if await stop():
-            return
-        await page.mouse.wheel(0, random.randint(2500, 4000))
-        await page.evaluate("() => window.scrollTo(0, document.body.scrollHeight)")
-        with suppress(PlaywrightTimeout):
-            await page.wait_for_load_state("networkidle", timeout=8_000)
-        await pause()
-        current = await count()
-        idle = idle + 1 if current <= previous else 0
-        previous = current
-        if idle >= idle_rounds:
-            return
-
-
 _SCRIPT_RE = re.compile(
-    r"<script(?![^>]*application/ld\+json)[^>]*>.*?</script>|<style[^>]*>.*?</style>|<svg.*?</svg>",
+    r"<script(?![^>]*application/ld\+json)[^>]*>.*?</script>|<style[^>]*>.*?</style>|<svg.*?</svg>"
+    r"|<template[^>]*>.*?</template>|<noscript[^>]*>.*?</noscript>",
     re.S | re.I,
 )
 
 
+_STYLE_ATTR_RE = re.compile(r'\s+style="[^"]*"')
+
+
 def strip_page(html: str) -> str:
-    """Drop scripts (keeping JSON-LD), styles and inline SVG icons from a page snapshot."""
-    return _SCRIPT_RE.sub("", html)
+    """Drop scripts (keeping JSON-LD), styles, templates and SVG icons from a page snapshot."""
+    return _STYLE_ATTR_RE.sub("", _SCRIPT_RE.sub("", html))
 
 
 class Recorder:
