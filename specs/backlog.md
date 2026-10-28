@@ -5,7 +5,7 @@
 
 Разнесено 2026-10-27: B1–B5, B7, B8 → правки [001](001-vacancy-aggregator/spec.md);
 B6 → [002](002-applications/spec.md); B10–B16 → [003](003-web-connectors-v2/spec.md).
-B17 → [001 §3.3](001-vacancy-aggregator/spec.md). Открыты: B9, B18, B19.
+B17 → [001 §3.3](001-vacancy-aggregator/spec.md). Открыты: B9, B18, B19, B20, B21.
 
 ## Лента и навигация
 
@@ -67,6 +67,9 @@ B17 → [001 §3.3](001-vacancy-aggregator/spec.md). Открыты: B9, B18, B1
   https://talanto.work/jobs/b3e042de-ebfa-4cbf-973f-5225e6e845b2 не попала.
 - **B16. rvc: доработать** — начато вручную (пресеты); нужно добавить логин, кнопку «Load more»
   и работу непосредственно со страницей.
+
+- **B20. Хабр Карьера** (career.habr.com) — новый коннектор.
+- **B21. GeekJob** (geekjob.ru) — новый коннектор.
 
 ## Telegram
 
