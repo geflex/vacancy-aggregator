@@ -172,6 +172,22 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
               ]}
             />
           </div>
+          <div>
+            <Text size="sm" fw={500} mb={4}>
+              Слинкована
+            </Text>
+            <SegmentedControl
+              fullWidth
+              size="xs"
+              value={filters.linked === undefined ? 'any' : String(filters.linked)}
+              onChange={(v) => set({ linked: v === 'any' ? undefined : v === 'true' })}
+              data={[
+                { value: 'any', label: 'Все' },
+                { value: 'true', label: 'Да' },
+                { value: 'false', label: 'Нет' },
+              ]}
+            />
+          </div>
           <MultiSelect label="Этап" data={catalog?.stages ?? []} value={filters.stage ?? []} onChange={(v) => set({ stage: v })} />
           <MultiSelect label="Итог" data={[...(catalog?.outcomes ?? []), { value: 'none', label: 'итога нет' }]}
             value={filters.outcome ?? []} onChange={(v) => set({ outcome: v })} />

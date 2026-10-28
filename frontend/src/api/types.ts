@@ -235,6 +235,7 @@ export interface FeedFilters {
   published_from?: string
   published_to?: string
   only_overrides?: boolean
+  linked?: boolean
   show_hidden?: boolean
   show_archived?: boolean
   extra?: string[]

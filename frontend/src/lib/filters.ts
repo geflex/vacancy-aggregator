@@ -6,7 +6,7 @@ import type { FeedFilters } from '../api/types'
 const LIST_KEYS = ['location', 'work_format', 'employment', 'seniority', 'specialization', 'skills', 'tags', 'stage', 'outcome', 'extra'] as const
 const NUMBER_LIST_KEYS = ['priority'] as const
 const NUMBER_KEYS = ['salary_min', 'salary_max', 'experience_min', 'experience_max'] as const
-const BOOL_KEYS = ['has_contacts', 'has_application', 'only_overrides', 'show_hidden', 'show_archived', 'dedup'] as const
+const BOOL_KEYS = ['has_contacts', 'has_application', 'only_overrides', 'linked', 'show_hidden', 'show_archived', 'dedup'] as const
 const STRING_KEYS = ['q', 'company', 'currency', 'english_min', 'published_from', 'published_to', 'sort'] as const
 
 /** Feed filters live in the URL, so a filtered feed can be bookmarked (spec §8.2). */

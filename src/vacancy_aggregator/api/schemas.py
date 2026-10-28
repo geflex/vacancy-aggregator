@@ -38,6 +38,7 @@ class FeedQuery(BaseModel):
     published_from: datetime | None = None
     published_to: datetime | None = None
     only_overrides: bool = False
+    linked: bool | None = None
     show_hidden: bool = False
     show_archived: bool = True
     extra: list[str] = []

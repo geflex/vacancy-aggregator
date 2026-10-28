@@ -201,6 +201,9 @@ async def test_similar_link_dedup_unlink(client) -> None:
     assert d["group_size"] == 2 and {m["id"] for m in d["group"]} == {a, b}
     assert len(await ids(client)) == 3  # common feed shows the group once
     assert len(await ids(client, source_id="tg")) == 2  # source feeds show members
+    assert await ids(client, linked="true") == ["Senior Python Developer@hh"]  # once, canonical
+    assert len(await ids(client, linked="true", source_id="tg")) == 1
+    assert len(await ids(client, linked="false")) == 2
     after = (await client.get(f"/api/vacancies/{a}/similar")).json()
     assert b not in {s["vacancy"]["id"] for s in after}  # group members are not suggested
 

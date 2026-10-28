@@ -61,6 +61,7 @@ class FeedFilters:
     published_from: datetime | None = None
     published_to: datetime | None = None
     only_overrides: bool = False
+    linked: bool | None = None  # in a duplicate group (spec §8.2)
     show_hidden: bool = False
     show_archived: bool = True
     extra: dict[str, str] = field(default_factory=dict)  # extra.<key> contains value
@@ -163,6 +164,8 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
         c.append(Vacancy.published_at >= f.published_from)
     if f.published_to:
         c.append(Vacancy.published_at <= f.published_to)
+    if f.linked is not None:
+        c.append(Vacancy.group_id.is_not(None) if f.linked else Vacancy.group_id.is_(None))
     if f.only_overrides:
         c.append(Vacancy.manual_metadata != literal_column("'{}'::jsonb"))
     if not f.show_hidden:
