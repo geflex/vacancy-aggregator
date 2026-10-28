@@ -181,3 +181,37 @@ async def test_maintain_recomputes_stale_and_links(db) -> None:
     # A lower suggestion threshold makes all pairs stale.
     lower = DEDUP.model_copy(update={"similarity_threshold": 0.5})
     assert (await autolink.maintain(db, lower))[0] == 2
+
+
+@pytest.mark.parametrize("flip_at", range(1, 15))
+@pytest.mark.parametrize("direction", ["off", "on"])
+async def test_settings_changed_during_maintain(db, monkeypatch, flip_at, direction) -> None:
+    """Whenever the settings change during a pass, the result follows the new ones (§3.5)."""
+    monkeypatch.setattr(autolink, "RECOMPUTE_BATCH", 2)  # more points to change at
+    off = DEDUP.model_copy(update={"auto_link_threshold": None})
+    before, after = (DEDUP, off) if direction == "off" else (off, DEDUP)
+    async with db.begin() as s:
+        await sync_sources(s, SETTINGS)
+        for n, (title, text) in enumerate(
+            [("Senior Python Developer", TEXT), ("Java разработчик", OTHER), ("QA", TEXT[::-1])]
+        ):
+            await add(s, f"{2 * n + 1}", title, text, dedup=None)
+            await add(s, f"{2 * n + 2}", title, text, source="tg", dedup=None)
+    calls = 0
+
+    def current() -> DedupSettings:
+        nonlocal calls
+        calls += 1
+        return before if calls < flip_at else after
+
+    recomputed, linked = await autolink.maintain(db, current)
+    # A change after the pass was committed is the next pass's job (the worker wakes up again).
+    result = after if calls >= flip_at else before
+    assert recomputed == 6
+    async with db() as s:
+        grouped = await s.scalar(select(func.count()).where(Vacancy.group_id.is_not(None)))
+        assert grouped == (0 if result is off else 6)
+        assert await autolink.state_matches(s, result)
+    assert linked == (0 if result is off else 3)
+    if flip_at <= 3:
+        assert result is after  # changed during the pass

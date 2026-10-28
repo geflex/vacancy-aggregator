@@ -249,7 +249,8 @@ class Worker:
         while True:
             self._dedup_wakeup.clear()
             try:
-                recomputed, linked = await maintain(self.sessionmaker, self.settings.dedup)
+                # The live config: a change during the pass restarts it with the new one.
+                recomputed, linked = await maintain(self.sessionmaker, lambda: self.settings.dedup)
                 if recomputed or linked:
                     log.info("dedup: %d vacancies recomputed, %d auto-linked", recomputed, linked)
             except Exception:

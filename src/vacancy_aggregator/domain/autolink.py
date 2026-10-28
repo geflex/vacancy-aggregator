@@ -4,6 +4,8 @@ Works on the stored similar pairs (`similarity.search.store_similar`), so neithe
 vacancy nor a pass over the whole database after a settings change computes similarity.
 """
 
+import logging
+from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy import and_, exists, func, or_, select
@@ -14,6 +16,8 @@ from vacancy_aggregator.config.models import DedupSettings
 from vacancy_aggregator.db.models import DedupState, LinkRejection, Vacancy, VacancySimilarity
 from vacancy_aggregator.domain import groups
 from vacancy_aggregator.similarity.search import stale_condition, store_similar
+
+log = logging.getLogger(__name__)
 
 _STATE_ID = 1
 RECOMPUTE_BATCH = 20
@@ -99,11 +103,26 @@ async def auto_link(session: AsyncSession, vacancy_id: int, dedup: DedupSettings
     return False
 
 
-async def _drop_unqualified(session: AsyncSession, dedup: DedupSettings) -> int:
+class SettingsChanged(Exception):
+    """The settings changed during a pass: it is rolled back and started over with the new ones."""
+
+
+Changed = Callable[[], bool]
+
+
+def _check(changed: Changed | None) -> None:
+    if changed is not None and changed():
+        raise SettingsChanged
+
+
+async def _drop_unqualified(
+    session: AsyncSession, dedup: DedupSettings, changed: Changed | None = None
+) -> int:
     """Unconfirmed links the settings no longer allow are removed, not remembered (§3.5)."""
     pending = list(await session.scalars(select(Vacancy).where(Vacancy.link_pending)))
     dropped = 0
     for vacancy in pending:
+        _check(changed)
         drop = dedup.auto_link_threshold is None or (vacancy.link_score or 0) < (
             dedup.auto_link_threshold - 1e-6
         )
@@ -131,12 +150,16 @@ async def state_matches(session: AsyncSession, dedup: DedupSettings) -> bool:
     return abs(applied - wanted) < 1e-6  # REAL keeps ~7 digits
 
 
-async def apply_settings(session: AsyncSession, dedup: DedupSettings) -> int:
+async def apply_settings(
+    session: AsyncSession, dedup: DedupSettings, changed: Changed | None = None
+) -> int:
     """A pass over the whole database with the current settings; returns how many got linked.
 
     Vacancies not in a group are tried from the newest: a new duplicate joins the older one.
+    `changed()` is checked on every vacancy: once true, `SettingsChanged` is raised, so the
+    caller's transaction rolls the pass back instead of committing it with outdated settings.
     """
-    await _drop_unqualified(session, dedup)
+    await _drop_unqualified(session, dedup, changed)
     linked = 0
     if dedup.auto_link_threshold is not None:
         ids = (
@@ -152,6 +175,7 @@ async def apply_settings(session: AsyncSession, dedup: DedupSettings) -> int:
             .order_by(Vacancy.first_seen_at.desc(), Vacancy.id.desc())
         )
         for vacancy_id in list(todo):
+            _check(changed)
             linked += await auto_link(session, vacancy_id, dedup)
     state = await session.get(DedupState, _STATE_ID)
     if state is None:
@@ -172,39 +196,66 @@ async def preview(session: AsyncSession, threshold: float, same_company_only: bo
 
 
 async def maintain(
-    sessionmaker: async_sessionmaker[AsyncSession], dedup: DedupSettings
+    sessionmaker: async_sessionmaker[AsyncSession],
+    dedup: DedupSettings | Callable[[], DedupSettings],
 ) -> tuple[int, int]:
     """Bring the stored data up to the settings (spec 004 §2, §3.5): recompute the pairs of stale
     vacancies in batches, then run the auto-linking pass if anything changed.
 
+    `dedup` may be a getter of the current settings (the worker's live config): they are checked
+    before every batch and on every vacancy of the pass, and a change starts over with the new
+    ones — the pass is rolled back, the pairs already recomputed are kept.
+
     Returns (recomputed, linked). Does nothing while another process holds the `dedup` lock.
     """
+    current: Callable[[], DedupSettings] = dedup if callable(dedup) else (lambda: dedup)
     lock_key = func.hashtext("dedup")
     async with sessionmaker() as lock_session:
         conn = await lock_session.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
         if not await conn.scalar(select(func.pg_try_advisory_lock(lock_key))):
             return 0, 0
         try:
-            recomputed = 0
+            recomputed = [0]  # survives restarts: pairs recomputed by an aborted attempt count
             while True:
-                async with sessionmaker.begin() as session:
-                    ids = list(
-                        await session.scalars(
-                            select(Vacancy.id)
-                            .where(stale_condition(dedup))
-                            .order_by(Vacancy.id)
-                            .limit(RECOMPUTE_BATCH)
-                        )
-                    )
-                    for vacancy_id in ids:
-                        await store_similar(session, vacancy_id, dedup)
-                if not ids:
-                    break
-                recomputed += len(ids)
-            async with sessionmaker.begin() as session:
-                linked = 0
-                if recomputed or not await state_matches(session, dedup):
-                    linked = await apply_settings(session, dedup)
-            return recomputed, linked
+                settings = current()
+
+                def changed(settings: DedupSettings = settings) -> bool:
+                    return current() != settings
+
+                try:
+                    await _recompute_stale(sessionmaker, settings, changed, recomputed)
+                    async with sessionmaker.begin() as session:
+                        linked = 0
+                        if recomputed[0] or not await state_matches(session, settings):
+                            linked = await apply_settings(session, settings, changed)
+                    return recomputed[0], linked
+                except SettingsChanged:
+                    log.info("dedup settings changed during a pass, starting over")
         finally:
             await conn.scalar(select(func.pg_advisory_unlock(lock_key)))
+
+
+async def _recompute_stale(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    dedup: DedupSettings,
+    changed: Changed,
+    recomputed: list[int],
+) -> None:
+    """Pairs of stale vacancies, a transaction per batch, counted into `recomputed[0]`; raises
+    `SettingsChanged` between batches (committed ones stay valid for what they cover)."""
+    while True:
+        _check(changed)
+        async with sessionmaker.begin() as session:
+            ids = list(
+                await session.scalars(
+                    select(Vacancy.id)
+                    .where(stale_condition(dedup))
+                    .order_by(Vacancy.id)
+                    .limit(RECOMPUTE_BATCH)
+                )
+            )
+            for vacancy_id in ids:
+                await store_similar(session, vacancy_id, dedup)
+        if not ids:
+            return
+        recomputed[0] += len(ids)
