@@ -281,7 +281,9 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
         c.append(Vacancy.group_id.is_not(None) if f.linked else Vacancy.group_id.is_(None))
     if f.only_overrides:
         c.append(Vacancy.manual_metadata != literal_column("'{}'::jsonb"))
-    if not f.show_hidden:
+    # Groups to confirm include hidden ones: a wrong auto link to a hidden vacancy hides the new
+    # one, which must still be found to be rejected (spec 004 §4).
+    if not f.show_hidden and f.linked != "pending":
         c.append(Vacancy.hidden.is_(False))
     if not f.show_archived:
         c.append(Vacancy.is_archived.is_(False))

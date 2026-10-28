@@ -723,6 +723,10 @@ async def test_auto_link_confirm_reject_and_pending_filter(client) -> None:
     member = next(m for m in new["group"] if m["id"] == new["id"])
     assert member["link_pending"]
     assert await ids(client, linked="pending") == ["Senior Python Developer@hh"]  # canonical
+    await client.patch(f"/api/vacancies/{hh}", json={"hidden": True})  # hides the group
+    assert await ids(client, linked="pending") == ["Senior Python Developer@hh"]  # still listed
+    assert "Senior Python Developer@hh" not in await ids(client)
+    await client.patch(f"/api/vacancies/{hh}", json={"hidden": False})
     status = (await client.get("/api/dedup/status")).json()
     assert status["pending_groups"] == 1 and status["total"] == 5
     for source_id, n in (("hh", 1), ("manual", 1), ("tg", 0)):  # only groups with its vacancies

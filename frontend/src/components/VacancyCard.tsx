@@ -85,6 +85,7 @@ export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode })
               <Badge variant="light" size="sm" color="orange" leftSection={<IconLinkPlus size={10} />}>авто — подтвердить</Badge>
             </Tooltip>
           )}
+          {v.hidden && <Badge size="sm" color="gray" variant="outline">скрыта</Badge>}
           {v.is_archived && <Badge size="sm" color="gray">архив</Badge>}
           <MetaBadges md={v.metadata} />
           <ApplicationBadges v={v} />
