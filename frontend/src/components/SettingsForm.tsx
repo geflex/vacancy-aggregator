@@ -2,6 +2,7 @@ import {
   ActionIcon,
   Alert,
   Box,
+  type BoxProps,
   Button,
   Card,
   Group,
@@ -166,31 +167,29 @@ export function SwitchField(props: SwitchProps) {
   )
 }
 
-/** Title with «Сохранить» / «Отменить», pinned under the app header while the page scrolls. */
-export function SaveBar({ title, dirty, saving, onSave, onCancel, extra }: {
-  title: ReactNode
-  dirty?: boolean
+/** Pinned under the app header while the page scrolls. */
+export function Sticky({ children, style, ...props }: BoxProps & { children: ReactNode }) {
+  return (
+    <Box pos="sticky" top="var(--app-shell-header-height, 0px)" bg="var(--mantine-color-body)" style={{ zIndex: 10, ...style as object }} {...props}>
+      {children}
+    </Box>
+  )
+}
+
+/** «Отменить» (only with changes) and «Сохранить». */
+export function SaveButtons({ dirty, saving, onSave, onCancel }: {
+  dirty: boolean
   saving?: boolean
-  onSave?: () => void
-  onCancel?: () => void
-  extra?: ReactNode
+  onSave: () => void
+  onCancel: () => void
 }) {
   return (
-    <Box pos="sticky" top="var(--app-shell-header-height, 0px)" py="xs" bg="var(--mantine-color-body)"
-      style={{ zIndex: 10, borderBottom: '1px solid var(--mantine-color-default-border)' }}>
-      <Group justify="space-between" wrap="nowrap">
-        {title}
-        <Group gap="xs" wrap="nowrap">
-          {extra}
-          {onSave && dirty && <Button variant="subtle" onClick={onCancel}>Отменить</Button>}
-          {onSave && (
-            <Button leftSection={<IconDeviceFloppy size={16} />} disabled={!dirty} loading={saving} onClick={onSave}>
-              Сохранить
-            </Button>
-          )}
-        </Group>
-      </Group>
-    </Box>
+    <Group gap="xs" wrap="nowrap">
+      {dirty && <Button variant="subtle" onClick={onCancel}>Отменить</Button>}
+      <Button leftSection={<IconDeviceFloppy size={16} />} disabled={!dirty} loading={saving} onClick={onSave}>
+        Сохранить
+      </Button>
+    </Group>
   )
 }
 

@@ -1,6 +1,7 @@
 import {
   Anchor,
   Badge,
+  Box,
   Button,
   Card,
   Center,
@@ -28,7 +29,8 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 
 import { useRunSources, useRuns, useSaveSettings, useSettings, useSources } from '../api/hooks'
 import type { EnqueueResult, RunOut, SettingsDocument, SourceDocument, SourceOut } from '../api/types'
-import { SaveBar, SaveErrors, SourceForm } from '../components/SettingsForm'
+import { PageHeader } from '../components/PageHeader'
+import { SaveButtons, SaveErrors, SourceForm, Sticky } from '../components/SettingsForm'
 import { PLATFORM_LABELS, RUN_STATUS, formatDate, fromNow } from '../lib/format'
 
 function StatusBadge({ run, running }: { run: RunOut | null; running?: boolean }) {
@@ -200,8 +202,8 @@ function SourceDetail({ source, settings }: { source: SourceOut; settings: Retur
 
   return (
     <Stack>
-      <SaveBar
-        title={
+      <Sticky py="xs" style={{ borderBottom: '1px solid var(--mantine-color-default-border)' }}>
+        <Group justify="space-between" wrap="nowrap">
           <div style={{ minWidth: 0 }}>
             <Group gap="xs" wrap="nowrap">
               <Title order={4} lineClamp={1}>{source.name}</Title>
@@ -213,15 +215,17 @@ function SourceDetail({ source, settings }: { source: SourceOut; settings: Retur
               {!source.in_config && source.platform !== 'manual' && ' · удалён из настроек'}
             </Text>
           </div>
-        }
-        extra={source.platform !== 'manual' && (
-          <Button variant="light" leftSection={<IconPlayerPlay size={16} />} disabled={!source.in_config} loading={source.running || run.isPending}
-            onClick={() => run.mutate([source.id], { onSuccess: report })}>
-            Запустить
-          </Button>
-        )}
-        dirty={dirty} saving={save.isPending} onSave={draft ? onSave : undefined} onCancel={() => setDraft(original)}
-      />
+          <Group gap="xs" wrap="nowrap">
+            {source.platform !== 'manual' && (
+              <Button variant="light" leftSection={<IconPlayerPlay size={16} />} disabled={!source.in_config} loading={source.running || run.isPending}
+                onClick={() => run.mutate([source.id], { onSuccess: report })}>
+                Запустить
+              </Button>
+            )}
+            {draft && <SaveButtons dirty={dirty} saving={save.isPending} onSave={onSave} onCancel={() => setDraft(original)} />}
+          </Group>
+        </Group>
+      </Sticky>
       <SaveErrors error={save.error} onReload={() => (save.reset(), settings.refetch())} />
 
       <Card withBorder>
@@ -256,6 +260,8 @@ function SourceDetail({ source, settings }: { source: SourceOut; settings: Retur
         )}
       </Card>
 
+      {draft && <SourceForm source={draft} onChange={setDraft} onRemove={onRemove} />}
+
       <Card withBorder p={0}>
         <Group justify="space-between" p="sm">
           <Title order={5}>Последние прогоны</Title>
@@ -263,8 +269,6 @@ function SourceDetail({ source, settings }: { source: SourceOut; settings: Retur
         </Group>
         {runs.isPending ? <Center py="md"><Loader size="sm" /></Center> : <RunsTable runs={runs.data ?? []} showSource={false} />}
       </Card>
-
-      {draft && <SourceForm source={draft} onChange={setDraft} onRemove={onRemove} />}
     </Stack>
   )
 }
@@ -285,16 +289,16 @@ export function SourcesPage() {
 
   return (
     <Stack maw={1400}>
-      <Group justify="space-between">
-        <Title order={3}>Источники и прогоны</Title>
-        <Button leftSection={<IconPlayerPlay size={16} />} loading={run.isPending} onClick={() => run.mutate(undefined, { onSuccess: report })}>
-          Запустить все
-        </Button>
-      </Group>
+      <PageHeader>Источники и прогоны</PageHeader>
       <Tabs value={tab} onChange={(v) => navigate(v === 'runs' ? '/runs' : '/sources')}>
         <Tabs.List mb="md">
           <Tabs.Tab value="sources">Источники</Tabs.Tab>
           <Tabs.Tab value="runs">История прогонов</Tabs.Tab>
+          <Box ms="auto" pb={6}>
+            <Button leftSection={<IconPlayerPlay size={16} />} loading={run.isPending} onClick={() => run.mutate(undefined, { onSuccess: report })}>
+              Запустить все
+            </Button>
+          </Box>
         </Tabs.List>
         <Tabs.Panel value="sources">
           {sources.isPending ? <Center py="xl"><Loader /></Center> : (

@@ -1,6 +1,7 @@
 import {
   Alert,
   Anchor,
+  Box,
   Button,
   Card,
   Center,
@@ -34,7 +35,8 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router'
 import { api, toQuery } from '../api/client'
 import { useDedupStatus, useExclusions, useInvalidateVacancies, useSaveSettings, useSettings, useSources } from '../api/hooks'
 import type { SettingsDocument } from '../api/types'
-import { DelayInput, SaveBar, SaveErrors, SwitchField } from '../components/SettingsForm'
+import { PageHeader } from '../components/PageHeader'
+import { DelayInput, SaveButtons, SaveErrors, Sticky, SwitchField } from '../components/SettingsForm'
 import { formatDate } from '../lib/format'
 import { type Doc, setPath } from '../lib/settings'
 
@@ -282,20 +284,30 @@ export function SettingsPage() {
 
   return (
     <Stack maw={1200}>
-      <SaveBar title={<Title order={3}>Настройки</Title>} dirty={dirty} saving={save.isPending}
-        onSave={editable ? onSave : undefined} onCancel={onCancel} />
-      {editable && <SaveErrors error={save.error} onReload={reload} />}
-      {data.warnings.length > 0 && (
-        <Alert color="yellow" title="Неизвестные ключи в settings.yaml — игнорируются">
-          {data.warnings.map((w) => <Text key={w} size="sm">{w}</Text>)}
-        </Alert>
-      )}
+      <PageHeader>Настройки</PageHeader>
       <Tabs value={tab} onChange={(v) => navigate(v === 'general' ? '/settings' : `/settings/${v}`)}>
-        <Tabs.List mb="md">
-          <Tabs.Tab value="general">Основное</Tabs.Tab>
-          <Tabs.Tab value="yaml">YAML</Tabs.Tab>
-          <Tabs.Tab value="exclusions">Исключённые вакансии</Tabs.Tab>
-        </Tabs.List>
+        <Sticky mb="md">
+          <Tabs.List>
+            <Tabs.Tab value="general">Основное</Tabs.Tab>
+            <Tabs.Tab value="yaml">YAML</Tabs.Tab>
+            <Tabs.Tab value="exclusions">Исключённые вакансии</Tabs.Tab>
+            {editable && (
+              <Box ms="auto" pb={6}>
+                <SaveButtons dirty={dirty} saving={save.isPending} onSave={onSave} onCancel={onCancel} />
+              </Box>
+            )}
+          </Tabs.List>
+        </Sticky>
+        {((editable && save.error) || data.warnings.length > 0) && (
+          <Stack mb="md" gap="sm">
+            {editable && <SaveErrors error={save.error} onReload={reload} />}
+            {data.warnings.length > 0 && (
+              <Alert color="yellow" title="Неизвестные ключи в settings.yaml — игнорируются">
+                {data.warnings.map((w) => <Text key={w} size="sm">{w}</Text>)}
+              </Alert>
+            )}
+          </Stack>
+        )}
         <Tabs.Panel value="general">
           <Text size="sm" c="dimmed" mb="sm">
             Источники и их параметры — на странице <Anchor component={Link} to="/sources" size="sm">«Источники и прогоны»</Anchor>.

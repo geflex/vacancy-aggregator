@@ -45,6 +45,7 @@ import type { VacancyDetail } from '../api/types'
 import { ApplicationBadges, ApplicationBlock, NotesEditor, PrioritySelect } from '../components/Application'
 import { DontExclude } from '../components/DontExclude'
 import { MetadataTable } from '../components/MetadataTable'
+import { PageHeader } from '../components/PageHeader'
 import { RefreshButton } from '../components/RefreshButton'
 import { MetaBadges } from '../components/VacancyCard'
 import { formatDate, formatSalary } from '../lib/format'
@@ -69,7 +70,7 @@ function TitleEditor({ vacancy, onSave, onReset }: { vacancy: VacancyDetail; onS
   const overridden = 'title' in vacancy.manual_metadata
   if (editing) {
     return (
-      <Group gap="xs">
+      <Group gap="xs" wrap="nowrap">
         <TextInput flex={1} value={title} onChange={(e) => setTitle(e.currentTarget.value)} autoFocus
           onKeyDown={(e) => e.key === 'Enter' && title.trim() && (onSave(title), setEditing(false))} />
         <Button size="xs" disabled={!title.trim()} onClick={() => (onSave(title), setEditing(false))}>Сохранить</Button>
@@ -78,8 +79,8 @@ function TitleEditor({ vacancy, onSave, onReset }: { vacancy: VacancyDetail; onS
     )
   }
   return (
-    <Group gap="xs" wrap="nowrap" align="start">
-      <Title order={3}>{vacancy.title}</Title>
+    <Group gap="xs" wrap="nowrap">
+      <Title order={3} lineClamp={1} title={vacancy.title}>{vacancy.title}</Title>
       <Tooltip label="Изменить заголовок"><ActionIcon variant="subtle" onClick={() => (setTitle(vacancy.title), setEditing(true))}><IconPencil size={16} /></ActionIcon></Tooltip>
       {overridden && (
         <Tooltip label={`Вернуть заголовок с площадки: «${vacancy.platform_title}»`}>
@@ -341,7 +342,9 @@ export function VacancyPage() {
     <Grid maw={1400} gap="lg">
       <Grid.Col span={{ base: 12, lg: 7 }}>
         <Stack gap="sm">
-          <TitleEditor vacancy={v} onSave={(t) => setField('title', t)} onReset={() => resetField('title')} />
+          <PageHeader>
+            <TitleEditor key={v.id} vacancy={v} onSave={(t) => setField('title', t)} onReset={() => resetField('title')} />
+          </PageHeader>
           <Group gap="xs">
             {v.metadata.company ? <Text fw={600}>{String(v.metadata.company)}</Text> : null}
             {salary && <Text c="green.7" fw={600}>{salary}</Text>}

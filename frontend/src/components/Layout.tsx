@@ -1,12 +1,14 @@
-import { AppShell, Badge, Burger, Button, Group, NavLink, ScrollArea, Stack, Text, Title, Tooltip } from '@mantine/core'
+import { AppShell, Badge, Box, Burger, Button, Group, NavLink, ScrollArea, Stack, Text, Title, Tooltip } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
 import { IconLayoutKanban, IconList, IconPlayerPlay, IconPlus, IconServer, IconSettings } from '@tabler/icons-react'
+import { useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 
 import { useRunSources, useSources } from '../api/hooks'
 import type { SourceOut } from '../api/types'
 import { PLATFORM_LABELS, RUN_STATUS } from '../lib/format'
+import { HeaderSlot } from '../lib/headerSlot'
 import { CreateVacancyModal } from './CreateVacancyModal'
 
 function StatusDot({ source }: { source: SourceOut }) {
@@ -28,6 +30,7 @@ export function Layout() {
   const location = useLocation()
   const sources = useSources()
   const run = useRunSources()
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null)
 
   const byPlatform = new Map<string, SourceOut[]>()
   for (const s of sources.data ?? []) {
@@ -48,20 +51,25 @@ export function Layout() {
   return (
     <AppShell header={{ height: 56 }} navbar={{ width: 280, breakpoint: 'sm', collapsed: { mobile: !opened } }} padding="md">
       <AppShell.Header>
-        <Group h="100%" px="md" justify="space-between">
-          <Group gap="sm">
+        {/* A grid: the app name above the navbar (same divider), the page title above the content. */}
+        <Group h="100%" gap={0} wrap="nowrap">
+          <Group h="100%" px="md" gap="sm" wrap="nowrap" w={{ sm: 280 }} style={{ flexShrink: 0 }}
+            className="app-header-brand">
             <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" />
             <Link to="/" style={{ color: 'inherit', textDecoration: 'none' }}>
-              <Title order={4}>Агрегатор вакансий</Title>
+              <Title order={4} visibleFrom="xs">Агрегатор вакансий</Title>
             </Link>
           </Group>
-          <Group gap="xs">
-            <Button size="xs" variant="default" leftSection={<IconPlus size={14} />} onClick={creatingHandlers.open}>
-              Создать вакансию
-            </Button>
-            <Button size="xs" leftSection={<IconPlayerPlay size={14} />} loading={run.isPending} onClick={runAll}>
-              Обновить всё
-            </Button>
+          <Group h="100%" px="md" gap="sm" wrap="nowrap" justify="space-between" style={{ flex: 1, minWidth: 0 }}>
+            <Box ref={setSlot} style={{ flex: 1, minWidth: 0 }} />
+            <Group gap="xs" wrap="nowrap">
+              <Button size="xs" variant="default" leftSection={<IconPlus size={14} />} onClick={creatingHandlers.open}>
+                Создать вакансию
+              </Button>
+              <Button size="xs" leftSection={<IconPlayerPlay size={14} />} loading={run.isPending} onClick={runAll}>
+                Обновить всё
+              </Button>
+            </Group>
           </Group>
         </Group>
         <CreateVacancyModal opened={creating} onClose={creatingHandlers.close} />
@@ -127,7 +135,9 @@ export function Layout() {
       </AppShell.Navbar>
 
       <AppShell.Main>
-        <Outlet />
+        <HeaderSlot value={slot}>
+          <Outlet />
+        </HeaderSlot>
       </AppShell.Main>
     </AppShell>
   )

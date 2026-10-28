@@ -1,4 +1,4 @@
-import { Anchor, Badge, Card, Group, MultiSelect, Paper, ScrollArea, Select, Stack, Switch, Text, TextInput, Title } from '@mantine/core'
+import { Anchor, Badge, Card, Group, MultiSelect, Paper, ScrollArea, Select, Stack, Switch, Text, TextInput } from '@mantine/core'
 import { DndContext, PointerSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core'
 import type { DragEndEvent } from '@dnd-kit/core'
 import { IconSearch } from '@tabler/icons-react'
@@ -10,6 +10,7 @@ import { notifications } from '@mantine/notifications'
 import { useBoard, useBoardCandidates, useSources } from '../api/hooks'
 import type { BoardItem, VacancyItem } from '../api/types'
 import { ApplyModal, ChangeModal, type ChangeRequest } from '../components/Application'
+import { PageHeader } from '../components/PageHeader'
 import { OUTCOME_COLORS, priorityColor, useLabels } from '../lib/applications'
 import { formatSalary, fromNow } from '../lib/format'
 
@@ -127,7 +128,7 @@ export function BoardPage() {
 
   return (
     <Stack>
-      <Title order={3}>Отклики</Title>
+      <PageHeader>Отклики</PageHeader>
       <Group gap="sm" align="end">
         <TextInput placeholder="Заголовок или компания" leftSection={<IconSearch size={16} />} value={q} onChange={(e) => setQ(e.currentTarget.value)} />
         <Select placeholder="Все источники" clearable value={sourceId} onChange={setSourceId}

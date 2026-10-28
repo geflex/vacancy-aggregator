@@ -15,3 +15,10 @@ body {
 .plain-text {
   white-space: pre-wrap;
 }
+
+/* The app name sits above the navbar: same width, same divider (spec §8). */
+@media (min-width: 48em) {
+  .app-header-brand {
+    border-right: 1px solid var(--app-shell-border-color);
+  }
+}

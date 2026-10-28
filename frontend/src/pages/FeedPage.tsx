@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Center, Group, Loader, Stack, Text, Title } from '@mantine/core'
+import { Alert, Anchor, Button, Center, Group, Loader, Stack, Text } from '@mantine/core'
 import { useIntersection } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
@@ -12,6 +12,7 @@ import { useDedupStatus, useFeed, useInvalidateVacancies, useMarkSeen, useRunSou
 import type { FeedFilters } from '../api/types'
 import { DontExclude } from '../components/DontExclude'
 import { FiltersPanel } from '../components/FiltersPanel'
+import { PageHeader } from '../components/PageHeader'
 import { VacancyCard } from '../components/VacancyCard'
 import { useFeedFilters } from '../lib/filters'
 import { fromNow, RUN_STATUS } from '../lib/format'
@@ -93,9 +94,9 @@ export function FeedPage() {
 
   return (
     <Stack gap="sm" maw={1100}>
-      <Group justify="space-between" align="end">
+      <PageHeader>{source ? source.name : 'Все вакансии'}</PageHeader>
+      <Group justify="space-between">
         <div>
-          <Title order={3}>{source ? source.name : 'Все вакансии'}</Title>
           <Text size="sm" c="dimmed">
             {total != null ? `${total} вакансий` : ' '}
             {!sourceId && ' · дубли показаны одной карточкой'}
