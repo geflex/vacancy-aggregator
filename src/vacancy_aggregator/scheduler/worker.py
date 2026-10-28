@@ -24,6 +24,7 @@ from vacancy_aggregator.config import (
 )
 from vacancy_aggregator.config.models import schedule_interval
 from vacancy_aggregator.db.models import Run
+from vacancy_aggregator.domain.autolink import maintain
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.runs.batch import run_batch
 from vacancy_aggregator.runs.pipeline import RunResult
@@ -40,6 +41,7 @@ log = logging.getLogger(__name__)
 # Schedule firings within this window are combined into one batch (one notification).
 BATCH_WINDOW_S = 60
 POLL_INTERVAL_S = 10
+DEDUP_INTERVAL_S = 300  # a safety net: settings changes wake the dedup task at once
 FIRST_RUN_DELAY_S = 15
 
 RunBatch = Callable[..., Awaitable[list[RunResult]]]
@@ -94,6 +96,7 @@ class Worker:
         # run) at fire time means the plan is stale.
         self._planned_from: dict[str, datetime | None] = {}
         self._wakeup = asyncio.Event()
+        self._dedup_wakeup = asyncio.Event()
         self._tasks: set[asyncio.Task[object]] = set()
 
     # --- scheduling ---------------------------------------------------------------------------
@@ -237,6 +240,22 @@ class Worker:
             log.info("settings.yaml changed, re-applying")
             self.settings = loaded.settings
             await self.apply_schedules()
+            self._dedup_wakeup.set()
+
+    # --- dedup --------------------------------------------------------------------------------
+
+    async def _dedup_loop(self) -> None:
+        """Stored similar pairs and auto links follow the settings (spec 004 §2, §3.5)."""
+        while True:
+            self._dedup_wakeup.clear()
+            try:
+                recomputed, linked = await maintain(self.sessionmaker, self.settings.dedup)
+                if recomputed or linked:
+                    log.info("dedup: %d vacancies recomputed, %d auto-linked", recomputed, linked)
+            except Exception:
+                log.exception("dedup maintenance failed")
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._dedup_wakeup.wait(), DEDUP_INTERVAL_S)
 
     # --- running ------------------------------------------------------------------------------
 
@@ -284,7 +303,9 @@ class Worker:
         self.scheduler.start()  # before the jobs: replace_existing works on a started scheduler
         await self.apply_schedules()
         try:
-            await asyncio.gather(self._listen(), self._queue_loop(), self._watch_config())
+            await asyncio.gather(
+                self._listen(), self._queue_loop(), self._watch_config(), self._dedup_loop()
+            )
         finally:
             self.scheduler.shutdown(wait=False)
             from vacancy_aggregator.connectors.browser import runtime

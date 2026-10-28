@@ -89,7 +89,7 @@ class FeedFilters:
     published_from: datetime | None = None
     published_to: datetime | None = None
     only_overrides: bool = False
-    linked: bool | None = None  # in a duplicate group (spec §8.2)
+    linked: bool | Literal["pending"] | None = None  # in a group; pending: to confirm (004)
     missing: list[MissingField] = field(default_factory=list)  # «не задано»
     show_hidden: bool = False
     show_archived: bool = True
@@ -120,6 +120,14 @@ def group_application() -> Select[Any]:
         select(Application.id)
         .join(owner, owner.id == Application.vacancy_id)
         .where(or_(owner.id == Vacancy.id, owner.group_id == Vacancy.group_id))
+    )
+
+
+def group_pending() -> ColumnElement[bool]:
+    """The vacancy's group has an unconfirmed auto link (spec 004 §3.3)."""
+    member = aliased(Vacancy)
+    return (
+        select(member.id).where(member.group_id == Vacancy.group_id, member.link_pending).exists()
     )
 
 
@@ -227,7 +235,9 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
                 )
             ).exists()
         )
-    if f.linked is not None:
+    if f.linked == "pending":
+        c.append(group_pending())
+    elif f.linked is not None:
         c.append(Vacancy.group_id.is_not(None) if f.linked else Vacancy.group_id.is_(None))
     if f.only_overrides:
         c.append(Vacancy.manual_metadata != literal_column("'{}'::jsonb"))

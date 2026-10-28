@@ -1,4 +1,4 @@
-import { Alert, Button, Center, Group, Loader, Stack, Text, Title } from '@mantine/core'
+import { Alert, Anchor, Button, Center, Group, Loader, Stack, Text, Title } from '@mantine/core'
 import { useIntersection } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
@@ -8,7 +8,7 @@ import { useEffect, useRef } from 'react'
 import { useParams } from 'react-router'
 
 import { api } from '../api/client'
-import { useFeed, useInvalidateVacancies, useMarkSeen, useRunSources, useSources } from '../api/hooks'
+import { useDedupStatus, useFeed, useInvalidateVacancies, useMarkSeen, useRunSources, useSources } from '../api/hooks'
 import type { FeedFilters } from '../api/types'
 import { DontExclude } from '../components/DontExclude'
 import { FiltersPanel } from '../components/FiltersPanel'
@@ -88,6 +88,7 @@ export function FeedPage() {
 
   const items = feed.data?.pages.flatMap((p) => p.items) ?? []
   const total = feed.data?.pages[0]?.total
+  const pendingGroups = useDedupStatus().data?.pending_groups ?? 0
   const status = source && (source.running ? 'running' : source.last_run?.status)
 
   return (
@@ -98,6 +99,14 @@ export function FeedPage() {
           <Text size="sm" c="dimmed">
             {total != null ? `${total} вакансий` : ' '}
             {!sourceId && ' · дубли показаны одной карточкой'}
+            {pendingGroups > 0 && urlFilters.linked !== 'pending' && (
+              <>
+                {' · '}
+                <Anchor size="sm" c="orange.7" onClick={() => setFilters({ ...urlFilters, linked: 'pending' })}>
+                  требуют подтверждения: {pendingGroups}
+                </Anchor>
+              </>
+            )}
             {source?.last_run && status && (
               <>
                 {' '}· последний прогон {fromNow(source.last_run.finished_at ?? source.last_run.requested_at)} —{' '}

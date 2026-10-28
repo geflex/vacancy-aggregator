@@ -629,3 +629,32 @@ async def test_refresh_endpoint_and_delete_without_excluding(client) -> None:
     bulk = {"filters": {"q": "стажёр"}, "dry_run": False, "exclude": False}
     assert (await client.post("/api/vacancies/delete", json=bulk)).json()["count"] == 1
     assert (await client.get("/api/exclusions")).json()["total"] == 0
+
+
+async def test_auto_link_confirm_reject_and_pending_filter(client) -> None:
+    hh = await vid(client, "Senior Python Developer", "hh")
+    body = {"title": "Senior Python Developer", "description_text": "Django, PostgreSQL, удалённо"}
+    new = (await client.post("/api/vacancies", json=body)).json()  # a manual duplicate
+    assert new["link_pending"] and new["group_pending"] and new["link_score"] >= 0.7
+    assert new["group_id"] is not None
+    member = next(m for m in new["group"] if m["id"] == new["id"])
+    assert member["link_pending"]
+    assert await ids(client, linked="pending") == ["Senior Python Developer@hh"]  # canonical
+    status = (await client.get("/api/dedup/status")).json()
+    assert status["pending_groups"] == 1 and status["total"] == 5
+
+    d = (await client.post(f"/api/vacancies/{new['id']}/link/confirm")).json()
+    assert not d["link_pending"] and not d["group_pending"]
+    assert await ids(client, linked="pending") == []
+
+    other = (await client.post("/api/vacancies", json=body | {"title": "Senior Python Dev"})).json()
+    assert other["link_pending"]
+    d = (await client.post(f"/api/vacancies/{other['id']}/link/reject")).json()
+    assert d["group_id"] is None and not d["link_pending"]
+    preview = await client.get("/api/dedup/preview", params={"threshold": 0.7})
+    # The tg duplicate (not in a group, a stored pair with the new one) waits for a pass.
+    assert preview.json() == {"vacancies": 1}
+
+    await client.post(f"/api/vacancies/{hh}/links", json={"other_id": other["id"]})
+    group = (await client.get(f"/api/vacancies/{hh}")).json()["group_id"]
+    assert (await client.post(f"/api/groups/{group}/confirm")).status_code == 204

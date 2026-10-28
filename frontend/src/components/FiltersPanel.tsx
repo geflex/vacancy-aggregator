@@ -223,11 +223,12 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
               fullWidth
               size="xs"
               value={filters.linked === undefined ? 'any' : String(filters.linked)}
-              onChange={(v) => set({ linked: v === 'any' ? undefined : v === 'true' })}
+              onChange={(v) => set({ linked: v === 'any' ? undefined : v === 'pending' ? v : v === 'true' })}
               data={[
                 { value: 'any', label: 'Все' },
                 { value: 'true', label: 'Да' },
                 { value: 'false', label: 'Нет' },
+                { value: 'pending', label: 'Подтвердить' },
               ]}
             />
           </div>

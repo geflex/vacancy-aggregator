@@ -1,5 +1,5 @@
 import { ActionIcon, Anchor, Badge, Card, Group, Stack, Text, Tooltip } from '@mantine/core'
-import { IconCopy, IconEdit, IconExternalLink, IconEye, IconEyeOff } from '@tabler/icons-react'
+import { IconCopy, IconEdit, IconLinkPlus, IconExternalLink, IconEye, IconEyeOff } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
@@ -62,6 +62,11 @@ export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode })
               <Badge variant="filled" size="sm" color="violet" leftSection={<IconCopy size={10} />}>
                 ещё в {v.group_size - 1}
               </Badge>
+            </Tooltip>
+          )}
+          {v.group_pending && (
+            <Tooltip label="Дубли слинкованы автоматически — подтвердите или отклоните в карточке">
+              <Badge variant="light" size="sm" color="orange" leftSection={<IconLinkPlus size={10} />}>авто — подтвердить</Badge>
             </Tooltip>
           )}
           {v.is_archived && <Badge size="sm" color="gray">архив</Badge>}

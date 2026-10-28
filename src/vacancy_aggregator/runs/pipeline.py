@@ -57,6 +57,7 @@ class RunResult:
     updated: int = 0
     skipped: int = 0
     item_errors: int = 0
+    auto_linked: int = 0  # spec 004 §4a
     error: str | None = None
     new: list[NewVacancy] = field(default_factory=list)
 
@@ -119,11 +120,14 @@ async def _process_batch(
                 # The channel's own @username is not a recruiter contact.
                 own = [u for u in [item.metadata.get("tg.channel")] if u]
                 extracted = extract_metadata(_text_of(item), ignore_usernames=own)
-                upserted = await upsert_vacancy(session, source_id, item, extracted)
+                upserted = await upsert_vacancy(
+                    session, source_id, item, extracted, dedup=settings.dedup
+                )
         except Exception:
             result.item_errors += 1
             log.exception("source %s: failed to store item %s", source_id, item.external_id)
             continue
+        result.auto_linked += upserted.auto_linked
         if upserted.status == "created":
             result.created += 1
             metadata = {**extracted, **item.metadata}

@@ -109,8 +109,8 @@ async def db(engine: AsyncEngine) -> AsyncIterator[async_sessionmaker[AsyncSessi
     async with engine.begin() as conn:
         await conn.execute(
             text(
-                "TRUNCATE sources, vacancies, vacancy_groups, exclusions, runs, feed_views "
-                "RESTART IDENTITY CASCADE"
+                "TRUNCATE sources, vacancies, vacancy_groups, exclusions, runs, feed_views,"
+                " dedup_state RESTART IDENTITY CASCADE"
             )
         )
     yield async_sessionmaker(engine, expire_on_commit=False)

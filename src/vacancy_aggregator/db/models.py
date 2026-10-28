@@ -23,7 +23,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
+from sqlalchemy.dialects.postgresql import JSONB, REAL, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # --- generated-column expressions (keep in sync with the migration) ---------------------------
@@ -128,6 +128,13 @@ class Vacancy(Base):
     # User's own data (spec 002 §2): never written by collectors.
     priority: Mapped[int | None] = mapped_column(SmallInteger)  # 1..5, higher is more important
     notes: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    # Spec 004: stored similar pairs were computed with these settings (None: not computed).
+    similar_threshold: Mapped[float | None] = mapped_column(REAL)
+    similar_limit: Mapped[int | None] = mapped_column(SmallInteger)
+    # An unconfirmed auto link, its score and the vacancy's own shared data before it.
+    link_pending: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    link_score: Mapped[float | None] = mapped_column(REAL)
+    pre_link: Mapped[dict[str, Any] | None]
 
     # Platform data (rewritten on every run) vs manual overrides (never touched by collectors).
     source_metadata: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
@@ -163,6 +170,46 @@ class VacancyLsh(Base):
     )
     band: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
     hash: Mapped[int] = mapped_column(BigInteger)
+
+
+class VacancySimilarity(Base):
+    """Stored similar pairs, both directions (spec 004 §2)."""
+
+    __tablename__ = "vacancy_similarity"
+    __table_args__ = (Index("ix_vacancy_similarity_other", "other_id"),)
+
+    vacancy_id: Mapped[int] = mapped_column(
+        ForeignKey("vacancies.id", ondelete="CASCADE"), primary_key=True
+    )
+    other_id: Mapped[int] = mapped_column(
+        ForeignKey("vacancies.id", ondelete="CASCADE"), primary_key=True
+    )
+    score: Mapped[float] = mapped_column(REAL)
+
+
+class LinkRejection(Base):
+    """Pairs never auto-linked again (spec 004 §3.4), both directions."""
+
+    __tablename__ = "link_rejections"
+    __table_args__ = (Index("ix_link_rejections_other", "other_id"),)
+
+    vacancy_id: Mapped[int] = mapped_column(
+        ForeignKey("vacancies.id", ondelete="CASCADE"), primary_key=True
+    )
+    other_id: Mapped[int] = mapped_column(
+        ForeignKey("vacancies.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class DedupState(Base):
+    """Settings the last auto-linking pass ran with (spec 004 §3.5); a single row."""
+
+    __tablename__ = "dedup_state"
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    auto_link_threshold: Mapped[float | None] = mapped_column(REAL)
+    same_company_only: Mapped[bool] = mapped_column(Boolean)
+    applied_at: Mapped[datetime] = _now()
 
 
 class Application(Base):

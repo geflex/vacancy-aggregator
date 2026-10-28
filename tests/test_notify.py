@@ -32,6 +32,14 @@ def test_modes() -> None:
     assert not should_notify([new], NotificationSettings(enabled=False))
 
 
+def test_auto_links_are_a_change() -> None:
+    linked = result()
+    linked.auto_linked = 2
+    assert should_notify([linked], cfg(mode="changes"))
+    assert "Автоматически слинковано: 2" in format_message([linked], cfg())
+    assert "слинковано" not in format_message([result(created=1)], cfg())
+
+
 def test_manual_runs_can_be_muted() -> None:
     manual = result(created=1, trigger="manual")
     assert should_notify([manual], cfg())

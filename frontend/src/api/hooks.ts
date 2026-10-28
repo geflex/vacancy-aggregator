@@ -5,6 +5,7 @@ import type {
   ApplicationCatalog,
   Area,
   BoardItem,
+  DedupStatus,
   EnqueueResult,
   ExclusionPage,
   Facets,
@@ -45,6 +46,10 @@ export function useFeed(filters: FeedFilters) {
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   })
+}
+
+export function useDedupStatus() {
+  return useQuery({ queryKey: ['dedup-status'], queryFn: () => api<DedupStatus>('/dedup/status'), refetchInterval: 30_000 })
 }
 
 export function useVacancy(id: number) {
@@ -114,6 +119,7 @@ export function useInvalidateVacancies() {
       qc.invalidateQueries({ queryKey: keys.sources }),
       qc.invalidateQueries({ queryKey: ['facets'] }),
       qc.invalidateQueries({ queryKey: ['exclusions'] }),
+      qc.invalidateQueries({ queryKey: ['dedup-status'] }),
     ])
 }
 

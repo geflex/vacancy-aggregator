@@ -69,6 +69,17 @@ RequestDelay = Annotated[tuple[float, float], AfterValidator(_validate_delay)]
 class DedupSettings(_Model):
     similarity_threshold: float = Field(0.6, ge=0, le=1)
     max_candidates: int = Field(20, ge=1, le=200)
+    # Spec 004 §3.1: `None` turns auto-linking off.
+    auto_link_threshold: float | None = Field(0.7, ge=0, le=1)
+    auto_link_same_company_only: bool = False
+
+    @model_validator(mode="after")
+    def _auto_link_above_suggestions(self) -> "DedupSettings":
+        if self.auto_link_threshold is not None and (
+            self.auto_link_threshold < self.similarity_threshold
+        ):
+            raise ValueError("auto_link_threshold must be ≥ similarity_threshold")
+        return self
 
 
 class NotificationSettings(_Model):

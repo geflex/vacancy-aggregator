@@ -30,23 +30,24 @@ import { notifications } from '@mantine/notifications'
 import { yaml } from '@codemirror/lang-yaml'
 import CodeMirror from '@uiw/react-codemirror'
 import { IconDeviceFloppy, IconPlus, IconTrash } from '@tabler/icons-react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 
-import { ApiError, api } from '../api/client'
-import { useAreas, useExclusions, useInvalidateVacancies, useSaveSettings, useSettings, useSources } from '../api/hooks'
+import { ApiError, api, toQuery } from '../api/client'
+import { useAreas, useDedupStatus, useExclusions, useInvalidateVacancies, useSaveSettings, useSettings, useSources } from '../api/hooks'
 import type { Area, SettingsDocument, SourceDocument } from '../api/types'
 import { PLATFORM_LABELS, formatDate } from '../lib/format'
 
 type Doc = Record<string, any>
 
 /** Set a nested key; empty values remove the key so the YAML falls back to defaults. */
-function setPath(doc: Doc, path: string[], value: unknown): Doc {
+/** `null` removes the key too, unless `keepNull` (an explicit `null` in YAML, e.g. "off"). */
+function setPath(doc: Doc, path: string[], value: unknown, keepNull = false): Doc {
   const copy: Doc = structuredClone(doc)
   let node = copy
   for (const key of path.slice(0, -1)) node = node[key] ??= {}
   const last = path[path.length - 1]
-  const empty = value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length && last !== 'keywords')
+  const empty = value === undefined || (value === null && !keepNull) || value === '' || (Array.isArray(value) && !value.length && last !== 'keywords')
   if (empty) delete node[last]
   else node[last] = value
   return copy
@@ -90,8 +91,40 @@ function DelayInput({ value, onChange, placeholder }: {
   )
 }
 
+/** Auto-linking settings (spec 004 §3.1) with a preview by the stored pairs and the recomputation status. */
+function AutoLinkSettings({ dedup, set }: { dedup: Doc; set: (path: string, value: unknown, keepNull?: boolean) => void }) {
+  const off = dedup.auto_link_threshold === null
+  const threshold: number = dedup.auto_link_threshold ?? 0.7
+  const sameCompany: boolean = dedup.auto_link_same_company_only ?? false
+  const [debounced] = useDebouncedValue(threshold, 300)
+  const preview = useQuery({
+    queryKey: ['dedup-preview', debounced, sameCompany],
+    queryFn: () => api<{ vacancies: number }>(`/dedup/preview${toQuery({ threshold: debounced, same_company_only: sameCompany })}`),
+    enabled: !off,
+  })
+  const status = useDedupStatus().data
+  return (
+    <Stack gap="xs">
+      <Group justify="space-between">
+        <Text size="sm" fw={500}>Автолинковка: {off ? 'выключена' : `от ${Math.round(threshold * 100)}%`}</Text>
+        <Switch size="xs" label="Включена" checked={!off}
+          onChange={(e) => set('dedup.auto_link_threshold', e.currentTarget.checked ? undefined : null, true)} />
+      </Group>
+      <Slider min={dedup.similarity_threshold ?? 0.6} max={1} step={0.01} value={threshold} disabled={off}
+        onChange={(v) => set('dedup.auto_link_threshold', v)} label={(v) => `${Math.round(v * 100)}%`} />
+      <Checkbox size="xs" label="Только если компании не различаются" disabled={off} checked={sameCompany}
+        onChange={(e) => set('dedup.auto_link_same_company_only', e.currentTarget.checked || undefined)} />
+      <Text size="xs" c="dimmed">
+        Слинкованные автоматически ждут подтверждения; вакансии без описания не линкуются.
+        {!off && preview.data && ` При этом пороге слинкуется ещё вакансий: ${preview.data.vacancies}.`}
+        {status && status.stale > 0 && ` Пересчёт похожих: ${status.total - status.stale} из ${status.total}.`}
+      </Text>
+    </Stack>
+  )
+}
+
 function GeneralTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
-  const set = (path: string, value: unknown) => setDoc(setPath(doc, path.split('.'), value))
+  const set = (path: string, value: unknown, keepNull = false) => setDoc(setPath(doc, path.split('.'), value, keepNull))
   const n = doc.notifications ?? {}
   return (
     <Stack>
@@ -143,6 +176,7 @@ function GeneralTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
           </div>
           <NumberInput label="Сколько похожих показывать" placeholder="20" min={1} max={200} value={doc.dedup?.max_candidates ?? ''}
             onChange={(v) => set('dedup.max_candidates', v === '' ? undefined : Number(v))} />
+          <AutoLinkSettings dedup={doc.dedup ?? {}} set={set} />
         </SimpleGrid>
       </Card>
       <Card withBorder>

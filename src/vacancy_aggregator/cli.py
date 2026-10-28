@@ -158,6 +158,17 @@ def extract(
     typer.echo(f"updated {asyncio.run(_run())} vacancies")
 
 
+@app.command()
+def dedup(path: ConfigPath = None) -> None:
+    """Recompute stale similar pairs and run auto-linking (the worker does it by itself)."""
+    from vacancy_aggregator.db.session import get_sessionmaker
+    from vacancy_aggregator.domain.autolink import maintain
+
+    settings = _load(path).settings
+    recomputed, linked = asyncio.run(maintain(get_sessionmaker(), settings.dedup))
+    typer.echo(f"recomputed {recomputed} vacancies, auto-linked {linked}")
+
+
 def _show_qr(url: str, svg_path: Path) -> None:
     import qrcode
     import qrcode.image.svg

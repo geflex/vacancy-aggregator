@@ -115,7 +115,9 @@ async def refresh_vacancy(
                 own = [u for u in [item.metadata.get("tg.channel")] if u]
                 text_ = f"{item.title}\n{item.description_text or ''}"
                 extracted = extract_metadata(text_, ignore_usernames=own)
-                result = await upsert_vacancy(session, source_id, item, extracted)
+                result = await upsert_vacancy(
+                    session, source_id, item, extracted, dedup=settings.dedup
+                )
                 updated = int(result.status == "updated")
     except (ConnectorError, KeyError) as exc:
         status, error = "failed", str(exc)

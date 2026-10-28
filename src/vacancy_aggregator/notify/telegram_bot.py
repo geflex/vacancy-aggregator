@@ -24,7 +24,7 @@ def should_notify(results: Sequence[RunResult], cfg: NotificationSettings) -> bo
     if not cfg.notify_manual_runs and all(r.trigger in _MANUAL_TRIGGERS for r in results):
         return False
     has_errors = any(r.status in ("failed", "partial") for r in results)
-    has_new = any(r.created for r in results)
+    has_new = any(r.created or r.auto_linked for r in results)  # auto links: spec 004 §4a
     match cfg.mode:
         case "always":
             return True
@@ -51,6 +51,8 @@ def format_message(results: Sequence[RunResult], cfg: NotificationSettings) -> s
     total_new = sum(r.created for r in results)
     lines = [f"<b>Сбор вакансий</b>: новых {total_new}", ""]
     lines += [_source_line(r) for r in results]
+    if linked := sum(r.auto_linked for r in results):
+        lines += ["", f"🔗 Автоматически слинковано: {linked} (требуют подтверждения)"]
 
     new = [(r, v) for r in results for v in r.new]
     shown: list[str] = []

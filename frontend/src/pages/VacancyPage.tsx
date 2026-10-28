@@ -22,6 +22,8 @@ import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
 import {
   IconArrowBackUp,
+  IconCheck,
+  IconChecks,
   IconExternalLink,
   IconEye,
   IconEyeOff,
@@ -31,6 +33,7 @@ import {
   IconStar,
   IconStarFilled,
   IconTrash,
+  IconX,
 } from '@tabler/icons-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -219,15 +222,24 @@ function SimilarBlock({ vacancy, onLink }: { vacancy: VacancyDetail; onLink: (ot
   )
 }
 
-function GroupBlock({ vacancy, onUnlink, onCanonical }: {
+function GroupBlock({ vacancy, onUnlink, onCanonical, onConfirm, onReject, onConfirmAll }: {
   vacancy: VacancyDetail
   onUnlink: (id: number) => void
   onCanonical: (id: number) => void
+  onConfirm: (id: number) => void
+  onReject: (id: number) => void
+  onConfirmAll: () => void
 }) {
   if (!vacancy.group.length) return null
+  const pending = vacancy.group.filter((m) => m.link_pending).length
   return (
     <Card withBorder>
-      <Title order={5} mb="xs">Слинкованные дубли ({vacancy.group.length})</Title>
+      <Group justify="space-between" mb="xs">
+        <Title order={5}>Слинкованные дубли ({vacancy.group.length})</Title>
+        {pending > 1 && (
+          <Button size="compact-xs" variant="light" leftSection={<IconChecks size={14} />} onClick={onConfirmAll}>Подтвердить все</Button>
+        )}
+      </Group>
       <Stack gap="xs">
         {vacancy.group.map((m) => (
           <Group key={m.id} justify="space-between" wrap="nowrap">
@@ -243,12 +255,30 @@ function GroupBlock({ vacancy, onUnlink, onCanonical }: {
                 ) : (
                   <Anchor component={Link} to={`/vacancies/${m.id}`} size="sm" lineClamp={1}>{m.title}</Anchor>
                 )}
-                <Text size="xs" c="dimmed">{m.source_name} · {formatDate(m.published_at)}</Text>
+                <Text size="xs" c="dimmed">
+                  {m.source_name} · {formatDate(m.published_at)}
+                  {m.link_pending && (
+                    <Text span c="orange.7" fw={500}>
+                      {' '}· не подтверждена{m.link_score != null && `, ${Math.round(m.link_score * 100)}%`}
+                    </Text>
+                  )}
+                </Text>
               </Stack>
             </Group>
-            <Tooltip label="Отлинковать из группы">
-              <ActionIcon variant="subtle" color="gray" onClick={() => onUnlink(m.id)}><IconLinkOff size={16} /></ActionIcon>
-            </Tooltip>
+            {m.link_pending ? (
+              <Group gap={4} wrap="nowrap">
+                <Tooltip label="Подтвердить: это дубль">
+                  <ActionIcon variant="light" color="green" onClick={() => onConfirm(m.id)}><IconCheck size={16} /></ActionIcon>
+                </Tooltip>
+                <Tooltip label="Не дубль: убрать из группы и больше не линковать автоматически">
+                  <ActionIcon variant="light" color="red" onClick={() => onReject(m.id)}><IconX size={16} /></ActionIcon>
+                </Tooltip>
+              </Group>
+            ) : (
+              <Tooltip label="Отлинковать из группы">
+                <ActionIcon variant="subtle" color="gray" onClick={() => onUnlink(m.id)}><IconLinkOff size={16} /></ActionIcon>
+              </Tooltip>
+            )}
           </Group>
         ))}
       </Stack>
@@ -350,6 +380,9 @@ export function VacancyPage() {
             vacancy={v}
             onUnlink={(memberId) => groupAction(`/vacancies/${memberId}/group`, 'DELETE')}
             onCanonical={(memberId) => groupAction(`/groups/${v.group_id}/canonical`, 'POST', { other_id: memberId })}
+            onConfirm={(memberId) => groupAction(`/vacancies/${memberId}/link/confirm`, 'POST')}
+            onReject={(memberId) => groupAction(`/vacancies/${memberId}/link/reject`, 'POST')}
+            onConfirmAll={() => groupAction(`/groups/${v.group_id}/confirm`, 'POST')}
           />
           <SimilarBlock vacancy={v} onLink={(otherId) => groupAction(`/vacancies/${id}/links`, 'POST', { other_id: otherId })} />
           <Card withBorder>

@@ -15,6 +15,8 @@ from vacancy_aggregator.api.routes.applications import application_out
 from vacancy_aggregator.api.schemas import (
     BulkDeleteRequest,
     CountResult,
+    DedupPreview,
+    DedupStatus,
     FeedPage,
     FeedPageQuery,
     GroupMember,
@@ -37,7 +39,7 @@ from vacancy_aggregator.db.models import (
     Vacancy,
     VacancyGroup,
 )
-from vacancy_aggregator.domain import groups
+from vacancy_aggregator.domain import autolink, groups
 from vacancy_aggregator.domain.applications import ResumeStore
 from vacancy_aggregator.domain.deletion import delete_vacancies, resume_paths
 from vacancy_aggregator.domain.feed import base_select, next_cursor, paged_select
@@ -51,7 +53,12 @@ from vacancy_aggregator.domain.vacancies import upsert_vacancy
 from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.matching.query import QuerySyntaxError
 from vacancy_aggregator.runs.refresh import RefreshError, enqueue_refresh
-from vacancy_aggregator.similarity.search import find_similar, index_vacancy
+from vacancy_aggregator.similarity.search import (
+    find_similar,
+    index_vacancy,
+    stale_condition,
+    store_similar,
+)
 
 router = APIRouter(tags=["vacancies"])
 
@@ -106,6 +113,11 @@ async def _items(
         own[a.vacancy_id] = a
         if group_id is not None:
             by_group[group_id] = a
+    pending_groups = set(
+        await session.scalars(
+            select(Vacancy.group_id).where(Vacancy.group_id.in_(group_ids), Vacancy.link_pending)
+        )
+    )
     seen_at = None
     if feed_key is not None:
         seen_at = await session.scalar(
@@ -141,6 +153,9 @@ async def _items(
                 stage=application.stage if application else None,
                 outcome=application.outcome if application else None,
                 other_application=application is not None and application.vacancy_id != v.id,
+                link_pending=v.link_pending,
+                link_score=v.link_score,
+                group_pending=v.group_id in pending_groups,
             )
         )
     return items
@@ -215,6 +230,8 @@ async def _detail(session: AsyncSession, vacancy: Vacancy) -> VacancyDetail:
                     url=m.url,
                     published_at=m.published_at,
                     is_canonical=m.id == group.canonical_vacancy_id,
+                    link_pending=m.link_pending,
+                    link_score=m.link_score,
                 )
             )
     manual_html = "description_text" in vacancy.manual_metadata
@@ -240,7 +257,7 @@ async def get_vacancy(session: SessionDep, vacancy_id: int) -> VacancyDetail:
 
 @router.patch("/vacancies/{vacancy_id}/metadata", response_model=VacancyDetail)
 async def patch_metadata(
-    session: SessionDep, vacancy_id: int, body: MetadataPatch
+    session: SessionDep, settings: SettingsDep, vacancy_id: int, body: MetadataPatch
 ) -> VacancyDetail:
     vacancy = await _get(session, vacancy_id)
     manual: dict[str, Any] = dict(vacancy.manual_metadata)
@@ -259,16 +276,21 @@ async def patch_metadata(
     await session.flush()
     if any(name in OVERRIDABLE_COLUMNS for name in [*body.set, *body.reset]):
         await index_vacancy(session, vacancy.id)
+        await store_similar(session, vacancy.id, settings.dedup)
     return await _detail(session, vacancy)
 
 
 @router.delete("/vacancies/{vacancy_id}/metadata/{field}", response_model=VacancyDetail)
-async def reset_field(session: SessionDep, vacancy_id: int, field: str) -> VacancyDetail:
-    return await patch_metadata(session, vacancy_id, MetadataPatch(reset=[field]))
+async def reset_field(
+    session: SessionDep, settings: SettingsDep, vacancy_id: int, field: str
+) -> VacancyDetail:
+    return await patch_metadata(session, settings, vacancy_id, MetadataPatch(reset=[field]))
 
 
 @router.post("/vacancies", response_model=VacancyDetail, status_code=201)
-async def create_vacancy(session: SessionDep, body: VacancyCreate) -> VacancyDetail:
+async def create_vacancy(
+    session: SessionDep, settings: SettingsDep, body: VacancyCreate
+) -> VacancyDetail:
     title = body.title.strip()
     if not title:
         raise HTTPException(422, "title: expected non-empty string")
@@ -291,7 +313,11 @@ async def create_vacancy(session: SessionDep, body: VacancyCreate) -> VacancyDet
     )
     # Like collected vacancies: the extractor fills fields left empty (spec §3.5).
     result = await upsert_vacancy(
-        session, MANUAL_SOURCE_ID, item, extract_metadata(f"{title}\n{text}")
+        session,
+        MANUAL_SOURCE_ID,
+        item,
+        extract_metadata(f"{title}\n{text}"),
+        dedup=settings.dedup,
     )
     return await _detail(session, await _get(session, result.vacancy_id))
 
@@ -369,6 +395,7 @@ async def similar(
         vacancy_id,
         threshold=settings.dedup.similarity_threshold if threshold is None else threshold,
         limit=limit or settings.dedup.max_candidates,
+        dedup=settings.dedup,
     )
     by_id = {
         v.id: v
@@ -398,6 +425,49 @@ async def unlink(session: SessionDep, vacancy_id: int) -> VacancyDetail:
     except groups.GroupError as exc:
         raise HTTPException(404, str(exc)) from exc
     return await _detail(session, await _get(session, vacancy_id))
+
+
+@router.post("/vacancies/{vacancy_id}/link/confirm", response_model=VacancyDetail)
+async def confirm_link(session: SessionDep, vacancy_id: int) -> VacancyDetail:
+    """An unconfirmed auto link becomes like a manual one (spec 004 §3.4)."""
+    await _get(session, vacancy_id)
+    await groups.confirm(session, vacancy_id)
+    return await _detail(session, await _get(session, vacancy_id))
+
+
+@router.post("/vacancies/{vacancy_id}/link/reject", response_model=VacancyDetail)
+async def reject_link(session: SessionDep, vacancy_id: int) -> VacancyDetail:
+    """«Не дубль»: out of the group, own data back, never auto-linked with it again."""
+    await _get(session, vacancy_id)
+    await groups.unlink(session, vacancy_id)
+    return await _detail(session, await _get(session, vacancy_id))
+
+
+@router.post("/groups/{group_id}/confirm", status_code=204)
+async def confirm_group(session: SessionDep, group_id: int) -> None:
+    await groups.confirm_group(session, group_id)
+
+
+@router.get("/dedup/status", response_model=DedupStatus)
+async def dedup_status(session: SessionDep, settings: SettingsDep) -> DedupStatus:
+    pending = await session.scalar(
+        select(func.count(func.distinct(Vacancy.group_id))).where(Vacancy.link_pending)
+    )
+    stale = await session.scalar(
+        select(func.count()).select_from(Vacancy).where(stale_condition(settings.dedup))
+    )
+    total = await session.scalar(select(func.count()).select_from(Vacancy))
+    return DedupStatus(pending_groups=pending or 0, stale=stale or 0, total=total or 0)
+
+
+@router.get("/dedup/preview", response_model=DedupPreview)
+async def dedup_preview(
+    session: SessionDep,
+    threshold: Annotated[float, Query(ge=0, le=1)],
+    same_company_only: bool = False,
+) -> DedupPreview:
+    """How many vacancies auto-linking would link with these settings (by stored pairs)."""
+    return DedupPreview(vacancies=await autolink.preview(session, threshold, same_company_only))
 
 
 @router.post("/groups/{group_id}/canonical", response_model=VacancyDetail)

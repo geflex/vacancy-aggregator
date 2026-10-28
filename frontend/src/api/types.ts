@@ -27,6 +27,10 @@ export interface VacancyItem {
   stage: string | null // null: no application
   outcome: string | null
   other_application: boolean
+  // Spec 004: an unconfirmed auto link of this vacancy / anyone in its group.
+  link_pending: boolean
+  link_score: number | null
+  group_pending: boolean
 }
 
 export interface FeedPage {
@@ -43,6 +47,14 @@ export interface GroupMember {
   url: string | null
   published_at: string | null
   is_canonical: boolean
+  link_pending: boolean
+  link_score: number | null
+}
+
+export interface DedupStatus {
+  pending_groups: number
+  stale: number
+  total: number
 }
 
 export interface VacancyDetail extends VacancyItem {
@@ -235,7 +247,7 @@ export interface FeedFilters {
   published_from?: string
   published_to?: string
   only_overrides?: boolean
-  linked?: boolean
+  linked?: boolean | 'pending'
   missing?: string[] // fields filtered as «не задано»
   show_hidden?: boolean
   show_archived?: boolean

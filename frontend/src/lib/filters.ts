@@ -6,7 +6,7 @@ import type { FeedFilters } from '../api/types'
 const LIST_KEYS = ['location', 'work_format', 'employment', 'seniority', 'specialization', 'skills', 'tags', 'stage', 'outcome', 'extra', 'missing'] as const
 const NUMBER_LIST_KEYS = ['priority'] as const
 const NUMBER_KEYS = ['salary_min', 'salary_max', 'experience_min', 'experience_max'] as const
-const BOOL_KEYS = ['has_contacts', 'has_application', 'only_overrides', 'linked', 'show_hidden', 'show_archived', 'dedup'] as const
+const BOOL_KEYS = ['has_contacts', 'has_application', 'only_overrides', 'show_hidden', 'show_archived', 'dedup'] as const
 const STRING_KEYS = ['q', 'company', 'currency', 'english_min', 'published_from', 'published_to', 'sort'] as const
 
 /** Feed filters live in the URL, so a filtered feed can be bookmarked (spec §8.2). */
@@ -20,6 +20,8 @@ export function useFeedFilters(): [FeedFilters, (next: FeedFilters) => void, num
     for (const k of NUMBER_KEYS) if (params.get(k)) f[k] = Number(params.get(k))
     for (const k of BOOL_KEYS) if (params.get(k)) f[k] = params.get(k) === 'true'
     for (const k of STRING_KEYS) if (params.get(k)) f[k] = params.get(k)
+    const linked = params.get('linked') // true | false | pending (spec 004 §4)
+    if (linked) f.linked = linked === 'pending' ? linked : linked === 'true'
     return f as FeedFilters
   }, [params])
 

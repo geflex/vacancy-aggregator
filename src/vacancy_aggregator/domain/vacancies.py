@@ -8,10 +8,12 @@ from typing import Any, Literal
 from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from vacancy_aggregator.config.models import DedupSettings
 from vacancy_aggregator.connectors.base import NormalizedVacancy
 from vacancy_aggregator.db.models import Exclusion, Vacancy
+from vacancy_aggregator.domain.autolink import auto_link
 from vacancy_aggregator.extract import extract_metadata
-from vacancy_aggregator.similarity.search import index_vacancy
+from vacancy_aggregator.similarity.search import index_vacancy, store_similar
 
 UpsertStatus = Literal["created", "updated", "unchanged"]
 
@@ -32,6 +34,7 @@ _CONTENT_FIELDS = (
 class UpsertResult:
     status: UpsertStatus
     vacancy_id: int
+    auto_linked: bool = False  # spec 004 §3.2
 
 
 def _is_empty(value: Any) -> bool:
@@ -56,8 +59,13 @@ async def upsert_vacancy(
     source_id: str,
     item: NormalizedVacancy,
     extracted: dict[str, Any] | None = None,
+    dedup: DedupSettings | None = None,
 ) -> UpsertResult:
-    """Insert or update by (source_id, external_id). `manual_metadata` is never written here."""
+    """Insert or update by (source_id, external_id). `manual_metadata` is never written here.
+
+    With `dedup`, a new or changed text gets its similar pairs stored, and a new vacancy may be
+    auto-linked (spec 004 §2, §3.2).
+    """
     metadata, origin = build_source_metadata(item.metadata, extracted or {})
     now = datetime.now(UTC)
     new_values: dict[str, Any] = {
@@ -89,7 +97,11 @@ async def upsert_vacancy(
         session.add(vacancy)
         await session.flush()
         await index_vacancy(session, vacancy.id)
-        return UpsertResult("created", vacancy.id)
+        linked = False
+        if dedup is not None:
+            await store_similar(session, vacancy.id, dedup)
+            linked = await auto_link(session, vacancy.id, dedup)
+        return UpsertResult("created", vacancy.id, linked)
 
     changed = any(getattr(existing, f) != new_values[f] for f in _CONTENT_FIELDS)
     text_changed = (existing.title, existing.description_text) != (
@@ -105,6 +117,8 @@ async def upsert_vacancy(
     await session.flush()
     if text_changed:
         await index_vacancy(session, existing.id)
+        if dedup is not None:
+            await store_similar(session, existing.id, dedup)
     return UpsertResult("updated" if changed else "unchanged", existing.id)
 
 

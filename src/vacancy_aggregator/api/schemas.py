@@ -38,7 +38,7 @@ class FeedQuery(BaseModel):
     published_from: datetime | None = None
     published_to: datetime | None = None
     only_overrides: bool = False
-    linked: bool | None = None
+    linked: bool | Literal["pending"] | None = None
     missing: list[MissingField] = []
     show_hidden: bool = False
     show_archived: bool = True
@@ -81,6 +81,10 @@ class VacancyItem(BaseModel):
     stage: str | None = None  # None: no application
     outcome: str | None = None
     other_application: bool = False  # another vacancy of the group has an application
+    # Spec 004 §3.3: an unconfirmed auto link of this vacancy / anyone in its group.
+    link_pending: bool = False
+    link_score: float | None = None
+    group_pending: bool = False
 
 
 class FeedPage(BaseModel):
@@ -97,6 +101,20 @@ class GroupMember(BaseModel):
     url: str | None
     published_at: datetime | None
     is_canonical: bool
+    link_pending: bool = False
+    link_score: float | None = None
+
+
+class DedupStatus(BaseModel):
+    """Spec 004: groups to confirm, recomputation progress."""
+
+    pending_groups: int
+    stale: int
+    total: int
+
+
+class DedupPreview(BaseModel):
+    vacancies: int
 
 
 class VacancyDetail(VacancyItem):
