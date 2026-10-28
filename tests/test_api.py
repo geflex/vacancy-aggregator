@@ -127,7 +127,12 @@ async def test_feed_filters_search_and_paging(client) -> None:
     assert await ids(client, english_min="B1") == ["Java разработчик@hh"]
     assert await ids(client, salary_min=2000, currency="USD") == ["Senior Python Developer@hh"]
     assert await ids(client, has_contacts="true") == ["Senior Python Developer@tg"]
-    assert await ids(client, company="acm") == ["Senior Python Developer@hh"]
+    assert await ids(client, company=" ACME ") == ["Senior Python Developer@hh"]  # exact value
+    assert await ids(client, company="acm") == []
+    assert await ids(client, company=["Acme", "Globex"]) == [
+        "Senior Python Developer@hh",
+        "Java разработчик@hh",
+    ]
     assert await ids(client, q="разработчика") == ["Java разработчик@hh"]
     assert set(await ids(client, q="python -стажёр")) == {
         "Senior Python Developer@hh",
@@ -158,7 +163,10 @@ async def test_feed_filters_search_and_paging(client) -> None:
 async def test_missing_field_filters(client) -> None:
     no_company = ["Senior Python Developer@tg", "Старый Python стажёр@tg"]
     assert await ids(client, missing="company") == no_company
-    assert await ids(client, missing="company", company="acme") == no_company  # value ignored
+    assert await ids(client, missing="company", company="acme") == [  # a list field: ORed
+        "Senior Python Developer@hh",
+        *no_company,
+    ]
     assert await ids(client, missing="salary") == [
         "Senior Python Developer@tg",
         "Java разработчик@hh",
@@ -176,6 +184,30 @@ async def test_missing_field_filters(client) -> None:
     assert await ids(client, missing=["published_at", "company"]) == []
     assert len(await ids(client, missing="priority")) == 4
     r = await client.get("/api/vacancies", params={"missing": "nope"})
+    assert r.status_code == 422
+
+
+async def test_exclude_list_filters(client) -> None:
+    py = await vid(client, "Senior Python Developer", "hh")
+    java = await vid(client, "Java разработчик", "hh")
+    for v, location in ((py, ["Россия"]), (java, ["Россия", "Беларусь"])):
+        r = await client.patch(f"/api/vacancies/{v}/metadata", json={"set": {"location": location}})
+        assert r.status_code == 200, r.text
+    tg = ["Senior Python Developer@tg", "Старый Python стажёр@tg"]
+    not_py = ["Senior Python Developer@tg", "Java разработчик@hh", "Старый Python стажёр@tg"]
+    russia = {"location": "Россия", "exclude": "location"}
+    assert await ids(client, **russia) == tg  # without a location: passes
+    assert await ids(client, **russia, strict="location") == not_py
+    assert await ids(client, **russia, missing="location") == []
+    assert await ids(client, missing="location", exclude="location") == [
+        "Senior Python Developer@hh",
+        "Java разработчик@hh",
+    ]
+    assert await ids(client, company="acme", exclude="company") == not_py
+    assert await ids(client, skills="Django", exclude="skills") == not_py
+    await client.patch(f"/api/vacancies/{py}", json={"priority": 5})
+    assert len(await ids(client, priority=5, exclude="priority")) == 3
+    r = await client.get("/api/vacancies", params={"exclude": "q"})
     assert r.status_code == 422
 
 

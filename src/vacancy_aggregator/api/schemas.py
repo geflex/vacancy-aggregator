@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from vacancy_aggregator.domain.feed import FeedFilters, MissingField, StrictField
+from vacancy_aggregator.domain.feed import ExcludeField, FeedFilters, MissingField, StrictField
 
 
 class FeedQuery(BaseModel):
@@ -16,7 +16,7 @@ class FeedQuery(BaseModel):
     platform: str | None = None
     dedup: bool | None = None
     q: str | None = None
-    company: str | None = None
+    company: list[str] = []
     salary_min: float | None = None
     salary_max: float | None = None
     currency: str | None = None
@@ -41,6 +41,7 @@ class FeedQuery(BaseModel):
     linked: bool | Literal["pending"] | None = None
     missing: list[MissingField] = []
     strict: list[StrictField] = []
+    exclude: list[ExcludeField] = []
     show_hidden: bool = False
     show_archived: bool = True
     extra: list[str] = []

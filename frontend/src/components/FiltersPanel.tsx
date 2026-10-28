@@ -63,14 +63,36 @@ function MissingLabel({ label, checked, onChange }: { label: string; checked: bo
   )
 }
 
-/** A list filter label with the «строго» checkbox: the value set must equal the selection. */
-function StrictLabel({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
+const EXCLUDE_HELP = (
+  <Text size="sm">
+    Скрыть вакансии, у которых есть хотя бы одно из выбранных значений. Локация «Россия»: уходят и «Россия»,
+    и «Россия, Беларусь»; вакансии без локации остаются. Со «строго» уходят только вакансии ровно с «Россия»;
+    «Россия, Беларусь» остаётся.
+  </Text>
+)
+
+/** A list filter label with «исключить» (and «строго» where the field has value sets). */
+function ListLabel({ label, strict, exclude, onStrict, onExclude }: {
+  label: string
+  strict?: boolean // undefined: no «строго» (a scalar field)
+  exclude: boolean
+  onStrict: (on: boolean) => void
+  onExclude: (on: boolean) => void
+}) {
+  const box = { size: 'xs', styles: { label: { fontWeight: 400 } } } as const
   return (
     <Group component="span" gap={6} wrap="nowrap" justify="space-between">
-      <span>{label}</span>
-      <Tooltip label="Только вакансии, у которых ровно выбранные значения и никаких других" multiline maw={280}>
-        <Checkbox size="xs" label="строго" styles={{ label: { fontWeight: 400 } }} checked={checked} onChange={(e) => onChange(e.currentTarget.checked)} />
-      </Tooltip>
+      <span>{exclude ? `${label} — кроме` : label}</span>
+      <Group component="span" gap={8} wrap="nowrap">
+        {strict !== undefined && (
+          <Tooltip label="Только вакансии, у которых ровно выбранные значения и никаких других" multiline maw={280}>
+            <Checkbox {...box} label="строго" checked={strict} onChange={(e) => onStrict(e.currentTarget.checked)} />
+          </Tooltip>
+        )}
+        <Tooltip label={EXCLUDE_HELP} multiline maw={320}>
+          <Checkbox {...box} label="исключить" checked={exclude} onChange={(e) => onExclude(e.currentTarget.checked)} />
+        </Tooltip>
+      </Group>
     </Group>
   )
 }
@@ -131,10 +153,14 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
     },
   })
   const strict = filters.strict ?? []
-  const strictProps = (label: string, field: string) => ({
+  const exclude = filters.exclude ?? []
+  const withField = (list: string[], field: string, on: boolean) => [...list.filter((s) => s !== field), ...(on ? [field] : [])]
+  // List filter label: «строго» (unless `withStrict` is off) and «исключить».
+  const listLabel = (label: string, field: string, withStrict = true) => ({
     label: (
-      <StrictLabel label={label} checked={strict.includes(field)}
-        onChange={(on) => set({ strict: [...strict.filter((s) => s !== field), ...(on ? [field] : [])] })} />
+      <ListLabel label={label} strict={withStrict ? strict.includes(field) : undefined} exclude={exclude.includes(field)}
+        onStrict={(on) => set({ strict: withField(strict, field, on) })}
+        onExclude={(on) => set({ exclude: withField(exclude, field, on) })} />
     ),
     labelElement: 'div' as const,
     labelProps: { style: { width: '100%' } },
@@ -184,24 +210,24 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
 
       <Collapse expanded={opened}>
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} mt="sm" spacing="sm">
-          <TextInput {...missingProps('Компания', 'company')} disabled={missing.includes('company')} value={filters.company ?? ''} onChange={(e) => set({ company: e.currentTarget.value || undefined })} />
-          <MultiSelect {...strictProps('Локация', 'location')} searchable {...listProps('location', options(fv.location))} />
-          <MultiSelect {...strictProps('Формат', 'work_format')} {...listProps('work_format', enumOptions('work_format', fv.work_format))} />
-          <MultiSelect {...strictProps('Грейд', 'seniority')} {...listProps('seniority', enumOptions('seniority', fv.seniority))} />
+          <MultiSelect {...listLabel('Компания', 'company', false)} searchable limit={100} {...listProps('company', options(fv.company))} />
+          <MultiSelect {...listLabel('Локация', 'location')} searchable {...listProps('location', options(fv.location))} />
+          <MultiSelect {...listLabel('Формат', 'work_format')} {...listProps('work_format', enumOptions('work_format', fv.work_format))} />
+          <MultiSelect {...listLabel('Грейд', 'seniority')} {...listProps('seniority', enumOptions('seniority', fv.seniority))} />
           <RangeWrapper {...missingProps('Зарплата', 'salary')}>
             <NumberInput placeholder="от" disabled={missing.includes('salary')} thousandSeparator=" " min={0} value={filters.salary_min ?? ''} onChange={(v) => set({ salary_min: v === '' ? undefined : Number(v) })} />
             <NumberInput placeholder="до" disabled={missing.includes('salary')} thousandSeparator=" " min={0} value={filters.salary_max ?? ''} onChange={(v) => set({ salary_max: v === '' ? undefined : Number(v) })} />
           </RangeWrapper>
           <Select {...missingProps('Валюта', 'salary_currency')} disabled={missing.includes('salary_currency')} clearable data={options(fv.salary_currency)} value={filters.currency ?? null} onChange={(v) => set({ currency: v ?? undefined })} />
-          <MultiSelect {...strictProps('Занятость', 'employment')} {...listProps('employment', enumOptions('employment', fv.employment))} />
+          <MultiSelect {...listLabel('Занятость', 'employment')} {...listProps('employment', enumOptions('employment', fv.employment))} />
           <Select {...missingProps('Английский', 'english_level')} disabled={missing.includes('english_level')} clearable data={ENGLISH} value={filters.english_min ?? null} onChange={(v) => set({ english_min: v ?? undefined })} />
           <RangeWrapper {...missingProps('Опыт, лет', 'experience_min')}>
             <NumberInput placeholder="от" disabled={missing.includes('experience_min')} min={0} value={filters.experience_min ?? ''} onChange={(v) => set({ experience_min: v === '' ? undefined : Number(v) })} />
             <NumberInput placeholder="до" disabled={missing.includes('experience_min')} min={0} value={filters.experience_max ?? ''} onChange={(v) => set({ experience_max: v === '' ? undefined : Number(v) })} />
           </RangeWrapper>
-          <MultiSelect {...strictProps('Специализация', 'specialization')} searchable {...listProps('specialization', options(fv.specialization))} />
-          <MultiSelect {...strictProps('Навыки', 'skills')} searchable {...listProps('skills', options(fv.skills))} />
-          <MultiSelect {...strictProps('Теги', 'tags')} searchable {...listProps('tags', options(fv.tags))} />
+          <MultiSelect {...listLabel('Специализация', 'specialization')} searchable {...listProps('specialization', options(fv.specialization))} />
+          <MultiSelect {...listLabel('Навыки', 'skills')} searchable {...listProps('skills', options(fv.skills))} />
+          <MultiSelect {...listLabel('Теги', 'tags')} searchable {...listProps('tags', options(fv.tags))} />
           <RangeWrapper {...missingProps('Опубликовано', 'published_at')}>
             <DateInput placeholder="с" disabled={missing.includes('published_at')} clearable valueFormat="DD.MM.YYYY" value={filters.published_from ? new Date(filters.published_from) : null} onChange={(v) => set({ published_from: date(v as string | null) })} />
             <DateInput placeholder="по" disabled={missing.includes('published_at')} clearable valueFormat="DD.MM.YYYY" value={filters.published_to ? new Date(filters.published_to) : null} onChange={(v) => set({ published_to: date(v as string | null) })} />
@@ -223,7 +249,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
               { value: 'false', label: 'Нет' },
             ]}
           />
-          <MultiSelect label="Приоритет" {...listProps('priority', (catalog?.priorities ?? []).map((p) => ({ value: String(p.value), label: p.label })))} />
+          <MultiSelect {...listLabel('Приоритет', 'priority', false)} {...listProps('priority', (catalog?.priorities ?? []).map((p) => ({ value: String(p.value), label: p.label })))} />
           <SegmentedField
             label="Отклик"
             value={filters.has_application === undefined ? 'any' : String(filters.has_application)}

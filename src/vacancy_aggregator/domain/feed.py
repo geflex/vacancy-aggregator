@@ -32,6 +32,7 @@ from vacancy_aggregator.matching.query import Node, compile_query, parse_query, 
 Sort = Literal["published", "first_seen", "relevance", "priority"]
 # Fields with «не задано» (spec §8.2); list fields OR it with the selected values.
 LIST_FIELDS = (
+    "company",
     "location",
     "work_format",
     "employment",
@@ -61,6 +62,18 @@ MissingField = Literal[
 StrictField = Literal[
     "location", "work_format", "employment", "seniority", "specialization", "skills", "tags"
 ]
+# List fields with «исключить»: none of the selected values (spec §8.2).
+ExcludeField = Literal[
+    "company",
+    "location",
+    "work_format",
+    "employment",
+    "seniority",
+    "specialization",
+    "skills",
+    "tags",
+    "priority",
+]
 _EMPTY_JSON = ("'null'::jsonb", """'""'::jsonb""", "'[]'::jsonb")
 MD = Vacancy.effective_metadata
 
@@ -71,7 +84,7 @@ class FeedFilters:
     platform: str | None = None
     dedup: bool | None = None  # default: on for the common feed, off for a source feed
     q: str | None = None
-    company: str | None = None
+    company: list[str] = field(default_factory=list)  # exact, case- and edge-space-insensitive
     salary_min: float | None = None
     salary_max: float | None = None
     currency: str | None = None
@@ -96,6 +109,7 @@ class FeedFilters:
     linked: bool | Literal["pending"] | None = None  # in a group; pending: to confirm (004)
     missing: list[MissingField] = field(default_factory=list)  # «не задано»
     strict: list[StrictField] = field(default_factory=list)  # «строго»
+    exclude: list[ExcludeField] = field(default_factory=list)  # «исключить»
     show_hidden: bool = False
     show_archived: bool = True
     extra: dict[str, str] = field(default_factory=dict)  # extra.<key> contains value
@@ -120,6 +134,11 @@ def _exactly(key: str, values: list[str]) -> ColumnElement[bool]:
     have = func.jsonb_path_query_array(MD[key], literal_column(f"'{path}'::jsonpath"))
     want = literal(values, JSONB)
     return and_(have.op("@>")(want), have.op("<@")(want))
+
+
+def _company_in(values: list[str]) -> ColumnElement[bool]:
+    company = func.lower(func.btrim(MD["company"].astext))
+    return company.in_([v.strip().lower() for v in values])
 
 
 def _number(key: str) -> ColumnElement[Any]:
@@ -169,14 +188,15 @@ def _is_missing(field: str) -> ColumnElement[bool]:
 
 def _field_conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
     """Filters by field; with «не задано» (`missing`) a list field also matches a missing value,
-    a text or range field matches only it (spec §8.2)."""
+    a text or range field matches only it; «исключить» (`exclude`) negates a list field's
+    selection, a missing value passing unless «не задано» is selected too (spec §8.2)."""
     by_field: dict[str, list[ColumnElement[bool]]] = {}
 
     def add(name: str, condition: ColumnElement[bool]) -> None:
         by_field.setdefault(name, []).append(condition)
 
     if f.company:
-        add("company", MD["company"].astext.ilike(f"%{f.company}%"))
+        add("company", _company_in(f.company))
     if f.salary_min is not None:
         add("salary", func.coalesce(_number("salary_to"), _number("salary_from")) >= f.salary_min)
     if f.salary_max is not None:
@@ -211,7 +231,12 @@ def _field_conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
     c: list[ColumnElement[bool]] = []
     for name in set(by_field) | set(f.missing):
         conds = by_field.get(name, [])
-        if name not in f.missing:
+        if name in f.exclude:
+            # NULL (no value) must pass the negation, not drop the row.
+            c.extend(~func.coalesce(cond, false()) for cond in conds)
+            if name in f.missing:
+                c.append(~_is_missing(name))
+        elif name not in f.missing:
             c.extend(conds)
         elif conds and name in LIST_FIELDS:
             c.append(or_(_is_missing(name), *conds))

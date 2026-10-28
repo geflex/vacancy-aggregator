@@ -25,6 +25,7 @@ FACET_FIELDS = (
     "salary_currency",
 )
 FACET_LIMIT = 200
+UNLIMITED_FACETS = ("company",)
 _CACHE: dict[str | None, tuple[float, Facets]] = {}
 _CACHE_TTL_S = 60
 
@@ -53,15 +54,17 @@ async def facets(session: SessionDep, source_id: str | None = None) -> Facets:
         elements = func.jsonb_array_elements_text(
             case((func.jsonb_typeof(node) == "array", node), else_=func.jsonb_build_array(node))
         ).table_valued("value")
+        value = func.btrim(elements.c.value) if key == "company" else elements.c.value
         stmt = (
-            select(elements.c.value, func.count())
+            select(value, func.count())
             .select_from(Vacancy)
             .join(elements, literal_column("true"))
             .where(*where, Vacancy.effective_metadata.has_key(key))
-            .group_by(elements.c.value)
-            .order_by(func.count().desc(), elements.c.value)
-            .limit(FACET_LIMIT)
+            .group_by(value)
+            .order_by(func.count().desc(), value)
         )
+        if key not in UNLIMITED_FACETS:  # the company filter lists every company (spec §8.2)
+            stmt = stmt.limit(FACET_LIMIT)
         values[key] = [(v, n) for v, n in (await session.execute(stmt)).all() if v]
     extra_keys = sorted(
         k

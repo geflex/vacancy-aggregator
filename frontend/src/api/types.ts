@@ -225,7 +225,7 @@ export interface Area {
 export interface FeedFilters {
   source_id?: string
   q?: string
-  company?: string
+  company?: string[]
   salary_min?: number
   salary_max?: number
   currency?: string
@@ -250,6 +250,7 @@ export interface FeedFilters {
   linked?: boolean | 'pending'
   missing?: string[] // fields filtered as «не задано»
   strict?: string[] // list fields whose value set must equal the selection («строго»)
+  exclude?: string[] // list fields whose selection is excluded («исключить»)
   show_hidden?: boolean
   show_archived?: boolean
   extra?: string[]
