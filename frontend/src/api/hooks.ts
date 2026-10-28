@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { notifications } from '@mantine/notifications'
 
 import { api, toQuery } from './client'
 import type {
@@ -168,6 +169,19 @@ export function useSetHidden() {
     mutationFn: ({ id, hidden }: { id: number; hidden: boolean }) =>
       api<VacancyDetail>(`/vacancies/${id}`, { method: 'PATCH', json: { hidden } }),
     onSuccess: invalidate,
+  })
+}
+
+/** Delete one vacancy (spec §5.4); `exclude: false` — «Не исключать». */
+export function useDeleteVacancy() {
+  const invalidate = useInvalidateVacancies()
+  return useMutation({
+    mutationFn: ({ id, exclude }: { id: number; exclude: boolean; manual: boolean }) =>
+      api<void>(`/vacancies/${id}?exclude=${exclude}`, { method: 'DELETE' }),
+    onSuccess: (_, { exclude, manual }) => {
+      notifications.show({ message: exclude && !manual ? 'Вакансия удалена и добавлена в список исключённых' : 'Вакансия удалена' })
+      invalidate()
+    },
   })
 }
 

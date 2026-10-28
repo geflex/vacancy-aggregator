@@ -1,9 +1,10 @@
 import { ActionIcon, Anchor, Badge, Card, Group, Stack, Text, Tooltip } from '@mantine/core'
-import { IconCopy, IconEdit, IconLinkPlus, IconExternalLink, IconEye, IconEyeOff } from '@tabler/icons-react'
+import { IconCopy, IconEdit, IconLinkPlus, IconExternalLink, IconEye, IconEyeOff, IconTrash } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
-import { useSetHidden } from '../api/hooks'
+import { useDeleteVacancy, useSetHidden } from '../api/hooks'
+import { confirmDeleteVacancy } from './DeleteVacancy'
 import { ApplicationBadges, NotesPopover } from './Application'
 import type { VacancyItem } from '../api/types'
 import { PLATFORM_LABELS, asList, formatSalary, fromNow, valueLabel } from '../lib/format'
@@ -22,6 +23,16 @@ export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode })
   const location = asList(v.metadata.location).join(', ')
   const company = v.metadata.company as string | undefined
   const setHidden = useSetHidden()
+  const remove = useDeleteVacancy()
+  const manual = v.platform === 'manual'
+  // In the common feed a group's card is its canonical vacancy: only that one is deleted.
+  const confirmDelete = () =>
+    confirmDeleteVacancy({
+      manual,
+      ownApplication: v.stage !== null && !v.other_application,
+      inGroup: v.group_size > 1,
+      onConfirm: (exclude) => remove.mutate({ id: v.id, exclude, manual }),
+    })
   return (
     <Card withBorder padding="md" opacity={v.hidden ? 0.55 : 1}>
       <Stack gap={6}>
@@ -38,6 +49,11 @@ export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode })
               <ActionIcon size="sm" variant="subtle" color="gray" loading={setHidden.isPending}
                 onClick={() => setHidden.mutate({ id: v.id, hidden: !v.hidden })}>
                 {v.hidden ? <IconEye size={16} /> : <IconEyeOff size={16} />}
+              </ActionIcon>
+            </Tooltip>
+            <Tooltip label={v.group_size > 1 ? 'Удалить (только эту вакансию группы)' : 'Удалить'}>
+              <ActionIcon size="sm" variant="subtle" color="gray" loading={remove.isPending} onClick={confirmDelete}>
+                <IconTrash size={16} />
               </ActionIcon>
             </Tooltip>
             {v.has_overrides && (

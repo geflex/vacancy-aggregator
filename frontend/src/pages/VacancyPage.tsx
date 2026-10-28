@@ -18,8 +18,6 @@ import {
   Title,
   Tooltip,
 } from '@mantine/core'
-import { modals } from '@mantine/modals'
-import { notifications } from '@mantine/notifications'
 import {
   IconArrowBackUp,
   IconCheck,
@@ -40,10 +38,10 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { api } from '../api/client'
-import { keys, useFields, useInvalidateVacancies, useSettings, useSimilar, useVacancy } from '../api/hooks'
+import { keys, useDeleteVacancy, useFields, useInvalidateVacancies, useSettings, useSimilar, useVacancy } from '../api/hooks'
 import type { VacancyDetail } from '../api/types'
 import { ApplicationBadges, ApplicationBlock, NotesEditor, PrioritySelect } from '../components/Application'
-import { DontExclude } from '../components/DontExclude'
+import { confirmDeleteVacancy } from '../components/DeleteVacancy'
 import { MetadataTable } from '../components/MetadataTable'
 import { PageHeader } from '../components/PageHeader'
 import { RefreshButton } from '../components/RefreshButton'
@@ -293,15 +291,7 @@ export function VacancyPage() {
   const vacancy = useVacancy(id)
   const fields = useFields()
   const mutate = useVacancyMutation(id)
-  const invalidate = useInvalidateVacancies()
-  const remove = useMutation({
-    mutationFn: (exclude: boolean) => api<void>(`/vacancies/${id}?exclude=${exclude}`, { method: 'DELETE' }),
-    onSuccess: (_, exclude) => {
-      notifications.show({ message: exclude && vacancy.data?.platform !== 'manual' ? 'Вакансия удалена и добавлена в список исключённых' : 'Вакансия удалена' })
-      invalidate()
-      navigate(-1)
-    },
-  })
+  const remove = useDeleteVacancy()
 
   if (vacancy.isPending) return <Center py="xl"><Loader /></Center>
   if (vacancy.isError) return <Alert color="red">{vacancy.error.message}</Alert>
@@ -314,28 +304,12 @@ export function VacancyPage() {
     mutate.mutateAsync({ path: `/vacancies/${id}/metadata`, method: 'PATCH', json: { reset: [name] } })
   const groupAction = (path: string, method: string, json?: unknown) => mutate.mutate({ path, method, json })
 
-  const deleteChoice = { keep: false } // the modal content is not reactive: read on confirm
   const confirmDelete = () =>
-    modals.openConfirmModal({
-      title: 'Удалить вакансию?',
-      children: (
-        <Stack gap="sm">
-        <Text size="sm">
-          {v.platform === 'manual'
-            ? 'Созданная вручную вакансия будет удалена безвозвратно.'
-            : 'Вакансия будет удалена вместе с ручными правками и добавлена в список исключённых, чтобы не собраться снова. ' +
-              'Вернуть её можно, убрав из списка исключённых в настройках (тогда она соберётся заново, если ещё есть на площадке).'}
-          {/* The group's application survives while the group has other members (spec 002 §3 p.8). */}
-          {v.application?.vacancy_id === v.id && (v.group.length > 1
-            ? <Text span fw={600}> Отклик с этой вакансии перейдёт к другой вакансии группы.</Text>
-            : <Text span c="red" fw={600}> У вакансии есть отклик — он удалится вместе с резюме и историей.</Text>)}
-        </Text>
-        {v.platform !== 'manual' && <DontExclude onChange={(keep) => (deleteChoice.keep = keep)} />}
-        </Stack>
-      ),
-      labels: { confirm: 'Удалить', cancel: 'Отмена' },
-      confirmProps: { color: 'red' },
-      onConfirm: () => remove.mutate(!deleteChoice.keep),
+    confirmDeleteVacancy({
+      manual: v.platform === 'manual',
+      ownApplication: v.application?.vacancy_id === v.id,
+      inGroup: v.group.length > 1,
+      onConfirm: (exclude) => remove.mutate({ id: v.id, exclude, manual: v.platform === 'manual' }, { onSuccess: () => navigate(-1) }),
     })
 
   return (
