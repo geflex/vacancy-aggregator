@@ -9,7 +9,7 @@ import { Notifications, notifications } from '@mantine/notifications'
 import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode, Suspense, lazy } from 'react'
 import { createRoot } from 'react-dom/client'
-import { RouterProvider, createBrowserRouter } from 'react-router'
+import { Navigate, RouterProvider, createBrowserRouter } from 'react-router'
 
 import { ApiError } from './api/client'
 import { Layout } from './components/Layout'
@@ -46,13 +46,25 @@ const router = createBrowserRouter([
       { path: '/feed/:sourceId', element: <FeedPage /> },
       { path: '/vacancies/:id', element: <VacancyPage /> },
       { path: '/applications', element: <BoardPage /> },
-      { path: '/sources', element: <SourcesPage /> },
+      { path: '/sources/:sourceId?', element: <SourcesPage /> },
+      { path: '/runs', element: <SourcesPage /> },
       { path: '/settings', element: <Suspense><SettingsPage /></Suspense> },
+      { path: '/settings/sources', element: <Navigate to="/sources" replace /> },
+      { path: '/settings/:tab', element: <Suspense><SettingsPage /></Suspense> },
     ],
   },
 ])
 
-const theme = createTheme({ primaryColor: 'indigo', defaultRadius: 'md' })
+// Hints go under the field: a row of inputs stays aligned whether or not a field has a hint.
+const belowHint = { defaultProps: { inputWrapperOrder: ['label', 'input', 'description', 'error'] } }
+const theme = createTheme({
+  primaryColor: 'indigo',
+  defaultRadius: 'md',
+  components: Object.fromEntries(
+    ['Autocomplete', 'DateInput', 'FileInput', 'JsonInput', 'MultiSelect', 'NumberInput', 'Select', 'TagsInput', 'TextInput', 'Textarea', 'InputWrapper']
+      .map((name) => [name, belowHint]),
+  ),
+})
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

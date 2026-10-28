@@ -1,5 +1,4 @@
 import {
-  ActionIcon,
   Alert,
   Anchor,
   Button,
@@ -7,9 +6,7 @@ import {
   Center,
   Checkbox,
   Group,
-  JsonInput,
   Loader,
-  MultiSelect,
   NumberInput,
   Pagination,
   Select,
@@ -23,73 +20,23 @@ import {
   Text,
   TextInput,
   Title,
+  useComputedColorScheme,
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
 import { yaml } from '@codemirror/lang-yaml'
 import CodeMirror from '@uiw/react-codemirror'
-import { IconDeviceFloppy, IconPlus, IconTrash } from '@tabler/icons-react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Link, Navigate, useNavigate, useParams } from 'react-router'
 
-import { ApiError, api, toQuery } from '../api/client'
-import { useAreas, useDedupStatus, useExclusions, useInvalidateVacancies, useSaveSettings, useSettings, useSources } from '../api/hooks'
-import type { Area, SettingsDocument, SourceDocument } from '../api/types'
-import { PLATFORM_LABELS, formatDate } from '../lib/format'
-
-type Doc = Record<string, any>
-
-/** Set a nested key; empty values remove the key so the YAML falls back to defaults. */
-/** `null` removes the key too, unless `keepNull` (an explicit `null` in YAML, e.g. "off"). */
-function setPath(doc: Doc, path: string[], value: unknown, keepNull = false): Doc {
-  const copy: Doc = structuredClone(doc)
-  let node = copy
-  for (const key of path.slice(0, -1)) node = node[key] ??= {}
-  const last = path[path.length - 1]
-  const empty = value === undefined || (value === null && !keepNull) || value === '' || (Array.isArray(value) && !value.length && last !== 'keywords')
-  if (empty) delete node[last]
-  else node[last] = value
-  return copy
-}
-
-function SaveErrors({ error, onReload }: { error: unknown; onReload?: () => void }) {
-  if (!error) return null
-  const e = error as ApiError
-  return (
-    <Alert color="red" title={e.message}>
-      {e.errors?.map((x) => <Text key={x} size="sm">{x}</Text>)}
-      {e.status === 409 && onReload && (
-        <Button size="xs" mt="xs" variant="white" color="red" onClick={onReload}>
-          Загрузить актуальные (несохранённые правки на этой вкладке пропадут)
-        </Button>
-      )}
-    </Alert>
-  )
-}
-
-/** request_delay = [min, max]; clearing both removes the key (default or the global value). */
-function DelayInput({ value, onChange, placeholder }: {
-  value: [number, number] | undefined
-  onChange: (v: [number, number] | undefined) => void
-  placeholder: [number, number]
-}) {
-  const [low, high] = value ?? [undefined, undefined]
-  const update = (i: 0 | 1, v: string | number) => {
-    const next: (number | undefined)[] = [low, high]
-    next[i] = v === '' ? undefined : Number(v)
-    if (next[0] === undefined && next[1] === undefined) onChange(undefined)
-    else onChange([next[0] ?? next[1]!, next[1] ?? next[0]!])
-  }
-  return (
-    <Group grow gap="xs" align="end">
-      <NumberInput label="Пауза между страницами, с" description="от" min={0} max={300} step={0.5} decimalScale={1}
-        placeholder={String(placeholder[0])} value={low ?? ''} onChange={(v) => update(0, v)} />
-      <NumberInput description="до" min={0} max={300} step={0.5} decimalScale={1}
-        placeholder={String(placeholder[1])} value={high ?? ''} onChange={(v) => update(1, v)} />
-    </Group>
-  )
-}
+import { api, toQuery } from '../api/client'
+import { useDedupStatus, useExclusions, useInvalidateVacancies, useSaveSettings, useSettings, useSources } from '../api/hooks'
+import type { SettingsDocument } from '../api/types'
+import { DelayInput, SaveBar, SaveErrors, SwitchField } from '../components/SettingsForm'
+import { formatDate } from '../lib/format'
+import { type Doc, setPath } from '../lib/settings'
 
 /** Auto-linking settings (spec 004 §3.1) with a preview by the stored pairs and the recomputation status. */
 function AutoLinkSettings({ dedup, set }: { dedup: Doc; set: (path: string, value: unknown, keepNull?: boolean) => void }) {
@@ -162,7 +109,7 @@ function GeneralTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
           <DelayInput value={doc.request_delay} placeholder={[1.5, 4]} onChange={(v) => set('request_delay', v)} />
           <NumberInput label="Макс. новых вакансий за прогон" description="лимит отсекает самые старые" placeholder="300" min={1}
             value={doc.max_items_per_run ?? ''} onChange={(v) => set('max_items_per_run', v === '' ? undefined : Number(v))} />
-          <Switch mt="xl" label="Блокировать счётчики аналитики" checked={doc.block_resources ?? false}
+          <SwitchField label="Блокировать счётчики аналитики" checked={doc.block_resources ?? false}
             onChange={(e) => set('block_resources', e.currentTarget.checked ? true : undefined)} />
         </SimpleGrid>
       </Card>
@@ -182,7 +129,7 @@ function GeneralTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
       <Card withBorder>
         <Title order={5} mb="sm">Уведомления в Telegram</Title>
         <SimpleGrid cols={{ base: 1, md: 4 }}>
-          <Switch label="Включены" checked={!!n.enabled} onChange={(e) => set('notifications.enabled', e.currentTarget.checked)} mt="lg" />
+          <SwitchField label="Включены" checked={!!n.enabled} onChange={(e) => set('notifications.enabled', e.currentTarget.checked)} />
           <TextInput label="chat_id" description="va notify chat-id" value={n.chat_id ?? ''}
             onChange={(e) => {
               const v = e.currentTarget.value.trim()
@@ -192,7 +139,7 @@ function GeneralTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
             data={[{ value: 'changes', label: 'новые вакансии или ошибки' }, { value: 'always', label: 'после каждого прогона' }, { value: 'errors', label: 'только ошибки' }]} />
           <NumberInput label="Вакансий в сообщении" placeholder="10" min={0} max={50} value={n.max_items ?? ''}
             onChange={(v) => set('notifications.max_items', v === '' ? undefined : Number(v))} />
-          <Switch label="Уведомлять о ручных запусках" checked={n.notify_manual_runs ?? true}
+          <SwitchField label="Уведомлять о ручных запусках" checked={n.notify_manual_runs ?? true}
             onChange={(e) => set('notifications.notify_manual_runs', e.currentTarget.checked)} />
         </SimpleGrid>
       </Card>
@@ -200,199 +147,14 @@ function GeneralTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
   )
 }
 
-function flattenAreas(areas: Area[], parents: string[] = []): { value: string; label: string }[] {
-  return areas.flatMap((a) => [
-    { value: a.id, label: [...parents, a.name].join(' › ') },
-    ...flattenAreas(a.areas, [...parents, a.name]),
-  ])
-}
-
-function ParamsEditor({ platform, value, label, onChange }: {
-  platform: string
-  value: Doc | undefined
-  label?: string
-  onChange: (params: Doc | undefined) => void
-}) {
-  const params: Doc = value ?? {}
-  const isHh = platform === 'hh'
-  const areas = useAreas(isHh)
-  const areaOptions = useMemo(() => flattenAreas(areas.data ?? []), [areas.data])
-  const { area, ...rest } = params
-  const [text, setText] = useState(JSON.stringify(isHh ? rest : params, null, 2))
-  const [error, setError] = useState<string | null>(null)
-
-  const commit = (value: string) => {
-    try {
-      const parsed = value.trim() ? JSON.parse(value) : {}
-      setError(null)
-      const merged = isHh && area ? { ...parsed, area } : parsed
-      onChange(Object.keys(merged).length ? merged : undefined)
-    } catch {
-      setError('Некорректный JSON')
-    }
-  }
-
-  return (
-    <Stack gap="xs">
-      {isHh && (
-        <MultiSelect label="Регионы hh" searchable limit={50} placeholder={areas.isPending ? 'загрузка…' : 'Москва, Санкт-Петербург…'}
-          data={areaOptions} value={(area ?? []).map(String)}
-          onChange={(v) => onChange({ ...params, area: v.length ? v.map(Number) : undefined })} />
-      )}
-      <JsonInput label={label ?? (isHh ? 'Прочие параметры поиска hh' : 'Параметры поиска площадки')}
-        description="Передаются в URL поиска как есть" autosize minRows={2} value={text}
-        onChange={setText} onBlur={() => commit(text)} error={error} formatOnBlur />
-    </Stack>
-  )
-}
-
-/** Presets laid over the common params, one search per preset (spec 003 §2). */
-function PresetsEditor({ platform, presets, onChange }: {
-  platform: string
-  presets: Doc[]
-  onChange: (presets: Doc[] | undefined) => void
-}) {
-  // Stable keys: a removed preset must not leave its JSON text in the next one's editor.
-  const [keys, setKeys] = useState(() => presets.map((_, i) => i))
-  const [nextKey, setNextKey] = useState(presets.length)
-  const update = (list: Doc[], nextKeys: number[]) => {
-    setKeys(nextKeys)
-    onChange(list.length ? list : undefined)
-  }
-  return (
-    <Stack gap="xs">
-      <Text size="sm" fw={500}>Пресеты</Text>
-      <Text size="xs" c="dimmed">
-        Каждый пресет накладывается на общие параметры и даёт отдельный поиск; без пресетов — один поиск по общим.
-      </Text>
-      {presets.map((preset, i) => (
-        <Card key={keys[i]} withBorder p="xs">
-          <Group justify="space-between" mb={4}>
-            <Text size="sm" c="dimmed">Пресет {i + 1}</Text>
-            <ActionIcon color="red" variant="subtle" onClick={() => update(presets.filter((_, j) => j !== i), keys.filter((_, j) => j !== i))}>
-              <IconTrash size={14} />
-            </ActionIcon>
-          </Group>
-          <ParamsEditor platform={platform} value={preset} label="Параметры пресета"
-            onChange={(p) => update(presets.map((x, j) => (j === i ? p ?? {} : x)), keys)} />
-        </Card>
-      ))}
-      <Group>
-        <Button size="xs" variant="light" leftSection={<IconPlus size={14} />}
-          onClick={() => (update([...presets, {}], [...keys, nextKey]), setNextKey(nextKey + 1))}>
-          Добавить пресет
-        </Button>
-      </Group>
-    </Stack>
-  )
-}
-
-function SourceCard({ source, onChange, onRemove }: { source: SourceDocument; onChange: (s: SourceDocument) => void; onRemove: () => void }) {
-  const set = (key: string, value: unknown) => onChange(setPath(source, [key], value) as SourceDocument)
-  const tg = source.platform === 'telegram'
-  return (
-    <Card withBorder>
-      <Group justify="space-between" mb="sm">
-        <Group gap="xs">
-          <Title order={5}>{(source.name as string) || source.id}</Title>
-          <Text size="sm" c="dimmed">{PLATFORM_LABELS[source.platform] ?? source.platform}</Text>
-        </Group>
-        <Group gap="xs">
-          <Switch label="Включён" checked={source.enabled !== false} onChange={(e) => set('enabled', e.currentTarget.checked ? undefined : false)} />
-          <ActionIcon color="red" variant="subtle" onClick={onRemove}><IconTrash size={16} /></ActionIcon>
-        </Group>
-      </Group>
-      <SimpleGrid cols={{ base: 1, md: 3 }}>
-        <TextInput label="ID" description="латиница, цифры, - и _" value={source.id} onChange={(e) => set('id', e.currentTarget.value)} />
-        <TextInput label="Название" value={(source.name as string) ?? ''} onChange={(e) => set('name', e.currentTarget.value)} />
-        <TextInput label="Расписание" placeholder="по умолчанию" value={(source.schedule as string) ?? ''} onChange={(e) => set('schedule', e.currentTarget.value)} />
-        <TextInput label="Разброс запуска" placeholder="как в «Основное»" value={(source.schedule_jitter as string) ?? ''} onChange={(e) => set('schedule_jitter', e.currentTarget.value)} />
-        {tg && (
-          <TextInput label="Канал / топик" description="@channel, @forum/1 или ссылка t.me" placeholder="@job_python" style={{ gridColumn: 'span 2' }}
-            value={(source.url as string) ?? ''} onChange={(e) => set('url', e.currentTarget.value)} />
-        )}
-        {tg && <TextInput label="Окно правок" placeholder="3d" value={(source.edit_window as string) ?? ''} onChange={(e) => set('edit_window', e.currentTarget.value)} />}
-        <TagsInput label="Свои ключевые слова" description="вместо общих; пусто — общие" value={(source.keywords as string[]) ?? []}
-          onChange={(v) => set('keywords', v.length ? v : undefined)} />
-        <TagsInput label="Доп. ключевые слова" description="к общим" value={(source.extra_keywords as string[]) ?? []} onChange={(v) => set('extra_keywords', v)} />
-        <TagsInput label="Доп. исключения" value={(source.extra_exclude_keywords as string[]) ?? []} onChange={(v) => set('extra_exclude_keywords', v)} />
-      </SimpleGrid>
-      {!tg && (
-        <SimpleGrid cols={{ base: 1, md: 3 }} mt="sm">
-          <DelayInput value={source.request_delay as [number, number] | undefined} placeholder={[1.5, 4]}
-            onChange={(v) => set('request_delay', v)} />
-          <NumberInput label="Макс. новых за прогон" placeholder="как в «Основное»" min={1}
-            value={(source.max_items_per_run as number) ?? ''} onChange={(v) => set('max_items_per_run', v === '' ? undefined : Number(v))} />
-          <Select label="Блокировать аналитику" value={source.block_resources === undefined ? 'default' : String(source.block_resources)}
-            onChange={(v) => set('block_resources', v === 'default' || v === null ? undefined : v === 'true')} allowDeselect={false}
-            data={[{ value: 'default', label: 'как в «Основное»' }, { value: 'true', label: 'да' }, { value: 'false', label: 'нет' }]} />
-        </SimpleGrid>
-      )}
-      {!tg && (
-        <div style={{ marginTop: 12 }}>
-          <ParamsEditor platform={source.platform} value={source.params as Doc | undefined} label={source.platform === 'hh' ? 'Общие прочие параметры hh' : 'Общие параметры поиска'}
-            onChange={(p) => set('params', p)} />
-          <div style={{ marginTop: 12 }}>
-            <PresetsEditor platform={source.platform} presets={(source.param_presets as Doc[]) ?? []}
-              onChange={(p) => set('param_presets', p)} />
-          </div>
-        </div>
-      )}
-    </Card>
-  )
-}
-
-function SourcesTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
-  const [platform, setPlatform] = useState<string | null>('telegram')
-  const sources: SourceDocument[] = doc.sources ?? []
-  const update = (list: SourceDocument[]) => setDoc({ ...doc, sources: list })
-  const add = () => {
-    if (!platform) return
-    const id = `${platform === 'telegram' ? 'tg' : platform}-${sources.length + 1}`
-    update([...sources, platform === 'telegram' ? { id, platform, url: '' } : { id, platform }])
-  }
-  return (
-    <Stack>
-      {sources.map((s, i) => (
-        <SourceCard key={i} source={s}
-          onChange={(next) => update(sources.map((x, j) => (j === i ? next : x)))}
-          onRemove={() =>
-            modals.openConfirmModal({
-              title: `Удалить источник ${s.id}?`,
-              children: <Text size="sm">Источник пропадёт из настроек. Уже собранные вакансии останутся, лента источника будет доступна как выключенная.</Text>,
-              labels: { confirm: 'Удалить', cancel: 'Отмена' },
-              confirmProps: { color: 'red' },
-              onConfirm: () => update(sources.filter((_, j) => j !== i)),
-            })
-          } />
-      ))}
-      <Group>
-        <Select w={200} value={platform} onChange={setPlatform} allowDeselect={false}
-          data={Object.entries(PLATFORM_LABELS).map(([value, label]) => ({ value, label }))} />
-        <Button variant="light" leftSection={<IconPlus size={16} />} onClick={add}>Добавить источник</Button>
-      </Group>
-    </Stack>
-  )
-}
-
-function YamlTab({ raw, path, version, onReload }: { raw: string; path: string; version: string; onReload: () => void }) {
-  const [text, setText] = useState(raw)
-  const save = useSaveSettings()
-  useEffect(() => setText(raw), [raw])
+function YamlTab({ text, setText, path }: { text: string; setText: (t: string) => void; path: string }) {
+  const scheme = useComputedColorScheme('light')
   return (
     <Stack>
       <Text size="sm" c="dimmed">{path} — комментарии сохраняются. Перед сохранением файл проверяется.</Text>
-      <SaveErrors error={save.error} onReload={() => (save.reset(), onReload())} />
-      <Card withBorder p={0}>
-        <CodeMirror value={text} onChange={setText} extensions={[yaml()]} minHeight="400px" basicSetup={{ foldGutter: false }} />
+      <Card withBorder p={0} style={{ overflow: 'hidden' }}>
+        <CodeMirror value={text} onChange={setText} extensions={[yaml()]} theme={scheme} minHeight="400px" basicSetup={{ foldGutter: false }} />
       </Card>
-      <Group>
-        <Button leftSection={<IconDeviceFloppy size={16} />} loading={save.isPending} disabled={text === raw}
-          onClick={() => save.mutate({ text, version }, { onSuccess: () => notifications.show({ message: 'settings.yaml сохранён' }) })}>
-          Сохранить YAML
-        </Button>
-        {text !== raw && <Button variant="subtle" onClick={() => setText(raw)}>Отменить изменения</Button>}
-      </Group>
     </Stack>
   )
 }
@@ -481,57 +243,66 @@ function ExclusionsTab() {
   )
 }
 
+const TABS = ['general', 'yaml', 'exclusions']
+
 export function SettingsPage() {
+  const { tab: tabParam } = useParams()
+  const navigate = useNavigate()
+  const tab = tabParam ?? 'general'
   const settings = useSettings()
   const save = useSaveSettings()
   const [doc, setDoc] = useState<Doc | null>(null)
-  const [tab, setTab] = useState<string | null>('general')
+  const [text, setText] = useState('')
 
   useEffect(() => {
-    if (settings.data) setDoc(settings.data.document)
+    if (settings.data) {
+      setDoc(settings.data.document)
+      setText(settings.data.raw)
+    }
   }, [settings.data])
 
+  if (!TABS.includes(tab)) return <Navigate to="/settings" replace />
   if (settings.isPending || !doc) return settings.isError ? <SaveErrors error={settings.error} /> : <Center py="xl"><Loader /></Center>
-  const dirty = JSON.stringify(doc) !== JSON.stringify(settings.data!.document)
+  const data = settings.data!
   const reload = async () => {
     save.reset()
     const fresh = await settings.refetch()
-    if (fresh.data) setDoc(fresh.data.document)
+    if (fresh.data) {
+      setDoc(fresh.data.document)
+      setText(fresh.data.raw)
+    }
   }
-  const formTab = tab === 'general' || tab === 'sources'
+  const editable = tab === 'general' || tab === 'yaml'
+  const dirty = tab === 'yaml' ? text !== data.raw : JSON.stringify(doc) !== JSON.stringify(data.document)
+  const onSave = () =>
+    tab === 'yaml'
+      ? save.mutate({ text, version: data.version }, { onSuccess: () => notifications.show({ message: 'settings.yaml сохранён' }) })
+      : save.mutate({ document: doc as SettingsDocument, version: data.version }, { onSuccess: () => notifications.show({ message: 'Настройки сохранены в settings.yaml' }) })
+  const onCancel = () => (tab === 'yaml' ? setText(data.raw) : setDoc(data.document))
 
   return (
     <Stack maw={1200}>
-      <Group justify="space-between">
-        <Title order={3}>Настройки</Title>
-        {formTab && (
-          <Group>
-            {dirty && <Button variant="subtle" onClick={() => setDoc(settings.data!.document)}>Отменить</Button>}
-            <Button leftSection={<IconDeviceFloppy size={16} />} disabled={!dirty} loading={save.isPending}
-              onClick={() => save.mutate({ document: doc as SettingsDocument, version: settings.data!.version }, { onSuccess: () => notifications.show({ message: 'Настройки сохранены в settings.yaml' }) })}>
-              Сохранить
-            </Button>
-          </Group>
-        )}
-      </Group>
-      {formTab && <SaveErrors error={save.error} onReload={reload} />}
-      {settings.data!.warnings.length > 0 && (
+      <SaveBar title={<Title order={3}>Настройки</Title>} dirty={dirty} saving={save.isPending}
+        onSave={editable ? onSave : undefined} onCancel={onCancel} />
+      {editable && <SaveErrors error={save.error} onReload={reload} />}
+      {data.warnings.length > 0 && (
         <Alert color="yellow" title="Неизвестные ключи в settings.yaml — игнорируются">
-          {settings.data!.warnings.map((w) => <Text key={w} size="sm">{w}</Text>)}
+          {data.warnings.map((w) => <Text key={w} size="sm">{w}</Text>)}
         </Alert>
       )}
-      <Tabs value={tab} onChange={setTab}>
+      <Tabs value={tab} onChange={(v) => navigate(v === 'general' ? '/settings' : `/settings/${v}`)}>
         <Tabs.List mb="md">
           <Tabs.Tab value="general">Основное</Tabs.Tab>
-          <Tabs.Tab value="sources">Источники</Tabs.Tab>
           <Tabs.Tab value="yaml">YAML</Tabs.Tab>
           <Tabs.Tab value="exclusions">Исключённые вакансии</Tabs.Tab>
         </Tabs.List>
-        <Tabs.Panel value="general"><GeneralTab doc={doc} setDoc={setDoc} /></Tabs.Panel>
-        <Tabs.Panel value="sources"><SourcesTab doc={doc} setDoc={setDoc} /></Tabs.Panel>
-        <Tabs.Panel value="yaml">
-          <YamlTab raw={settings.data!.raw} path={settings.data!.path} version={settings.data!.version} onReload={reload} />
+        <Tabs.Panel value="general">
+          <Text size="sm" c="dimmed" mb="sm">
+            Источники и их параметры — на странице <Anchor component={Link} to="/sources" size="sm">«Источники и прогоны»</Anchor>.
+          </Text>
+          <GeneralTab doc={doc} setDoc={setDoc} />
         </Tabs.Panel>
+        <Tabs.Panel value="yaml"><YamlTab text={text} setText={setText} path={data.path} /></Tabs.Panel>
         <Tabs.Panel value="exclusions"><ExclusionsTab /></Tabs.Panel>
       </Tabs>
     </Stack>

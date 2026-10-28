@@ -120,9 +120,9 @@ export function Layout() {
         </AppShell.Section>
         <AppShell.Section>
           <NavLink component={Link} to="/sources" label="Источники и прогоны" leftSection={<IconServer size={16} />}
-            active={location.pathname === '/sources'} onClick={close} />
+            active={location.pathname.startsWith('/sources') || location.pathname === '/runs'} onClick={close} />
           <NavLink component={Link} to="/settings" label="Настройки" leftSection={<IconSettings size={16} />}
-            active={location.pathname === '/settings'} onClick={close} />
+            active={location.pathname.startsWith('/settings')} onClick={close} />
         </AppShell.Section>
       </AppShell.Navbar>
 

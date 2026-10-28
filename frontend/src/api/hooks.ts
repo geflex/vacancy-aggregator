@@ -27,7 +27,7 @@ export const keys = {
   vacancy: (id: number) => ['vacancy', id] as const,
   similar: (id: number, threshold?: number) => ['similar', id, threshold] as const,
   sources: ['sources'] as const,
-  runs: (sourceId?: string) => ['runs', sourceId] as const,
+  runs: (sourceId?: string, limit?: number) => ['runs', sourceId, limit] as const,
   settings: ['settings'] as const,
   fields: ['fields'] as const,
   facets: (sourceId?: string) => ['facets', sourceId] as const,
@@ -72,10 +72,10 @@ export function useSources() {
   })
 }
 
-export function useRuns(sourceId?: string, poll = false) {
+export function useRuns(sourceId?: string, poll = false, limit = 100) {
   return useQuery({
-    queryKey: keys.runs(sourceId),
-    queryFn: () => api<RunOut[]>(`/runs${toQuery({ source_id: sourceId, limit: 100 })}`),
+    queryKey: keys.runs(sourceId, limit),
+    queryFn: () => api<RunOut[]>(`/runs${toQuery({ source_id: sourceId, limit })}`),
     refetchInterval: poll ? 3000 : false,
   })
 }

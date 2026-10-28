@@ -1,15 +1,39 @@
-import { Anchor, Badge, Button, Card, Group, Select, Stack, Table, Text, Title, Tooltip } from '@mantine/core'
+import {
+  Anchor,
+  Badge,
+  Button,
+  Card,
+  Center,
+  Grid,
+  Group,
+  Loader,
+  Modal,
+  NavLink,
+  Select,
+  SimpleGrid,
+  Stack,
+  Table,
+  Tabs,
+  Text,
+  TextInput,
+  Title,
+  Tooltip,
+} from '@mantine/core'
+import { useDisclosure } from '@mantine/hooks'
+import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
-import { IconPlayerPlay } from '@tabler/icons-react'
-import { useState } from 'react'
-import { Link } from 'react-router'
+import { IconExternalLink, IconPlayerPlay, IconPlus } from '@tabler/icons-react'
+import { type ReactNode, useState } from 'react'
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 
-import { useRunSources, useRuns, useSources } from '../api/hooks'
-import type { EnqueueResult, RunOut } from '../api/types'
+import { useRunSources, useRuns, useSaveSettings, useSettings, useSources } from '../api/hooks'
+import type { EnqueueResult, RunOut, SettingsDocument, SourceDocument, SourceOut } from '../api/types'
+import { SaveBar, SaveErrors, SourceForm } from '../components/SettingsForm'
 import { PLATFORM_LABELS, RUN_STATUS, formatDate, fromNow } from '../lib/format'
 
-function StatusBadge({ run }: { run: RunOut | null }) {
-  if (!run) return <Text size="sm" c="dimmed">не запускался</Text>
+function StatusBadge({ run, running }: { run: RunOut | null; running?: boolean }) {
+  if (running) return <Badge color="blue" variant="light">выполняется</Badge>
+  if (!run) return <Badge color="gray" variant="outline">не запускался</Badge>
   const info = RUN_STATUS[run.status]
   return (
     <Tooltip label={run.error} disabled={!run.error} multiline maw={400}>
@@ -25,115 +49,283 @@ function counters(r: RunOut) {
 
 const TRIGGERS: Record<string, string> = { schedule: 'по расписанию', manual: 'вручную', cli: 'CLI', refresh: 'обновление вакансии' }
 
-export function SourcesPage() {
-  const sources = useSources()
-  const run = useRunSources()
-  const [historySource, setHistorySource] = useState<string | null>(null)
-  const anyRunning = !!sources.data?.some((s) => s.running)
-  const runs = useRuns(historySource ?? undefined, anyRunning)
-
-  const report = (r: EnqueueResult) =>
+function useReport() {
+  return (r: EnqueueResult) =>
     notifications.show({
       message: r.queued.length
         ? `Запущено: ${r.queued.join(', ')}${r.busy.length ? `. Уже выполняются: ${r.busy.join(', ')}` : ''}`
         : 'Уже выполняется',
     })
+}
+
+/** Runs with fixed column widths: a long error wraps instead of squeezing the date, source and status. */
+function RunsTable({ runs, showSource = true }: { runs: RunOut[]; showSource?: boolean }) {
+  return (
+    <Table verticalSpacing={6} layout="fixed">
+      <Table.Thead>
+        <Table.Tr>
+          <Table.Th w={160}>Время</Table.Th>
+          {showSource && <Table.Th w={180}>Источник</Table.Th>}
+          <Table.Th w={150}>Запуск</Table.Th>
+          <Table.Th w={130}>Статус</Table.Th>
+          <Table.Th>Результат</Table.Th>
+        </Table.Tr>
+      </Table.Thead>
+      <Table.Tbody>
+        {runs.map((r) => (
+          <Table.Tr key={r.id}>
+            <Table.Td><Text size="sm">{formatDate(r.started_at ?? r.requested_at)}</Text></Table.Td>
+            {showSource && (
+              <Table.Td>
+                <Anchor component={Link} to={`/sources/${r.source_id}`} size="sm" display="block" truncate>{r.source_id}</Anchor>
+              </Table.Td>
+            )}
+            <Table.Td><Text size="sm">{TRIGGERS[r.trigger] ?? r.trigger}</Text></Table.Td>
+            <Table.Td><StatusBadge run={r} /></Table.Td>
+            <Table.Td>
+              <Text size="xs">{counters(r)}</Text>
+              {r.error && <Text size="xs" c="red" style={{ overflowWrap: 'anywhere' }}>{r.error}</Text>}
+            </Table.Td>
+          </Table.Tr>
+        ))}
+        {!runs.length && (
+          <Table.Tr><Table.Td colSpan={showSource ? 5 : 4}><Text size="sm" c="dimmed" ta="center" py="md">Прогонов нет</Text></Table.Td></Table.Tr>
+        )}
+      </Table.Tbody>
+    </Table>
+  )
+}
+
+function RunsTab({ sources }: { sources: SourceOut[] }) {
+  const [params, setParams] = useSearchParams()
+  const sourceId = params.get('source_id')
+  const runs = useRuns(sourceId ?? undefined, sources.some((s) => s.running))
+  return (
+    <Stack>
+      <Group justify="flex-end">
+        <Select placeholder="Все источники" clearable searchable w={260} value={sourceId}
+          onChange={(v) => setParams(v ? { source_id: v } : {})}
+          data={sources.map((s) => ({ value: s.id, label: s.name }))} />
+      </Group>
+      <Card withBorder p={0}>
+        {runs.isPending ? <Center py="md"><Loader /></Center> : <RunsTable runs={runs.data ?? []} />}
+      </Card>
+    </Stack>
+  )
+}
+
+/** A new source goes straight into settings.yaml; its card opens for the rest of the settings. */
+function AddSource({ settings }: { settings: ReturnType<typeof useSettings> }) {
+  const [opened, { open, close }] = useDisclosure()
+  const [platform, setPlatform] = useState<string | null>('telegram')
+  const [id, setId] = useState('')
+  const [url, setUrl] = useState('')
+  const save = useSaveSettings()
+  const navigate = useNavigate()
+  const tg = platform === 'telegram'
+  const submit = () => {
+    const data = settings.data
+    if (!data || !platform) return
+    const source: SourceDocument = tg ? { id, platform, url } : { id, platform }
+    const document = { ...data.document, sources: [...(data.document.sources ?? []), source] } as SettingsDocument
+    save.mutate({ document, version: data.version }, {
+      onSuccess: () => {
+        close()
+        setId('')
+        setUrl('')
+        navigate(`/sources/${id}`)
+      },
+    })
+  }
+  return (
+    <>
+      <Button variant="light" leftSection={<IconPlus size={16} />} onClick={open} disabled={!settings.data}>Добавить источник</Button>
+      <Modal opened={opened} onClose={close} title="Новый источник">
+        <Stack>
+          <Select label="Платформа" value={platform} onChange={setPlatform} allowDeselect={false}
+            data={Object.entries(PLATFORM_LABELS).filter(([v]) => v !== 'manual').map(([value, label]) => ({ value, label }))} />
+          <TextInput label="ID" description="латиница, цифры, - и _" placeholder={tg ? 'tg-python-jobs' : `${platform}-2`}
+            value={id} onChange={(e) => setId(e.currentTarget.value.trim())} data-autofocus />
+          {tg && (
+            <TextInput label="Канал / топик" description="@channel, @forum/1 или ссылка t.me" placeholder="@job_python"
+              value={url} onChange={(e) => setUrl(e.currentTarget.value.trim())} />
+          )}
+          <SaveErrors error={save.error} />
+          <Group justify="flex-end">
+            <Button onClick={submit} loading={save.isPending} disabled={!id || (tg && !url)}>Добавить</Button>
+          </Group>
+        </Stack>
+      </Modal>
+    </>
+  )
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <Text size="xs" c="dimmed">{label}</Text>
+      <Text size="sm" component="div">{children}</Text>
+    </div>
+  )
+}
+
+function SourceDetail({ source, settings }: { source: SourceOut; settings: ReturnType<typeof useSettings> }) {
+  const run = useRunSources()
+  const report = useReport()
+  const save = useSaveSettings()
+  const navigate = useNavigate()
+  const runs = useRuns(source.id, source.running, 10)
+  const configured: SourceDocument[] = settings.data?.document.sources ?? []
+  const index = configured.findIndex((s) => s.id === source.id)
+  const original = index >= 0 ? configured[index] : null
+  const [draft, setDraft] = useState<SourceDocument | null>(original)
+  const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(original)
+  const last = source.last_run
+
+  const saveSources = (sources: SourceDocument[], onSuccess: () => void) =>
+    save.mutate({ document: { ...settings.data!.document, sources } as SettingsDocument, version: settings.data!.version }, { onSuccess })
+  const onSave = () =>
+    saveSources(configured.map((s, i) => (i === index ? draft! : s)), () => {
+      notifications.show({ message: 'Настройки источника сохранены в settings.yaml' })
+      if (draft!.id !== source.id) navigate(`/sources/${draft!.id}`, { replace: true })
+    })
+  const onRemove = () =>
+    modals.openConfirmModal({
+      title: `Удалить источник ${source.id}?`,
+      children: <Text size="sm">Источник пропадёт из настроек. Уже собранные вакансии останутся, лента источника будет доступна как выключенная.</Text>,
+      labels: { confirm: 'Удалить', cancel: 'Отмена' },
+      confirmProps: { color: 'red' },
+      onConfirm: () => saveSources(configured.filter((_, i) => i !== index), () => navigate('/sources')),
+    })
 
   return (
-    <Stack maw={1300}>
+    <Stack>
+      <SaveBar
+        title={
+          <div style={{ minWidth: 0 }}>
+            <Group gap="xs" wrap="nowrap">
+              <Title order={4} lineClamp={1}>{source.name}</Title>
+              <StatusBadge run={last} running={source.running} />
+            </Group>
+            <Text size="xs" c="dimmed">
+              {PLATFORM_LABELS[source.platform] ?? source.platform} · {source.id}
+              {!source.enabled && ' · выключен'}
+              {!source.in_config && source.platform !== 'manual' && ' · удалён из настроек'}
+            </Text>
+          </div>
+        }
+        extra={source.platform !== 'manual' && (
+          <Button variant="light" leftSection={<IconPlayerPlay size={16} />} disabled={!source.in_config} loading={source.running || run.isPending}
+            onClick={() => run.mutate([source.id], { onSuccess: report })}>
+            Запустить
+          </Button>
+        )}
+        dirty={dirty} saving={save.isPending} onSave={draft ? onSave : undefined} onCancel={() => setDraft(original)}
+      />
+      <SaveErrors error={save.error} onReload={() => (save.reset(), settings.refetch())} />
+
+      <Card withBorder>
+        <SimpleGrid cols={{ base: 1, sm: 3 }}>
+          <Field label="Вакансий">
+            <Anchor component={Link} to={`/feed/${source.id}`} size="sm">{source.total}</Anchor>
+            {source.new_count > 0 && <Text span size="sm" c="orange" fw={600}> · +{source.new_count}</Text>}
+          </Field>
+          <Field label="Расписание">{source.schedule ?? '—'}</Field>
+          <Field label="Последний прогон">
+            {last ? `${formatDate(last.started_at ?? last.requested_at)} (${fromNow(last.finished_at ?? last.requested_at)})` : '—'}
+          </Field>
+        </SimpleGrid>
+        {last && (
+          <Stack gap={4} mt="sm">
+            <Text size="sm">
+              {TRIGGERS[last.trigger] ?? last.trigger}
+              {last.status !== 'queued' && ` · ${counters(last)}`}
+            </Text>
+            {last.error && <Text size="sm" c="red" style={{ overflowWrap: 'anywhere' }}>{last.error}</Text>}
+          </Stack>
+        )}
+        {(source.url || source.search_urls.length > 0) && (
+          <Stack gap={2} mt="sm">
+            {source.url && <Anchor size="sm" href={source.url} target="_blank" rel="noopener noreferrer">{source.url}</Anchor>}
+            {source.search_urls.map((u) => (
+              <Anchor key={u.url} size="sm" href={u.url} target="_blank" rel="noopener noreferrer" lineClamp={1}>
+                <IconExternalLink size={12} /> Выдача: {u.label}
+              </Anchor>
+            ))}
+          </Stack>
+        )}
+      </Card>
+
+      <Card withBorder p={0}>
+        <Group justify="space-between" p="sm">
+          <Title order={5}>Последние прогоны</Title>
+          <Anchor component={Link} to={`/runs?source_id=${encodeURIComponent(source.id)}`} size="sm">Вся история</Anchor>
+        </Group>
+        {runs.isPending ? <Center py="md"><Loader size="sm" /></Center> : <RunsTable runs={runs.data ?? []} showSource={false} />}
+      </Card>
+
+      {draft && <SourceForm source={draft} onChange={setDraft} onRemove={onRemove} />}
+    </Stack>
+  )
+}
+
+export function SourcesPage() {
+  const { sourceId } = useParams()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const tab = location.pathname.startsWith('/runs') ? 'runs' : 'sources'
+  const sources = useSources()
+  const settings = useSettings()
+  const run = useRunSources()
+  const report = useReport()
+  const list = sources.data ?? []
+  const selected = list.find((s) => s.id === sourceId)
+
+  if (sourceId && sources.data && !selected) return <Navigate to="/sources" replace />
+
+  return (
+    <Stack maw={1400}>
       <Group justify="space-between">
-        <Title order={3}>Источники</Title>
+        <Title order={3}>Источники и прогоны</Title>
         <Button leftSection={<IconPlayerPlay size={16} />} loading={run.isPending} onClick={() => run.mutate(undefined, { onSuccess: report })}>
           Запустить все
         </Button>
       </Group>
-      <Card withBorder p={0}>
-        <Table highlightOnHover verticalSpacing="sm">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Источник</Table.Th>
-              <Table.Th>Расписание</Table.Th>
-              <Table.Th>Вакансий</Table.Th>
-              <Table.Th>Последний прогон</Table.Th>
-              <Table.Th />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {sources.data?.map((s) => (
-              <Table.Tr key={s.id} opacity={s.enabled ? 1 : 0.6}>
-                <Table.Td>
-                  <Anchor component={Link} to={`/feed/${s.id}`} fw={500}>{s.name}</Anchor>
-                  <Text size="xs" c="dimmed">
-                    {PLATFORM_LABELS[s.platform] ?? s.platform} · {s.id}
-                    {!s.enabled && ' · выключен'}
-                    {!s.in_config && s.platform !== 'manual' && ' · удалён из настроек'}
-                  </Text>
-                  {s.url && <Anchor size="xs" href={s.url} target="_blank">{s.url}</Anchor>}
-                  {s.search_urls.map((u) => (
-                    <Anchor key={u.url} size="xs" href={u.url} target="_blank" rel="noopener noreferrer" display="block" lineClamp={1}>
-                      Выдача: {u.label}
-                    </Anchor>
-                  ))}
-                </Table.Td>
-                <Table.Td><Text size="sm">{s.schedule ?? '—'}</Text></Table.Td>
-                <Table.Td>
-                  <Text size="sm">{s.total}</Text>
-                  {s.new_count > 0 && <Text size="xs" c="orange">новых {s.new_count}</Text>}
-                </Table.Td>
-                <Table.Td>
-                  <Group gap="xs">
-                    {s.running ? <Badge color="blue" variant="light">выполняется</Badge> : <StatusBadge run={s.last_run} />}
-                    {s.last_run && <Text size="xs" c="dimmed">{fromNow(s.last_run.finished_at ?? s.last_run.requested_at)}</Text>}
-                  </Group>
-                  {s.last_run && s.last_run.status !== 'queued' && <Text size="xs" c="dimmed">{counters(s.last_run)}</Text>}
-                  {s.last_run?.error && <Text size="xs" c="red" lineClamp={2}>{s.last_run.error}</Text>}
-                </Table.Td>
-                <Table.Td>
-                  {s.platform !== 'manual' && (
-                    <Button size="xs" variant="light" disabled={!s.in_config} loading={s.running}
-                      onClick={() => run.mutate([s.id], { onSuccess: report })}>
-                      Запустить
-                    </Button>
-                  )}
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Card>
-
-      <Group justify="space-between" mt="md">
-        <Title order={4}>История прогонов</Title>
-        <Select placeholder="Все источники" clearable w={260} value={historySource} onChange={setHistorySource}
-          data={(sources.data ?? []).map((s) => ({ value: s.id, label: s.name }))} />
-      </Group>
-      <Card withBorder p={0}>
-        <Table verticalSpacing={6}>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Время</Table.Th>
-              <Table.Th>Источник</Table.Th>
-              <Table.Th>Запуск</Table.Th>
-              <Table.Th>Статус</Table.Th>
-              <Table.Th>Результат</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {runs.data?.map((r) => (
-              <Table.Tr key={r.id}>
-                <Table.Td><Text size="sm">{formatDate(r.started_at ?? r.requested_at)}</Text></Table.Td>
-                <Table.Td><Text size="sm">{r.source_id}</Text></Table.Td>
-                <Table.Td><Text size="sm">{TRIGGERS[r.trigger] ?? r.trigger}</Text></Table.Td>
-                <Table.Td><StatusBadge run={r} /></Table.Td>
-                <Table.Td>
-                  <Text size="xs">{counters(r)}</Text>
-                  {r.error && <Text size="xs" c="red">{r.error}</Text>}
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Card>
+      <Tabs value={tab} onChange={(v) => navigate(v === 'runs' ? '/runs' : '/sources')}>
+        <Tabs.List mb="md">
+          <Tabs.Tab value="sources">Источники</Tabs.Tab>
+          <Tabs.Tab value="runs">История прогонов</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="sources">
+          {sources.isPending ? <Center py="xl"><Loader /></Center> : (
+            <Grid align="flex-start">
+              <Grid.Col span={{ base: 12, md: 4, lg: 3 }}>
+                <Stack gap="sm">
+                  <Card withBorder p={4}>
+                    {list.map((s) => (
+                      <NavLink key={s.id} component={Link} to={`/sources/${s.id}`} active={s.id === sourceId}
+                        opacity={s.enabled ? 1 : 0.6}
+                        label={<Text size="sm" truncate>{s.name}</Text>}
+                        description={<Text size="xs" c="dimmed" truncate>{PLATFORM_LABELS[s.platform] ?? s.platform} · {s.id}</Text>}
+                        rightSection={<StatusBadge run={s.last_run} running={s.running} />} />
+                    ))}
+                  </Card>
+                  <AddSource settings={settings} />
+                </Stack>
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, md: 8, lg: 9 }}>
+                {selected ? (
+                  // Remounted for another source or another version of the file: the draft starts over.
+                  <SourceDetail key={`${selected.id}:${settings.data?.version}`} source={selected} settings={settings} />
+                ) : (
+                  <Text c="dimmed" ta="center" py="xl">Выберите источник слева</Text>
+                )}
+              </Grid.Col>
+            </Grid>
+          )}
+        </Tabs.Panel>
+        <Tabs.Panel value="runs">{tab === 'runs' && <RunsTab sources={list} />}</Tabs.Panel>
+      </Tabs>
     </Stack>
   )
 }

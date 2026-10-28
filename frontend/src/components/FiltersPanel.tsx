@@ -10,6 +10,7 @@ import {
   NumberInput,
   Paper,
   SegmentedControl,
+  type SegmentedControlProps,
   Select,
   SimpleGrid,
   Switch,
@@ -67,6 +68,15 @@ function RangeWrapper({ children, ...wrapper }: InputWrapperProps) {
   return (
     <Input.Wrapper {...wrapper}>
       <Group grow gap="xs" wrap="nowrap">{children}</Group>
+    </Input.Wrapper>
+  )
+}
+
+/** A segmented switch in the grid: labelled and as tall as an input, so the row stays level. */
+function SegmentedField({ label, ...props }: SegmentedControlProps & { label: string }) {
+  return (
+    <Input.Wrapper label={label}>
+      <Group h={36} align="center"><SegmentedControl fullWidth size="xs" w="100%" {...props} /></Group>
     </Input.Wrapper>
   )
 }
@@ -182,56 +192,38 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
             value={filters.extra ?? []}
             onChange={(v) => set({ extra: v.filter((x) => x.includes(':') && !x.endsWith(':')) })}
           />
-          <div>
-            <Text size="sm" fw={500} mb={4}>
-              Контакты
-            </Text>
-            <SegmentedControl
-              fullWidth
-              size="xs"
-              value={filters.has_contacts === undefined ? 'any' : String(filters.has_contacts)}
-              onChange={(v) => set({ has_contacts: v === 'any' ? undefined : v === 'true' })}
-              data={[
-                { value: 'any', label: 'Все' },
-                { value: 'true', label: 'Есть' },
-                { value: 'false', label: 'Нет' },
-              ]}
-            />
-          </div>
+          <SegmentedField
+            label="Контакты"
+            value={filters.has_contacts === undefined ? 'any' : String(filters.has_contacts)}
+            onChange={(v) => set({ has_contacts: v === 'any' ? undefined : v === 'true' })}
+            data={[
+              { value: 'any', label: 'Все' },
+              { value: 'true', label: 'Есть' },
+              { value: 'false', label: 'Нет' },
+            ]}
+          />
           <MultiSelect label="Приоритет" {...listProps('priority', (catalog?.priorities ?? []).map((p) => ({ value: String(p.value), label: p.label })))} />
-          <div>
-            <Text size="sm" fw={500} mb={4}>
-              Отклик
-            </Text>
-            <SegmentedControl
-              fullWidth
-              size="xs"
-              value={filters.has_application === undefined ? 'any' : String(filters.has_application)}
-              onChange={(v) => set({ has_application: v === 'any' ? undefined : v === 'true' })}
-              data={[
-                { value: 'any', label: 'Все' },
-                { value: 'true', label: 'Есть' },
-                { value: 'false', label: 'Нет' },
-              ]}
-            />
-          </div>
-          <div>
-            <Text size="sm" fw={500} mb={4}>
-              Слинкована
-            </Text>
-            <SegmentedControl
-              fullWidth
-              size="xs"
-              value={filters.linked === undefined ? 'any' : String(filters.linked)}
-              onChange={(v) => set({ linked: v === 'any' ? undefined : v === 'pending' ? v : v === 'true' })}
-              data={[
-                { value: 'any', label: 'Все' },
-                { value: 'true', label: 'Да' },
-                { value: 'false', label: 'Нет' },
-                { value: 'pending', label: 'Подтвердить' },
-              ]}
-            />
-          </div>
+          <SegmentedField
+            label="Отклик"
+            value={filters.has_application === undefined ? 'any' : String(filters.has_application)}
+            onChange={(v) => set({ has_application: v === 'any' ? undefined : v === 'true' })}
+            data={[
+              { value: 'any', label: 'Все' },
+              { value: 'true', label: 'Есть' },
+              { value: 'false', label: 'Нет' },
+            ]}
+          />
+          <SegmentedField
+            label="Слинкована"
+            value={filters.linked === undefined ? 'any' : String(filters.linked)}
+            onChange={(v) => set({ linked: v === 'any' ? undefined : v === 'pending' ? v : v === 'true' })}
+            data={[
+              { value: 'any', label: 'Все' },
+              { value: 'true', label: 'Да' },
+              { value: 'false', label: 'Нет' },
+              { value: 'pending', label: 'Подтвердить' },
+            ]}
+          />
           <MultiSelect label="Этап" data={catalog?.stages ?? []} value={filters.stage ?? []} onChange={(v) => set({ stage: v })} />
           <MultiSelect label="Итог" data={[...(catalog?.outcomes ?? []), { value: 'none', label: 'итога нет' }]}
             value={filters.outcome ?? []} onChange={(v) => set({ outcome: v })} />
