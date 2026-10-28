@@ -46,6 +46,9 @@ export interface GroupMember {
   title: string
   url: string | null
   published_at: string | null
+  company: string | null
+  location: string[]
+  hidden: boolean
   is_canonical: boolean
   link_pending: boolean
   link_score: number | null

@@ -102,6 +102,9 @@ class GroupMember(BaseModel):
     title: str
     url: str | None
     published_at: datetime | None
+    company: str | None = None
+    location: list[str] = []
+    hidden: bool = False
     is_canonical: bool
     link_pending: bool = False
     link_score: float | None = None

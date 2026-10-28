@@ -46,7 +46,7 @@ import { MetadataTable } from '../components/MetadataTable'
 import { PageHeader } from '../components/PageHeader'
 import { RefreshButton } from '../components/RefreshButton'
 import { MetaBadges } from '../components/VacancyCard'
-import { formatDate, formatSalary } from '../lib/format'
+import { asList, formatDate, formatSalary } from '../lib/format'
 
 function useVacancyMutation(id: number) {
   const qc = useQueryClient()
@@ -196,10 +196,10 @@ function SimilarBlock({ vacancy, onLink }: { vacancy: VacancyDetail; onLink: (ot
             <Stack gap={0} style={{ minWidth: 0 }}>
               <Anchor component={Link} to={`/vacancies/${v.id}`} size="sm" lineClamp={1}>{v.title}</Anchor>
               <Text size="xs" c="dimmed" lineClamp={1}>
-                {v.source_name}
-                {v.metadata.company ? ` · ${v.metadata.company}` : ''}
-                {formatSalary(v.metadata) ? ` · ${formatSalary(v.metadata)}` : ''}
+                {[v.source_name, v.metadata.company, asList(v.metadata.location).join(', '), formatSalary(v.metadata)]
+                  .filter(Boolean).join(' · ')}
                 {v.group_size > 1 ? ` · в группе из ${v.group_size}` : ''}
+                {v.hidden && <HiddenMark />}
               </Text>
             </Stack>
             <Group gap="xs" wrap="nowrap">
@@ -219,6 +219,11 @@ function SimilarBlock({ vacancy, onLink }: { vacancy: VacancyDetail; onLink: (ot
       <LinkById vacancyId={vacancy.id} onLink={onLink} />
     </Card>
   )
+}
+
+/** Linking with a hidden vacancy hides the current one too (spec 002 §3 p.8). */
+function HiddenMark() {
+  return <Text span c="yellow.7" fw={500}> · скрыта</Text>
 }
 
 function GroupBlock({ vacancy, onUnlink, onCanonical, onConfirm, onReject, onConfirmAll }: {
@@ -254,8 +259,9 @@ function GroupBlock({ vacancy, onUnlink, onCanonical, onConfirm, onReject, onCon
                 ) : (
                   <Anchor component={Link} to={`/vacancies/${m.id}`} size="sm" lineClamp={1}>{m.title}</Anchor>
                 )}
-                <Text size="xs" c="dimmed">
-                  {m.source_name} · {formatDate(m.published_at)}
+                <Text size="xs" c="dimmed" lineClamp={1}>
+                  {[m.source_name, m.company, m.location.join(', '), formatDate(m.published_at)].filter(Boolean).join(' · ')}
+                  {m.hidden && <HiddenMark />}
                   {m.link_pending && (
                     <Text span c="orange.7" fw={500}>
                       {' '}· не подтверждена{m.link_score != null && `, ${Math.round(m.link_score * 100)}%`}

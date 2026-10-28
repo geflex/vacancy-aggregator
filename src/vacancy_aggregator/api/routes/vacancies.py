@@ -75,6 +75,16 @@ def sanitize_html(html: str | None) -> str | None:
     )
 
 
+def _as_text(value: Any) -> str | None:
+    return str(value).strip() or None if value is not None else None
+
+
+def _as_list(value: Any) -> list[str]:
+    """A list field as strings: a scalar is a list of one, empty values are dropped."""
+    values = value if isinstance(value, list) else [value]
+    return [str(v) for v in values if v not in (None, "")]
+
+
 async def _sources(session: AsyncSession) -> dict[str, Source]:
     return {s.id: s for s in await session.scalars(select(Source))}
 
@@ -229,6 +239,9 @@ async def _detail(session: AsyncSession, vacancy: Vacancy) -> VacancyDetail:
                     title=m.effective_title,
                     url=m.url,
                     published_at=m.published_at,
+                    company=_as_text(m.effective_metadata.get("company")),
+                    location=_as_list(m.effective_metadata.get("location")),
+                    hidden=m.hidden,
                     is_canonical=m.id == group.canonical_vacancy_id,
                     link_pending=m.link_pending,
                     link_score=m.link_score,

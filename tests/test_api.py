@@ -285,6 +285,9 @@ async def test_similar_link_dedup_unlink(client) -> None:
 
     d = (await client.post(f"/api/vacancies/{a}/links", json={"other_id": b})).json()
     assert d["group_size"] == 2 and {m["id"] for m in d["group"]} == {a, b}
+    members = {m["id"]: m for m in d["group"]}
+    assert (members[a]["company"], members[a]["hidden"]) == ("Acme", False)
+    assert (members[b]["company"], members[b]["location"]) == (None, [])
     assert len(await ids(client)) == 3  # common feed shows the group once
     assert len(await ids(client, source_id="tg")) == 2  # source feeds show members
     assert await ids(client, linked="true") == ["Senior Python Developer@hh"]  # once, canonical
