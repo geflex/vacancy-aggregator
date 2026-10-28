@@ -30,6 +30,34 @@ from vacancy_aggregator.domain.fields import ENGLISH_LEVELS
 from vacancy_aggregator.matching.query import Node, compile_query, parse_query, rank_expression
 
 Sort = Literal["published", "first_seen", "relevance", "priority"]
+# Fields with «не задано» (spec §8.2); list fields OR it with the selected values.
+LIST_FIELDS = (
+    "location",
+    "work_format",
+    "employment",
+    "seniority",
+    "specialization",
+    "skills",
+    "tags",
+    "priority",
+)
+MissingField = Literal[
+    "location",
+    "work_format",
+    "employment",
+    "seniority",
+    "specialization",
+    "skills",
+    "tags",
+    "priority",
+    "company",
+    "salary",
+    "salary_currency",
+    "english_level",
+    "experience_min",
+    "published_at",
+]
+_EMPTY_JSON = ("'null'::jsonb", """'""'::jsonb""", "'[]'::jsonb")
 MD = Vacancy.effective_metadata
 
 
@@ -62,6 +90,7 @@ class FeedFilters:
     published_to: datetime | None = None
     only_overrides: bool = False
     linked: bool | None = None  # in a duplicate group (spec §8.2)
+    missing: list[MissingField] = field(default_factory=list)  # «не задано»
     show_hidden: bool = False
     show_archived: bool = True
     extra: dict[str, str] = field(default_factory=dict)  # extra.<key> contains value
@@ -105,6 +134,69 @@ def is_group_representative() -> ColumnElement[bool]:
     )
 
 
+def _is_missing(field: str) -> ColumnElement[bool]:
+    """Absent, null, empty string or empty list (spec §8.2 «не задано»)."""
+    if field == "priority":
+        return Vacancy.priority.is_(None)
+    if field == "published_at":
+        return Vacancy.published_at.is_(None)
+    if field == "salary":
+        return and_(_is_missing("salary_from"), _is_missing("salary_to"))
+    value = MD[field]
+    return or_(value.is_(None), value.in_([literal_column(e) for e in _EMPTY_JSON]))
+
+
+def _field_conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
+    """Filters by field; with «не задано» (`missing`) a list field also matches a missing value,
+    a text or range field matches only it (spec §8.2)."""
+    by_field: dict[str, list[ColumnElement[bool]]] = {}
+
+    def add(name: str, condition: ColumnElement[bool]) -> None:
+        by_field.setdefault(name, []).append(condition)
+
+    if f.company:
+        add("company", MD["company"].astext.ilike(f"%{f.company}%"))
+    if f.salary_min is not None:
+        add("salary", func.coalesce(_number("salary_to"), _number("salary_from")) >= f.salary_min)
+    if f.salary_max is not None:
+        add("salary", func.coalesce(_number("salary_from"), _number("salary_to")) <= f.salary_max)
+    if f.currency:
+        add("salary_currency", MD["salary_currency"].astext == f.currency)
+    for key in ("location", "work_format", "employment", "seniority", "specialization", "tags"):
+        values = getattr(f, key)
+        if values:
+            add(key, _any_of(key, values))
+    if f.skills:  # skills are objects: [{"name": ...}, ...]
+        add("skills",
+            or_(*(MD["skills"].op("@>")(func.jsonb_build_array(func.jsonb_build_object("name", s)))
+                  for s in f.skills))
+        )  # fmt: skip
+    if f.experience_min is not None:
+        add("experience_min", _number("experience_min") >= f.experience_min)
+    if f.experience_max is not None:
+        add("experience_min", _number("experience_min") <= f.experience_max)
+    if f.english_min:
+        levels = list(ENGLISH_LEVELS[ENGLISH_LEVELS.index(f.english_min) :])
+        add("english_level", MD["english_level"].astext.in_(levels))
+    if f.priority:
+        add("priority", Vacancy.priority.in_(f.priority))
+    if f.published_from:
+        add("published_at", Vacancy.published_at >= f.published_from)
+    if f.published_to:
+        add("published_at", Vacancy.published_at <= f.published_to)
+
+    c: list[ColumnElement[bool]] = []
+    for name in set(by_field) | set(f.missing):
+        conds = by_field.get(name, [])
+        if name not in f.missing:
+            c.extend(conds)
+        elif conds and name in LIST_FIELDS:
+            c.append(or_(_is_missing(name), *conds))
+        else:
+            c.append(_is_missing(name))
+    return c
+
+
 def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
     c: list[ColumnElement[bool]] = []
     if f.source_id:
@@ -113,38 +205,13 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
         c.append(Source.platform == f.platform)
     if (node := f.parsed_query()) is not None:
         c.append(compile_query(node, Vacancy.search_vector))
-    if f.company:
-        c.append(MD["company"].astext.ilike(f"%{f.company}%"))
-    if f.salary_min is not None:
-        c.append(func.coalesce(_number("salary_to"), _number("salary_from")) >= f.salary_min)
-    if f.salary_max is not None:
-        c.append(func.coalesce(_number("salary_from"), _number("salary_to")) <= f.salary_max)
-    if f.currency:
-        c.append(MD["salary_currency"].astext == f.currency)
-    for key in ("location", "work_format", "employment", "seniority", "specialization", "tags"):
-        values = getattr(f, key)
-        if values:
-            c.append(_any_of(key, values))
-    if f.skills:  # skills are objects: [{"name": ...}, ...]
-        c.append(
-            or_(*(MD["skills"].op("@>")(func.jsonb_build_array(func.jsonb_build_object("name", s)))
-                  for s in f.skills))
-        )  # fmt: skip
-    if f.experience_min is not None:
-        c.append(_number("experience_min") >= f.experience_min)
-    if f.experience_max is not None:
-        c.append(_number("experience_min") <= f.experience_max)
-    if f.english_min:
-        levels = list(ENGLISH_LEVELS[ENGLISH_LEVELS.index(f.english_min) :])
-        c.append(MD["english_level"].astext.in_(levels))
+    c.extend(_field_conditions(f))
     if f.has_contacts is not None:
         contacts = case(
             (func.jsonb_typeof(MD["contacts"]) == "array", func.jsonb_array_length(MD["contacts"])),
             else_=0,
         )
         c.append(contacts > 0 if f.has_contacts else contacts == 0)
-    if f.priority:
-        c.append(Vacancy.priority.in_(f.priority))
     application = group_application()
     if f.has_application is not None:
         c.append(application.exists() if f.has_application else ~application.exists())
@@ -160,10 +227,6 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
                 )
             ).exists()
         )
-    if f.published_from:
-        c.append(Vacancy.published_at >= f.published_from)
-    if f.published_to:
-        c.append(Vacancy.published_at <= f.published_to)
     if f.linked is not None:
         c.append(Vacancy.group_id.is_not(None) if f.linked else Vacancy.group_id.is_(None))
     if f.only_overrides:

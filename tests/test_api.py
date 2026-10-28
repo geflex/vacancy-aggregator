@@ -155,6 +155,30 @@ async def test_feed_filters_search_and_paging(client) -> None:
     assert {i["id"] for i in first["items"]}.isdisjoint({i["id"] for i in second["items"]})
 
 
+async def test_missing_field_filters(client) -> None:
+    no_company = ["Senior Python Developer@tg", "Старый Python стажёр@tg"]
+    assert await ids(client, missing="company") == no_company
+    assert await ids(client, missing="company", company="acme") == no_company  # value ignored
+    assert await ids(client, missing="salary") == [
+        "Senior Python Developer@tg",
+        "Java разработчик@hh",
+        "Старый Python стажёр@tg",
+    ]
+    # A list field ORs «не задано» with the selected values.
+    assert await ids(client, missing="work_format", work_format="remote") == [
+        "Senior Python Developer@hh",
+        "Senior Python Developer@tg",
+        "Старый Python стажёр@tg",
+    ]
+    py = await vid(client, "Senior Python Developer", "hh")
+    await client.patch(f"/api/vacancies/{py}/metadata", json={"set": {"skills": []}})
+    assert "Senior Python Developer@hh" in await ids(client, missing="skills")
+    assert await ids(client, missing=["published_at", "company"]) == []
+    assert len(await ids(client, missing="priority")) == 4
+    r = await client.get("/api/vacancies", params={"missing": "nope"})
+    assert r.status_code == 422
+
+
 async def test_metadata_overrides(client) -> None:
     v = await vid(client, "Senior Python Developer", "hh")
     r = await client.patch(

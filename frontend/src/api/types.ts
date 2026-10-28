@@ -236,6 +236,7 @@ export interface FeedFilters {
   published_to?: string
   only_overrides?: boolean
   linked?: boolean
+  missing?: string[] // fields filtered as «не задано»
   show_hidden?: boolean
   show_archived?: boolean
   extra?: string[]
