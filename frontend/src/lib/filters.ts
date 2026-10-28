@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router'
 
 import type { FeedFilters } from '../api/types'
 
-const LIST_KEYS = ['location', 'work_format', 'employment', 'seniority', 'specialization', 'skills', 'tags', 'stage', 'outcome', 'extra', 'missing'] as const
+const LIST_KEYS = ['location', 'work_format', 'employment', 'seniority', 'specialization', 'skills', 'tags', 'stage', 'outcome', 'extra', 'missing', 'strict'] as const
 const NUMBER_LIST_KEYS = ['priority'] as const
 const NUMBER_KEYS = ['salary_min', 'salary_max', 'experience_min', 'experience_max'] as const
 const BOOL_KEYS = ['has_contacts', 'has_application', 'only_overrides', 'show_hidden', 'show_archived', 'dedup'] as const
@@ -39,6 +39,7 @@ export function useFeedFilters(): [FeedFilters, (next: FeedFilters) => void, num
     [setParams],
   )
 
-  const active = Object.keys(filters).filter((k) => k !== 'sort' && k !== 'q').length
+  // «строго» only modifies a list filter, so it does not count on its own.
+  const active = Object.keys(filters).filter((k) => k !== 'sort' && k !== 'q' && k !== 'strict').length
   return [filters, setFilters, active]
 }

@@ -170,7 +170,7 @@ export function SwitchField(props: SwitchProps) {
 /** Pinned under the app header while the page scrolls. */
 export function Sticky({ children, style, ...props }: BoxProps & { children: ReactNode }) {
   return (
-    <Box pos="sticky" top="var(--app-shell-header-height, 0px)" bg="var(--mantine-color-body)" style={{ zIndex: 10, ...style as object }} {...props}>
+    <Box pos="sticky" top="var(--sticky-top, var(--app-shell-header-height, 0px))" bg="var(--mantine-color-body)" style={{ zIndex: 10, ...style as object }} {...props}>
       {children}
     </Box>
   )

@@ -179,6 +179,36 @@ async def test_missing_field_filters(client) -> None:
     assert r.status_code == 422
 
 
+async def test_strict_list_filters(client) -> None:
+    py = await vid(client, "Senior Python Developer", "hh")
+    java = await vid(client, "Java разработчик", "hh")
+    for v, formats in ((java, ["office", "hybrid"]), (py, ["office"])):
+        r = await client.patch(
+            f"/api/vacancies/{v}/metadata", json={"set": {"work_format": formats}}
+        )
+        assert r.status_code == 200, r.text
+    office = {"work_format": "office"}
+    assert await ids(client, **office) == ["Senior Python Developer@hh", "Java разработчик@hh"]
+    assert await ids(client, **office, strict="work_format") == ["Senior Python Developer@hh"]
+    both = {"work_format": ["hybrid", "office"], "strict": "work_format"}
+    assert await ids(client, **both) == ["Java разработчик@hh"]
+    # «не задано» is ORed in, not part of the set.
+    assert await ids(client, **office, strict="work_format", missing="work_format") == [
+        "Senior Python Developer@hh",
+        "Senior Python Developer@tg",
+        "Старый Python стажёр@tg",
+    ]
+    assert await ids(client, skills="Python", strict="skills") == []
+    assert await ids(client, skills=["Django", "Python"], strict="skills") == [
+        "Senior Python Developer@hh"
+    ]
+    assert await ids(client, seniority="senior", strict="seniority") == [
+        "Senior Python Developer@hh"
+    ]
+    r = await client.get("/api/vacancies", params={"strict": "priority"})
+    assert r.status_code == 422
+
+
 async def test_metadata_overrides(client) -> None:
     v = await vid(client, "Senior Python Developer", "hh")
     r = await client.patch(

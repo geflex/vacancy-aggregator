@@ -59,6 +59,10 @@ const router = createBrowserRouter([
 const belowHint = { defaultProps: { inputWrapperOrder: ['label', 'input', 'description', 'error'] } }
 const theme = createTheme({
   primaryColor: 'indigo',
+  // Dark scheme a step darker than Mantine's: body #1f1f1f, surfaces below it too (spec §8).
+  colors: {
+    dark: ['#C9C9C9', '#b8b8b8', '#828282', '#696969', '#3a3a3a', '#333333', '#282828', '#1f1f1f', '#1a1a1a', '#121212'],
+  },
   defaultRadius: 'md',
   components: Object.fromEntries(
     ['Autocomplete', 'DateInput', 'FileInput', 'JsonInput', 'MultiSelect', 'NumberInput', 'Select', 'TagsInput', 'TextInput', 'Textarea', 'InputWrapper']

@@ -249,6 +249,7 @@ export interface FeedFilters {
   only_overrides?: boolean
   linked?: boolean | 'pending'
   missing?: string[] // fields filtered as «не задано»
+  strict?: string[] // list fields whose value set must equal the selection («строго»)
   show_hidden?: boolean
   show_archived?: boolean
   extra?: string[]

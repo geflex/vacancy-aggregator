@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from vacancy_aggregator.domain.feed import FeedFilters, MissingField
+from vacancy_aggregator.domain.feed import FeedFilters, MissingField, StrictField
 
 
 class FeedQuery(BaseModel):
@@ -40,6 +40,7 @@ class FeedQuery(BaseModel):
     only_overrides: bool = False
     linked: bool | Literal["pending"] | None = None
     missing: list[MissingField] = []
+    strict: list[StrictField] = []
     show_hidden: bool = False
     show_archived: bool = True
     extra: list[str] = []

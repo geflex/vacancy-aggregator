@@ -21,7 +21,7 @@ from sqlalchemy import (
     true,
     tuple_,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import aliased
 from sqlalchemy.types import Numeric, Text
 
@@ -57,6 +57,10 @@ MissingField = Literal[
     "experience_min",
     "published_at",
 ]
+# List fields with «строго»: the value set equals the selected one (spec §8.2).
+StrictField = Literal[
+    "location", "work_format", "employment", "seniority", "specialization", "skills", "tags"
+]
 _EMPTY_JSON = ("'null'::jsonb", """'""'::jsonb""", "'[]'::jsonb")
 MD = Vacancy.effective_metadata
 
@@ -91,6 +95,7 @@ class FeedFilters:
     only_overrides: bool = False
     linked: bool | Literal["pending"] | None = None  # in a group; pending: to confirm (004)
     missing: list[MissingField] = field(default_factory=list)  # «не задано»
+    strict: list[StrictField] = field(default_factory=list)  # «строго»
     show_hidden: bool = False
     show_archived: bool = True
     extra: dict[str, str] = field(default_factory=dict)  # extra.<key> contains value
@@ -107,6 +112,14 @@ def _any_of(key: str, values: list[str]) -> ColumnElement[bool]:
     """Array field contains any value, or scalar field equals any value."""
     arr = cast(values, ARRAY(Text))
     return or_(MD[key].op("?|")(arr), MD[key].astext.in_(values))
+
+
+def _exactly(key: str, values: list[str]) -> ColumnElement[bool]:
+    """The field's value set (a scalar is a set of one; skills by name) equals `values`."""
+    path = "$[*].name" if key == "skills" else "$[*]"  # lax mode wraps a scalar into an array
+    have = func.jsonb_path_query_array(MD[key], literal_column(f"'{path}'::jsonpath"))
+    want = literal(values, JSONB)
+    return and_(have.op("@>")(want), have.op("<@")(want))
 
 
 def _number(key: str) -> ColumnElement[Any]:
@@ -173,8 +186,10 @@ def _field_conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
     for key in ("location", "work_format", "employment", "seniority", "specialization", "tags"):
         values = getattr(f, key)
         if values:
-            add(key, _any_of(key, values))
-    if f.skills:  # skills are objects: [{"name": ...}, ...]
+            add(key, _exactly(key, values) if key in f.strict else _any_of(key, values))
+    if f.skills and "skills" in f.strict:
+        add("skills", _exactly("skills", f.skills))
+    elif f.skills:  # skills are objects: [{"name": ...}, ...]
         add("skills",
             or_(*(MD["skills"].op("@>")(func.jsonb_build_array(func.jsonb_build_object("name", s)))
                   for s in f.skills))

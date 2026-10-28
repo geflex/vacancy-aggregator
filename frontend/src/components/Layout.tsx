@@ -17,7 +17,7 @@ function StatusDot({ source }: { source: SourceOut }) {
   const info = RUN_STATUS[status]
   return (
     <Tooltip label={source.last_run?.error ?? info.label} multiline maw={320}>
-      <Badge size="xs" circle color={info.color} variant="filled">
+      <Badge size="xs" circle color={info.color} variant="filled" style={{ flexShrink: 0 }}>
         {' '}
       </Badge>
     </Tooltip>

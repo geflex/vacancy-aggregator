@@ -5,7 +5,6 @@ import {
   Button,
   Card,
   Center,
-  Grid,
   Group,
   Loader,
   Modal,
@@ -20,14 +19,15 @@ import {
   Title,
   Tooltip,
 } from '@mantine/core'
-import { useDisclosure } from '@mantine/hooks'
+import { useDisclosure, useViewportSize } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
 import { IconExternalLink, IconPlayerPlay, IconPlus } from '@tabler/icons-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 
-import { useRunSources, useRuns, useSaveSettings, useSettings, useSources } from '../api/hooks'
+import { keys, useRunSources, useRuns, useSaveSettings, useSettings, useSources } from '../api/hooks'
 import type { EnqueueResult, RunOut, SettingsDocument, SourceDocument, SourceOut } from '../api/types'
 import { PageHeader } from '../components/PageHeader'
 import { SaveButtons, SaveErrors, SourceForm, Sticky } from '../components/SettingsForm'
@@ -121,19 +121,24 @@ function AddSource({ settings }: { settings: ReturnType<typeof useSettings> }) {
   const [opened, { open, close }] = useDisclosure()
   const [platform, setPlatform] = useState<string | null>('telegram')
   const [id, setId] = useState('')
+  const [name, setName] = useState('')
   const [url, setUrl] = useState('')
   const save = useSaveSettings()
+  const qc = useQueryClient()
   const navigate = useNavigate()
   const tg = platform === 'telegram'
   const submit = () => {
     const data = settings.data
     if (!data || !platform) return
-    const source: SourceDocument = tg ? { id, platform, url } : { id, platform }
+    const source: SourceDocument = { id, platform, ...(name.trim() && { name: name.trim() }), ...(tg && { url }) }
     const document = { ...data.document, sources: [...(data.document.sources ?? []), source] } as SettingsDocument
     save.mutate({ document, version: data.version }, {
-      onSuccess: () => {
+      onSuccess: async () => {
+        // The page drops an unknown source id, so wait for the list to include the new one.
+        await qc.refetchQueries({ queryKey: keys.sources })
         close()
         setId('')
+        setName('')
         setUrl('')
         navigate(`/sources/${id}`)
       },
@@ -148,6 +153,8 @@ function AddSource({ settings }: { settings: ReturnType<typeof useSettings> }) {
             data={Object.entries(PLATFORM_LABELS).filter(([v]) => v !== 'manual').map(([value, label]) => ({ value, label }))} />
           <TextInput label="ID" description="латиница, цифры, - и _" placeholder={tg ? 'tg-python-jobs' : `${platform}-2`}
             value={id} onChange={(e) => setId(e.currentTarget.value.trim())} data-autofocus />
+          <TextInput label="Название" description="в сайдбаре и списке; по умолчанию — id" placeholder="Python Jobs"
+            value={name} onChange={(e) => setName(e.currentTarget.value)} />
           {tg && (
             <TextInput label="Канал / топик" description="@channel, @forum/1 или ссылка t.me" placeholder="@job_python"
               value={url} onChange={(e) => setUrl(e.currentTarget.value.trim())} />
@@ -273,6 +280,21 @@ function SourceDetail({ source, settings }: { source: SourceOut; settings: Retur
   )
 }
 
+/** The list and the card scroll on their own, filling the window below the tabs (md and up). */
+function SplitView({ children }: { children: ReactNode }) {
+  const [top, setTop] = useState(0)
+  useViewportSize() // re-measure on resize
+  const measure = (el: HTMLDivElement | null) => {
+    if (el) setTop(el.getBoundingClientRect().top + window.scrollY)
+  }
+  return (
+    <Box ref={measure} className="sources-split"
+      style={{ '--sources-split-height': `calc(100dvh - ${top}px - var(--mantine-spacing-md))` }}>
+      {children}
+    </Box>
+  )
+}
+
 export function SourcesPage() {
   const { sourceId } = useParams()
   const location = useLocation()
@@ -286,6 +308,7 @@ export function SourcesPage() {
   const selected = list.find((s) => s.id === sourceId)
 
   if (sourceId && sources.data && !selected) return <Navigate to="/sources" replace />
+  if (tab === 'sources' && !sourceId && list.length) return <Navigate to={`/sources/${list[0].id}`} replace />
 
   return (
     <Stack maw={1400}>
@@ -302,8 +325,8 @@ export function SourcesPage() {
         </Tabs.List>
         <Tabs.Panel value="sources">
           {sources.isPending ? <Center py="xl"><Loader /></Center> : (
-            <Grid align="flex-start">
-              <Grid.Col span={{ base: 12, md: 4, lg: 3 }}>
+            <SplitView>
+              <Box className="sources-split-list">
                 <Stack gap="sm">
                   <Card withBorder p={4}>
                     {list.map((s) => (
@@ -316,16 +339,16 @@ export function SourcesPage() {
                   </Card>
                   <AddSource settings={settings} />
                 </Stack>
-              </Grid.Col>
-              <Grid.Col span={{ base: 12, md: 8, lg: 9 }}>
+              </Box>
+              <Box className="sources-split-detail">
                 {selected ? (
                   // Remounted for another source or another version of the file: the draft starts over.
                   <SourceDetail key={`${selected.id}:${settings.data?.version}`} source={selected} settings={settings} />
                 ) : (
-                  <Text c="dimmed" ta="center" py="xl">Выберите источник слева</Text>
+                  <Text c="dimmed" ta="center" py="xl">Источников нет — добавьте первый</Text>
                 )}
-              </Grid.Col>
-            </Grid>
+              </Box>
+            </SplitView>
           )}
         </Tabs.Panel>
         <Tabs.Panel value="runs">{tab === 'runs' && <RunsTab sources={list} />}</Tabs.Panel>
