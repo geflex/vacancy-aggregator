@@ -34,3 +34,4 @@ specs/
 | 001 | [Агрегатор вакансий (MVP)](001-vacancy-aggregator/spec.md) | Approved, в работе |
 | 002 | [Работа с вакансией: отклики, этапы, приоритет](002-applications/spec.md) | Approved |
 | 003 | [Веб-коннекторы v2: пресеты, как пользователь](003-web-connectors-v2/spec.md) | Approved |
+| 004 | [Автоматическая линковка дублей](004-auto-linking/spec.md) | Approved |
