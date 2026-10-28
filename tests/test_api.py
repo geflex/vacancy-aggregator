@@ -613,6 +613,24 @@ async def test_link_with_two_applications_and_delete_hands_over(client) -> None:
     assert len(list(client.uploads.iterdir())) == 2  # both resumes are still there
 
 
+async def test_bulk_delete_whole_groups(client) -> None:
+    hh = await vid(client, "Senior Python Developer", "hh")
+    tg = await vid(client, "Senior Python Developer", "tg")
+    await vid(client, "Java разработчик", "hh")
+    await client.post(f"/api/vacancies/{tg}/links", json={"other_id": hh})  # tg is canonical
+    body = {"filters": {"q": "senior"}, "dry_run": True}
+    count = await client.post("/api/vacancies/delete", json=body)
+    assert count.json()["count"] == 1  # the group's card only
+    whole = body | {"whole_groups": True}
+    assert (await client.post("/api/vacancies/delete", json=whole)).json()["count"] == 2
+    # A source feed is not deduplicated: the flag changes nothing there.
+    in_source = {"filters": {"source_id": "hh", "q": "senior"}, "whole_groups": True}
+    assert (await client.post("/api/vacancies/delete", json=in_source)).json()["count"] == 1
+    r = await client.post("/api/vacancies/delete", json=whole | {"dry_run": False})
+    assert r.json()["count"] == 2
+    assert (await client.get(f"/api/vacancies/{hh}")).status_code == 404
+
+
 async def test_board_candidates(client) -> None:
     py = await vid(client, "Senior Python Developer", "hh")
     java = await vid(client, "Java разработчик", "hh")
@@ -672,6 +690,9 @@ async def test_auto_link_confirm_reject_and_pending_filter(client) -> None:
     assert await ids(client, linked="pending") == ["Senior Python Developer@hh"]  # canonical
     status = (await client.get("/api/dedup/status")).json()
     assert status["pending_groups"] == 1 and status["total"] == 5
+    for source_id, n in (("hh", 1), ("manual", 1), ("tg", 0)):  # only groups with its vacancies
+        r = await client.get("/api/dedup/status", params={"source_id": source_id})
+        assert r.json()["pending_groups"] == n
 
     d = (await client.post(f"/api/vacancies/{new['id']}/link/confirm")).json()
     assert not d["link_pending"] and not d["group_pending"]

@@ -48,8 +48,13 @@ export function useFeed(filters: FeedFilters) {
   })
 }
 
-export function useDedupStatus() {
-  return useQuery({ queryKey: ['dedup-status'], queryFn: () => api<DedupStatus>('/dedup/status'), refetchInterval: 30_000 })
+/** `sourceId`: pending groups count only those with vacancies of this source (spec 004 §4). */
+export function useDedupStatus(sourceId?: string) {
+  return useQuery({
+    queryKey: ['dedup-status', sourceId ?? null],
+    queryFn: () => api<DedupStatus>(`/dedup/status${toQuery({ source_id: sourceId })}`),
+    refetchInterval: 30_000,
+  })
 }
 
 export function useVacancy(id: number) {

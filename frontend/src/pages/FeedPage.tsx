@@ -1,10 +1,10 @@
-import { Alert, Anchor, Button, Center, Group, Loader, Stack, Text } from '@mantine/core'
+import { Alert, Anchor, Button, Center, Checkbox, Group, Loader, Stack, Text } from '@mantine/core'
 import { useIntersection } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
 import { IconPlayerPlay, IconTrash } from '@tabler/icons-react'
 import { useMutation } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 
 import { api } from '../api/client'
@@ -17,46 +17,94 @@ import { VacancyCard } from '../components/VacancyCard'
 import { useFeedFilters } from '../lib/filters'
 import { fromNow, RUN_STATUS } from '../lib/format'
 
+type DeleteCount = { count: number; applications: number }
+
+/** The confirmation of a bulk deletion; `groups`: the counts with "Все вакансии группы" (§5.4). */
+function BulkDeleteDialog({
+  own,
+  groups,
+  onConfirm,
+}: {
+  own: DeleteCount
+  groups?: DeleteCount
+  onConfirm: (exclude: boolean, wholeGroups: boolean) => void
+}) {
+  const [keep, setKeep] = useState(false)
+  const [wholeGroups, setWholeGroups] = useState(false)
+  const { count: n, applications } = wholeGroups && groups ? groups : own
+  return (
+    <Stack gap="sm">
+      <Text size="sm">
+        Будет удалено <b>{n}</b> вакансий, подходящих под текущие фильтры. Они попадут в список исключённых и не будут
+        собраны повторно. Ручные правки удаляются безвозвратно.
+        {applications > 0 && (
+          <>
+            <br />
+            <Text span c="red" fw={600}>У {applications} из них есть отклик</Text> — он удалится вместе с резюме и историей.
+          </>
+        )}
+      </Text>
+      {groups && (
+        <Checkbox
+          label="Все вакансии группы"
+          description="Удалить и остальные вакансии групп дублей, даже если они не подходят под фильтры"
+          checked={wholeGroups}
+          onChange={(e) => setWholeGroups(e.currentTarget.checked)}
+        />
+      )}
+      <DontExclude onChange={setKeep} />
+      <Group justify="flex-end" mt="sm">
+        <Button variant="default" onClick={() => modals.closeAll()}>
+          Отмена
+        </Button>
+        <Button
+          color="red"
+          onClick={() => {
+            modals.closeAll()
+            onConfirm(!keep, wholeGroups && !!groups)
+          }}
+        >
+          Удалить {n}
+        </Button>
+      </Group>
+    </Stack>
+  )
+}
+
 function useBulkDelete(filters: FeedFilters) {
   const invalidate = useInvalidateVacancies()
   const count = useMutation({
-    mutationFn: () => api<{ count: number; applications: number }>('/vacancies/delete', { method: 'POST', json: { filters, dry_run: true } }),
+    mutationFn: (whole_groups: boolean) =>
+      api<DeleteCount>('/vacancies/delete', { method: 'POST', json: { filters, dry_run: true, whole_groups } }),
   })
   const remove = useMutation({
-    mutationFn: (exclude: boolean) =>
-      api<{ count: number }>('/vacancies/delete', { method: 'POST', json: { filters, dry_run: false, exclude } }),
-    onSuccess: (r, exclude) => {
+    mutationFn: ({ exclude, wholeGroups }: { exclude: boolean; wholeGroups: boolean }) =>
+      api<{ count: number }>('/vacancies/delete', {
+        method: 'POST',
+        json: { filters, dry_run: false, exclude, whole_groups: wholeGroups },
+      }),
+    onSuccess: (r, { exclude }) => {
       notifications.show({ message: `Удалено вакансий: ${r.count}.${exclude ? ' Они добавлены в список исключённых.' : ''}` })
       invalidate()
     },
   })
+  const deduplicated = filters.dedup ?? !filters.source_id
   return async () => {
-    const { count: n, applications } = await count.mutateAsync()
-    if (!n) {
+    const own = await count.mutateAsync(false)
+    if (!own.count) {
       notifications.show({ message: 'Под фильтры не попадает ни одной вакансии' })
       return
     }
-    const choice = { keep: false } // the modal content is not reactive: read on confirm
-    modals.openConfirmModal({
+    const groups = deduplicated ? await count.mutateAsync(true) : undefined
+    modals.open({
       title: 'Удалить отфильтрованные вакансии?',
       children: (
-        <Stack gap="sm">
-        <Text size="sm">
-          Будет удалено <b>{n}</b> вакансий, подходящих под текущие фильтры. Они попадут в список исключённых и не будут
-          собраны повторно. Ручные правки удаляются безвозвратно.
-          {applications > 0 && (
-            <>
-              <br />
-              <Text span c="red" fw={600}>У {applications} из них есть отклик</Text> — он удалится вместе с резюме и историей.
-            </>
-          )}
-        </Text>
-        <DontExclude onChange={(keep) => (choice.keep = keep)} />
-        </Stack>
+        <BulkDeleteDialog
+          own={own}
+          groups={groups && groups.count > own.count ? groups : undefined}
+          onConfirm={(exclude, wholeGroups) => remove.mutate({ exclude, wholeGroups })}
+        />
       ),
-      labels: { confirm: `Удалить ${n}`, cancel: 'Отмена' },
-      confirmProps: { color: 'red' },
-      onConfirm: () => remove.mutate(!choice.keep),
     })
   }
 }
@@ -89,7 +137,7 @@ export function FeedPage() {
 
   const items = feed.data?.pages.flatMap((p) => p.items) ?? []
   const total = feed.data?.pages[0]?.total
-  const pendingGroups = useDedupStatus().data?.pending_groups ?? 0
+  const pendingGroups = useDedupStatus(sourceId).data?.pending_groups ?? 0
   const status = source && (source.running ? 'running' : source.last_run?.status)
 
   return (

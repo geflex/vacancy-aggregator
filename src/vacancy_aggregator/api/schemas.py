@@ -170,6 +170,7 @@ class BulkDeleteRequest(BaseModel):
     exclude: bool = True  # False: "не исключать" (spec §5.4)
     filters: FeedQuery = FeedQuery()
     dry_run: bool = True
+    whole_groups: bool = False  # deduplicated feed: whole groups of the matching vacancies (§5.4)
 
 
 class CountResult(BaseModel):

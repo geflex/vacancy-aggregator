@@ -358,7 +358,13 @@ async def bulk_delete(
     """Delete everything matching the filters; `dry_run` only counts (for the confirmation)."""
     filters = body.filters.to_filters()
     try:
-        ids = list(await session.scalars(base_select(filters, Vacancy.id)))
+        matched = base_select(filters, Vacancy.id)
+        if body.whole_groups and filters.deduplicated:
+            in_groups = select(Vacancy.id).where(
+                Vacancy.group_id.in_(base_select(filters, Vacancy.group_id).scalar_subquery())
+            )
+            matched = matched.union(in_groups)
+        ids = list(await session.scalars(matched))
     except QuerySyntaxError as exc:
         raise HTTPException(422, f"Ошибка в поисковом запросе: {exc}") from exc
     paths = await resume_paths(session, ids)
@@ -449,9 +455,17 @@ async def confirm_group(session: SessionDep, group_id: int) -> None:
 
 
 @router.get("/dedup/status", response_model=DedupStatus)
-async def dedup_status(session: SessionDep, settings: SettingsDep) -> DedupStatus:
+async def dedup_status(
+    session: SessionDep, settings: SettingsDep, source_id: str | None = None
+) -> DedupStatus:
+    """`source_id`: only the groups to confirm that have vacancies of this source (004 §4)."""
+    pending_groups = select(Vacancy.group_id).where(Vacancy.link_pending)
+    if source_id is not None:
+        pending_groups = select(Vacancy.group_id).where(
+            Vacancy.source_id == source_id, Vacancy.group_id.in_(pending_groups.scalar_subquery())
+        )
     pending = await session.scalar(
-        select(func.count(func.distinct(Vacancy.group_id))).where(Vacancy.link_pending)
+        select(func.count(func.distinct(pending_groups.subquery().c.group_id)))
     )
     stale = await session.scalar(
         select(func.count()).select_from(Vacancy).where(stale_condition(settings.dedup))
