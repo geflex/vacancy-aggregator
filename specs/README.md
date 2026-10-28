@@ -35,3 +35,4 @@ specs/
 | 002 | [Работа с вакансией: отклики, этапы, приоритет](002-applications/spec.md) | Approved |
 | 003 | [Веб-коннекторы v2: пресеты, как пользователь](003-web-connectors-v2/spec.md) | Approved |
 | 004 | [Автоматическая линковка дублей](004-auto-linking/spec.md) | Approved |
+| 005 | [Данные вакансии по ссылке на площадку](005-follow-links/spec.md) | Approved |
