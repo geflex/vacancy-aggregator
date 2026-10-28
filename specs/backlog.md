@@ -5,7 +5,7 @@
 
 Разнесено 2026-10-27: B1–B5, B7, B8 → правки [001](001-vacancy-aggregator/spec.md);
 B6 → [002](002-applications/spec.md); B10–B16 → [003](003-web-connectors-v2/spec.md).
-B17 → [001 §3.3](001-vacancy-aggregator/spec.md). Открыты: B9, B18, B19, B20, B21, B22, B23, B24, B25.
+B17 → [001 §3.3](001-vacancy-aggregator/spec.md). Открыты: B9, B18, B19, B20, B21, B22, B23, B24, B25, B26.
 
 ## Лента и навигация
 
@@ -49,6 +49,14 @@ B17 → [001 §3.3](001-vacancy-aggregator/spec.md). Открыты: B9, B18, B1
   `location` вперемешку города и страны; нужно для фильтра и для показа у похожих/слинкованных.
 - **B24. Синхронизация метаданных при правке** — ручная правка поля у вакансии группы применяется
   (или предлагается применить) к остальным вакансиям группы. Уточняет B18.
+
+- **B26. Ложный уровень английского C2 из «proficiency»** — правило `proficien\w*` → C2
+  (`extract/rules.py`, `_ENGLISH_WORDS`) срабатывает на подписи «English proficiency: …», которая
+  означает «уровень английского», а не сам уровень. Пример: `/vacancies/2616` (talanto, Data
+  Analytics Engineer, Delivery Hero) — строка «English proficiency: Good communication in English,
+  with the ability to explain technical topics…» дала `english_level: C2` (origin `extracted`),
+  хотя по смыслу это ~B2. Идея: ловить только «proficient» и маппить в C1, «proficiency» не
+  считать уровнем; тест на эту строку; после правки переизвлечь метаданные у собранных вакансий.
 
 - **B18. Общие метаданные у группы дублей** — ручные правки метаданных одной вакансии группы
   применять (или предлагать применить) к остальным. Сложность: метаданные у каждой вакансии
