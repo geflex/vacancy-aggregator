@@ -20,7 +20,7 @@ export const VALUE_LABELS: Record<string, Record<string, string>> = {
   work_format: { remote: 'Удалённо', office: 'Офис', hybrid: 'Гибрид' },
   employment: { full: 'Полная', part: 'Частичная', project: 'Проект', internship: 'Стажировка' },
   seniority: { intern: 'Intern', junior: 'Junior', middle: 'Middle', senior: 'Senior', lead: 'Lead' },
-  salary_period: { month: 'в месяц', year: 'в год', hour: 'в час' },
+  salary_period: { month: 'в месяц', year: 'в год', hour: 'в час', unit: 'за единицу работы' },
 }
 
 export const RUN_STATUS: Record<string, { label: string; color: string }> = {

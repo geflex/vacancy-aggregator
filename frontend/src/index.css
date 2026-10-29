@@ -33,7 +33,7 @@ body {
 @media (min-width: 62em) {
   .sources-split {
     flex-direction: row;
-    height: var(--sources-split-height);
+    height: var(--split-height);
     /* Sticky blocks stick to the top of their own scroll container. */
     --sticky-top: 0px;
   }
@@ -52,6 +52,37 @@ body {
     flex: 1;
     min-width: 0;
     padding-right: 4px;
+  }
+}
+
+/* Vacancy card: the description and the side blocks scroll independently (spec §8.3). */
+.vacancy-split {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-lg);
+  max-width: 1400px;
+}
+
+@media (min-width: 75em) {
+  .vacancy-split {
+    flex-direction: row;
+    height: var(--split-height);
+    --sticky-top: 0px;
+  }
+
+  .vacancy-split > * {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    min-width: 0;
+    padding-right: 4px;
+  }
+
+  .vacancy-split-main {
+    flex: 7;
+  }
+
+  .vacancy-split-side {
+    flex: 5;
   }
 }
 
@@ -120,4 +151,14 @@ body {
     transparent 0 6px,
     var(--mantine-color-default-border) 6px 7px
   );
+}
+
+/* Sidebar: source drag handles show on hover (spec §8.1). */
+.sortable-handle {
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.sortable-row:hover .sortable-handle {
+  opacity: 1;
 }

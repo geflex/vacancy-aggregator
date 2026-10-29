@@ -1,5 +1,6 @@
 import {
   ActionIcon,
+  Autocomplete,
   Badge,
   Button,
   Checkbox,
@@ -46,8 +47,8 @@ function SkillsEditor({ value, onChange, suggestions }: { value: Skill[]; onChan
     <Stack gap={4}>
       {value.map((skill, i) => (
         <Group key={i} gap={4} wrap="nowrap">
-          <TagsInput size="xs" flex={1} maxTags={1} data={suggestions} value={skill.name ? [skill.name] : []}
-            onChange={(v) => update(i, { name: v[0] ?? '' })} placeholder="навык" />
+          <Autocomplete size="xs" flex={1} data={suggestions} value={skill.name} limit={20}
+            onChange={(name) => update(i, { name })} placeholder="навык" />
           <NumberInput size="xs" w={70} min={0} placeholder="лет" value={skill.min_years ?? ''}
             onChange={(v) => update(i, { min_years: v === '' ? undefined : Number(v) })} />
           <Tooltip label="Необязательный (будет плюсом)">

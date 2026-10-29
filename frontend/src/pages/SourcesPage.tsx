@@ -19,7 +19,7 @@ import {
   Title,
   Tooltip,
 } from '@mantine/core'
-import { useDisclosure, useViewportSize } from '@mantine/hooks'
+import { useDisclosure } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
 import { IconExternalLink, IconPlayerPlay, IconPlus } from '@tabler/icons-react'
@@ -31,6 +31,7 @@ import { keys, useRunSources, useRuns, useSaveSettings, useSettings, useSources 
 import type { EnqueueResult, RunOut, SettingsDocument, SourceDocument, SourceOut } from '../api/types'
 import { PageHeader } from '../components/PageHeader'
 import { SaveButtons, SaveErrors, SourceForm, Sticky } from '../components/SettingsForm'
+import { SplitView } from '../components/SplitView'
 import { PLATFORM_LABELS, RUN_STATUS, formatDate, fromNow } from '../lib/format'
 
 function StatusBadge({ run, running }: { run: RunOut | null; running?: boolean }) {
@@ -280,21 +281,6 @@ function SourceDetail({ source, settings }: { source: SourceOut; settings: Retur
   )
 }
 
-/** The list and the card scroll on their own, filling the window below the tabs (md and up). */
-function SplitView({ children }: { children: ReactNode }) {
-  const [top, setTop] = useState(0)
-  useViewportSize() // re-measure on resize
-  const measure = (el: HTMLDivElement | null) => {
-    if (el) setTop(el.getBoundingClientRect().top + window.scrollY)
-  }
-  return (
-    <Box ref={measure} className="sources-split"
-      style={{ '--sources-split-height': `calc(100dvh - ${top}px - var(--mantine-spacing-md))` }}>
-      {children}
-    </Box>
-  )
-}
-
 export function SourcesPage() {
   const { sourceId } = useParams()
   const location = useLocation()
@@ -325,7 +311,7 @@ export function SourcesPage() {
         </Tabs.List>
         <Tabs.Panel value="sources">
           {sources.isPending ? <Center py="xl"><Loader /></Center> : (
-            <SplitView>
+            <SplitView className="sources-split">
               <Box className="sources-split-list">
                 <Stack gap="sm">
                   <Card withBorder p={4}>

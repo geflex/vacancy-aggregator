@@ -3,11 +3,11 @@ import {
   Alert,
   Anchor,
   Badge,
+  Box,
   Button,
   Card,
   Center,
   Collapse,
-  Grid,
   Group,
   Loader,
   Progress,
@@ -45,10 +45,12 @@ import { keys, useDeleteVacancy, useFields, useInvalidateVacancies, useSettings,
 import type { VacancyDetail } from '../api/types'
 import { ApplicationBadges, ApplicationBlock, NotesEditor, PrioritySelect } from '../components/Application'
 import { confirmDeleteVacancy } from '../components/DeleteVacancy'
+import { HideModal } from '../components/HideModal'
 import { MetadataTable } from '../components/MetadataTable'
 import { confirmUnlink, offerApplyToPosition } from '../components/Positions'
 import { PageHeader } from '../components/PageHeader'
 import { RefreshButton } from '../components/RefreshButton'
+import { SplitView } from '../components/SplitView'
 import { MetaBadges } from '../components/VacancyCard'
 import { PLATFORM_LABELS, asList, formatDate, formatSalary } from '../lib/format'
 
@@ -343,6 +345,7 @@ export function VacancyPage() {
   const vacancy = useVacancy(id)
   const fields = useFields()
   const mutate = useVacancyMutation(id)
+  const [hiding, hidingHandlers] = useDisclosure()
   const remove = useDeleteVacancy()
   const invalidate = useInvalidateVacancies()
 
@@ -368,8 +371,8 @@ export function VacancyPage() {
     })
 
   return (
-    <Grid maw={1400} gap="lg">
-      <Grid.Col span={{ base: 12, lg: 7 }}>
+    <SplitView className="vacancy-split">
+      <Box className="vacancy-split-main">
         <Stack gap="sm">
           <PageHeader>
             <TitleEditor key={v.id} vacancy={v} onSave={(t) => setField('title', t)} onReset={() => resetField('title')} />
@@ -393,7 +396,7 @@ export function VacancyPage() {
           </Group>
           <Group gap="xs">
             <Button size="xs" variant="default" leftSection={v.hidden ? <IconEye size={14} /> : <IconEyeOff size={14} />}
-              onClick={() => mutate.mutate({ path: `/vacancies/${id}`, method: 'PATCH', json: { hidden: !v.hidden } })}>
+              onClick={() => (v.hidden ? mutate.mutate({ path: `/vacancies/${id}`, method: 'PATCH', json: { hidden: false } }) : hidingHandlers.open())}>
               {v.hidden ? 'Показать в лентах' : 'Скрыть'}
             </Button>
             {v.platform !== 'manual' && <RefreshButton vacancyId={id} />}
@@ -401,11 +404,12 @@ export function VacancyPage() {
               Удалить
             </Button>
           </Group>
+          <HideModal vacancy={v} opened={hiding} onClose={hidingHandlers.close} />
           {v.followed_url && <FollowedNote vacancy={v} />}
           <DescriptionCard vacancy={v} onSave={(t) => setField('description_text', t)} onReset={() => resetField('description_text')} />
         </Stack>
-      </Grid.Col>
-      <Grid.Col span={{ base: 12, lg: 5 }}>
+      </Box>
+      <Box className="vacancy-split-side">
         <Stack gap="md">
           <ApplicationBlock vacancy={v} />
           <NotesEditor key={v.notes} vacancy={v} />
@@ -425,7 +429,7 @@ export function VacancyPage() {
             )}
           </Card>
         </Stack>
-      </Grid.Col>
-    </Grid>
+      </Box>
+    </SplitView>
   )
 }

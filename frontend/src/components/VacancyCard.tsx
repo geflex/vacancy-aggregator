@@ -1,4 +1,5 @@
 import { ActionIcon, Anchor, Badge, Card, Group, Stack, Text, Tooltip } from '@mantine/core'
+import { useDisclosure } from '@mantine/hooks'
 import { IconArrowForwardUp, IconCopy, IconEdit, IconLinkPlus, IconExternalLink, IconEye, IconEyeOff, IconTrash } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
@@ -6,6 +7,7 @@ import { Link } from 'react-router'
 import { useDeleteVacancy, useSetHidden } from '../api/hooks'
 import { confirmDeleteVacancy } from './DeleteVacancy'
 import { ApplicationBadges, NotesPopover } from './Application'
+import { HideModal } from './HideModal'
 import type { VacancyItem } from '../api/types'
 import { PLATFORM_LABELS, asList, formatSalary, fromNow, valueLabel } from '../lib/format'
 
@@ -23,6 +25,7 @@ export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode })
   const location = asList(v.metadata.location).join(', ')
   const company = v.metadata.company as string | undefined
   const setHidden = useSetHidden()
+  const [hiding, hidingHandlers] = useDisclosure()
   const remove = useDeleteVacancy()
   const manual = v.platform === 'manual'
   // In the common feed a group's card is its canonical vacancy: only that one is deleted.
@@ -35,6 +38,7 @@ export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode })
     })
   return (
     <Card withBorder padding="md" opacity={v.hidden ? 0.55 : 1}>
+      <HideModal vacancy={v} opened={hiding} onClose={hidingHandlers.close} />
       <Stack gap={6}>
         <Group justify="space-between" wrap="nowrap" align="start">
           <Group gap="xs" wrap="nowrap" align="center" style={{ minWidth: 0 }}>
@@ -47,7 +51,7 @@ export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode })
             {v.notes.trim() && <NotesPopover notes={v.notes} />}
             <Tooltip label={v.hidden ? 'Показать в лентах' : 'Скрыть'}>
               <ActionIcon size="sm" variant="subtle" color="gray" loading={setHidden.isPending}
-                onClick={() => setHidden.mutate({ id: v.id, hidden: !v.hidden })}>
+                onClick={() => (v.hidden ? setHidden.mutate({ id: v.id, hidden: false }) : hidingHandlers.open())}>
                 {v.hidden ? <IconEye size={16} /> : <IconEyeOff size={16} />}
               </ActionIcon>
             </Tooltip>

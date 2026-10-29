@@ -178,8 +178,9 @@ export function useCreateVacancy() {
 export function useSetHidden() {
   const invalidate = useInvalidateVacancies()
   return useMutation({
-    mutationFn: ({ id, hidden }: { id: number; hidden: boolean }) =>
-      api<VacancyDetail>(`/vacancies/${id}`, { method: 'PATCH', json: { hidden } }),
+    // Notes go in the same request when hiding with edited notes (spec §8.1).
+    mutationFn: ({ id, hidden, notes }: { id: number; hidden: boolean; notes?: string }) =>
+      api<VacancyDetail>(`/vacancies/${id}`, { method: 'PATCH', json: notes === undefined ? { hidden } : { hidden, notes } }),
     onSuccess: invalidate,
   })
 }
@@ -193,6 +194,23 @@ export function useDeleteVacancy() {
     onSuccess: (_, { exclude, manual }) => {
       notifications.show({ message: exclude && !manual ? 'Вакансия удалена и добавлена в список исключённых' : 'Вакансия удалена' })
       invalidate()
+    },
+  })
+}
+
+/** Sidebar drag-and-drop: the new order of `sources` in settings.yaml (spec §8.1). */
+export function useReorderSources() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (ids: string[]) => api<void>('/sources/order', { method: 'PUT', json: { ids } }),
+    onMutate: (ids) => {
+      // Show the new order at once; `manual` stays first, sources not in the list keep their places.
+      const rank = (s: SourceOut) => (s.platform === 'manual' ? -1 : ids.includes(s.id) ? ids.indexOf(s.id) : ids.length)
+      qc.setQueryData<SourceOut[]>(keys.sources, (old) => old && [...old].sort((a, b) => rank(a) - rank(b)))
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: keys.sources })
+      qc.invalidateQueries({ queryKey: keys.settings })
     },
   })
 }

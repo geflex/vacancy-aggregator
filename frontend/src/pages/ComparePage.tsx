@@ -46,6 +46,7 @@ import type { CompareField, CompareOut, CompareVacancy, FieldOut, MergeStatus, P
 import { Editor } from '../components/MetadataTable'
 import { type Row, sideBySide } from '../lib/linediff'
 import { PageHeader } from '../components/PageHeader'
+import { Sticky } from '../components/SettingsForm'
 import { SALARY_KEYS, confirmUnlink, differs } from '../components/Positions'
 import { PLATFORM_LABELS, formatDate, formatSalary, formatValue, valueLabel } from '../lib/format'
 
@@ -98,7 +99,7 @@ function SalaryEditor({ initial, onSave, onCancel }: {
       </Group>
       <Group gap={4} wrap="nowrap">
         <Select size="xs" placeholder="период" clearable value={(v.salary_period as string) ?? null} onChange={(x) => set('salary_period', x)}
-          data={['month', 'year', 'hour'].map((p) => ({ value: p, label: valueLabel('salary_period', p) }))} />
+          data={['month', 'year', 'hour', 'unit'].map((p) => ({ value: p, label: valueLabel('salary_period', p) }))} />
         <Select size="xs" placeholder="gross/net" clearable value={v.salary_gross == null ? null : String(v.salary_gross)}
           onChange={(x) => set('salary_gross', x == null ? null : x === 'true')}
           data={[{ value: 'true', label: 'gross' }, { value: 'false', label: 'net' }]} />
@@ -401,33 +402,63 @@ export function ComparePage() {
   return (
     <Stack gap="sm" maw={1400}>
       <PageHeader>Сравнение вакансий</PageHeader>
-      <Group justify="space-between">
-        <Group gap="xs">
-          {data.similarity != null && <Badge variant="light">похожесть текста {Math.round(data.similarity * 100)}%</Badge>}
-          {data.same_position ? (
-            <Badge variant="light" color={conflicts.length ? 'red' : 'green'}>
-              {conflicts.length ? `конфликтов: ${conflicts.length}` : 'конфликтов нет'}
-            </Badge>
-          ) : (
-            <Text size="sm" c="dimmed">
-              Разные позиции. При линковке: заполнится {data.preview.filled}, объединится {data.preview.union}, конфликтов{' '}
-              {data.preview.conflicts}
-            </Text>
-          )}
-          <Switch size="xs" label="Только различия" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.currentTarget.checked)} />
+      {/* Pinned with the actions while the table and the diff scroll (spec 006 §4). */}
+      <Sticky py="xs">
+        <Group justify="space-between">
+          <Group gap="xs">
+            {data.similarity != null && <Badge variant="light">похожесть текста {Math.round(data.similarity * 100)}%</Badge>}
+            {data.same_position ? (
+              <Badge variant="light" color={conflicts.length ? 'red' : 'green'}>
+                {conflicts.length ? `конфликтов: ${conflicts.length}` : 'конфликтов нет'}
+              </Badge>
+            ) : (
+              <Text size="sm" c="dimmed">
+                Разные позиции. При линковке: заполнится {data.preview.filled}, объединится {data.preview.union}, конфликтов{' '}
+                {data.preview.conflicts}
+              </Text>
+            )}
+            <Switch size="xs" label="Только различия" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.currentTarget.checked)} />
+          </Group>
+          <Group gap="xs">
+            {conflicts.length > 0 && data.same_position && (
+              <Button size="xs" variant="subtle" onClick={nextConflict}>К следующему конфликту</Button>
+            )}
+            {queue && data.group_id != null && (
+              <Button size="xs" variant="light" rightSection={<IconPlayerTrackNext size={14} />}
+                onClick={next}>
+                Следующая
+              </Button>
+            )}
+            {!data.same_position ? (
+              <Button size="xs" leftSection={<IconLink size={14} />} loading={action.isPending}
+                onClick={() => run(`/vacancies/${left.id}/links`, 'POST', { other_id: right.id })}>
+                Слинковать
+              </Button>
+            ) : (
+              <>
+                {pending && (
+                  <>
+                    <Button size="xs" color="green" leftSection={<IconCheck size={14} />}
+                      onClick={() => run(`/vacancies/${pending.id}/link/confirm`, 'POST').then(() => (queue ? next() : undefined))}>
+                      Подтвердить #{pending.id}
+                    </Button>
+                    <Button size="xs" color="red" variant="light" leftSection={<IconX size={14} />}
+                      onClick={() => run(`/vacancies/${pending.id}/link/reject`, 'POST').then(() => (queue ? next() : navigate(`/vacancies/${left.id === pending.id ? right.id : left.id}`)))}>
+                      Не дубль
+                    </Button>
+                  </>
+                )}
+                {!pending && (
+                  <Button size="xs" variant="default" leftSection={<IconLinkOff size={14} />}
+                    onClick={() => confirmUnlink((keep) => run(`/vacancies/${right.id}/group?keep_values=${keep}`, 'DELETE'))}>
+                    Отлинковать #{right.id}
+                  </Button>
+                )}
+              </>
+            )}
+          </Group>
         </Group>
-        <Group gap="xs">
-          {conflicts.length > 0 && data.same_position && (
-            <Button size="xs" variant="subtle" onClick={nextConflict}>К следующему конфликту</Button>
-          )}
-          {queue && data.group_id != null && (
-            <Button size="xs" variant="light" rightSection={<IconPlayerTrackNext size={14} />}
-              onClick={next}>
-              Следующая
-            </Button>
-          )}
-        </Group>
-      </Group>
+      </Sticky>
 
       <Card withBorder p={0}>
         <Table layout="fixed" verticalSpacing={6} className="compare-table">
@@ -520,36 +551,6 @@ export function ComparePage() {
           </Table.Tbody>
         </Table>
       </Card>
-
-      <Group gap="xs">
-        {!data.same_position ? (
-          <Button leftSection={<IconLink size={16} />} loading={action.isPending}
-            onClick={() => run(`/vacancies/${left.id}/links`, 'POST', { other_id: right.id })}>
-            Слинковать
-          </Button>
-        ) : (
-          <>
-            {pending && (
-              <>
-                <Button color="green" leftSection={<IconCheck size={16} />}
-                  onClick={() => run(`/vacancies/${pending.id}/link/confirm`, 'POST').then(() => (queue ? next() : undefined))}>
-                  Подтвердить #{pending.id}
-                </Button>
-                <Button color="red" variant="light" leftSection={<IconX size={16} />}
-                  onClick={() => run(`/vacancies/${pending.id}/link/reject`, 'POST').then(() => (queue ? next() : navigate(`/vacancies/${left.id === pending.id ? right.id : left.id}`)))}>
-                  Не дубль
-                </Button>
-              </>
-            )}
-            {!pending && (
-              <Button variant="default" leftSection={<IconLinkOff size={16} />}
-                onClick={() => confirmUnlink((keep) => run(`/vacancies/${right.id}/group?keep_values=${keep}`, 'DELETE'))}>
-                Отлинковать #{right.id}
-              </Button>
-            )}
-          </>
-        )}
-      </Group>
 
       <DescriptionDiff left={left} right={right}
         onSave={(v, text) => run(`/vacancies/${v.id}/metadata`, 'PATCH', { set: { description_text: text } })}

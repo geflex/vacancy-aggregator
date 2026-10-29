@@ -118,7 +118,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone }: { vacancyId: 
       <Stack gap="sm">
         <FileInput label="Резюме" required clearable placeholder="PDF, DOC, DOCX, ODT, RTF, TXT — до 10 МБ"
           accept=".pdf,.doc,.docx,.odt,.rtf,.txt" leftSection={<IconFileText size={16} />} value={resume} onChange={setResume} />
-        <Textarea label="Сопроводительное письмо" autosize minRows={6} maxRows={20} value={letter} onChange={(e) => setLetter(e.currentTarget.value)} />
+        <Textarea label="Сопроводительное письмо" autosize minRows={6} resize="vertical" value={letter} onChange={(e) => setLetter(e.currentTarget.value)} />
         <Group justify="flex-end">
           <Button variant="subtle" onClick={onClose}>Отмена</Button>
           <Button disabled={!resume} loading={mutate.isPending} onClick={submit}>Откликнуться</Button>
