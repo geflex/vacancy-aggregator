@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   Center,
+  Collapse,
   Grid,
   Group,
   Loader,
@@ -18,6 +19,7 @@ import {
   Title,
   Tooltip,
 } from '@mantine/core'
+import { useDisclosure } from '@mantine/hooks'
 import {
   IconArrowBackUp,
   IconCheck,
@@ -46,7 +48,7 @@ import { MetadataTable } from '../components/MetadataTable'
 import { PageHeader } from '../components/PageHeader'
 import { RefreshButton } from '../components/RefreshButton'
 import { MetaBadges } from '../components/VacancyCard'
-import { asList, formatDate, formatSalary } from '../lib/format'
+import { PLATFORM_LABELS, asList, formatDate, formatSalary } from '../lib/format'
 
 function useVacancyMutation(id: number) {
   const qc = useQueryClient()
@@ -221,6 +223,28 @@ function SimilarBlock({ vacancy, onLink }: { vacancy: VacancyDetail; onLink: (ot
   )
 }
 
+/** Spec 005: the data comes from the platform page the post links to; the post on demand. */
+function FollowedNote({ vacancy }: { vacancy: VacancyDetail }) {
+  const [opened, { toggle }] = useDisclosure(false)
+  return (
+    <Alert variant="light" color="cyan" p="xs">
+      <Group gap="xs">
+        <Text size="sm">
+          Данные с{' '}
+          <Anchor href={vacancy.followed_url!} target="_blank" rel="noopener noreferrer" size="sm">
+            {PLATFORM_LABELS[vacancy.followed_platform ?? ''] ?? vacancy.followed_url}
+          </Anchor>
+          {' '}— по ссылке из поста
+        </Text>
+        {vacancy.post_text && <Button size="compact-xs" variant="subtle" onClick={toggle}>{opened ? 'Скрыть пост' : 'Показать пост'}</Button>}
+      </Group>
+      <Collapse expanded={opened}>
+        <Text size="sm" mt="xs" style={{ whiteSpace: 'pre-wrap' }}>{vacancy.post_text}</Text>
+      </Collapse>
+    </Alert>
+  )
+}
+
 /** Linking with a hidden vacancy hides the current one too (spec 002 §3 p.8). */
 function HiddenMark() {
   return <Text span c="yellow.7" fw={500}> · скрыта</Text>
@@ -352,6 +376,7 @@ export function VacancyPage() {
               Удалить
             </Button>
           </Group>
+          {v.followed_url && <FollowedNote vacancy={v} />}
           <DescriptionCard vacancy={v} onSave={(t) => setField('description_text', t)} onReset={() => resetField('description_text')} />
         </Stack>
       </Grid.Col>

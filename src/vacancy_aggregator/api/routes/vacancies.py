@@ -31,6 +31,7 @@ from vacancy_aggregator.api.schemas import (
 )
 from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
 from vacancy_aggregator.connectors.base import NormalizedVacancy
+from vacancy_aggregator.connectors.registry import platform_of
 from vacancy_aggregator.db.models import (
     Application,
     FeedView,
@@ -166,6 +167,7 @@ async def _items(
                 link_pending=v.link_pending,
                 link_score=v.link_score,
                 group_pending=v.group_id in pending_groups,
+                followed_platform=platform_of(v.followed_url),
             )
         )
     return items
@@ -260,6 +262,10 @@ async def _detail(session: AsyncSession, vacancy: Vacancy) -> VacancyDetail:
         platform_description_text=vacancy.description_text if manual_html else None,
         group=members,
         application=await application_out(session, vacancy.id),
+        followed_url=vacancy.followed_url,
+        post_text=(vacancy.raw or {}).get("post", {}).get("description_text")
+        if vacancy.followed_url
+        else None,
     )
 
 

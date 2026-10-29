@@ -31,6 +31,15 @@ def vacancy_ref(platform: str, url: str) -> tuple[str, str] | None:
     return module.vacancy_ref(url)
 
 
+def platform_of(url: str | None) -> str | None:
+    """The web platform whose vacancy page `url` is."""
+    if url:
+        for platform in _CONNECTORS:
+            if platform != "telegram" and vacancy_ref(platform, url):
+                return platform
+    return None
+
+
 def parse_search_url(platform: str, url: str) -> dict[str, Any]:
     """Search params of a pasted search page URL (spec 001 §8.5): a repeated key gives a list,
     values are decoded; params the collector sets itself are dropped, site names of params are

@@ -1,5 +1,5 @@
 import { ActionIcon, Anchor, Badge, Card, Group, Stack, Text, Tooltip } from '@mantine/core'
-import { IconCopy, IconEdit, IconLinkPlus, IconExternalLink, IconEye, IconEyeOff, IconTrash } from '@tabler/icons-react'
+import { IconArrowForwardUp, IconCopy, IconEdit, IconLinkPlus, IconExternalLink, IconEye, IconEyeOff, IconTrash } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
@@ -73,6 +73,13 @@ export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode })
         </Group>
         <Group gap={6}>
           <Badge variant="outline" size="sm">{v.platform === 'telegram' ? v.source_name : PLATFORM_LABELS[v.platform] ?? v.source_name}</Badge>
+          {v.followed_platform && (
+            <Tooltip label="Данные взяты со страницы вакансии по ссылке из поста">
+              <Badge variant="light" size="sm" color="cyan" leftSection={<IconArrowForwardUp size={10} />}>
+                {PLATFORM_LABELS[v.followed_platform] ?? v.followed_platform}
+              </Badge>
+            </Tooltip>
+          )}
           {v.group_size > 1 && (
             <Tooltip label="Слинкованные дубли в других источниках">
               <Badge variant="filled" size="sm" color="violet" leftSection={<IconCopy size={10} />}>

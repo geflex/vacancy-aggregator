@@ -87,6 +87,7 @@ class VacancyItem(BaseModel):
     link_pending: bool = False
     link_score: float | None = None
     group_pending: bool = False
+    followed_platform: str | None = None  # spec 005: data taken from this platform's page
 
 
 class FeedPage(BaseModel):
@@ -134,6 +135,9 @@ class VacancyDetail(VacancyItem):
     platform_description_text: str | None = None
     group: list[GroupMember] = []
     application: "ApplicationOut | None" = None
+    # Spec 005: the platform vacancy the data comes from, and the post's own text.
+    followed_url: str | None = None
+    post_text: str | None = None
 
 
 class SimilarItem(BaseModel):

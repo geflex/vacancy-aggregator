@@ -31,6 +31,7 @@ export interface VacancyItem {
   link_pending: boolean
   link_score: number | null
   group_pending: boolean
+  followed_platform: string | null // spec 005: data taken from this platform's page
 }
 
 export interface FeedPage {
@@ -71,6 +72,8 @@ export interface VacancyDetail extends VacancyItem {
   platform_description_text: string | null
   group: GroupMember[]
   application: ApplicationOut | null
+  followed_url: string | null // spec 005: the platform vacancy the data comes from
+  post_text: string | null // the post's own text when the data comes from the platform
 }
 
 export interface ApplicationEvent {
