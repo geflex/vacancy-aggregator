@@ -21,7 +21,7 @@ import {
 } from '@mantine/core'
 import { DateInput } from '@mantine/dates'
 import { useDisclosure } from '@mantine/hooks'
-import { IconAdjustments, IconBan, IconEqual, IconHelp, IconSearch, IconShieldCheck, IconX } from '@tabler/icons-react'
+import { IconAdjustments, IconBan, IconExclamationMark, IconHelp, IconSearch, IconShieldCheck, IconX } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
 
@@ -56,10 +56,10 @@ const NONE_ITEM = { value: NONE, label: 'не задано' }
 
 const CONFIRMED_HELP = (
   <Text size="sm">
-    Искать выбранные значения только среди подтверждённых: с площадки, введённых вручную и извлечённых из текста,
-    но подтверждённых. Компания «Acme»: вакансии, где «Acme» только извлечено из текста, не попадают. С «исключить»
-    уходят только вакансии с подтверждённым значением — остаются те, где оно не подтверждено. На «не задано» не
-    влияет.
+    <b>Только подтверждённые.</b> Искать выбранные значения только среди подтверждённых: с площадки, введённых
+    вручную и извлечённых из текста, но подтверждённых. Компания «Acme»: вакансии, где «Acme» только извлечено из
+    текста, не попадают. С «исключить» уходят только вакансии с подтверждённым значением — остаются те, где оно не
+    подтверждено. На «не задано» не влияет.
   </Text>
 )
 
@@ -130,7 +130,7 @@ function ListLabel({ label, strict, exclude, confirmed, onStrict, onExclude, onC
       </Text>
       <Group component="span" gap={2} wrap="nowrap" style={{ flexShrink: 0 }}>
         {strict !== undefined && (
-          <ModeToggle on={strict} onChange={onStrict} icon={<IconEqual size={14} />} color="blue"
+          <ModeToggle on={strict} onChange={onStrict} icon={<IconExclamationMark size={14} />} color="blue"
             help={<Text size="sm"><b>Строго.</b> Только вакансии, у которых ровно выбранные значения и никаких других.</Text>} />
         )}
         <ConfirmedToggle on={confirmed} onChange={onConfirmed} />
