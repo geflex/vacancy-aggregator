@@ -29,6 +29,7 @@ from vacancy_aggregator.connectors.base import (
     NormalizedVacancy,
     RunContext,
     StoredVacancy,
+    on_site,
 )
 from vacancy_aggregator.connectors.browser import (
     Recorder,
@@ -68,6 +69,16 @@ _SALARY_RE = re.compile(
     r"(?:от\s*(?P<from>\d[\d\s]*))?\s*(?:до\s*(?P<to>\d[\d\s]*))?\s*(?P<cur>₽|\$|€|₸|Br|₴|сум|₾|֏|₼|сом)",
     re.I,
 )
+
+
+_VACANCY_PATH_RE = re.compile(r"^/vacancy/(\d+)/?$")
+
+
+def vacancy_ref(url: str) -> tuple[str, str] | None:
+    """(external_id, canonical URL) of a link to an hh vacancy page (spec 005 §3)."""
+    parts = on_site(url, BASE)
+    m = _VACANCY_PATH_RE.match(parts.path) if parts else None
+    return (m.group(1), f"{BASE}/vacancy/{m.group(1)}") if m else None
 
 
 def search_url(params: dict[str, Any], page: int = 0) -> str:

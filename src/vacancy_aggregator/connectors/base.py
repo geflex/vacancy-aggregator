@@ -7,10 +7,24 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, ClassVar
+from urllib.parse import SplitResult, urlsplit
 
 from vacancy_aggregator.config import EnvSettings, Settings, SourceConfig
 
 Cursor = dict[str, Any]
+
+
+def on_site(url: str, base: str) -> SplitResult | None:
+    """The parsed `url` if it is on the site of `base` or its subdomain (spb.hh.ru, www.)."""
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return None
+    root = ".".join((urlsplit(base).hostname or "").split(".")[-2:])
+    host = parts.hostname or ""
+    if parts.scheme not in ("http", "https") or not (host == root or host.endswith("." + root)):
+        return None
+    return parts
 
 
 @dataclass
@@ -25,6 +39,8 @@ class NormalizedVacancy:
     metadata: dict[str, Any] = field(default_factory=dict)
     raw: dict[str, Any] | None = None
     is_archived: bool = False
+    # Spec 005: the platform vacancy the data was taken from (a link in a post).
+    followed_url: str | None = None
 
 
 @dataclass(frozen=True)

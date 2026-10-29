@@ -5,7 +5,7 @@ from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
 from vacancy_aggregator.config.models import SourceConfig, WebSource
-from vacancy_aggregator.connectors.base import Connector, ConnectorError
+from vacancy_aggregator.connectors.base import Connector, ConnectorError, on_site
 
 # platform -> "module:Class", imported lazily (Playwright/Telethon load only when needed)
 _CONNECTORS = {
@@ -25,6 +25,12 @@ def get_connector(platform: str) -> Connector:
     return getattr(importlib.import_module(module_name), class_name)()
 
 
+def vacancy_ref(platform: str, url: str) -> tuple[str, str] | None:
+    """(external_id, canonical URL) if `url` is a vacancy page of the platform (spec 005 §3)."""
+    module = importlib.import_module(_CONNECTORS[platform].split(":")[0])
+    return module.vacancy_ref(url)
+
+
 def parse_search_url(platform: str, url: str) -> dict[str, Any]:
     """Search params of a pasted search page URL (spec 001 §8.5): a repeated key gives a list,
     values are decoded; params the collector sets itself are dropped, site names of params are
@@ -32,13 +38,11 @@ def parse_search_url(platform: str, url: str) -> dict[str, Any]:
     if platform not in _CONNECTORS or platform == "telegram":
         raise ValueError(f"у платформы {platform!r} нет параметров поиска")
     module = importlib.import_module(_CONNECTORS[platform].split(":")[0])
-    host = (urlsplit(module.BASE).hostname or "").removeprefix("www.")
-    parts = urlsplit(url.strip())
-    got = (parts.hostname or "").removeprefix("www.")
     # hh: regional subdomains (spb.hh.ru); rvc: the site and its app.
-    root = ".".join(host.split(".")[-2:])
-    if parts.scheme not in ("http", "https") or not (got == root or got.endswith("." + root)):
-        raise ValueError(f"это не ссылка на {root}")
+    parts = on_site(url, module.BASE)
+    if parts is None:
+        site = ".".join((urlsplit(module.BASE).hostname or "").split(".")[-2:])
+        raise ValueError(f"это не ссылка на {site}")
     service = getattr(module, "SERVICE_PARAMS", ())
     aliases = {site: name for name, site in getattr(module, "PARAM_ALIASES", {}).items()}
     params: dict[str, Any] = {}

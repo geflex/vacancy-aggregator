@@ -122,7 +122,7 @@ def test_parse_search_url_round_trips_params() -> None:
 
 
 def test_parse_search_url_rejects_other_sites() -> None:
-    with pytest.raises(ValueError, match=r"hh\.ru"):
+    with pytest.raises(ValueError, match=r"^это не ссылка на hh\.ru$"):
         parse_search_url("hh", "https://talanto.work/?q=python")
     with pytest.raises(ValueError, match=r"hh\.ru"):
         parse_search_url("hh", "https://evilhh.ru/search/vacancy")

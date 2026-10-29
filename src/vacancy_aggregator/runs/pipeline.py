@@ -25,6 +25,7 @@ from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.vacancies import excluded_ids, is_known, upsert_vacancy
 from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.matching.keywords import match_keywords
+from vacancy_aggregator.runs.follow import Follower, keyword_text
 
 log = logging.getLogger(__name__)
 
@@ -109,7 +110,7 @@ async def _process_batch(
         if i.external_id not in excluded and (i.published_at is None or i.published_at >= since)
     ]
     matches = await match_keywords(
-        session, [_text_of(i) for i in candidates], keywords, exclude_keywords
+        session, [keyword_text(i) for i in candidates], keywords, exclude_keywords
     )
     for item, match in zip(candidates, matches, strict=True):
         if not match.accepted:
@@ -228,6 +229,23 @@ async def _run_locked(
     exclude_keywords = settings.exclude_keywords_for(source)
     since = now - settings.max_age_for(source)
 
+    platforms = list(getattr(source, "follow_links", []))
+    follower = (
+        Follower(settings, env, sessionmaker, connector_factory, log, options)
+        if platforms
+        else None
+    )
+    seen: set[str] = set()
+
+    async def store(batch: list[NormalizedVacancy]) -> None:
+        if follower is not None:  # spec 005: before the keyword check, outside a transaction
+            await follower.follow_batch(source_id, platforms, batch, since)
+            seen.update(i.external_id for i in batch)
+        async with sessionmaker.begin() as session:
+            await _process_batch(
+                session, settings, source_id, keywords, exclude_keywords, since, batch, result
+            )
+
     async with sessionmaker() as known_session:
 
         async def known(external_id: str) -> bool:
@@ -255,17 +273,7 @@ async def _run_locked(
                 result.fetched += 1
                 batch.append(item)
                 if len(batch) >= BATCH_SIZE:
-                    async with sessionmaker.begin() as session:
-                        await _process_batch(
-                            session,
-                            settings,
-                            source_id,
-                            keywords,
-                            exclude_keywords,
-                            since,
-                            batch,
-                            result,
-                        )
+                    await store(batch)
                     batch = []
         except ConnectorError as exc:
             result.status, result.error = "failed", str(exc)
@@ -278,25 +286,35 @@ async def _run_locked(
         # Items fetched before a connector error are stored too.
         if batch:
             try:
-                async with sessionmaker.begin() as session:
-                    await _process_batch(
-                        session,
-                        settings,
-                        source_id,
-                        keywords,
-                        exclude_keywords,
-                        since,
-                        batch,
-                        result,
-                    )
+                await store(batch)
             except Exception:
                 log.exception("source %s: failed to store the last batch", source_id)
                 result.item_errors += len(batch)
+        # Links that failed to open on earlier runs (spec 005 §4).
+        if follower is not None and result.status != "failed":
+            try:
+                retries = [
+                    await follower.follow(post, target, attempts)
+                    for post, target, attempts in await follower.pending(source_id, seen)
+                ]
+                if retries:
+                    async with sessionmaker.begin() as session:
+                        await _process_batch(
+                            session, settings, source_id, keywords, exclude_keywords, since,
+                            retries, result,
+                        )  # fmt: skip
+            except Exception:
+                log.exception("source %s: retrying links failed", source_id)
 
     if result.status != "failed":
-        result.status = "partial" if result.item_errors else "success"
+        problems = []
         if result.item_errors:
-            result.error = f"не удалось сохранить {result.item_errors} вакансий (см. лог)"
+            problems.append(f"не удалось сохранить {result.item_errors} вакансий (см. лог)")
+        if follower is not None and follower.errors:
+            n = len(follower.errors)
+            problems.append(f"не удалось открыть ссылок на площадки: {n} ({follower.errors[0]})")
+        result.status = "partial" if problems else "success"
+        result.error = "; ".join(problems) or None
 
     finished = datetime.now(UTC)
     async with sessionmaker.begin() as session:

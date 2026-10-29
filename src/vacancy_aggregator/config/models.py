@@ -178,11 +178,16 @@ class RvcSource(WebSource):
     platform: Literal["rvc"]
 
 
+FollowPlatform = Literal["hh", "talanto", "hirify", "rvc"]
+
+
 class TelegramSource(SourceBase):
     platform: Literal["telegram"]
     url: str
     # Recent posts are re-read every run to pick up edits (plan §4.5).
     edit_window: Duration = "3d"
+    # Spec 005: a post linking to one vacancy of these platforms takes its data from there.
+    follow_links: list[FollowPlatform] = []
 
     @field_validator("url")
     @classmethod

@@ -8,7 +8,7 @@ marked archived.
 
 import logging
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -18,12 +18,12 @@ from vacancy_aggregator.connectors.base import (
     DEFAULT_OPTIONS,
     ConnectorError,
     FetchOptions,
-    RunContext,
     StoredVacancy,
 )
 from vacancy_aggregator.db.models import Run, Vacancy
 from vacancy_aggregator.domain.vacancies import upsert_vacancy
 from vacancy_aggregator.extract import extract_metadata
+from vacancy_aggregator.runs.follow import Follower, find_target, one_vacancy_context
 from vacancy_aggregator.runs.pipeline import ConnectorFactory, default_connector_factory
 from vacancy_aggregator.runs.queue import CHANNEL
 
@@ -83,27 +83,22 @@ async def refresh_vacancy(
         source_id = run.source_id
 
     status, error, fetched, updated = "success", None, 0, 0
+    follow_error: str | None = None
     connector = None
     try:
         if stored is None:
             raise ConnectorError("вакансия удалена")
         source = settings.source(source_id)
         connector = connector_factory(source.platform)
-        ctx = RunContext(
-            source=source,
-            settings=settings,
-            env=env,
-            keywords=[],
-            cursor=None,
-            since=datetime.now(UTC) - timedelta(days=36500),
-            max_items=1,
-            known=_never_known,
-            log=logging.getLogger(f"vacancy_aggregator.source.{source_id}"),
-            options=options,
-            request_delay=settings.request_delay_for(source),
-            block_resources=settings.block_resources_for(source),
+        item = await connector.fetch_one(
+            one_vacancy_context(source, settings, env, options), stored
         )
-        item = await connector.fetch_one(ctx, stored)
+        # Spec 005: the post and the platform page it links to, opened again.
+        platforms = list(getattr(source, "follow_links", []))
+        if item is not None and platforms and (target := find_target(item, platforms)):
+            follower = Follower(settings, env, sessionmaker, connector_factory, log, options)
+            item = await follower.follow(item, target, 0)
+            follow_error = follower.errors[0] if follower.errors else None
         async with sessionmaker.begin() as session:
             if item is None:
                 vacancy = await session.get_one(Vacancy, run.vacancy_id)
@@ -119,6 +114,11 @@ async def refresh_vacancy(
                     session, source_id, item, extracted, dedup=settings.dedup
                 )
                 updated = int(result.status == "updated")
+                if follow_error:
+                    status, error = (
+                        "partial",
+                        f"не удалось открыть ссылку на площадку: {follow_error}",
+                    )
     except (ConnectorError, KeyError) as exc:
         status, error = "failed", str(exc)
     except Exception as exc:
@@ -134,7 +134,3 @@ async def refresh_vacancy(
         run.fetched = run.matched = fetched
         run.updated = updated
     return status
-
-
-async def _never_known(_: str) -> bool:
-    return False

@@ -30,6 +30,7 @@ from vacancy_aggregator.connectors.base import (
     NormalizedVacancy,
     RunContext,
     StoredVacancy,
+    on_site,
 )
 from vacancy_aggregator.connectors.browser import (
     Recorder,
@@ -183,6 +184,13 @@ def to_vacancy(card: Card, detail: dict[str, Any]) -> NormalizedVacancy:
         metadata={k: v for k, v in metadata.items() if v is not None},
         raw={"meta": detail["meta"], "salary": detail["salary"]},
     )
+
+
+def vacancy_ref(url: str) -> tuple[str, str] | None:
+    """(external_id, canonical URL) of a link to a talanto vacancy page (spec 005 §3)."""
+    parts = on_site(url, BASE)
+    m = re.fullmatch(r"/jobs/([0-9a-f-]{36})/?", parts.path) if parts else None
+    return (m.group(1), f"{BASE}/jobs/{m.group(1)}") if m else None
 
 
 def search_url(params: dict[str, Any]) -> str:

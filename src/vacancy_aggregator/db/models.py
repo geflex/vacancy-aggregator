@@ -135,6 +135,8 @@ class Vacancy(Base):
     link_pending: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     link_score: Mapped[float | None] = mapped_column(REAL)
     pre_link: Mapped[dict[str, Any] | None]
+    # Spec 005: the platform vacancy the data comes from (a link in the post); null: own data.
+    followed_url: Mapped[str | None] = mapped_column(Text)
 
     # Platform data (rewritten on every run) vs manual overrides (never touched by collectors).
     source_metadata: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))

@@ -15,7 +15,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
 from patchright.async_api import Page
 from patchright.async_api import TimeoutError as PlaywrightTimeout
@@ -27,6 +27,7 @@ from vacancy_aggregator.connectors.base import (
     NormalizedVacancy,
     RunContext,
     StoredVacancy,
+    on_site,
 )
 from vacancy_aggregator.connectors.browser import Recorder, browser_context, pause
 from vacancy_aggregator.connectors.htmltext import html_to_text
@@ -227,6 +228,18 @@ def _query_value(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     return str(value)
+
+
+def vacancy_ref(url: str) -> tuple[str, str] | None:
+    """(external_id, canonical URL) of a link to an rvc vacancy: its page or the list with
+    `job=<maskedId>` (spec 005 §3). Not `api.rvc.global/r/out/...`: those leave rvc."""
+    parts = on_site(url, BASE)
+    if parts is None or (parts.hostname or "").startswith("api."):
+        return None
+    m = re.fullmatch(r"/vacancy/view/([^/]*-(\d+))/?", parts.path)
+    masked = m.group(1) if m else parse_qs(parts.query).get("job", [""])[0]
+    m = re.fullmatch(r"[^/]*-(\d+)", masked)
+    return (m.group(1), f"{BASE}/vacancy/view/{masked}") if m else None
 
 
 def search_url(params: dict[str, Any]) -> str:

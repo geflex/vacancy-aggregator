@@ -27,6 +27,7 @@ _CONTENT_FIELDS = (
     "source_metadata",
     "metadata_origin",
     "is_archived",
+    "followed_url",
 )
 
 
@@ -77,6 +78,7 @@ async def upsert_vacancy(
         "source_metadata": metadata,
         "metadata_origin": origin,
         "is_archived": item.is_archived,
+        "followed_url": item.followed_url,
     }
 
     existing = await session.scalar(
