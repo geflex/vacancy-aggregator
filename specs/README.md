@@ -37,3 +37,4 @@ specs/
 | 004 | [Автоматическая линковка дублей](004-auto-linking/spec.md) | Approved |
 | 005 | [Данные вакансии по ссылке на площадку](005-follow-links/spec.md) | Implemented |
 | 006 | [Позиции: общий слой группы, слияние метаданных, сравнение](006-positions/spec.md) | Implemented |
+| 007 | [Реестр навыков](007-skills-registry/spec.md) | Approved |
