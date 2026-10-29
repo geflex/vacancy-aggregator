@@ -2,6 +2,7 @@
 
 import importlib
 from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
 from vacancy_aggregator.config.models import SourceConfig, WebSource
 from vacancy_aggregator.connectors.base import Connector, ConnectorError
@@ -22,6 +23,38 @@ def get_connector(platform: str) -> Connector:
     except KeyError:
         raise ConnectorError(f"неизвестная платформа {platform!r}") from None
     return getattr(importlib.import_module(module_name), class_name)()
+
+
+def parse_search_url(platform: str, url: str) -> dict[str, Any]:
+    """Search params of a pasted search page URL (spec 001 §8.5): a repeated key gives a list,
+    values are decoded; params the collector sets itself are dropped, site names of params are
+    mapped back to config names (hh `search_period` -> `period`)."""
+    if platform not in _CONNECTORS or platform == "telegram":
+        raise ValueError(f"у платформы {platform!r} нет параметров поиска")
+    module = importlib.import_module(_CONNECTORS[platform].split(":")[0])
+    host = (urlsplit(module.BASE).hostname or "").removeprefix("www.")
+    parts = urlsplit(url.strip())
+    got = (parts.hostname or "").removeprefix("www.")
+    # hh: regional subdomains (spb.hh.ru); rvc: the site and its app.
+    root = ".".join(host.split(".")[-2:])
+    if parts.scheme not in ("http", "https") or not (got == root or got.endswith("." + root)):
+        raise ValueError(f"это не ссылка на {root}")
+    service = getattr(module, "SERVICE_PARAMS", ())
+    aliases = {site: name for name, site in getattr(module, "PARAM_ALIASES", {}).items()}
+    params: dict[str, Any] = {}
+    for key, value in parse_qsl(parts.query, keep_blank_values=True):
+        if key in service:
+            continue
+        key = aliases.get(key, key)
+        if key in params:
+            prev = params[key]
+            params[key] = [*prev, value] if isinstance(prev, list) else [prev, value]
+        else:
+            params[key] = value
+    if platform == "hh" and "area" in params:  # region ids, chosen from the /areas tree in the UI
+        area = params["area"] if isinstance(params["area"], list) else [params["area"]]
+        params["area"] = [int(a) for a in area if a.isdigit()]
+    return params
 
 
 def _label(value: Any) -> str:

@@ -82,15 +82,18 @@ function ListLabel({ label, strict, exclude, onStrict, onExclude }: {
   const box = { size: 'xs', styles: { label: { fontWeight: 400 } } } as const
   return (
     <Group component="span" gap={6} wrap="nowrap" justify="space-between">
-      <span>{exclude ? `${label} — кроме` : label}</span>
-      <Group component="span" gap={8} wrap="nowrap">
+      <Text span inherit truncate="end" c={exclude ? 'red.5' : undefined} title={exclude ? `${label} — кроме выбранных` : label}>
+        {exclude ? `${label} — кроме` : label}
+      </Text>
+      <Group component="span" gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
         {strict !== undefined && (
           <Tooltip label="Только вакансии, у которых ровно выбранные значения и никаких других" multiline maw={280}>
-            <Checkbox {...box} label="строго" checked={strict} onChange={(e) => onStrict(e.currentTarget.checked)} />
+            <span><Checkbox {...box} label="строго" checked={strict} onChange={(e) => onStrict(e.currentTarget.checked)} /></span>
           </Tooltip>
         )}
         <Tooltip label={EXCLUDE_HELP} multiline maw={320}>
-          <Checkbox {...box} label="исключить" checked={exclude} onChange={(e) => onExclude(e.currentTarget.checked)} />
+          {/* A wrapper: the tooltip covers the checkbox label too, not only the box. */}
+          <span><Checkbox {...box} label="исключить" checked={exclude} onChange={(e) => onExclude(e.currentTarget.checked)} /></span>
         </Tooltip>
       </Group>
     </Group>
@@ -162,6 +165,8 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
         onStrict={(on) => set({ strict: withField(strict, field, on) })}
         onExclude={(on) => set({ exclude: withField(exclude, field, on) })} />
     ),
+    // Excluded values are red, so the mode shows even when the label is cut.
+    styles: exclude.includes(field) ? { pill: { background: 'var(--mantine-color-red-light)', color: 'var(--mantine-color-red-light-color)' } } : undefined,
     labelElement: 'div' as const,
     labelProps: { style: { width: '100%' } },
   })

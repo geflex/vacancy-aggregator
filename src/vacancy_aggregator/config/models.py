@@ -134,6 +134,12 @@ class HhParams(WebParams):
     work_format: list[str] | None = None
     search_field: list[str] | None = None
 
+    @field_validator("area", "work_format", "search_field", mode="before")
+    @classmethod
+    def _one_value(cls, value: Any) -> Any:
+        """The key-value editor saves a single value as a scalar (spec 001 §8.5)."""
+        return [value] if isinstance(value, str | int) else value
+
 
 class WebSource(SourceBase):
     """Web platform: `params` common to every search, `param_presets` laid over them (003 §2)."""

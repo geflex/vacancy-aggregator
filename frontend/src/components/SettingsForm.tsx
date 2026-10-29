@@ -7,7 +7,6 @@ import {
   Card,
   Group,
   Input,
-  JsonInput,
   MultiSelect,
   NumberInput,
   Select,
@@ -20,10 +19,11 @@ import {
   TextInput,
   Title,
 } from '@mantine/core'
+import { modals } from '@mantine/modals'
 import { IconDeviceFloppy, IconPlus, IconTrash } from '@tabler/icons-react'
 import { type ReactNode, useMemo, useState } from 'react'
 
-import type { ApiError } from '../api/client'
+import { type ApiError, api, toQuery } from '../api/client'
 import { useAreas } from '../api/hooks'
 import type { Area, SourceDocument } from '../api/types'
 import { PLATFORM_LABELS } from '../lib/format'
@@ -78,6 +78,38 @@ function flattenAreas(areas: Area[], parents: string[] = []): { value: string; l
   ])
 }
 
+type ParamValue = string | number | boolean
+interface ParamRow { id: number; key: string; values: ParamValue[]; list: boolean }
+
+const showValue = (v: unknown) => (typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v))
+
+function toRows(doc: Doc, firstId = 0): ParamRow[] {
+  return Object.entries(doc).map(([key, v], i) => ({
+    id: firstId + i,
+    key,
+    values: v === null || v === undefined ? [] : Array.isArray(v) ? v : [v as ParamValue],
+    list: Array.isArray(v),
+  }))
+}
+
+/** One value -> a scalar (unless it was a list), several -> a list; rows without a key or values are dropped. */
+function fromRows(rows: ParamRow[]): Doc {
+  const doc: Doc = {}
+  for (const r of rows) {
+    if (r.key.trim() && r.values.length) doc[r.key.trim()] = r.values.length > 1 || r.list ? r.values : r.values[0]
+  }
+  return doc
+}
+
+// How the connector puts several values of a key into the search URL.
+const MULTI_VALUE_HELP: Record<string, string> = {
+  hh: 'несколько значений — ключ повторяется в URL',
+  talanto: 'несколько значений — ключ повторяется в URL',
+  hirify: 'несколько значений — через запятую в одном параметре',
+  rvc: 'несколько значений — через запятую в одном параметре',
+}
+
+/** Search params as «key — values» rows (spec 001 §8.5): the URL has no nesting, a key may repeat. */
 function ParamsEditor({ platform, value, label, onChange }: {
   platform: string
   value: Doc | undefined
@@ -89,17 +121,53 @@ function ParamsEditor({ platform, value, label, onChange }: {
   const areas = useAreas(isHh)
   const areaOptions = useMemo(() => flattenAreas(areas.data ?? []), [areas.data])
   const { area, ...rest } = params
-  const [text, setText] = useState(JSON.stringify(isHh ? rest : params, null, 2))
-  const [error, setError] = useState<string | null>(null)
+  const [rows, setRows] = useState(() => toRows(isHh ? rest : params))
+  const [nextId, setNextId] = useState(rows.length)
+  const [url, setUrl] = useState('')
+  const [urlError, setUrlError] = useState<string | null>(null)
+  const [parsing, setParsing] = useState(false)
 
-  const commit = (value: string) => {
+  const emit = (doc: Doc) => onChange(Object.keys(doc).length ? doc : undefined)
+  const update = (next: ParamRow[]) => {
+    setRows(next)
+    emit({ ...fromRows(next), ...(isHh && area ? { area } : {}) })
+  }
+  const setRow = (id: number, patch: Partial<ParamRow>) => update(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+  // Values not edited keep their YAML type (numbers, booleans).
+  const setValues = (row: ParamRow, texts: string[]) =>
+    setRow(row.id, { values: texts.map((t) => row.values.find((v) => showValue(v) === t) ?? t) })
+
+  const replace = (parsed: Doc) => {
+    const { area: parsedArea, ...other } = parsed
+    const next = toRows(isHh ? other : parsed, nextId)
+    setNextId(nextId + next.length)
+    setRows(next)
+    setUrl('')
+    emit({ ...fromRows(next), ...(isHh && parsedArea ? { area: parsedArea } : {}) })
+  }
+  const parseUrl = async () => {
+    setParsing(true)
     try {
-      const parsed = value.trim() ? JSON.parse(value) : {}
-      setError(null)
-      const merged = isHh && area ? { ...parsed, area } : parsed
-      onChange(Object.keys(merged).length ? merged : undefined)
-    } catch {
-      setError('Некорректный JSON')
+      const parsed = await api<Doc>(`/search-url/params${toQuery({ platform, url })}`)
+      setUrlError(null)
+      if (!Object.keys(params).length) return replace(parsed)
+      modals.openConfirmModal({
+        title: 'Заменить параметры?',
+        children: (
+          <Stack gap={4}>
+            <Text size="sm">Текущие параметры заменятся разобранными из ссылки:</Text>
+            {Object.entries(parsed).map(([k, v]) => (
+              <Text key={k} size="sm" ff="monospace">{k} = {Array.isArray(v) ? v.map(showValue).join(' | ') : showValue(v)}</Text>
+            ))}
+          </Stack>
+        ),
+        labels: { confirm: 'Заменить', cancel: 'Отмена' },
+        onConfirm: () => replace(parsed),
+      })
+    } catch (e) {
+      setUrlError((e as ApiError).message)
+    } finally {
+      setParsing(false)
     }
   }
 
@@ -110,9 +178,31 @@ function ParamsEditor({ platform, value, label, onChange }: {
           data={areaOptions} value={(area ?? []).map(String)}
           onChange={(v) => onChange({ ...params, area: v.length ? v.map(Number) : undefined })} />
       )}
-      <JsonInput label={label ?? (isHh ? 'Прочие параметры поиска hh' : 'Параметры поиска площадки')}
-        description="Передаются в URL поиска как есть" autosize minRows={2} value={text}
-        onChange={setText} onBlur={() => commit(text)} error={error} formatOnBlur />
+      <Input.Wrapper label={label ?? (isHh ? 'Прочие параметры поиска hh' : 'Параметры поиска площадки')}
+        description={`Передаются в URL поиска как есть; ${MULTI_VALUE_HELP[platform] ?? 'несколько значений — ключ повторяется'}`}>
+        <Stack gap={6} mt={6}>
+          {rows.map((r) => (
+            <Group key={r.id} gap="xs" wrap="nowrap" align="start">
+              <TextInput w={200} placeholder="ключ" value={r.key} onChange={(e) => setRow(r.id, { key: e.currentTarget.value })} />
+              <TagsInput flex={1} placeholder="значение, Enter — ещё одно" splitChars={[]} value={r.values.map(showValue)}
+                onChange={(texts) => setValues(r, texts)} />
+              <ActionIcon mt={6} color="red" variant="subtle" onClick={() => update(rows.filter((x) => x.id !== r.id))}>
+                <IconTrash size={14} />
+              </ActionIcon>
+            </Group>
+          ))}
+          <Group gap="xs" wrap="nowrap" align="start">
+            <Button size="xs" mt={4} variant="light" leftSection={<IconPlus size={14} />}
+              onClick={() => (setRows([...rows, { id: nextId, key: '', values: [], list: false }]), setNextId(nextId + 1))}>
+              Параметр
+            </Button>
+            <TextInput flex={1} size="xs" placeholder="Вставить URL выдачи площадки — параметры разберутся из него"
+              value={url} error={urlError} onChange={(e) => (setUrl(e.currentTarget.value), setUrlError(null))}
+              onKeyDown={(e) => e.key === 'Enter' && url.trim() && parseUrl()} />
+            <Button size="xs" variant="default" disabled={!url.trim()} loading={parsing} onClick={parseUrl}>Разобрать</Button>
+          </Group>
+        </Stack>
+      </Input.Wrapper>
     </Stack>
   )
 }
@@ -123,7 +213,7 @@ function PresetsEditor({ platform, presets, onChange }: {
   presets: Doc[]
   onChange: (presets: Doc[] | undefined) => void
 }) {
-  // Stable keys: a removed preset must not leave its JSON text in the next one's editor.
+  // Stable keys: a removed preset must not leave its rows in the next one's editor.
   const [keys, setKeys] = useState(() => presets.map((_, i) => i))
   const [nextKey, setNextKey] = useState(presets.length)
   const update = (list: Doc[], nextKeys: number[]) => {

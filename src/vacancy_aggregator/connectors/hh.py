@@ -44,7 +44,9 @@ BASE = "https://hh.ru"
 MAX_PAGES = 10  # per preset, 50 cards each
 OLD_IDS_KEPT = 1000
 # The API calls it `period`, the site `search_period`; config uses the API name.
-_PARAM_ALIASES = {"period": "search_period"}
+PARAM_ALIASES = {"period": "search_period"}
+# Set by the collector itself or analytics: dropped when a pasted search URL is parsed.
+SERVICE_PARAMS = ("order_by", "page", "hhtmFrom", "hhtmFromLabel")
 
 # Selectors in one place: the layout is what breaks first.
 CARD = "[data-qa~='vacancy-serp__vacancy']"
@@ -76,7 +78,7 @@ def search_url(params: dict[str, Any], page: int = 0) -> str:
             continue
         if isinstance(value, bool):
             value = str(value).lower()
-        query[_PARAM_ALIASES.get(key, key)] = value
+        query[PARAM_ALIASES.get(key, key)] = value
     if page:
         query["page"] = page
     return f"{BASE}/search/vacancy?{urlencode(query, doseq=True)}"

@@ -260,7 +260,7 @@ function GroupBlock({ vacancy, onUnlink, onCanonical, onConfirm, onReject, onCon
                   <Anchor component={Link} to={`/vacancies/${m.id}`} size="sm" lineClamp={1}>{m.title}</Anchor>
                 )}
                 <Text size="xs" c="dimmed" lineClamp={1}>
-                  {[m.source_name, m.company, m.location.join(', '), formatDate(m.published_at)].filter(Boolean).join(' · ')}
+                  {[m.source_name, m.company, m.location.join(', '), m.published_at && formatDate(m.published_at)].filter(Boolean).join(' · ')}
                   {m.hidden && <HiddenMark />}
                   {m.link_pending && (
                     <Text span c="orange.7" fw={500}>

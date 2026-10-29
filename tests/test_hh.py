@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from vacancy_aggregator.config.models import HhParams
 from vacancy_aggregator.connectors.hh import (
     parse_cards,
     parse_detail,
@@ -12,6 +13,7 @@ from vacancy_aggregator.connectors.hh import (
     search_url,
     to_vacancy,
 )
+from vacancy_aggregator.connectors.registry import parse_search_url
 from vacancy_aggregator.domain.fields import validate_value
 
 FIXTURES = Path(__file__).parent / "fixtures" / "hh"
@@ -98,3 +100,31 @@ def test_parse_salary(text: str, expected) -> None:
 def test_parse_salary_without_amount() -> None:
     assert parse_salary("Уровень дохода не указан") == {}
     assert parse_salary(None) == {}
+
+
+def test_parse_search_url_round_trips_params() -> None:
+    url = (
+        "https://spb.hh.ru/search/vacancy?text=Python+developer&area=1&area=2&search_period=7"
+        "&search_field=name&order_by=relevance&page=3&hhtmFrom=main"
+    )
+    params = parse_search_url("hh", url)
+    assert params == {
+        "text": "Python developer",
+        "area": [1, 2],
+        "period": "7",
+        "search_field": "name",
+    }
+    assert HhParams.model_validate(params).search_field == ["name"]  # one value saved as scalar
+    assert search_url(params) == (
+        "https://hh.ru/search/vacancy?order_by=publication_time&text=Python+developer"
+        "&area=1&area=2&search_period=7&search_field=name"
+    )
+
+
+def test_parse_search_url_rejects_other_sites() -> None:
+    with pytest.raises(ValueError, match=r"hh\.ru"):
+        parse_search_url("hh", "https://talanto.work/?q=python")
+    with pytest.raises(ValueError, match=r"hh\.ru"):
+        parse_search_url("hh", "https://evilhh.ru/search/vacancy")
+    with pytest.raises(ValueError):
+        parse_search_url("telegram", "https://t.me/x")

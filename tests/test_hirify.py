@@ -12,6 +12,7 @@ from vacancy_aggregator.connectors.hirify import (
     search_url,
     to_vacancy,
 )
+from vacancy_aggregator.connectors.registry import parse_search_url
 from vacancy_aggregator.domain.fields import validate_value
 
 FIXTURES = Path(__file__).parent / "fixtures" / "hirify"
@@ -101,3 +102,10 @@ def test_search_url_passes_params() -> None:
     assert search_url(params, 3) == (
         "https://hirify.me/?search=data+engineer&work_format=remote%2Chybrid&grade=senior&page=3"
     )
+
+
+def test_parse_search_url_keeps_comma_values() -> None:
+    url = "https://hirify.me/?work_format=remote%2Chybrid&skills=python&page=2"
+    params = parse_search_url("hirify", url)
+    assert params == {"work_format": "remote,hybrid", "skills": "python"}
+    assert search_url(params) == "https://hirify.me/?work_format=remote%2Chybrid&skills=python"

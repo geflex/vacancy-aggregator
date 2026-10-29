@@ -43,6 +43,7 @@ from vacancy_aggregator.connectors.human import click, open_start, read_pause
 from vacancy_aggregator.domain.fields import skill_list
 
 BASE = "https://hirify.me"
+SERVICE_PARAMS = ("page",)  # set by the collector: dropped from a pasted search URL
 # Safety cap per preset when there is no cursor to stop at (15 cards per page).
 MAX_PAGES = 20
 # Relative times are coarse ("2 часа назад"): the cursor is kept with this margin.

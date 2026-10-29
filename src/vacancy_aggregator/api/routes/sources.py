@@ -1,6 +1,6 @@
 """Sources, starting runs and run history (spec §6, §8.4)."""
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import and_, func, select
@@ -14,7 +14,7 @@ from vacancy_aggregator.api.schemas import (
     SourceOut,
 )
 from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
-from vacancy_aggregator.connectors.registry import search_urls
+from vacancy_aggregator.connectors.registry import parse_search_url, search_urls
 from vacancy_aggregator.db.models import FeedView, Run, Source, Vacancy
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.runs.queue import enqueue_runs
@@ -120,6 +120,15 @@ async def run_many(session: SessionDep, settings: SettingsDep, body: RunRequest)
     await sync_sources(session, settings)
     result = await enqueue_runs(session, ids)
     return EnqueueResult(batch_id=result.batch_id, queued=result.queued, busy=result.busy)
+
+
+@router.get("/search-url/params")
+async def search_url_params(platform: str, url: str) -> dict[str, Any]:
+    """Search params of a pasted search page URL, for the source params editor (spec §8.5)."""
+    try:
+        return parse_search_url(platform, url)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
 
 
 @router.get("/runs/{run_id}", response_model=RunOut)
