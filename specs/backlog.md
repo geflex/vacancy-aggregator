@@ -5,8 +5,8 @@
 
 Разнесено 2026-10-27: B1–B5, B7, B8 → правки [001](001-vacancy-aggregator/spec.md);
 B6 → [002](002-applications/spec.md); B10–B16 → [003](003-web-connectors-v2/spec.md).
-B17 → [001 §3.3](001-vacancy-aggregator/spec.md). Открыты: B9, B18, B19, B20, B21, B22, B23, B24, B25,
-B26–B33.
+B17 → [001 §3.3](001-vacancy-aggregator/spec.md). B18, B22, B23, B24 → [006](006-positions/spec.md).
+Открыты: B9, B19, B20, B21, B25, B26–B33.
 
 ## Лента и навигация
 
