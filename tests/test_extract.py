@@ -23,6 +23,8 @@ def test_corpus(corpus: str, index: int, case: dict) -> None:
         assert result.get(field) == expected, f"{field}: {result.get(field)!r} != {expected!r}"
     for tag in case.get("tags_include", []):
         assert tag in result.get("tags", []), f"tag {tag!r} missing in {result.get('tags')}"
+    for skill in case.get("skills_include", []):
+        assert skill in result.get("skills", []), f"{skill!r} missing in {result.get('skills')}"
     for field in case.get("absent", []):
         assert field not in result, f"{field} should be absent, got {result[field]!r}"
 

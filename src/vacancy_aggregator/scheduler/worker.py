@@ -26,6 +26,7 @@ from vacancy_aggregator.config.models import schedule_interval
 from vacancy_aggregator.db.models import Run
 from vacancy_aggregator.domain.autolink import maintain
 from vacancy_aggregator.domain.sources import sync_sources
+from vacancy_aggregator.domain.vacancies import reextract_stale
 from vacancy_aggregator.runs.batch import run_batch
 from vacancy_aggregator.runs.pipeline import RunResult
 from vacancy_aggregator.runs.queue import (
@@ -35,6 +36,7 @@ from vacancy_aggregator.runs.queue import (
     queued_refreshes,
 )
 from vacancy_aggregator.runs.refresh import refresh_vacancy
+from vacancy_aggregator.skills import get_skill_store
 
 log = logging.getLogger(__name__)
 
@@ -97,6 +99,7 @@ class Worker:
         self._planned_from: dict[str, datetime | None] = {}
         self._wakeup = asyncio.Event()
         self._dedup_wakeup = asyncio.Event()
+        self._skills_wakeup = asyncio.Event()
         self._tasks: set[asyncio.Task[object]] = set()
 
     # --- scheduling ---------------------------------------------------------------------------
@@ -242,6 +245,34 @@ class Worker:
             await self.apply_schedules()
             self._dedup_wakeup.set()
 
+    # --- skills registry ----------------------------------------------------------------------
+
+    async def _watch_skills(self) -> None:
+        path = self.env.skills_path.resolve()
+        async for _ in awatch(path.parent, watch_filter=lambda _, p: p == str(path)):
+            self._skills_wakeup.set()
+
+    async def _skills_loop(self) -> None:
+        """Metadata follows the skills registry (spec 007 §3.3): at start, on file changes and
+        periodically; a file with errors keeps the previous registry."""
+        store = get_skill_store()
+        reported: list[str] = []
+        while True:
+            self._skills_wakeup.clear()
+            try:
+                store.load()
+                if store.errors != reported:
+                    reported = store.errors
+                    for error in reported:
+                        log.error("%s: %s (the previous registry stays)", store.path, error)
+                processed, changed = await reextract_stale(self.sessionmaker, store.load)
+                if processed:
+                    log.info("skills: %d vacancies re-extracted, %d changed", processed, changed)
+            except Exception:
+                log.exception("re-extraction failed")
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._skills_wakeup.wait(), DEDUP_INTERVAL_S)
+
     # --- dedup --------------------------------------------------------------------------------
 
     async def _dedup_loop(self) -> None:
@@ -305,7 +336,12 @@ class Worker:
         await self.apply_schedules()
         try:
             await asyncio.gather(
-                self._listen(), self._queue_loop(), self._watch_config(), self._dedup_loop()
+                self._listen(),
+                self._queue_loop(),
+                self._watch_config(),
+                self._dedup_loop(),
+                self._watch_skills(),
+                self._skills_loop(),
             )
         finally:
             self.scheduler.shutdown(wait=False)

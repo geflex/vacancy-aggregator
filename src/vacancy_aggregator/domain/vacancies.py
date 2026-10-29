@@ -1,12 +1,13 @@
 """Storing collected vacancies by the merge rules of spec §5.3."""
 
-from collections.abc import Iterable
+import logging
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from sqlalchemy import exists, or_, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import ColumnElement, exists, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.config.models import DedupSettings
 from vacancy_aggregator.connectors.base import NormalizedVacancy
@@ -14,6 +15,10 @@ from vacancy_aggregator.db.models import Exclusion, Vacancy
 from vacancy_aggregator.domain.autolink import auto_link
 from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.similarity.search import index_vacancy, store_similar
+from vacancy_aggregator.skills import Registry, current_registry
+from vacancy_aggregator.skills.registry import key
+
+log = logging.getLogger(__name__)
 
 UpsertStatus = Literal["created", "updated", "unchanged"]
 
@@ -28,6 +33,7 @@ _CONTENT_FIELDS = (
     "metadata_origin",
     "is_archived",
     "followed_url",
+    "platform_skills",
 )
 
 
@@ -43,16 +49,39 @@ def _is_empty(value: Any) -> bool:
 
 
 def build_source_metadata(
-    platform: dict[str, Any], extracted: dict[str, Any]
+    platform: dict[str, Any], extracted: dict[str, Any], registry: Registry | None = None
 ) -> tuple[dict[str, Any], dict[str, str]]:
-    """Platform data wins; extracted values only fill empty fields (spec §3.5)."""
+    """Platform data wins; extracted values only fill empty fields (spec §3.5).
+
+    Skills are the exception (spec 007 §3): the platform's names become canonical, and skills
+    found in the text are added after them marked `extracted`.
+    """
+    registry = registry if registry is not None else current_registry()
+    platform = dict(platform)
+    if platform.get("skills"):
+        platform["skills"] = registry.normalize_skills(platform["skills"])
+    found = [{"name": n} for n in extracted.get("skills") or []]
+    extracted = {k: v for k, v in extracted.items() if k != "skills"}
     metadata = {k: v for k, v in platform.items() if not _is_empty(v)}
     origin = dict.fromkeys(metadata, "platform")
-    for key, value in extracted.items():
-        if key not in metadata and not _is_empty(value):
-            metadata[key] = value
-            origin[key] = "extracted"
+    for name, value in extracted.items():
+        if name not in metadata and not _is_empty(value):
+            metadata[name] = value
+            origin[name] = "extracted"
+    if "skills" in metadata:
+        have = {key(s["name"]) for s in metadata["skills"]}
+        added = [{**s, "extracted": True} for s in found if key(s["name"]) not in have]
+        if added:
+            metadata["skills"] = [*metadata["skills"], *added]
+    elif found:
+        metadata["skills"], origin["skills"] = found, "extracted"
     return metadata, origin
+
+
+def platform_skill_names(metadata: dict[str, Any]) -> list[str] | None:
+    """The platform's own skill names, kept to normalize again later (spec 007 §3.3)."""
+    names = [s["name"] for s in metadata.get("skills") or [] if s.get("name")]
+    return names or None
 
 
 async def upsert_vacancy(
@@ -67,7 +96,8 @@ async def upsert_vacancy(
     With `dedup`, a new or changed text gets its similar pairs stored, and a new vacancy may be
     auto-linked (spec 004 §2, §3.2).
     """
-    metadata, origin = build_source_metadata(item.metadata, extracted or {})
+    registry = current_registry()
+    metadata, origin = build_source_metadata(item.metadata, extracted or {}, registry)
     now = datetime.now(UTC)
     new_values: dict[str, Any] = {
         "title": item.title,
@@ -79,6 +109,7 @@ async def upsert_vacancy(
         "metadata_origin": origin,
         "is_archived": item.is_archived,
         "followed_url": item.followed_url,
+        "platform_skills": platform_skill_names(item.metadata),
     }
 
     existing = await session.scalar(
@@ -94,6 +125,7 @@ async def upsert_vacancy(
             first_seen_at=now,
             last_seen_at=now,
             updated_at=now,
+            skills_version=registry.version,
             **new_values,
         )
         session.add(vacancy)
@@ -112,6 +144,7 @@ async def upsert_vacancy(
     )
     existing.last_seen_at = now
     existing.raw = item.raw
+    existing.skills_version = registry.version
     if changed:
         for key, value in new_values.items():
             setattr(existing, key, value)
@@ -157,25 +190,78 @@ async def is_known(session: AsyncSession, source_id: str, external_id: str) -> b
     return bool(await session.scalar(stmt))
 
 
+def reextract_one(vacancy: Vacancy, registry: Registry) -> bool:
+    """Re-run the extractor over a stored vacancy, keeping platform-provided fields as is;
+    skills — from the platform's own names (spec 007 §3.3). True if the metadata changed."""
+    platform = {
+        k: v
+        for k, v in vacancy.source_metadata.items()
+        if vacancy.metadata_origin.get(k, "platform") == "platform" and k != "skills"
+    }
+    if vacancy.platform_skills:  # platforms give names only (spec §5.2)
+        platform["skills"] = [{"name": n} for n in vacancy.platform_skills]
+    own = [u for u in [platform.get("tg.channel")] if u]
+    text = f"{vacancy.title}\n{vacancy.description_text or ''}"
+    metadata, origin = build_source_metadata(
+        platform, extract_metadata(text, ignore_usernames=own, registry=registry), registry
+    )
+    vacancy.skills_version = registry.version
+    if metadata != vacancy.source_metadata or origin != vacancy.metadata_origin:
+        vacancy.source_metadata, vacancy.metadata_origin = metadata, origin
+        return True
+    return False
+
+
 async def reextract(session: AsyncSession, source_id: str | None = None) -> int:
-    """Re-run the extractor over stored vacancies, keeping platform-provided fields as is."""
+    """`va extract`: re-extract stored vacancies with the current registry."""
+    registry = current_registry()
     stmt = select(Vacancy)
     if source_id is not None:
         stmt = stmt.where(Vacancy.source_id == source_id)
-    changed = 0
-    for vacancy in await session.scalars(stmt):
-        platform = {
-            k: v
-            for k, v in vacancy.source_metadata.items()
-            if vacancy.metadata_origin.get(k, "platform") == "platform"
-        }
-        own = [u for u in [platform.get("tg.channel")] if u]
-        text = f"{vacancy.title}\n{vacancy.description_text or ''}"
-        metadata, origin = build_source_metadata(
-            platform, extract_metadata(text, ignore_usernames=own)
-        )
-        if metadata != vacancy.source_metadata or origin != vacancy.metadata_origin:
-            vacancy.source_metadata, vacancy.metadata_origin = metadata, origin
-            changed += 1
+    changed = sum([reextract_one(v, registry) for v in await session.scalars(stmt)])
     await session.flush()
     return changed
+
+
+REEXTRACT_BATCH = 200
+
+
+def skills_stale(version: str) -> ColumnElement[bool]:
+    """Extracted with another version of the skills registry (spec 007 §3.3)."""
+    return Vacancy.skills_version.is_distinct_from(version)
+
+
+async def reextract_stale(
+    sessionmaker: async_sessionmaker[AsyncSession], registry: Callable[[], Registry]
+) -> tuple[int, int]:
+    """Re-extract vacancies stale against the registry, in batches of their own transactions.
+
+    `registry` is a getter: a new version applies from the next batch, and the vacancies done
+    with the old one become stale again. Returns (processed, changed); does nothing while
+    another process holds the `skills` lock.
+    """
+    lock_key = func.hashtext("skills")
+    processed = changed = 0
+    async with sessionmaker() as lock_session:
+        conn = await lock_session.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
+        if not await conn.scalar(select(func.pg_try_advisory_lock(lock_key))):
+            return 0, 0
+        try:
+            while True:
+                current = registry()
+                async with sessionmaker.begin() as session:
+                    batch = list(
+                        await session.scalars(
+                            select(Vacancy)
+                            .where(skills_stale(current.version))
+                            .order_by(Vacancy.id)
+                            .limit(REEXTRACT_BATCH)
+                            .with_for_update(skip_locked=True)  # being collected right now
+                        )
+                    )
+                    if not batch:
+                        return processed, changed
+                    changed += sum([reextract_one(v, current) for v in batch])
+                    processed += len(batch)
+        finally:
+            await conn.scalar(select(func.pg_advisory_unlock(lock_key)))

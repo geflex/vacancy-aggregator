@@ -15,6 +15,8 @@ class EnvSettings(BaseSettings):
     database_url: str = "postgresql+asyncpg://va:va@localhost:5434/va"
     config_path: Path = Field(Path("config/settings.yaml"), validation_alias="VA_CONFIG_PATH")
     data_dir: Path = Field(Path("data"), validation_alias="VA_DATA_DIR")
+    # The skills registry (spec 007 §2); default: skills.yaml next to settings.yaml.
+    skills_path_override: Path | None = Field(None, validation_alias="VA_SKILLS_PATH")
 
     telegram_api_id: int | None = None
     telegram_api_hash: SecretStr | None = None
@@ -22,6 +24,10 @@ class EnvSettings(BaseSettings):
 
     # Optional: hh.ru is geo-blocked outside Russia; without it requests go direct (system VPN).
     hh_proxy_url: str | None = None
+
+    @property
+    def skills_path(self) -> Path:
+        return self.skills_path_override or self.config_path.parent / "skills.yaml"
 
 
 @lru_cache

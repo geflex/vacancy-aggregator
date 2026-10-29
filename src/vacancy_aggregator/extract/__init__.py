@@ -18,9 +18,14 @@ from vacancy_aggregator.extract.rules import (
     extract_work_format,
 )
 from vacancy_aggregator.extract.salary import extract_salary
+from vacancy_aggregator.skills import Registry, current_registry
 
 
-def extract_metadata(text: str, *, ignore_usernames: Iterable[str] = ()) -> dict[str, Any]:
+def extract_metadata(
+    text: str, *, ignore_usernames: Iterable[str] = (), registry: Registry | None = None
+) -> dict[str, Any]:
+    """`skills` are canonical names from the registry (spec 007 §3.1); default: `skills.yaml`."""
+    registry = registry if registry is not None else current_registry()
     title = next((line for line in text.splitlines() if line.strip()), "")
     result: dict[str, Any] = {
         "contacts": extract_contacts(text, ignore=ignore_usernames),
@@ -31,6 +36,7 @@ def extract_metadata(text: str, *, ignore_usernames: Iterable[str] = ()) -> dict
         "employment": extract_employment(text),
         "seniority": extract_seniority(title, text),
         "tags": extract_tags(text),
+        "skills": registry.find(text),
         **extract_salary(text),
     }
     return {k: v for k, v in result.items() if v not in (None, [], "")}

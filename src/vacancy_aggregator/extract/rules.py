@@ -1,4 +1,6 @@
-"""Rule-based extractors for contacts, company, location, work format, English, tags (spec §3.5)."""
+"""Rule-based extractors for contacts, company, location, work format, English, tags (spec §3.5).
+
+Skills are found by the skills registry (spec 007), not here."""
 
 import re
 from collections.abc import Iterable
@@ -210,64 +212,11 @@ def extract_company(text: str) -> str | None:
 # --- tags -------------------------------------------------------------------------------------
 
 _HASHTAG_RE = re.compile(r"(?<![\w#])#([^\W\d_][\w]{1,39})")
-_TECH: dict[str, str] = {
-    "python": r"\bpython\b|\bпитон\w*",
-    "django": r"\bdjango\b",
-    "fastapi": r"\bfast\s?api\b",
-    "flask": r"\bflask\b",
-    "golang": r"\bgolang\b|\bgo\s+(?:developer|разработчик|engineer)|\bGo\b(?=[,/ ])",
-    "java": r"\bjava\b(?!\s*script)",
-    "kotlin": r"\bkotlin\b",
-    "scala": r"\bscala\b",
-    "javascript": r"\bjavascript\b|\bjs\b",
-    "typescript": r"\btypescript\b|\bts\b",
-    "node.js": r"\bnode(?:\.?js)?\b",
-    "react": r"\breact(?:\.?js)?\b",
-    "vue": r"\bvue(?:\.?js)?\b",
-    "angular": r"\bangular\b",
-    "php": r"\bphp\b",
-    "laravel": r"\blaravel\b",
-    "c#": r"(?<!\w)c#(?!\w)|\.net\b|\bdotnet\b",
-    "c++": r"(?<!\w)c\+\+(?!\w)",
-    "rust": r"\brust\b",
-    "ruby": r"\bruby\b|\brails\b",
-    "swift": r"\bswift\b",
-    "ios": r"\bios\b",
-    "android": r"\bandroid\b",
-    "flutter": r"\bflutter\b",
-    "sql": r"\bsql\b",
-    "postgresql": r"\bpostgres(?:ql)?\b",
-    "mysql": r"\bmysql\b",
-    "mongodb": r"\bmongo(?:db)?\b",
-    "redis": r"\bredis\b",
-    "clickhouse": r"\bclickhouse\b",
-    "kafka": r"\bkafka\b",
-    "rabbitmq": r"\brabbit\s?mq\b",
-    "docker": r"\bdocker\b",
-    "kubernetes": r"\bkubernetes\b|\bk8s\b",
-    "aws": r"\baws\b",
-    "gcp": r"\bgcp\b|google\s+cloud",
-    "azure": r"\bazure\b",
-    "terraform": r"\bterraform\b",
-    "linux": r"\blinux\b",
-    "airflow": r"\bairflow\b",
-    "spark": r"\bspark\b",
-    "pandas": r"\bpandas\b",
-    "pytorch": r"\bpytorch\b",
-    "tensorflow": r"\btensorflow\b",
-    "llm": r"\bllms?\b",
-    "ml": r"\bml\b|machine\s+learning|машинн\w+\s+обучени\w*",
-    "devops": r"\bdevops\b",
-    "qa": r"\bqa\b|тестировщик\w*",
-    "1c": r"\b1[сc]\b",
-}
-_TECH_RES = {name: re.compile(rx, re.I if name != "golang" else 0) for name, rx in _TECH.items()}
 
 
 def extract_tags(text: str) -> list[str]:
-    tags = [f"#{t.lower()}" for t in _HASHTAG_RE.findall(text)]
-    tags += [name for name, rx in _TECH_RES.items() if rx.search(text)]
-    return _unique_ci(tags)
+    """Hashtags only: technologies are skills now (spec 007 §3.1)."""
+    return _unique_ci(f"#{t.lower()}" for t in _HASHTAG_RE.findall(text))
 
 
 def _unique_ci(items: Iterable[str]) -> list[str]:

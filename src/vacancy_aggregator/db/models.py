@@ -162,6 +162,10 @@ class Vacancy(Base):
     manual_metadata: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     metadata_origin: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     raw: Mapped[dict[str, Any] | None]
+    # Spec 007: the platform's own skill names (before normalization; null: none) and the
+    # version of the skills registry the metadata was extracted with (null: to re-extract).
+    platform_skills: Mapped[list[str] | None] = mapped_column(JSONB)
+    skills_version: Mapped[str | None] = mapped_column(Text)
 
     effective_metadata: Mapped[dict[str, Any]] = mapped_column(
         Computed(EFFECTIVE_METADATA_SQL, persisted=True)

@@ -20,7 +20,8 @@
     seniority: senior
     contacts: ["@acme_hr", "hr@acme.io"]
     location: [Россия, Беларусь]
-  tags_include: ["#вакансия", "#python", "#remote", python, fastapi, postgresql, kafka, docker]
+  tags_include: ["#вакансия", "#python", "#remote"]
+  skills_include: [Python, FastAPI, PostgreSQL, Kafka, Docker]
 
 - text: |
     Middle Backend-разработчик (Go)
@@ -99,7 +100,7 @@
     salary_from: 6000
     salary_currency: USD
     english_level: B1
-  tags_include: [java]
+  skills_include: [Java]
   absent: [salary_to]
 
 - text: |
@@ -108,7 +109,7 @@
     Зарплата обсуждается по итогам собеседования.
   expected:
     tags_include_only: true
-  tags_include: [devops, kubernetes, terraform, aws]
+  skills_include: [DevOps, Kubernetes, Terraform, AWS]
   absent: [salary_from, salary_to, salary_currency, company, contacts, english_level]
 
 - text: |
@@ -121,7 +122,7 @@
     salary_period: year
     english_level: C1
     work_format: [remote]
-  tags_include: [react, typescript]
+  skills_include: [React, TypeScript]
 
 - text: |
     #job
@@ -145,4 +146,4 @@
     work_format: [office]
     salary_from: 120000
     salary_currency: RUB
-  tags_include: [1c]
+  skills_include: [1С]

@@ -127,6 +127,37 @@ class DedupStatus(BaseModel):
     total: int
 
 
+class SkillIn(BaseModel):
+    """A skills registry item (spec 007 §2)."""
+
+    name: str
+    synonyms: list[str] = []
+    not_skill: bool = False
+
+
+class SkillOut(SkillIn):
+    vacancies: int  # with the skill in the effective metadata
+
+
+class SkillsOut(BaseModel):
+    skills: list[SkillOut]
+    version: str  # of the file: edits with another one get 409
+    path: str
+    errors: list[str]  # of the file on disk; the previous registry stays in use
+    stale: int  # vacancies to re-extract with the current registry
+    total: int
+
+
+class SkillWrite(BaseModel):
+    skill: SkillIn
+    version: str | None = None
+
+
+class UnknownSkill(BaseModel):
+    name: str
+    vacancies: int
+
+
 class DedupPreview(BaseModel):
     vacancies: int
 

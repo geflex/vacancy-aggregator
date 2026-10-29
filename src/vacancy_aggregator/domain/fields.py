@@ -95,6 +95,10 @@ def validate_value(name: str, value: Any) -> Any:
             if isinstance(value, list) and all(v in spec.values for v in value):
                 return value
         case "skill_list":
+            # The `extracted` mark lives in source_metadata only (spec 007 §3.1): confirming
+            # a value sends it back as is.
+            if isinstance(value, list) and all(isinstance(v, dict) for v in value):
+                value = [{k: v for k, v in s.items() if k != "extracted"} for s in value]
             if isinstance(value, list) and all(_is_skill(v) for v in value):
                 return value
     expected = f"one of {spec.values}" if spec.values else spec.type

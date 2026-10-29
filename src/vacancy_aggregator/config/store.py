@@ -90,6 +90,20 @@ def _keep_owner(tmp: str, path: Path) -> None:
             os.chown(tmp, st.st_uid, st.st_gid)
 
 
+def write_atomic(path: Path, text: str) -> None:
+    """Temp file + rename: a reader never sees a half-written file."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}.", suffix=path.suffix)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(tmp, 0o644)
+        _keep_owner(tmp, path)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
 class StaleConfigError(Exception):
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -155,15 +169,6 @@ class ConfigStore:
 
     def save_raw(self, text: str) -> LoadedConfig:
         loaded = parse_config(text, self.path)  # raises ConfigError, file untouched
-        fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".settings.", suffix=".yaml")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(text)
-            os.chmod(tmp, 0o644)
-            _keep_owner(tmp, self.path)
-            os.replace(tmp, self.path)
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
+        write_atomic(self.path, text)
         self._cache = None
         return loaded
