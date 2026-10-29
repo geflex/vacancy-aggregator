@@ -241,6 +241,44 @@ async def test_strict_list_filters(client) -> None:
     assert r.status_code == 422
 
 
+async def test_confirmed_filters(client, db: async_sessionmaker[AsyncSession]) -> None:
+    py = await vid(client, "Senior Python Developer", "hh")
+    java = await vid(client, "Java разработчик", "hh")
+    async with db.begin() as s:  # Acme's company and Globex's format are extracted from text
+        for v, origin in ((py, {"company": "extracted"}), (java, {"work_format": "extracted"})):
+            vacancy = await s.get(Vacancy, v)
+            assert vacancy is not None
+            vacancy.metadata_origin = {
+                **dict.fromkeys(vacancy.source_metadata, "platform"),
+                **origin,
+            }
+    assert await ids(client, company="acme") == ["Senior Python Developer@hh"]
+    assert await ids(client, company="acme", confirmed="company") == []
+    # «исключить» drops only confirmed values: the unconfirmed one stays.
+    assert await ids(
+        client, company=["acme", "globex"], exclude="company", confirmed="company"
+    ) == [
+        "Senior Python Developer@hh",
+        "Senior Python Developer@tg",
+        "Старый Python стажёр@tg",
+    ]
+    assert await ids(client, work_format="office", confirmed="work_format") == []
+    assert (
+        await ids(client, work_format="office", strict="work_format", confirmed="work_format") == []
+    )
+    # «не задано» stays on the effective value.
+    assert "Senior Python Developer@hh" not in await ids(
+        client, missing="company", confirmed="company"
+    )
+    # Unaffected fields keep matching; a confirmed (overridden) value matches.
+    assert await ids(client, salary_min=1000, confirmed="salary") == ["Senior Python Developer@hh"]
+    r = await client.patch(f"/api/vacancies/{py}/metadata", json={"set": {"company": "Acme"}})
+    assert r.status_code == 200, r.text
+    assert await ids(client, company="acme", confirmed="company") == ["Senior Python Developer@hh"]
+    r = await client.get("/api/vacancies", params={"confirmed": "priority"})
+    assert r.status_code == 422
+
+
 async def test_metadata_overrides(client) -> None:
     v = await vid(client, "Senior Python Developer", "hh")
     r = await client.patch(

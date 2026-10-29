@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router'
 
 import type { FeedFilters } from '../api/types'
 
-const LIST_KEYS = ['company', 'location', 'work_format', 'employment', 'seniority', 'specialization', 'skills', 'tags', 'stage', 'outcome', 'extra', 'missing', 'strict', 'exclude'] as const
+const LIST_KEYS = ['company', 'location', 'work_format', 'employment', 'seniority', 'specialization', 'skills', 'tags', 'stage', 'outcome', 'extra', 'missing', 'strict', 'exclude', 'confirmed'] as const
 const NUMBER_LIST_KEYS = ['priority'] as const
 const NUMBER_KEYS = ['salary_min', 'salary_max', 'experience_min', 'experience_max'] as const
 const BOOL_KEYS = ['has_contacts', 'has_application', 'only_overrides', 'show_hidden', 'show_archived', 'dedup'] as const
@@ -39,7 +39,7 @@ export function useFeedFilters(): [FeedFilters, (next: FeedFilters) => void, num
     [setParams],
   )
 
-  // «строго» and «исключить» only modify a list filter, so they do not count on their own.
-  const active = Object.keys(filters).filter((k) => !['sort', 'q', 'strict', 'exclude'].includes(k)).length
+  // «строго», «исключить» and «только подтверждённые» only modify a filter, so they do not count on their own.
+  const active = Object.keys(filters).filter((k) => !['sort', 'q', 'strict', 'exclude', 'confirmed'].includes(k)).length
   return [filters, setFilters, active]
 }

@@ -21,7 +21,8 @@ import {
 } from '@mantine/core'
 import { DateInput } from '@mantine/dates'
 import { useDisclosure } from '@mantine/hooks'
-import { IconAdjustments, IconHelp, IconSearch, IconX } from '@tabler/icons-react'
+import { IconAdjustments, IconBan, IconEqual, IconHelp, IconSearch, IconShieldCheck, IconX } from '@tabler/icons-react'
+import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
 
 import { useFacets } from '../api/hooks'
@@ -53,12 +54,53 @@ function enumOptions(field: string, facetValues: [string, number][] | undefined)
 const NONE = '__none__' // «не задано» item of a list filter (spec §8.2)
 const NONE_ITEM = { value: NONE, label: 'не задано' }
 
-/** A field label with a «не задано» checkbox, for text and range filters. */
-function MissingLabel({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
+const CONFIRMED_HELP = (
+  <Text size="sm">
+    Искать выбранные значения только среди подтверждённых: с площадки, введённых вручную и извлечённых из текста,
+    но подтверждённых. Компания «Acme»: вакансии, где «Acme» только извлечено из текста, не попадают. С «исключить»
+    уходят только вакансии с подтверждённым значением — остаются те, где оно не подтверждено. На «не задано» не
+    влияет.
+  </Text>
+)
+
+/** An icon switch of a filter mode in a field label, lit when on, with the mode explained in a tooltip. */
+function ModeToggle({ on, onChange, icon, color, help }: {
+  on: boolean
+  onChange: (on: boolean) => void
+  icon: ReactNode
+  color: string
+  help: ReactNode
+}) {
+  return (
+    <Tooltip label={help} multiline maw={320}>
+      <ActionIcon size="sm" variant={on ? 'light' : 'subtle'} color={on ? color : 'gray'} aria-pressed={on} onClick={() => onChange(!on)}>
+        {icon}
+      </ActionIcon>
+    </Tooltip>
+  )
+}
+
+/** «только подтверждённые» switch; `on` undefined: the field has none. */
+function ConfirmedToggle({ on, onChange }: { on?: boolean; onChange: (on: boolean) => void }) {
+  if (on === undefined) return null
+  return <ModeToggle on={on} onChange={onChange} icon={<IconShieldCheck size={14} />} color="teal" help={CONFIRMED_HELP} />
+}
+
+/** A field label with a «не задано» checkbox (and «только подтверждённые»), for text and range filters. */
+function MissingLabel({ label, checked, onChange, confirmed, onConfirmed }: {
+  label: string
+  checked: boolean
+  onChange: (on: boolean) => void
+  confirmed?: boolean
+  onConfirmed: (on: boolean) => void
+}) {
   return (
     <Group component="span" gap={6} wrap="nowrap" justify="space-between">
       <span>{label}</span>
-      <Checkbox size="xs" label="не задано" styles={{ label: { fontWeight: 400 } }} checked={checked} onChange={(e) => onChange(e.currentTarget.checked)} />
+      <Group component="span" gap={6} wrap="nowrap">
+        <ConfirmedToggle on={confirmed} onChange={onConfirmed} />
+        <Checkbox size="xs" label="не задано" styles={{ label: { fontWeight: 400 } }} checked={checked} onChange={(e) => onChange(e.currentTarget.checked)} />
+      </Group>
     </Group>
   )
 }
@@ -71,30 +113,29 @@ const EXCLUDE_HELP = (
   </Text>
 )
 
-/** A list filter label with «исключить» (and «строго» where the field has value sets). */
-function ListLabel({ label, strict, exclude, onStrict, onExclude }: {
+/** A list filter label with «исключить» (and «строго», «только подтверждённые» where the field has them). */
+function ListLabel({ label, strict, exclude, confirmed, onStrict, onExclude, onConfirmed }: {
   label: string
   strict?: boolean // undefined: no «строго» (a scalar field)
   exclude: boolean
+  confirmed?: boolean // undefined: not metadata
   onStrict: (on: boolean) => void
   onExclude: (on: boolean) => void
+  onConfirmed: (on: boolean) => void
 }) {
-  const box = { size: 'xs', styles: { label: { fontWeight: 400 } } } as const
   return (
     <Group component="span" gap={6} wrap="nowrap" justify="space-between">
       <Text span inherit truncate="end" c={exclude ? 'red.5' : undefined} title={exclude ? `${label} — кроме выбранных` : label}>
         {exclude ? `${label} — кроме` : label}
       </Text>
-      <Group component="span" gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
+      <Group component="span" gap={2} wrap="nowrap" style={{ flexShrink: 0 }}>
         {strict !== undefined && (
-          <Tooltip label="Только вакансии, у которых ровно выбранные значения и никаких других" multiline maw={280}>
-            <span><Checkbox {...box} label="строго" checked={strict} onChange={(e) => onStrict(e.currentTarget.checked)} /></span>
-          </Tooltip>
+          <ModeToggle on={strict} onChange={onStrict} icon={<IconEqual size={14} />} color="blue"
+            help={<Text size="sm"><b>Строго.</b> Только вакансии, у которых ровно выбранные значения и никаких других.</Text>} />
         )}
-        <Tooltip label={EXCLUDE_HELP} multiline maw={320}>
-          {/* A wrapper: the tooltip covers the checkbox label too, not only the box. */}
-          <span><Checkbox {...box} label="исключить" checked={exclude} onChange={(e) => onExclude(e.currentTarget.checked)} /></span>
-        </Tooltip>
+        <ConfirmedToggle on={confirmed} onChange={onConfirmed} />
+        <ModeToggle on={exclude} onChange={onExclude} icon={<IconBan size={14} />} color="red"
+          help={<><Text size="sm" fw={700}>Исключить.</Text>{EXCLUDE_HELP}</>} />
       </Group>
     </Group>
   )
@@ -140,9 +181,16 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
   const set = (patch: Partial<FeedFilters>) => onChange({ ...filters, ...patch })
   const missing = filters.missing ?? []
   const withMissing = (field: string, on: boolean) => [...missing.filter((m) => m !== field), ...(on ? [field] : [])]
+  const withField = (list: string[], field: string, on: boolean) => [...list.filter((s) => s !== field), ...(on ? [field] : [])]
+  const confirmed = filters.confirmed ?? []
+  // «только подтверждённые» is for metadata fields only.
+  const confirmedOf = (field: string) => (field === 'priority' || field === 'published_at' ? undefined : confirmed.includes(field))
   // Text and range filters: «не задано» replaces the value.
   const missingProps = (label: string, field: string) => ({
-    label: <MissingLabel label={label} checked={missing.includes(field)} onChange={(on) => set({ missing: withMissing(field, on) })} />,
+    label: (
+      <MissingLabel label={label} checked={missing.includes(field)} onChange={(on) => set({ missing: withMissing(field, on) })}
+        confirmed={confirmedOf(field)} onConfirmed={(on) => set({ confirmed: withField(confirmed, field, on) })} />
+    ),
     labelElement: 'div' as const,
     labelProps: { style: { width: '100%' } },
   })
@@ -157,13 +205,14 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
   })
   const strict = filters.strict ?? []
   const exclude = filters.exclude ?? []
-  const withField = (list: string[], field: string, on: boolean) => [...list.filter((s) => s !== field), ...(on ? [field] : [])]
   // List filter label: «строго» (unless `withStrict` is off) and «исключить».
   const listLabel = (label: string, field: string, withStrict = true) => ({
     label: (
       <ListLabel label={label} strict={withStrict ? strict.includes(field) : undefined} exclude={exclude.includes(field)}
+        confirmed={confirmedOf(field)}
         onStrict={(on) => set({ strict: withField(strict, field, on) })}
-        onExclude={(on) => set({ exclude: withField(exclude, field, on) })} />
+        onExclude={(on) => set({ exclude: withField(exclude, field, on) })}
+        onConfirmed={(on) => set({ confirmed: withField(confirmed, field, on) })} />
     ),
     // Excluded values are red, so the mode shows even when the label is cut.
     styles: exclude.includes(field) ? { pill: { background: 'var(--mantine-color-red-light)', color: 'var(--mantine-color-red-light-color)' } } : undefined,

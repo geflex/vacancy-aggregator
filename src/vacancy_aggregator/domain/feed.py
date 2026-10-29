@@ -20,6 +20,7 @@ from sqlalchemy import (
     select,
     true,
     tuple_,
+    type_coerce,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import aliased
@@ -74,8 +75,32 @@ ExcludeField = Literal[
     "tags",
     "priority",
 ]
+# Metadata fields with «только подтверждённые» (spec §8.2).
+ConfirmedField = Literal[
+    "company",
+    "location",
+    "work_format",
+    "employment",
+    "seniority",
+    "specialization",
+    "skills",
+    "tags",
+    "salary",
+    "salary_currency",
+    "english_level",
+    "experience_min",
+]
 _EMPTY_JSON = ("'null'::jsonb", """'""'::jsonb""", "'[]'::jsonb")
 MD = Vacancy.effective_metadata
+# Confirmed values (spec §5.3): effective metadata without unconfirmed extracted fields.
+CONFIRMED_MD = type_coerce(
+    literal_column(
+        "(vacancies.source_metadata - ARRAY(SELECT o.key FROM"
+        " jsonb_each_text(vacancies.metadata_origin) AS o WHERE o.value = 'extracted'))"
+        " || vacancies.manual_metadata"
+    ),
+    JSONB,
+)
 
 
 @dataclass
@@ -110,6 +135,7 @@ class FeedFilters:
     missing: list[MissingField] = field(default_factory=list)  # «не задано»
     strict: list[StrictField] = field(default_factory=list)  # «строго»
     exclude: list[ExcludeField] = field(default_factory=list)  # «исключить»
+    confirmed: list[ConfirmedField] = field(default_factory=list)  # «только подтверждённые»
     show_hidden: bool = False
     show_archived: bool = True
     extra: dict[str, str] = field(default_factory=dict)  # extra.<key> contains value
@@ -122,27 +148,27 @@ class FeedFilters:
         return parse_query(self.q) if self.q else None
 
 
-def _any_of(key: str, values: list[str]) -> ColumnElement[bool]:
+def _any_of(md: Any, key: str, values: list[str]) -> ColumnElement[bool]:
     """Array field contains any value, or scalar field equals any value."""
     arr = cast(values, ARRAY(Text))
-    return or_(MD[key].op("?|")(arr), MD[key].astext.in_(values))
+    return or_(md[key].op("?|")(arr), md[key].astext.in_(values))
 
 
-def _exactly(key: str, values: list[str]) -> ColumnElement[bool]:
+def _exactly(md: Any, key: str, values: list[str]) -> ColumnElement[bool]:
     """The field's value set (a scalar is a set of one; skills by name) equals `values`."""
     path = "$[*].name" if key == "skills" else "$[*]"  # lax mode wraps a scalar into an array
-    have = func.jsonb_path_query_array(MD[key], literal_column(f"'{path}'::jsonpath"))
+    have = func.jsonb_path_query_array(md[key], literal_column(f"'{path}'::jsonpath"))
     want = literal(values, JSONB)
     return and_(have.op("@>")(want), have.op("<@")(want))
 
 
-def _company_in(values: list[str]) -> ColumnElement[bool]:
-    company = func.lower(func.btrim(MD["company"].astext))
+def _company_in(md: Any, values: list[str]) -> ColumnElement[bool]:
+    company = func.lower(func.btrim(md["company"].astext))
     return company.in_([v.strip().lower() for v in values])
 
 
-def _number(key: str) -> ColumnElement[Any]:
-    return cast(func.nullif(MD[key].astext, ""), Numeric)
+def _number(md: Any, key: str) -> ColumnElement[Any]:
+    return cast(func.nullif(md[key].astext, ""), Numeric)
 
 
 def group_application() -> Select[Any]:
@@ -189,38 +215,49 @@ def _is_missing(field: str) -> ColumnElement[bool]:
 def _field_conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
     """Filters by field; with «не задано» (`missing`) a list field also matches a missing value,
     a text or range field matches only it; «исключить» (`exclude`) negates a list field's
-    selection, a missing value passing unless «не задано» is selected too (spec §8.2)."""
+    selection, a missing value passing unless «не задано» is selected too; «только
+    подтверждённые» (`confirmed`) matches the selection against confirmed values only, while
+    «не задано» stays on the effective value (spec §8.2)."""
     by_field: dict[str, list[ColumnElement[bool]]] = {}
+
+    def md(name: str) -> Any:
+        return CONFIRMED_MD if name in f.confirmed else MD
 
     def add(name: str, condition: ColumnElement[bool]) -> None:
         by_field.setdefault(name, []).append(condition)
 
     if f.company:
-        add("company", _company_in(f.company))
+        add("company", _company_in(md("company"), f.company))
     if f.salary_min is not None:
-        add("salary", func.coalesce(_number("salary_to"), _number("salary_from")) >= f.salary_min)
+        salary = md("salary")
+        upper = func.coalesce(_number(salary, "salary_to"), _number(salary, "salary_from"))
+        add("salary", upper >= f.salary_min)
     if f.salary_max is not None:
-        add("salary", func.coalesce(_number("salary_from"), _number("salary_to")) <= f.salary_max)
+        salary = md("salary")
+        lower = func.coalesce(_number(salary, "salary_from"), _number(salary, "salary_to"))
+        add("salary", lower <= f.salary_max)
     if f.currency:
-        add("salary_currency", MD["salary_currency"].astext == f.currency)
+        add("salary_currency", md("salary_currency")["salary_currency"].astext == f.currency)
     for key in ("location", "work_format", "employment", "seniority", "specialization", "tags"):
         values = getattr(f, key)
         if values:
-            add(key, _exactly(key, values) if key in f.strict else _any_of(key, values))
+            match = _exactly if key in f.strict else _any_of
+            add(key, match(md(key), key, values))
     if f.skills and "skills" in f.strict:
-        add("skills", _exactly("skills", f.skills))
+        add("skills", _exactly(md("skills"), "skills", f.skills))
     elif f.skills:  # skills are objects: [{"name": ...}, ...]
+        skills = md("skills")["skills"]
         add("skills",
-            or_(*(MD["skills"].op("@>")(func.jsonb_build_array(func.jsonb_build_object("name", s)))
+            or_(*(skills.op("@>")(func.jsonb_build_array(func.jsonb_build_object("name", s)))
                   for s in f.skills))
         )  # fmt: skip
     if f.experience_min is not None:
-        add("experience_min", _number("experience_min") >= f.experience_min)
+        add("experience_min", _number(md("experience_min"), "experience_min") >= f.experience_min)
     if f.experience_max is not None:
-        add("experience_min", _number("experience_min") <= f.experience_max)
+        add("experience_min", _number(md("experience_min"), "experience_min") <= f.experience_max)
     if f.english_min:
         levels = list(ENGLISH_LEVELS[ENGLISH_LEVELS.index(f.english_min) :])
-        add("english_level", MD["english_level"].astext.in_(levels))
+        add("english_level", md("english_level")["english_level"].astext.in_(levels))
     if f.priority:
         add("priority", Vacancy.priority.in_(f.priority))
     if f.published_from:

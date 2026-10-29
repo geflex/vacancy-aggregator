@@ -6,7 +6,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from vacancy_aggregator.domain.feed import ExcludeField, FeedFilters, MissingField, StrictField
+from vacancy_aggregator.domain.feed import (
+    ConfirmedField,
+    ExcludeField,
+    FeedFilters,
+    MissingField,
+    StrictField,
+)
 
 
 class FeedQuery(BaseModel):
@@ -42,6 +48,7 @@ class FeedQuery(BaseModel):
     missing: list[MissingField] = []
     strict: list[StrictField] = []
     exclude: list[ExcludeField] = []
+    confirmed: list[ConfirmedField] = []
     show_hidden: bool = False
     show_archived: bool = True
     extra: list[str] = []

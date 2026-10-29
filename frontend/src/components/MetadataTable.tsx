@@ -155,6 +155,9 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onReset }: Props
             const platform = vacancy.source_metadata[name]
             const origin = vacancy.metadata_origin[name]
             const empty = effective === undefined
+            const extracted = origin === 'extracted'
+            // A confirmed extracted value is an override equal to it (spec §5.3 p.7).
+            const confirmed = overridden && extracted && JSON.stringify(platform) === JSON.stringify(effective)
             if (empty && !overridden && editing !== name && !known.has(name)) return null
             return (
               <Table.Tr key={name}>
@@ -169,8 +172,11 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onReset }: Props
                     <Stack gap={2}>
                       <Group gap={6}>
                         <Text size="sm" c={empty ? 'dimmed' : undefined}>{formatValue(name, effective)}</Text>
-                        {overridden && <Badge size="xs" color="orange" variant="light">изменено вручную</Badge>}
-                        {!overridden && origin === 'extracted' && (
+                        {confirmed && (
+                          <Tooltip label="Извлечено из текста и подтверждено"><Badge size="xs" color="teal" variant="light">подтверждено</Badge></Tooltip>
+                        )}
+                        {overridden && !confirmed && <Badge size="xs" color="orange" variant="light">изменено вручную</Badge>}
+                        {!overridden && extracted && (
                           <Tooltip label="Извлечено из текста автоматически"><Badge size="xs" color="gray" variant="light">из текста</Badge></Tooltip>
                         )}
                       </Group>
@@ -183,12 +189,15 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onReset }: Props
                 <Table.Td w={84} valign="top" px={0}>
                   {editing !== name && (
                     <Group gap={2} justify="end" wrap="nowrap">
+                      {!overridden && extracted && !empty && (
+                        <Tooltip label="Подтвердить значение из текста"><ActionIcon size="sm" variant="subtle" color="teal" loading={saving} onClick={() => onSet(name, effective)}><IconCheck size={14} /></ActionIcon></Tooltip>
+                      )}
                       <Tooltip label="Изменить"><ActionIcon size="sm" variant="subtle" onClick={() => setEditing(name)}><IconPencil size={14} /></ActionIcon></Tooltip>
                       {!empty && (
                         <Tooltip label="Очистить"><ActionIcon size="sm" variant="subtle" color="gray" loading={saving} onClick={() => onSet(name, null)}><IconEraser size={14} /></ActionIcon></Tooltip>
                       )}
                       {overridden && (
-                        <Tooltip label="Вернуть значение с площадки"><ActionIcon size="sm" variant="subtle" color="orange" loading={saving} onClick={() => onReset(name)}><IconArrowBackUp size={14} /></ActionIcon></Tooltip>
+                        <Tooltip label={confirmed ? 'Снять подтверждение' : 'Вернуть значение с площадки'}><ActionIcon size="sm" variant="subtle" color="orange" loading={saving} onClick={() => onReset(name)}><IconArrowBackUp size={14} /></ActionIcon></Tooltip>
                       )}
                     </Group>
                   )}

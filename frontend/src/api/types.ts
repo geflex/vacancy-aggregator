@@ -257,6 +257,7 @@ export interface FeedFilters {
   missing?: string[] // fields filtered as «не задано»
   strict?: string[] // list fields whose value set must equal the selection («строго»)
   exclude?: string[] // list fields whose selection is excluded («исключить»)
+  confirmed?: string[] // fields matched against confirmed values only («только подтверждённые»)
   show_hidden?: boolean
   show_archived?: boolean
   extra?: string[]
