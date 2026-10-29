@@ -209,6 +209,31 @@ export interface Skill {
   name: string
   min_years?: number | null
   optional?: boolean | null
+  /** Found in the text, added to the platform's skills; source_metadata only (spec 007 §3.1). */
+  extracted?: boolean
+}
+
+/** An item of the skills registry (spec 007 §2). */
+export interface SkillEntry {
+  name: string
+  synonyms: string[]
+  not_skill: boolean
+}
+
+export interface SkillsOut {
+  skills: (SkillEntry & { vacancies: number })[]
+  version: string
+  path: string
+  /** Of skills.yaml on disk; the previous registry stays in use. */
+  errors: string[]
+  /** Vacancies to re-extract with the current registry. */
+  stale: number
+  total: number
+}
+
+export interface UnknownSkill {
+  name: string
+  vacancies: number
 }
 
 export interface FieldOut {

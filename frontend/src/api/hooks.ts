@@ -18,7 +18,10 @@ import type {
   SettingsDocument,
   SettingsOut,
   SimilarItem,
+  SkillEntry,
+  SkillsOut,
   SourceOut,
+  UnknownSkill,
   VacancyCreate,
   VacancyDetail,
   VacancyItem,
@@ -39,6 +42,8 @@ export const keys = {
   board: (params: object) => ['board', params] as const,
   candidates: (params: object) => ['board', 'candidates', params] as const,
   compare: (ids: number[]) => ['compare', ...ids] as const,
+  skills: ['skills'] as const,
+  unknownSkills: ['skills', 'unknown'] as const,
 }
 
 export function useFeed(filters: FeedFilters) {
@@ -250,3 +255,44 @@ export function useMarkSeen() {
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.sources }),
   })
 }
+
+/** The skills registry (spec 007); polled while vacancies are being re-extracted. */
+export function useSkills() {
+  return useQuery({
+    queryKey: keys.skills,
+    queryFn: () => api<SkillsOut>('/skills'),
+    refetchInterval: (q) => ((q.state.data?.stale ?? 0) > 0 ? 3000 : false),
+  })
+}
+
+export function useUnknownSkills() {
+  return useQuery({ queryKey: keys.unknownSkills, queryFn: () => api<UnknownSkill[]>('/skills/unknown') })
+}
+
+export type SkillEdit =
+  | { op: 'add'; skill: SkillEntry }
+  | { op: 'update'; name: string; skill: SkillEntry }
+  | { op: 'delete'; name: string }
+
+/** Every edit is saved to skills.yaml at once; vacancies are re-extracted in the background. */
+export function useEditSkill() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (edit: SkillEdit) => {
+      const version = qc.getQueryData<SkillsOut>(keys.skills)?.version
+      switch (edit.op) {
+        case 'add':
+          return api<SkillsOut>('/skills', { method: 'POST', json: { skill: edit.skill, version } })
+        case 'update':
+          return api<SkillsOut>(`/skills/${encodeURIComponent(edit.name)}`, { method: 'PUT', json: { skill: edit.skill, version } })
+        case 'delete':
+          return api<SkillsOut>(`/skills/${encodeURIComponent(edit.name)}${toQuery({ version })}`, { method: 'DELETE' })
+      }
+    },
+    onSuccess: (data) => {
+      qc.setQueryData(keys.skills, data)
+      qc.invalidateQueries({ queryKey: keys.unknownSkills })
+    },
+  })
+}
+

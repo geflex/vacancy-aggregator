@@ -18,10 +18,12 @@ import {
 import { IconArrowBackUp, IconCheck, IconEraser, IconPencil, IconPlus, IconTrash, IconX } from '@tabler/icons-react'
 import { useState } from 'react'
 
-import { useFacets } from '../api/hooks'
+import { useFacets, useSkills } from '../api/hooks'
 import type { FieldOut, FieldType, Skill, VacancyDetail } from '../api/types'
-import { formatValue, valueLabel } from '../lib/format'
+import { formatSkill, formatValue, valueLabel } from '../lib/format'
+import { skillKey, useKnownSkillNames } from '../lib/skills'
 import { formatPositionValue, positionDiffers } from './Positions'
+import { AddToRegistry } from './SkillDialogs'
 
 type Value = unknown
 
@@ -40,8 +42,36 @@ function guessType(value: Value): FieldType {
   return 'string'
 }
 
+const isSkills = (value: Value): value is Skill[] =>
+  Array.isArray(value) && value.every((v) => typeof v === 'object' && v !== null && 'name' in v)
+
+/** Skills found in the text and added to the platform's (spec 007 §3.1). */
+const extractedSkills = (value: Value): Skill[] => (isSkills(value) ? value.filter((s) => s.extracted) : [])
+
+/** Without the `extracted` marks: what an override of the value stores. */
+function unmarked(value: Value): Value {
+  return isSkills(value) ? value.map((s) => Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'extracted'))) : value
+}
+
+const same = (a: Value, b: Value) => JSON.stringify(unmarked(a)) === JSON.stringify(unmarked(b))
+
+/** The platform's skills as usual, the ones from the text dimmed. */
+function SkillsValue({ skills }: { skills: Skill[] }) {
+  return (
+    <Text size="sm">
+      {skills.map((skill, i) => (
+        <span key={i}>
+          {i > 0 && ', '}
+          {skill.extracted ? <Text span size="sm" c="dimmed" title="Найдено в тексте">{formatSkill(skill)}</Text> : formatSkill(skill)}
+        </span>
+      ))}
+    </Text>
+  )
+}
+
 /** Skills: name, minimum years, "nice to have" (spec §5.2). */
 function SkillsEditor({ value, onChange, suggestions }: { value: Skill[]; onChange: (v: Skill[]) => void; suggestions: string[] }) {
+  const known = useKnownSkillNames()
   const update = (i: number, patch: Partial<Skill>) => onChange(value.map((s, j) => (j === i ? { ...s, ...patch } : s)))
   return (
     <Stack gap={4}>
@@ -54,6 +84,7 @@ function SkillsEditor({ value, onChange, suggestions }: { value: Skill[]; onChan
           <Tooltip label="Необязательный (будет плюсом)">
             <Checkbox size="xs" checked={!!skill.optional} onChange={(e) => update(i, { optional: e.currentTarget.checked || undefined })} />
           </Tooltip>
+          {known && skill.name.trim() && !known.has(skillKey(skill.name)) && <AddToRegistry name={skill.name.trim()} />}
           <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => onChange(value.filter((_, j) => j !== i))}><IconTrash size={14} /></ActionIcon>
         </Group>
       ))}
@@ -116,6 +147,7 @@ export function Editor({ type, values, field, initial, onSave, onCancel }: {
 
 export function MetadataTable({ vacancy, fields, saving, onSet, onReset }: Props) {
   const facets = useFacets()
+  const registry = useSkills().data?.skills
   const [editing, setEditing] = useState<string | null>(null)
   const [newName, setNewName] = useState('')
   const [newValue, setNewValue] = useState('')
@@ -135,11 +167,13 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onReset }: Props
     })),
   ]
 
-  // Free-form lists autocomplete from the field's catalog and values already seen in the database.
+  // Free-form lists autocomplete from the field's catalog and values already seen in the database;
+  // skills — canonical names of the registry first (spec 007 §3.2).
   function suggestions(f: FieldOut): string[] {
     if (f.type !== 'string_list' && f.type !== 'skill_list') return f.values
     const seen = (facets.data?.values[f.name] ?? []).map(([v]) => v)
-    return [...new Set([...f.values, ...seen])]
+    const canonical = f.type === 'skill_list' ? (registry ?? []).filter((s) => !s.not_skill).map((s) => s.name) : []
+    return [...new Set([...canonical, ...f.values, ...seen])]
   }
 
   const save = async (name: string, value: Value) => {
@@ -157,9 +191,11 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onReset }: Props
             const platform = vacancy.source_metadata[name]
             const origin = vacancy.metadata_origin[name]
             const empty = effective === undefined
-            const extracted = origin === 'extracted'
+            // Skills from the text added to the platform's make the value partly extracted (007 §3.1).
+            const fromText = extractedSkills(platform)
+            const extracted = origin === 'extracted' || fromText.length > 0
             // A confirmed extracted value is an override equal to it (spec §5.3 p.7).
-            const confirmed = overridden && extracted && JSON.stringify(platform) === JSON.stringify(effective)
+            const confirmed = overridden && extracted && same(platform, effective)
             if (empty && !overridden && editing !== name && !known.has(name)) return null
             return (
               <Table.Tr key={name}>
@@ -173,16 +209,20 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onReset }: Props
                   ) : (
                     <Stack gap={2}>
                       <Group gap={6}>
-                        <Text size="sm" c={empty ? 'dimmed' : undefined}>{formatValue(name, effective)}</Text>
+                        {!overridden && isSkills(effective) && fromText.length > 0
+                          ? <SkillsValue skills={effective} />
+                          : <Text size="sm" c={empty ? 'dimmed' : undefined}>{formatValue(name, effective)}</Text>}
                         {confirmed && (
                           <Tooltip label="Извлечено из текста и подтверждено"><Badge size="xs" color="teal" variant="light">подтверждено</Badge></Tooltip>
                         )}
                         {overridden && !confirmed && <Badge size="xs" color="orange" variant="light">изменено вручную</Badge>}
                         {!overridden && extracted && (
-                          <Tooltip label="Извлечено из текста автоматически"><Badge size="xs" color="gray" variant="light">из текста</Badge></Tooltip>
+                          <Tooltip label={origin === 'extracted' ? 'Извлечено из текста автоматически' : 'Серым — навыки, найденные в тексте, в дополнение к навыкам площадки'}>
+                            <Badge size="xs" color="gray" variant="light">{origin === 'extracted' ? 'из текста' : `+${fromText.length} из текста`}</Badge>
+                          </Tooltip>
                         )}
                       </Group>
-                      {overridden && JSON.stringify(platform) !== JSON.stringify(effective) && (
+                      {overridden && !same(platform, effective) && (
                         <Text size="xs" c="dimmed">с площадки: {formatValue(name, platform)}</Text>
                       )}
                       {positionDiffers(vacancy, name) && (
@@ -195,7 +235,7 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onReset }: Props
                   {editing !== name && (
                     <Group gap={2} justify="end" wrap="nowrap">
                       {!overridden && extracted && !empty && (
-                        <Tooltip label="Подтвердить значение из текста"><ActionIcon size="sm" variant="subtle" color="teal" loading={saving} onClick={() => onSet(name, effective)}><IconCheck size={14} /></ActionIcon></Tooltip>
+                        <Tooltip label="Подтвердить значение из текста"><ActionIcon size="sm" variant="subtle" color="teal" loading={saving} onClick={() => onSet(name, unmarked(effective))}><IconCheck size={14} /></ActionIcon></Tooltip>
                       )}
                       <Tooltip label="Изменить"><ActionIcon size="sm" variant="subtle" onClick={() => setEditing(name)}><IconPencil size={14} /></ActionIcon></Tooltip>
                       {!empty && (
