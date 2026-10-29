@@ -54,3 +54,20 @@ body {
     padding-right: 4px;
   }
 }
+
+/* Comparison (spec 006 §4): differing and conflicting rows, edit buttons on hover. */
+.compare-table .compare-differs {
+  background: var(--mantine-color-yellow-light);
+}
+
+.compare-table .compare-conflict {
+  background: var(--mantine-color-red-light);
+}
+
+.compare-table .row-action {
+  opacity: 0;
+}
+
+.compare-table tr:hover .row-action {
+  opacity: 1;
+}

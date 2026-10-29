@@ -20,6 +20,7 @@ import { useState } from 'react'
 import { useFacets } from '../api/hooks'
 import type { FieldOut, FieldType, Skill, VacancyDetail } from '../api/types'
 import { formatValue, valueLabel } from '../lib/format'
+import { formatPositionValue, positionDiffers } from './Positions'
 
 type Value = unknown
 
@@ -73,7 +74,7 @@ function cleanSkills(skills: Skill[]): Skill[] {
     }))
 }
 
-function Editor({ type, values, field, initial, onSave, onCancel }: {
+export function Editor({ type, values, field, initial, onSave, onCancel }: {
   type: FieldType
   values: string[]
   field: string
@@ -182,6 +183,9 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onReset }: Props
                       </Group>
                       {overridden && JSON.stringify(platform) !== JSON.stringify(effective) && (
                         <Text size="xs" c="dimmed">с площадки: {formatValue(name, platform)}</Text>
+                      )}
+                      {positionDiffers(vacancy, name) && (
+                        <Text size="xs" c="violet.6">у позиции: {formatPositionValue(vacancy.position_metadata, name)}</Text>
                       )}
                     </Stack>
                   )}

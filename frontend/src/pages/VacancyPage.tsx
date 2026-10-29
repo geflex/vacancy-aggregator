@@ -22,6 +22,7 @@ import {
 import { useDisclosure } from '@mantine/hooks'
 import {
   IconArrowBackUp,
+  IconArrowsDiff,
   IconCheck,
   IconChecks,
   IconExternalLink,
@@ -45,6 +46,7 @@ import type { VacancyDetail } from '../api/types'
 import { ApplicationBadges, ApplicationBlock, NotesEditor, PrioritySelect } from '../components/Application'
 import { confirmDeleteVacancy } from '../components/DeleteVacancy'
 import { MetadataTable } from '../components/MetadataTable'
+import { confirmUnlink, offerApplyToPosition } from '../components/Positions'
 import { PageHeader } from '../components/PageHeader'
 import { RefreshButton } from '../components/RefreshButton'
 import { MetaBadges } from '../components/VacancyCard'
@@ -205,6 +207,9 @@ function SimilarBlock({ vacancy, onLink }: { vacancy: VacancyDetail; onLink: (ot
               </Text>
             </Stack>
             <Group gap="xs" wrap="nowrap">
+              <Tooltip label="Сравнить: текст и свойства, превью слияния">
+                <ActionIcon variant="subtle" component={Link} to={`/compare?ids=${vacancy.id},${v.id}`}><IconArrowsDiff size={16} /></ActionIcon>
+              </Tooltip>
               <Tooltip label="Похожесть текста">
                 <Stack gap={2} w={70}>
                   <Text size="xs" ta="right">{Math.round(similarity * 100)}%</Text>
@@ -252,7 +257,7 @@ function HiddenMark() {
 
 function GroupBlock({ vacancy, onUnlink, onCanonical, onConfirm, onReject, onConfirmAll }: {
   vacancy: VacancyDetail
-  onUnlink: (id: number) => void
+  onUnlink: (id: number, keepValues: boolean) => void
   onCanonical: (id: number) => void
   onConfirm: (id: number) => void
   onReject: (id: number) => void
@@ -263,7 +268,17 @@ function GroupBlock({ vacancy, onUnlink, onCanonical, onConfirm, onReject, onCon
   return (
     <Card withBorder>
       <Group justify="space-between" mb="xs">
-        <Title order={5}>Слинкованные дубли ({vacancy.group.length})</Title>
+        <Group gap="xs">
+          <Title order={5}>Слинкованные дубли ({vacancy.group.length})</Title>
+          {vacancy.group_conflicts > 0 && (
+            <Tooltip label="Свойства вакансий расходятся — разрешите на экране сравнения">
+              <Badge color="red" variant="light" component={Link} style={{ cursor: 'pointer' }}
+                to={`/compare?ids=${vacancy.id},${vacancy.group.find((m) => m.id !== vacancy.id)?.id}`}>
+                конфликтов: {vacancy.group_conflicts}
+              </Badge>
+            </Tooltip>
+          )}
+        </Group>
         {pending > 1 && (
           <Button size="compact-xs" variant="light" leftSection={<IconChecks size={14} />} onClick={onConfirmAll}>Подтвердить все</Button>
         )}
@@ -294,6 +309,12 @@ function GroupBlock({ vacancy, onUnlink, onCanonical, onConfirm, onReject, onCon
                 </Text>
               </Stack>
             </Group>
+            <Group gap={4} wrap="nowrap">
+            {m.id !== vacancy.id && (
+              <Tooltip label="Сравнить с этой вакансией">
+                <ActionIcon variant="subtle" component={Link} to={`/compare?ids=${vacancy.id},${m.id}`}><IconArrowsDiff size={16} /></ActionIcon>
+              </Tooltip>
+            )}
             {m.link_pending ? (
               <Group gap={4} wrap="nowrap">
                 <Tooltip label="Подтвердить: это дубль">
@@ -305,9 +326,10 @@ function GroupBlock({ vacancy, onUnlink, onCanonical, onConfirm, onReject, onCon
               </Group>
             ) : (
               <Tooltip label="Отлинковать из группы">
-                <ActionIcon variant="subtle" color="gray" onClick={() => onUnlink(m.id)}><IconLinkOff size={16} /></ActionIcon>
+                <ActionIcon variant="subtle" color="gray" onClick={() => confirmUnlink((keep) => onUnlink(m.id, keep))}><IconLinkOff size={16} /></ActionIcon>
               </Tooltip>
             )}
+            </Group>
           </Group>
         ))}
       </Stack>
@@ -322,16 +344,19 @@ export function VacancyPage() {
   const fields = useFields()
   const mutate = useVacancyMutation(id)
   const remove = useDeleteVacancy()
+  const invalidate = useInvalidateVacancies()
 
   if (vacancy.isPending) return <Center py="xl"><Loader /></Center>
   if (vacancy.isError) return <Alert color="red">{vacancy.error.message}</Alert>
   const v = vacancy.data
   const salary = formatSalary(v.metadata)
 
+  // A linked vacancy's edit may be taken for the position (spec 006 §3.4).
+  const offer = (name: string) => (detail: VacancyDetail) => offerApplyToPosition(detail, name, invalidate)
   const setField = (name: string, value: unknown) =>
-    mutate.mutateAsync({ path: `/vacancies/${id}/metadata`, method: 'PATCH', json: { set: { [name]: value } } })
+    mutate.mutateAsync({ path: `/vacancies/${id}/metadata`, method: 'PATCH', json: { set: { [name]: value } } }).then(offer(name))
   const resetField = (name: string) =>
-    mutate.mutateAsync({ path: `/vacancies/${id}/metadata`, method: 'PATCH', json: { reset: [name] } })
+    mutate.mutateAsync({ path: `/vacancies/${id}/metadata`, method: 'PATCH', json: { reset: [name] } }).then(offer(name))
   const groupAction = (path: string, method: string, json?: unknown) => mutate.mutate({ path, method, json })
 
   const confirmDelete = () =>
@@ -386,7 +411,7 @@ export function VacancyPage() {
           <NotesEditor key={v.notes} vacancy={v} />
           <GroupBlock
             vacancy={v}
-            onUnlink={(memberId) => groupAction(`/vacancies/${memberId}/group`, 'DELETE')}
+            onUnlink={(memberId, keep) => groupAction(`/vacancies/${memberId}/group?keep_values=${keep}`, 'DELETE')}
             onCanonical={(memberId) => groupAction(`/groups/${v.group_id}/canonical`, 'POST', { other_id: memberId })}
             onConfirm={(memberId) => groupAction(`/vacancies/${memberId}/link/confirm`, 'POST')}
             onReject={(memberId) => groupAction(`/vacancies/${memberId}/link/reject`, 'POST')}

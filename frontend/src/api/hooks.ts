@@ -6,6 +6,7 @@ import type {
   ApplicationCatalog,
   Area,
   BoardItem,
+  CompareOut,
   DedupStatus,
   EnqueueResult,
   ExclusionPage,
@@ -37,6 +38,7 @@ export const keys = {
   catalog: ['catalog'] as const,
   board: (params: object) => ['board', params] as const,
   candidates: (params: object) => ['board', 'candidates', params] as const,
+  compare: (ids: number[]) => ['compare', ...ids] as const,
 }
 
 export function useFeed(filters: FeedFilters) {
@@ -66,6 +68,15 @@ export function useSimilar(id: number, threshold?: number) {
   return useQuery({
     queryKey: keys.similar(id, threshold),
     queryFn: () => api<SimilarItem[]>(`/vacancies/${id}/similar${toQuery({ threshold })}`),
+  })
+}
+
+/** Vacancies of both sides' positions and the merge of their metadata (spec 006 §4). */
+export function useCompare(ids: number[]) {
+  return useQuery({
+    queryKey: keys.compare(ids),
+    queryFn: () => api<CompareOut>(`/compare${toQuery({ ids })}`),
+    enabled: ids.length >= 2,
   })
 }
 
@@ -126,6 +137,7 @@ export function useInvalidateVacancies() {
       qc.invalidateQueries({ queryKey: ['facets'] }),
       qc.invalidateQueries({ queryKey: ['exclusions'] }),
       qc.invalidateQueries({ queryKey: ['dedup-status'] }),
+      qc.invalidateQueries({ queryKey: ['compare'] }),
     ])
 }
 

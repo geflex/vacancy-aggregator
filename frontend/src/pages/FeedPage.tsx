@@ -5,7 +5,7 @@ import { notifications } from '@mantine/notifications'
 import { IconPlayerPlay, IconTrash } from '@tabler/icons-react'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 
 import { api } from '../api/client'
 import { useDedupStatus, useFeed, useInvalidateVacancies, useMarkSeen, useRunSources, useSources } from '../api/hooks'
@@ -154,6 +154,8 @@ export function FeedPage() {
                 <Anchor size="sm" c="orange.7" onClick={() => setFilters({ ...urlFilters, linked: 'pending' })}>
                   требуют подтверждения: {pendingGroups}
                 </Anchor>
+                {' · '}
+                <Anchor size="sm" c="orange.7" component={Link} to="/compare?queue=1">разобрать по очереди</Anchor>
               </>
             )}
             {source?.last_run && status && (

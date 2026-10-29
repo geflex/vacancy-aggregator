@@ -14,6 +14,7 @@ import { Navigate, RouterProvider, createBrowserRouter } from 'react-router'
 import { ApiError } from './api/client'
 import { Layout } from './components/Layout'
 import { BoardPage } from './pages/BoardPage'
+import { ComparePage } from './pages/ComparePage'
 import { FeedPage } from './pages/FeedPage'
 import { SourcesPage } from './pages/SourcesPage'
 import { VacancyPage } from './pages/VacancyPage'
@@ -45,6 +46,7 @@ const router = createBrowserRouter([
       { path: '/', element: <FeedPage /> },
       { path: '/feed/:sourceId', element: <FeedPage /> },
       { path: '/vacancies/:id', element: <VacancyPage /> },
+      { path: '/compare', element: <ComparePage /> },
       { path: '/applications', element: <BoardPage /> },
       { path: '/sources/:sourceId?', element: <SourcesPage /> },
       { path: '/runs', element: <SourcesPage /> },
