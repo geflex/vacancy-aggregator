@@ -20,11 +20,13 @@ from sqlalchemy import (
     SmallInteger,
     Text,
     UniqueConstraint,
+    event,
     func,
+    inspect,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, REAL, TSVECTOR, UUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship
 
 # --- generated-column expressions (keep in sync with the migration) ---------------------------
 
@@ -67,7 +69,19 @@ class Source(Base):
 
 
 class VacancyGroup(Base):
+    """A position: one or more vacancies of the same job (spec 006 §2)."""
+
     __tablename__ = "vacancy_groups"
+    __table_args__ = (
+        Index(
+            "ix_vacancy_groups_metadata",
+            "metadata",
+            postgresql_using="gin",
+            postgresql_ops={"metadata": "jsonb_path_ops"},
+        ),
+        Index("ix_vacancy_groups_priority", text("coalesce(priority, 0) DESC")),
+        CheckConstraint("priority BETWEEN 1 AND 5", name="ck_vacancy_groups_priority"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     canonical_vacancy_id: Mapped[int | None] = mapped_column(
@@ -76,6 +90,23 @@ class VacancyGroup(Base):
         )
     )
     created_at: Mapped[datetime] = _now()
+    # User's own data (spec 002 §2, 006 §2): never written by collectors.
+    priority: Mapped[int | None] = mapped_column(SmallInteger)  # 1..5, higher is more important
+    notes: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    hidden: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Spec 006 §3: {field: {"from": vacancy_id} | {"value": ...}} and the merged metadata.
+    resolutions: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    # `metadata` is reserved by the declarative base: the attribute is `merged`.
+    merged: Mapped[dict[str, Any]] = mapped_column(
+        "metadata", JSONB, server_default=text("'{}'::jsonb")
+    )
+    confirmed_metadata: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    conflicts: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    merged_stale: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+
+    canonical: Mapped["Vacancy | None"] = relationship(
+        foreign_keys=[canonical_vacancy_id], post_update=True
+    )
 
 
 class Vacancy(Base):
@@ -100,13 +131,6 @@ class Vacancy(Base):
         ),
         Index("ix_vacancies_published", text("published_at DESC"), text("id DESC")),
         Index("ix_vacancies_group_id", "group_id"),
-        Index(
-            "ix_vacancies_priority",
-            text("coalesce(priority, 0) DESC"),
-            text("published_at DESC"),
-            text("id DESC"),
-        ),
-        CheckConstraint("priority BETWEEN 1 AND 5", name="ck_vacancies_priority"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -121,17 +145,12 @@ class Vacancy(Base):
     last_seen_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
     is_archived: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
-    hidden: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
-    group_id: Mapped[int | None] = mapped_column(
-        ForeignKey("vacancy_groups.id", ondelete="SET NULL")
-    )
-    # User's own data (spec 002 §2): never written by collectors.
-    priority: Mapped[int | None] = mapped_column(SmallInteger)  # 1..5, higher is more important
-    notes: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    # Every vacancy has a position (spec 006 §2); a new one gets its own on flush.
+    group_id: Mapped[int] = mapped_column(ForeignKey("vacancy_groups.id"))
     # Spec 004: stored similar pairs were computed with these settings (None: not computed).
     similar_threshold: Mapped[float | None] = mapped_column(REAL)
     similar_limit: Mapped[int | None] = mapped_column(SmallInteger)
-    # An unconfirmed auto link, its score and the vacancy's own shared data before it.
+    # An unconfirmed auto link, its score and its position's shared data before it.
     link_pending: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     link_score: Mapped[float | None] = mapped_column(REAL)
     pre_link: Mapped[dict[str, Any] | None]
@@ -159,6 +178,57 @@ class Vacancy(Base):
     similarity_text: Mapped[str] = mapped_column(
         Text, Computed(SIMILARITY_TEXT_SQL, persisted=True)
     )
+
+    group: Mapped[VacancyGroup] = relationship(foreign_keys=[group_id])
+
+
+# Vacancy and position columns the position's metadata depends on (spec 006 §3.4).
+_MERGED_VACANCY_ATTRS = ("source_metadata", "manual_metadata", "metadata_origin", "link_pending")
+_MERGED_GROUP_ATTRS = ("resolutions", "canonical_vacancy_id")
+_TOUCHED = "touched_positions"
+
+
+@event.listens_for(Session, "before_flush")
+def _track_positions(session: Session, _context: Any, _instances: Any) -> None:
+    """A new vacancy without a position gets its own (spec 006 §2); positions whose vacancies
+    changed are remembered, to recompute their metadata after the flush."""
+    from vacancy_aggregator.domain.merge import member_of, merge
+
+    touched: set[int] = session.info.setdefault(_TOUCHED, set())
+    for obj in list(session.new):
+        if not isinstance(obj, Vacancy):
+            continue
+        if obj.group_id is None and obj.group is None:
+            merged = merge([member_of(obj)])
+            obj.group = VacancyGroup(
+                canonical=obj, merged=merged.metadata, confirmed_metadata=merged.confirmed
+            )
+        else:
+            touched.add(obj.group_id or obj.group.id)
+    for obj in session.dirty:
+        state = inspect(obj)
+        if isinstance(obj, Vacancy):
+            if any(state.attrs[a].history.has_changes() for a in _MERGED_VACANCY_ATTRS):
+                touched.add(obj.group_id)
+            for attr in ("group_id", "group"):
+                added, _, deleted = state.attrs[attr].history
+                for value in [*(added or ()), *(deleted or ())]:
+                    touched.add(value.id if isinstance(value, VacancyGroup) else value)
+        elif isinstance(obj, VacancyGroup) and any(
+            state.attrs[a].history.has_changes() for a in _MERGED_GROUP_ATTRS
+        ):
+            touched.add(obj.id)
+    for obj in session.deleted:
+        if isinstance(obj, Vacancy):
+            touched.add(obj.group_id)
+
+
+@event.listens_for(Session, "after_flush_postexec")
+def _refresh_positions(session: Session, _context: Any) -> None:
+    from vacancy_aggregator.domain.groups import refresh_sync
+
+    for group_id in session.info.pop(_TOUCHED, set()) - {None}:
+        refresh_sync(session, group_id)
 
 
 class VacancyLsh(Base):

@@ -61,8 +61,8 @@ async def _live(
         .order_by(score.desc(), Vacancy.id)
         .limit(limit)
     )
-    if target.group_id is not None and not own_group:
-        stmt = stmt.where(Vacancy.group_id.is_distinct_from(target.group_id))
+    if not own_group:
+        stmt = stmt.where(Vacancy.group_id != target.group_id)
     rows = await session.execute(stmt)
     return [Similar(row.id, round(float(row.score), 4)) for row in rows]
 
@@ -159,7 +159,6 @@ async def find_similar(
         .order_by(VacancySimilarity.score.desc(), VacancySimilarity.other_id)
         .limit(limit)
     )
-    if target.group_id is not None:
-        stmt = stmt.where(Vacancy.group_id.is_distinct_from(target.group_id))
+    stmt = stmt.where(Vacancy.group_id != target.group_id)
     rows = await session.execute(stmt)
     return [Similar(row.other_id, round(float(row.score), 4)) for row in rows]

@@ -337,7 +337,7 @@ async def test_similar_link_dedup_unlink(client) -> None:
     d = (await client.post(f"/api/groups/{d['group_id']}/canonical", json={"other_id": b})).json()
     assert d["is_canonical"] and d["id"] == b
     d = (await client.delete(f"/api/vacancies/{a}/group")).json()
-    assert d["group_id"] is None
+    assert d["group_size"] == 1
     assert len(await ids(client)) == 4  # group of one dissolved
 
 
@@ -673,7 +673,7 @@ async def test_link_with_two_applications_and_delete_hands_over(client) -> None:
     await apply(client, java)
     r = await client.post(f"/api/vacancies/{java}/links", json={"other_id": hh})
     assert r.status_code == 409 and "отклик" in r.json()["detail"]
-    assert (await client.get(f"/api/vacancies/{java}")).json()["group_id"] is None
+    assert (await client.get(f"/api/vacancies/{java}")).json()["group_size"] == 1
 
     await client.post(f"/api/vacancies/{tg}/links", json={"other_id": hh})  # tg is canonical
     count = await client.post(
@@ -757,7 +757,7 @@ async def test_auto_link_confirm_reject_and_pending_filter(client) -> None:
     body = {"title": "Senior Python Developer", "description_text": "Django, PostgreSQL, удалённо"}
     new = (await client.post("/api/vacancies", json=body)).json()  # a manual duplicate
     assert new["link_pending"] and new["group_pending"] and new["link_score"] >= 0.7
-    assert new["group_id"] is not None
+    assert new["group_size"] == 2
     member = next(m for m in new["group"] if m["id"] == new["id"])
     assert member["link_pending"]
     assert await ids(client, linked="pending") == ["Senior Python Developer@hh"]  # canonical
@@ -778,7 +778,7 @@ async def test_auto_link_confirm_reject_and_pending_filter(client) -> None:
     other = (await client.post("/api/vacancies", json=body | {"title": "Senior Python Dev"})).json()
     assert other["link_pending"]
     d = (await client.post(f"/api/vacancies/{other['id']}/link/reject")).json()
-    assert d["group_id"] is None and not d["link_pending"]
+    assert d["group_size"] == 1 and not d["link_pending"]
     preview = await client.get("/api/dedup/preview", params={"threshold": 0.7})
     # The tg duplicate (not in a group, a stored pair with the new one) waits for a pass.
     assert preview.json() == {"vacancies": 1}
@@ -786,3 +786,91 @@ async def test_auto_link_confirm_reject_and_pending_filter(client) -> None:
     await client.post(f"/api/vacancies/{hh}/links", json={"other_id": other["id"]})
     group = (await client.get(f"/api/vacancies/{hh}")).json()["group_id"]
     assert (await client.post(f"/api/groups/{group}/confirm")).status_code == 204
+
+
+# --- spec 006: positions ------------------------------------------------------------------
+
+
+async def test_position_merges_metadata_and_feed_filters_by_it(client) -> None:
+    hh = await vid(client, "Senior Python Developer", "hh")
+    tg = await vid(client, "Senior Python Developer", "tg")
+    await client.patch(f"/api/vacancies/{tg}/metadata", json={"set": {"seniority": "middle"}})
+    assert await ids(client, source_id="tg", has_contacts="true", seniority="senior") == []
+
+    r = await client.get("/api/compare", params={"ids": [hh, tg]})
+    assert r.status_code == 200, r.text
+    preview = r.json()
+    assert not preview["same_position"]
+    fields = {f["key"]: f for f in preview["fields"]}
+    assert fields["contacts"]["status"] == "filled"
+    assert fields["salary"]["value"] == {"salary_from": 3000, "salary_currency": "USD"}
+    assert fields["seniority"]["status"] == "by_trust"  # manual beats platform
+    assert fields["seniority"]["value"] == "middle"
+
+    r = await client.post(f"/api/vacancies/{hh}/links", json={"other_id": tg})
+    assert r.status_code == 200, r.text
+    # The tg vacancy is found by the position's values (spec 006 §3.4).
+    assert await ids(client, source_id="tg", company="acme") == ["Senior Python Developer@tg"]
+    assert await ids(client, source_id="hh", has_contacts="true") == ["Senior Python Developer@hh"]
+    item = (await client.get("/api/vacancies", params={"source_id": "tg"})).json()["items"][0]
+    assert item["metadata"]["company"] == "Acme" and item["group_size"] == 2
+    d = (await client.get(f"/api/vacancies/{tg}")).json()
+    assert "company" not in d["metadata"]  # the card shows the vacancy's own values …
+    assert d["position_metadata"]["company"] == "Acme"  # … and the position's next to them
+
+
+async def test_conflicts_resolved_by_side_and_value(client) -> None:
+    hh = await vid(client, "Senior Python Developer", "hh")
+    java = await vid(client, "Java разработчик", "hh")
+    await client.post(f"/api/vacancies/{hh}/links", json={"other_id": java})
+    cmp = (await client.get("/api/compare", params={"ids": [hh, java]})).json()
+    group = cmp["group_id"]
+    fields = {f["key"]: f for f in cmp["fields"]}
+    assert fields["company"]["status"] == "conflict"
+    assert fields["work_format"]["value"] == ["remote", "office"]  # lists are united
+    assert cmp["preview"]["conflicts"] == 2  # company, experience_min
+    assert (await client.get(f"/api/vacancies/{hh}")).json()["group_conflicts"] == 2
+
+    r = await client.post(f"/api/groups/{group}/resolutions", json={"from": java})
+    assert r.status_code == 204, r.text
+    assert await ids(client, company="globex") == ["Senior Python Developer@hh"]  # canonical
+    assert (await client.get(f"/api/vacancies/{hh}")).json()["group_conflicts"] == 0
+    # A pointer follows the vacancy's value; a value is frozen.
+    await client.patch(f"/api/vacancies/{java}/metadata", json={"set": {"company": "Initech"}})
+    assert await ids(client, company="initech") == ["Senior Python Developer@hh"]
+    r = await client.put(f"/api/groups/{group}/resolutions/company", json={"value": "Umbrella"})
+    assert r.status_code == 204, r.text
+    r = await client.put(
+        f"/api/groups/{group}/resolutions/salary", json={"value": {"salary_to": 1}}
+    )
+    assert r.status_code == 204, r.text
+    bad = await client.put(f"/api/groups/{group}/resolutions/seniority", json={"value": "boss"})
+    assert bad.status_code == 422
+    position = (await client.get(f"/api/vacancies/{hh}")).json()["position_metadata"]
+    assert position["company"] == "Umbrella" and position["salary_to"] == 1
+    assert "salary_from" not in position
+
+    # Unlinking with «Сохранить значения позиции»: resolved values become overrides.
+    d = (await client.delete(f"/api/vacancies/{java}/group", params={"keep_values": True})).json()
+    assert d["group_size"] == 1
+    assert d["manual_metadata"]["company"] == "Umbrella"
+    assert d["manual_metadata"]["salary_to"] == 1 and d["manual_metadata"]["salary_from"] is None
+    assert "experience_min" not in d["manual_metadata"]  # the pointer was to java: same value
+    d = (await client.get(f"/api/vacancies/{hh}")).json()
+    assert d["position_metadata"]["company"] == "Acme"  # alone: its own values again
+    assert "company" not in d["manual_metadata"]
+
+
+async def test_shared_data_lives_on_the_position(client) -> None:
+    hh = await vid(client, "Senior Python Developer", "hh")
+    tg = await vid(client, "Senior Python Developer", "tg")
+    await client.patch(f"/api/vacancies/{tg}", json={"priority": 4, "notes": "tg"})
+    await client.post(f"/api/vacancies/{hh}/links", json={"other_id": tg})
+    await client.patch(f"/api/vacancies/{hh}", json={"hidden": True})
+    d = (await client.get(f"/api/vacancies/{tg}")).json()
+    assert (d["priority"], d["notes"], d["hidden"]) == (4, "tg", True)
+    assert "Senior Python Developer@tg" not in await ids(client, source_id="tg")
+    d = (await client.delete(f"/api/vacancies/{tg}/group")).json()
+    assert (d["priority"], d["notes"], d["hidden"]) == (4, "tg", True)  # a copy
+    await client.patch(f"/api/vacancies/{tg}", json={"hidden": False})
+    assert (await client.get(f"/api/vacancies/{hh}")).json()["hidden"] is True

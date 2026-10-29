@@ -8,6 +8,7 @@ from sqlalchemy import case, func, literal_column, select
 from vacancy_aggregator.api.deps import SessionDep
 from vacancy_aggregator.api.schemas import Facets, FieldOut
 from vacancy_aggregator.db.models import Vacancy
+from vacancy_aggregator.domain.feed import position_hidden
 from vacancy_aggregator.domain.fields import FIELDS
 
 router = APIRouter(tags=["metadata"])
@@ -43,7 +44,7 @@ async def facets(session: SessionDep, source_id: str | None = None) -> Facets:
     cached = _CACHE.get(source_id)
     if cached and time.monotonic() - cached[0] < _CACHE_TTL_S:
         return cached[1]
-    where = [Vacancy.hidden.is_(False)]
+    where = [position_hidden().is_(False)]
     if source_id:
         where.append(Vacancy.source_id == source_id)
     values: dict[str, list[tuple[str, int]]] = {}

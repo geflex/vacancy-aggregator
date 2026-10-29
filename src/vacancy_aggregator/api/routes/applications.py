@@ -19,7 +19,7 @@ from vacancy_aggregator.api.schemas import (
     StageChange,
     VacancyItem,
 )
-from vacancy_aggregator.db.models import Application, ApplicationEvent, Vacancy
+from vacancy_aggregator.db.models import Application, ApplicationEvent, Vacancy, VacancyGroup
 from vacancy_aggregator.domain import applications as domain
 from vacancy_aggregator.domain.applications import ApplicationError
 from vacancy_aggregator.domain.feed import group_application, is_group_representative
@@ -160,7 +160,7 @@ def _board_filters(stmt: Any, source_id: str | None, priority: list[int], q: str
     if source_id:
         stmt = stmt.where(Vacancy.source_id == source_id)
     if priority:
-        stmt = stmt.where(Vacancy.priority.in_(priority))
+        stmt = stmt.where(VacancyGroup.priority.in_(priority))
     if q:
         pattern = f"%{q}%"
         stmt = stmt.where(
@@ -190,7 +190,8 @@ async def board(
     stmt = (
         select(Vacancy, Application.applied_at, last_event.label("last_event_at"))
         .join(Application, Application.vacancy_id == Vacancy.id)
-        .order_by(func.coalesce(Vacancy.priority, 0).desc(), last_event.desc())
+        .join(VacancyGroup, VacancyGroup.id == Vacancy.group_id)
+        .order_by(func.coalesce(VacancyGroup.priority, 0).desc(), last_event.desc())
     )
     rows = (await session.execute(_board_filters(stmt, source_id, priority, q))).all()
     items = await _items(session, [r.Vacancy for r in rows])
@@ -213,10 +214,11 @@ async def candidates(
 
     stmt = (
         select(Vacancy)
-        .where(Vacancy.priority.is_not(None), ~group_application().exists())
-        .where(Vacancy.hidden.is_(False))
+        .join(VacancyGroup, VacancyGroup.id == Vacancy.group_id)
+        .where(VacancyGroup.priority.is_not(None), ~group_application().exists())
+        .where(VacancyGroup.hidden.is_(False))
         .order_by(
-            Vacancy.priority.desc(),
+            VacancyGroup.priority.desc(),
             func.coalesce(Vacancy.published_at, Vacancy.first_seen_at).desc(),
             Vacancy.id.desc(),
         )

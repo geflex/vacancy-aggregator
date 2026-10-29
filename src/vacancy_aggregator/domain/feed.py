@@ -1,4 +1,5 @@
-"""Feed queries: filters on effective metadata, FTS, dedup by group, cursor paging (spec §8)."""
+"""Feed queries: filters on the position's metadata (spec 006 §3.4), FTS, dedup by position,
+cursor paging (spec §8)."""
 
 import base64
 import json
@@ -20,7 +21,6 @@ from sqlalchemy import (
     select,
     true,
     tuple_,
-    type_coerce,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import aliased
@@ -91,16 +91,9 @@ ConfirmedField = Literal[
     "experience_min",
 ]
 _EMPTY_JSON = ("'null'::jsonb", """'""'::jsonb""", "'[]'::jsonb")
-MD = Vacancy.effective_metadata
-# Confirmed values (spec §5.3): effective metadata without unconfirmed extracted fields.
-CONFIRMED_MD = type_coerce(
-    literal_column(
-        "(vacancies.source_metadata - ARRAY(SELECT o.key FROM"
-        " jsonb_each_text(vacancies.metadata_origin) AS o WHERE o.value = 'extracted'))"
-        " || vacancies.manual_metadata"
-    ),
-    JSONB,
-)
+# The position's values (spec 006 §3.4); confirmed ones — spec §5.3, 006 §3.4.
+MD = VacancyGroup.merged
+CONFIRMED_MD = VacancyGroup.confirmed_metadata
 
 
 @dataclass
@@ -172,38 +165,45 @@ def _number(md: Any, key: str) -> ColumnElement[Any]:
 
 
 def group_application() -> Select[Any]:
-    """Applications of the vacancy or of its duplicate group (spec 002 §3 p.8); add `.exists()`."""
+    """Applications of the vacancy's position (spec 002 §3 p.8); add `.exists()`."""
     owner = aliased(Vacancy)
     return (
         select(Application.id)
         .join(owner, owner.id == Application.vacancy_id)
-        .where(or_(owner.id == Vacancy.id, owner.group_id == Vacancy.group_id))
+        .where(owner.group_id == Vacancy.group_id)
     )
 
 
 def group_pending() -> ColumnElement[bool]:
-    """The vacancy's group has an unconfirmed auto link (spec 004 §3.3)."""
+    """The vacancy's position has an unconfirmed auto link (spec 004 §3.3)."""
     member = aliased(Vacancy)
     return (
         select(member.id).where(member.group_id == Vacancy.group_id, member.link_pending).exists()
     )
 
 
+def is_linked() -> ColumnElement[bool]:
+    """The vacancy's position has other vacancies."""
+    member = aliased(Vacancy)
+    return (
+        select(member.id).where(member.group_id == Vacancy.group_id, member.id != Vacancy.id)
+    ).exists()
+
+
+def position_hidden() -> ColumnElement[bool]:
+    """The vacancy's position is hidden, for queries without a join to it (spec 006 §2)."""
+    return select(VacancyGroup.hidden).where(VacancyGroup.id == Vacancy.group_id).scalar_subquery()
+
+
 def is_group_representative() -> ColumnElement[bool]:
-    """Not in a group, or its canonical vacancy: one card per group (spec §7)."""
-    return or_(
-        Vacancy.group_id.is_(None),
-        Vacancy.id
-        == select(VacancyGroup.canonical_vacancy_id)
-        .where(VacancyGroup.id == Vacancy.group_id)
-        .scalar_subquery(),
-    )
+    """The position's canonical vacancy: one card per position (spec §7)."""
+    return Vacancy.id == VacancyGroup.canonical_vacancy_id
 
 
 def _is_missing(field: str) -> ColumnElement[bool]:
     """Absent, null, empty string or empty list (spec §8.2 «не задано»)."""
     if field == "priority":
-        return Vacancy.priority.is_(None)
+        return VacancyGroup.priority.is_(None)
     if field == "published_at":
         return Vacancy.published_at.is_(None)
     if field == "salary":
@@ -259,7 +259,7 @@ def _field_conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
         levels = list(ENGLISH_LEVELS[ENGLISH_LEVELS.index(f.english_min) :])
         add("english_level", md("english_level")["english_level"].astext.in_(levels))
     if f.priority:
-        add("priority", Vacancy.priority.in_(f.priority))
+        add("priority", VacancyGroup.priority.in_(f.priority))
     if f.published_from:
         add("published_at", Vacancy.published_at >= f.published_from)
     if f.published_to:
@@ -315,13 +315,13 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
     if f.linked == "pending":
         c.append(group_pending())
     elif f.linked is not None:
-        c.append(Vacancy.group_id.is_not(None) if f.linked else Vacancy.group_id.is_(None))
+        c.append(is_linked() if f.linked else ~is_linked())
     if f.only_overrides:
         c.append(Vacancy.manual_metadata != literal_column("'{}'::jsonb"))
     # Groups to confirm include hidden ones: a wrong auto link to a hidden vacancy hides the new
     # one, which must still be found to be rejected (spec 004 §4).
     if not f.show_hidden and f.linked != "pending":
-        c.append(Vacancy.hidden.is_(False))
+        c.append(VacancyGroup.hidden.is_(False))
     if not f.show_archived:
         c.append(Vacancy.is_archived.is_(False))
     for key, value in f.extra.items():
@@ -336,6 +336,7 @@ def base_select(f: FeedFilters, *columns: Any) -> Select[Any]:
         select(*columns)
         .select_from(Vacancy)
         .join(Source, Source.id == Vacancy.source_id)
+        .join(VacancyGroup, VacancyGroup.id == Vacancy.group_id)
         .where(and_(true(), *conditions(f)))
     )
 
@@ -377,7 +378,7 @@ def paged_select(
         return stmt.offset(offset).limit(limit + 1), sort
     key = _sort_column(sort)
     if sort == "priority":  # by priority, without one last, then newest first (spec 002 §4.2)
-        prio = func.coalesce(Vacancy.priority, 0)
+        prio = func.coalesce(VacancyGroup.priority, 0)
         stmt = base_select(
             f, Vacancy, key.label("sort_key"), prio.label("prio"), literal(0.0).label("rank")
         )

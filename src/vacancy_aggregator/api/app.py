@@ -9,7 +9,14 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from vacancy_aggregator.api.deps import get_store
-from vacancy_aggregator.api.routes import applications, meta, settings, sources, vacancies
+from vacancy_aggregator.api.routes import (
+    applications,
+    meta,
+    positions,
+    settings,
+    sources,
+    vacancies,
+)
 from vacancy_aggregator.db.session import get_sessionmaker
 from vacancy_aggregator.domain.sources import sync_sources
 
@@ -27,7 +34,7 @@ def create_app(
     *, frontend_dist: Path | None = FRONTEND_DIST, sync_on_start: bool = True
 ) -> FastAPI:
     app = FastAPI(title="Vacancy aggregator", lifespan=lifespan if sync_on_start else None)
-    for module in (vacancies, applications, sources, settings, meta):
+    for module in (vacancies, positions, applications, sources, settings, meta):
         app.include_router(module.router, prefix="/api")
 
     @app.get("/api/health")

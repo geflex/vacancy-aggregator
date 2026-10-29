@@ -8,7 +8,7 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
@@ -31,6 +31,14 @@ def _has_description(vacancy: Any) -> Any:
     return func.btrim(vacancy.effective_description) != ""
 
 
+def is_alone(vacancy: Any) -> Any:
+    """Its position has no other vacancies: "not in a group" of spec 004 (006 §2)."""
+    member = aliased(Vacancy)
+    return ~exists(
+        select(member.id).where(member.group_id == vacancy.group_id, member.id != vacancy.id)
+    )
+
+
 def _candidates(vacancy_ids: Any, threshold: float, same_company_only: bool) -> Any:
     """(vacancy, other, score) pairs that may be auto-linked, best first; `vacancy_ids` is a
     column/scalar the source vacancy is filtered by."""
@@ -42,10 +50,7 @@ def _candidates(vacancy_ids: Any, threshold: float, same_company_only: bool) -> 
         .join(member, member.id == LinkRejection.other_id)
         .where(
             LinkRejection.vacancy_id == own.id,
-            or_(
-                member.id == other.id,
-                and_(other.group_id.is_not(None), member.group_id == other.group_id),
-            ),
+            member.group_id == other.group_id,
         )
     )
     stmt = (
@@ -55,7 +60,7 @@ def _candidates(vacancy_ids: Any, threshold: float, same_company_only: bool) -> 
         .join(other, other.id == pair.other_id)
         .where(
             vacancy_ids(own),
-            own.group_id.is_(None),
+            is_alone(own),
             pair.score >= threshold,
             _has_description(own),
             _has_description(other),
@@ -82,10 +87,11 @@ async def auto_link(session: AsyncSession, vacancy_id: int, dedup: DedupSettings
     for row in (await session.execute(stmt)).all():
         vacancy = await session.get_one(Vacancy, vacancy_id, with_for_update=True)
         other = await session.get_one(Vacancy, row.other_id, with_for_update=True)
-        if vacancy.group_id is not None:
+        if not await groups.is_alone(session, vacancy):
             return False
+        other_alone = await groups.is_alone(session, other)
         # The earlier found one is canonical of a new pair; an existing group stays as it is.
-        if other.group_id is None and vacancy.first_seen_at < other.first_seen_at:
+        if other_alone and vacancy.first_seen_at < other.first_seen_at:
             current, attached = vacancy, other
         else:
             current, attached = other, vacancy
@@ -93,9 +99,9 @@ async def auto_link(session: AsyncSession, vacancy_id: int, dedup: DedupSettings
             session, other
         ):
             continue  # a group has one application: try the next one
-        vacancy.pre_link = groups.own_shared(vacancy)
-        if other.group_id is None:
-            other.pre_link = groups.own_shared(other)
+        vacancy.pre_link = groups.own_shared(await groups.position(session, vacancy))
+        if other_alone:
+            other.pre_link = groups.own_shared(await groups.position(session, other))
         await groups.link(session, current.id, attached.id, manual=False)
         vacancy.link_pending, vacancy.link_score = True, float(row.score)
         await session.flush()
@@ -126,7 +132,7 @@ async def _drop_unqualified(
         drop = dedup.auto_link_threshold is None or (vacancy.link_score or 0) < (
             dedup.auto_link_threshold - 1e-6
         )
-        if not drop and dedup.auto_link_same_company_only and vacancy.group_id is not None:
+        if not drop and dedup.auto_link_same_company_only:
             mine = (vacancy.effective_metadata.get("company") or "").strip().lower()
             others = await session.scalars(
                 select(_company(Vacancy)).where(
@@ -171,7 +177,7 @@ async def apply_settings(
         todo = await session.scalars(
             select(Vacancy.id)
             .join(ids, ids.c.vacancy_id == Vacancy.id)
-            .where(Vacancy.group_id.is_(None))
+            .where(is_alone(Vacancy))
             .order_by(Vacancy.first_seen_at.desc(), Vacancy.id.desc())
         )
         for vacancy_id in list(todo):
@@ -200,7 +206,8 @@ async def maintain(
     dedup: DedupSettings | Callable[[], DedupSettings],
 ) -> tuple[int, int]:
     """Bring the stored data up to the settings (spec 004 §2, §3.5): recompute the pairs of stale
-    vacancies in batches, then run the auto-linking pass if anything changed.
+    vacancies in batches, then run the auto-linking pass if anything changed. Positions marked
+    stale get their metadata recomputed first (spec 006).
 
     `dedup` may be a getter of the current settings (the worker's live config): they are checked
     before every batch and on every vacancy of the pass, and a change starts over with the new
@@ -215,6 +222,7 @@ async def maintain(
         if not await conn.scalar(select(func.pg_try_advisory_lock(lock_key))):
             return 0, 0
         try:
+            await _refresh_positions(sessionmaker)
             recomputed = [0]  # survives restarts: pairs recomputed by an aborted attempt count
             while True:
                 settings = current()
@@ -233,6 +241,14 @@ async def maintain(
                     log.info("dedup settings changed during a pass, starting over")
         finally:
             await conn.scalar(select(func.pg_advisory_unlock(lock_key)))
+
+
+async def _refresh_positions(sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+    """Metadata of positions marked stale (after the migration, spec 006), in batches."""
+    while True:
+        async with sessionmaker.begin() as session:
+            if not await groups.refresh_stale(session, RECOMPUTE_BATCH * 10):
+                return
 
 
 async def _recompute_stale(

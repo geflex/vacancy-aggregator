@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from vacancy_aggregator.config import parse_config
 from vacancy_aggregator.config.models import DedupSettings
 from vacancy_aggregator.connectors.base import NormalizedVacancy
-from vacancy_aggregator.db.models import LinkRejection, Vacancy, VacancySimilarity
+from vacancy_aggregator.db.models import LinkRejection, Vacancy, VacancyGroup, VacancySimilarity
 from vacancy_aggregator.domain import autolink, groups
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.vacancies import upsert_vacancy
@@ -70,24 +70,31 @@ async def get(s: AsyncSession, vacancy_id: int) -> Vacancy:
     return await s.get_one(Vacancy, vacancy_id, populate_existing=True)
 
 
+async def pos(s: AsyncSession, vacancy_id: int) -> VacancyGroup:
+    vacancy = await get(s, vacancy_id)
+    return await s.get_one(VacancyGroup, vacancy.group_id, populate_existing=True)
+
+
+async def linked(s: AsyncSession, vacancy_id: int) -> bool:
+    return not await groups.is_alone(s, await get(s, vacancy_id))
+
+
 async def test_new_duplicate_is_linked_unconfirmed(s) -> None:
     a = await add(s, "1", "Senior Python Developer")
-    await s.execute(update(Vacancy).where(Vacancy.id == a).values(hidden=True, priority=3))
+    await groups.share(s, await get(s, a), hidden=True, priority=3)
     java = await add(s, "2", "Java разработчик", OTHER)
     b = await add(s, "3", "Senior Python Developer", source="tg")
 
     va, vb = await get(s, a), await get(s, b)
-    assert va.group_id is not None and va.group_id == vb.group_id
+    assert va.group_id == vb.group_id
     assert (vb.link_pending, va.link_pending) == (True, False)
     assert vb.link_score >= 0.7
-    assert (vb.hidden, vb.priority) == (True, 3)  # the group's shared data (spec 002 §3 p.8)
+    position = await pos(s, b)
+    assert (position.hidden, position.priority) == (True, 3)  # shared data (spec 002 §3 p.8)
     assert vb.pre_link == {"priority": None, "notes": "", "hidden": False}
     group = await s.scalar(select(Vacancy.group_id).where(Vacancy.id == a))
-    canonical = await s.scalar(
-        select(func.min(Vacancy.id)).where(Vacancy.group_id == group)
-    )  # the earlier one
-    assert canonical == a
-    assert (await get(s, java)).group_id is None
+    assert position.canonical_vacancy_id == a  # the earlier one
+    assert not await linked(s, java)
 
     # Pairs are stored both ways and «Похожие» reads them.
     pairs = set(await s.execute(select(VacancySimilarity.vacancy_id, VacancySimilarity.other_id)))
@@ -101,16 +108,16 @@ async def test_new_duplicate_is_linked_unconfirmed(s) -> None:
 async def test_without_description_or_off_or_other_company(s) -> None:
     await add(s, "1", "Senior Python Developer", company="Acme")
     lone = await add(s, "2", "Senior Python Developer", None)
-    assert (await get(s, lone)).group_id is None
+    assert not await linked(s, lone)
     off = await add(s, "3", "Senior Python Developer", company="Acme", dedup=DEDUP.model_copy(
         update={"auto_link_threshold": None}
     ))  # fmt: skip
-    assert (await get(s, off)).group_id is None
+    assert not await linked(s, off)
     strict = DEDUP.model_copy(update={"auto_link_same_company_only": True})
     other = await add(s, "4", "Senior Python Developer", company="Globex", dedup=strict)
-    assert (await get(s, other)).group_id is None
+    assert not await linked(s, other)
     same = await add(s, "5", "Senior Python Developer", company=" acme ", dedup=strict)
-    assert (await get(s, same)).group_id is not None
+    assert await linked(s, same)
 
 
 async def test_reject_restores_and_is_remembered_confirm_and_manual_link(s) -> None:
@@ -120,9 +127,10 @@ async def test_reject_restores_and_is_remembered_confirm_and_manual_link(s) -> N
 
     await groups.unlink(s, b)  # «Не дубль»
     va, vb = await get(s, a), await get(s, b)
-    assert vb.group_id is None and va.group_id is None
-    assert (vb.priority, vb.notes, vb.link_pending, vb.pre_link) == (None, "", False, None)
-    assert (va.priority, va.notes) == (None, "")  # the pair's other one, too
+    assert va.group_id != vb.group_id and not await linked(s, a)
+    pa, pb = await pos(s, a), await pos(s, b)
+    assert (pb.priority, pb.notes, vb.link_pending, vb.pre_link) == (None, "", False, None)
+    assert (pa.priority, pa.notes) == (None, "")  # the pair's other one, too
     assert await s.scalar(select(func.count()).select_from(LinkRejection)) == 2
     assert await autolink.apply_settings(s, DEDUP) == 0  # not linked again
 
@@ -156,7 +164,7 @@ async def test_settings_change_drops_and_links(s) -> None:
     stricter = DEDUP.model_copy(update={"auto_link_threshold": 0.8})
     await autolink.apply_settings(s, stricter)
     vc = await get(s, c)
-    assert (vc.group_id, vc.link_pending) == (None, False)  # dropped, below 0.8 …
+    assert (await linked(s, c), vc.link_pending) == (False, False)  # dropped, below 0.8 …
     assert await s.scalar(select(func.count()).select_from(LinkRejection)) == 0  # … not rejected
     assert (await get(s, b)).group_id == (await get(s, a)).group_id  # confirmed: kept
     assert await autolink.state_matches(s, stricter)
@@ -177,7 +185,7 @@ async def test_maintain_recomputes_stale_and_links(db) -> None:
     assert await autolink.maintain(db, DEDUP) == (2, 1)
     assert await autolink.maintain(db, DEDUP) == (0, 0)  # nothing to do
     async with db() as s:
-        assert (await get(s, a)).group_id == (await get(s, b)).group_id is not None
+        assert (await get(s, a)).group_id == (await get(s, b)).group_id
     # A lower suggestion threshold makes all pairs stale.
     lower = DEDUP.model_copy(update={"similarity_threshold": 0.5})
     assert (await autolink.maintain(db, lower))[0] == 2
@@ -209,9 +217,19 @@ async def test_settings_changed_during_maintain(db, monkeypatch, flip_at, direct
     result = after if calls >= flip_at else before
     assert recomputed == 6
     async with db() as s:
-        grouped = await s.scalar(select(func.count()).where(Vacancy.group_id.is_not(None)))
-        assert grouped == (0 if result is off else 6)
+        positions = await s.scalar(select(func.count(func.distinct(Vacancy.group_id))))
+        assert positions == (6 if result is off else 3)
         assert await autolink.state_matches(s, result)
     assert linked == (0 if result is off else 3)
     if flip_at <= 3:
         assert result is after  # changed during the pass
+
+
+async def test_unconfirmed_vacancy_is_not_merged_until_confirmed(s) -> None:
+    a = await add(s, "1", "Senior Python Developer", company="Acme")
+    b = await add(s, "2", "Senior Python Developer", source="tg", company="Globex")
+    assert (await get(s, b)).link_pending
+    position = await pos(s, a)
+    assert (position.merged["company"], position.conflicts) == ("Acme", [])  # spec 006 §3.1
+    await groups.confirm(s, b)
+    assert (await pos(s, a)).conflicts == ["company"]

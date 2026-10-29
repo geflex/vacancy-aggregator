@@ -15,7 +15,8 @@ from vacancy_aggregator.api.schemas import (
 )
 from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
 from vacancy_aggregator.connectors.registry import parse_search_url, search_urls
-from vacancy_aggregator.db.models import FeedView, Run, Source, Vacancy
+from vacancy_aggregator.db.models import FeedView, Run, Source, Vacancy, VacancyGroup
+from vacancy_aggregator.domain.feed import position_hidden
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.runs.queue import enqueue_runs
 
@@ -30,9 +31,9 @@ async def list_sources(session: SessionDep, settings: SettingsDep) -> list[Sourc
     totals: dict[str, int] = {}
     with_vacancies: set[str] = set()
     for source_id, hidden, count in await session.execute(
-        select(Vacancy.source_id, Vacancy.hidden, func.count()).group_by(
-            Vacancy.source_id, Vacancy.hidden
-        )
+        select(Vacancy.source_id, VacancyGroup.hidden, func.count())
+        .join(VacancyGroup, VacancyGroup.id == Vacancy.group_id)
+        .group_by(Vacancy.source_id, VacancyGroup.hidden)
     ):
         with_vacancies.add(source_id)
         if not hidden:
@@ -43,7 +44,7 @@ async def list_sources(session: SessionDep, settings: SettingsDep) -> list[Sourc
                 select(Vacancy.source_id, func.count())
                 .outerjoin(FeedView, FeedView.feed_key == func.concat("source:", Vacancy.source_id))
                 .where(
-                    Vacancy.hidden.is_(False),
+                    position_hidden().is_(False),
                     (FeedView.last_viewed_at.is_(None))
                     | (Vacancy.first_seen_at > FeedView.last_viewed_at),
                 )

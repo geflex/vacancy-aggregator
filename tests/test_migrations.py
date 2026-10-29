@@ -124,6 +124,70 @@ def test_0006_groups_share_priority_notes_hidden(temporary_database) -> None:
         assert rows == {1: shared, 2: shared, 3: shared, 4: (5, False, "alone")}
 
 
+def test_0009_positions(temporary_database) -> None:
+    with temporary_database() as url:
+        cfg = _alembic(url)
+        command.upgrade(cfg, "0008")
+
+        def row(id_: int, group: str, priority: str, hidden: str, notes: str, md: dict) -> str:
+            return (
+                "INSERT INTO vacancies (id, source_id, external_id, title, group_id, priority,"
+                f" hidden, notes, source_metadata, metadata_origin) VALUES ({id_}, 's', '{id_}',"
+                f" 't', {group}, {priority}, {hidden}, '{notes}', '{json.dumps(md)}',"
+                f" '{json.dumps(dict.fromkeys(md, 'extracted'))}')"
+            )
+
+        asyncio.run(
+            _execute(
+                url,
+                "INSERT INTO sources (id, platform, name) VALUES ('s', 'hh', 's')",
+                "INSERT INTO vacancy_groups (id, canonical_vacancy_id) VALUES (1, NULL)",
+                row(1, "1", "4", "true", "shared", {"company": "A"}),
+                row(2, "1", "4", "true", "shared", {"tags": ["x"]}),
+                row(3, "NULL", "2", "false", "alone", {"company": "B", "tags": []}),
+                "UPDATE vacancy_groups SET canonical_vacancy_id = 2",
+                "SELECT setval('vacancy_groups_id_seq', 1)",
+            )
+        )
+        command.upgrade(cfg, "0009")
+
+        async def fetch():
+            conn = await asyncpg.connect(_dsn(url))
+            try:
+                return await conn.fetch(
+                    "SELECT v.id, g.id AS g, g.canonical_vacancy_id AS c, g.priority, g.hidden,"
+                    " g.notes, g.metadata, g.confirmed_metadata, g.merged_stale FROM vacancies v"
+                    " JOIN vacancy_groups g ON g.id = v.group_id ORDER BY v.id"
+                )
+            finally:
+                await conn.close()
+
+        rows = {r["id"]: r for r in asyncio.run(fetch())}
+        assert rows[1]["g"] == rows[2]["g"] == 1 and rows[3]["g"] != 1
+        assert tuple(rows[1])[2:6] == (2, 4, True, "shared")
+        assert tuple(rows[3])[2:6] == (3, 2, False, "alone")
+        assert json.loads(rows[3]["metadata"]) == {"company": "B", "tags": []}
+        assert json.loads(rows[3]["confirmed_metadata"]) == {}  # extracted: not confirmed
+        assert all(r["merged_stale"] for r in rows.values())  # recomputed by `maintain`
+
+        command.downgrade(cfg, "0008")
+
+        async def fetch_old():
+            conn = await asyncpg.connect(_dsn(url))
+            try:
+                return await conn.fetch(
+                    "SELECT id, group_id, priority, hidden, notes FROM vacancies ORDER BY id"
+                )
+            finally:
+                await conn.close()
+
+        assert [tuple(r) for r in asyncio.run(fetch_old())] == [
+            (1, 1, 4, True, "shared"),
+            (2, 1, 4, True, "shared"),
+            (3, None, 2, False, "alone"),
+        ]
+
+
 async def test_models_match_migrations(engine) -> None:
     from alembic.autogenerate import compare_metadata
     from alembic.migration import MigrationContext

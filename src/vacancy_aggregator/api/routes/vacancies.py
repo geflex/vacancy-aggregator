@@ -6,7 +6,7 @@ from typing import Annotated, Any
 
 import nh3
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -98,32 +98,23 @@ async def _items(
     ranks: dict[int, float] | None = None,
 ) -> list[VacancyItem]:
     sources = await _sources(session)
-    group_ids = {v.group_id for v in vacancies if v.group_id is not None}
+    group_ids = {v.group_id for v in vacancies}
     sizes = await groups.group_sizes(session, group_ids)
-    canonical = dict(
-        (
-            await session.execute(
-                select(VacancyGroup.id, VacancyGroup.canonical_vacancy_id).where(
-                    VacancyGroup.id.in_(group_ids)
-                )
-            )
-        ).all()
-    )
-    ids = [v.id for v in vacancies]
-    # A group's application is shown on all its members (spec 002 §3 p.8).
-    own: dict[int, Application] = {}
+    positions = {
+        g.id: g
+        for g in await session.scalars(select(VacancyGroup).where(VacancyGroup.id.in_(group_ids)))
+    }
+    # A position's application is shown on all its vacancies (spec 002 §3 p.8).
     by_group: dict[int, Application] = {}
     for a, group_id in (
         await session.execute(
             select(Application, Vacancy.group_id)
             .join(Vacancy, Vacancy.id == Application.vacancy_id)
-            .where(or_(Vacancy.id.in_(ids), Vacancy.group_id.in_(group_ids)))
+            .where(Vacancy.group_id.in_(group_ids))
             .order_by(Application.applied_at.desc(), Application.id.desc())
         )
     ).all():  # the earliest one of a group wins, like in domain.applications.get_application
-        own[a.vacancy_id] = a
-        if group_id is not None:
-            by_group[group_id] = a
+        by_group[group_id] = a
     pending_groups = set(
         await session.scalars(
             select(Vacancy.group_id).where(Vacancy.group_id.in_(group_ids), Vacancy.link_pending)
@@ -138,7 +129,8 @@ async def _items(
     for v in vacancies:
         source = sources[v.source_id]
         description = v.effective_description or ""
-        application = by_group.get(v.group_id) if v.group_id else own.get(v.id)
+        application = by_group.get(v.group_id)
+        position = positions[v.group_id]
         items.append(
             VacancyItem(
                 id=v.id,
@@ -150,17 +142,18 @@ async def _items(
                 published_at=v.published_at,
                 first_seen_at=v.first_seen_at,
                 snippet=description[:SNIPPET_LEN] + ("…" if len(description) > SNIPPET_LEN else ""),
-                metadata=v.effective_metadata,
+                metadata=position.merged,  # the position's values (spec 006 §3.4)
                 group_id=v.group_id,
-                group_size=sizes.get(v.group_id, 1) if v.group_id else 1,
-                is_canonical=v.group_id is None or canonical.get(v.group_id) == v.id,
+                group_size=sizes.get(v.group_id, 1),
+                group_conflicts=len(position.conflicts or []),
+                is_canonical=position.canonical_vacancy_id == v.id,
                 is_new=feed_key is not None and (seen_at is None or v.first_seen_at > seen_at),
-                hidden=v.hidden,
+                hidden=position.hidden,
                 is_archived=v.is_archived,
                 has_overrides=bool(v.manual_metadata),
                 rank=(ranks or {}).get(v.id),
-                priority=v.priority,
-                notes=v.notes,
+                priority=position.priority,
+                notes=position.notes,
                 stage=application.stage if application else None,
                 outcome=application.outcome if application else None,
                 other_application=application is not None and application.vacancy_id != v.id,
@@ -227,12 +220,10 @@ async def _detail(session: AsyncSession, vacancy: Vacancy) -> VacancyDetail:
     await session.refresh(vacancy)
     (item,) = await _items(session, [vacancy])
     members: list[GroupMember] = []
-    if vacancy.group_id is not None:
+    group = await session.get_one(VacancyGroup, vacancy.group_id)
+    if item.group_size > 1:
         sources = await _sources(session)
-        group = await session.get_one(VacancyGroup, vacancy.group_id)
-        for m in await session.scalars(
-            select(Vacancy).where(Vacancy.group_id == vacancy.group_id).order_by(Vacancy.id)
-        ):
+        for m in await groups.members(session, vacancy.group_id):
             members.append(
                 GroupMember(
                     id=m.id,
@@ -243,15 +234,17 @@ async def _detail(session: AsyncSession, vacancy: Vacancy) -> VacancyDetail:
                     published_at=m.published_at,
                     company=_as_text(m.effective_metadata.get("company")),
                     location=_as_list(m.effective_metadata.get("location")),
-                    hidden=m.hidden,
+                    hidden=group.hidden,
                     is_canonical=m.id == group.canonical_vacancy_id,
                     link_pending=m.link_pending,
                     link_score=m.link_score,
                 )
             )
     manual_html = "description_text" in vacancy.manual_metadata
+    # The card shows and edits the vacancy's own values; the position's — next to them (006 §3.4).
     return VacancyDetail(
-        **item.model_dump(),
+        **(item.model_dump() | {"metadata": vacancy.effective_metadata}),
+        position_metadata=group.merged,
         description_html=None if manual_html else sanitize_html(vacancy.description_html),
         description_text=vacancy.effective_description,
         source_metadata=vacancy.source_metadata,
@@ -444,9 +437,10 @@ async def link(session: SessionDep, vacancy_id: int, body: LinkRequest) -> Vacan
 
 
 @router.delete("/vacancies/{vacancy_id}/group", response_model=VacancyDetail)
-async def unlink(session: SessionDep, vacancy_id: int) -> VacancyDetail:
+async def unlink(session: SessionDep, vacancy_id: int, keep_values: bool = False) -> VacancyDetail:
+    """`keep_values`: the position's resolved values become the vacancy's overrides (006 §2.1)."""
     try:
-        await groups.unlink(session, vacancy_id)
+        await groups.unlink(session, vacancy_id, keep_values=keep_values)
     except groups.GroupError as exc:
         raise HTTPException(404, str(exc)) from exc
     return await _detail(session, await _get(session, vacancy_id))

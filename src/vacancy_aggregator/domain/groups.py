@@ -1,13 +1,17 @@
-"""Duplicate groups (spec §7), the user's data they share (spec 002 §3 p.8), confirmation of
-auto links and remembered rejections (spec 004 §3.3, §3.4)."""
+"""Positions (spec 006 §2): every vacancy has one; linking merges positions, unlinking takes a
+vacancy out into a new one. The user's shared data (spec 002 §3 p.8) and the merged metadata
+(006 §3) live on the position; confirmation of auto links and remembered rejections — spec 004
+§3.3, §3.4."""
 
 from typing import Any
 
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from vacancy_aggregator.db.models import Application, LinkRejection, Vacancy, VacancyGroup
+from vacancy_aggregator.domain import merge as merging
 
 SHARED = ("priority", "notes", "hidden")
 NOTES_SEPARATOR = "\n\n---\n\n"
@@ -30,32 +34,102 @@ def merge_notes(current: str, other: str) -> str:
     return current.rstrip() + NOTES_SEPARATOR + other.strip()
 
 
+async def position(session: AsyncSession, vacancy: Vacancy) -> VacancyGroup:
+    return await session.get_one(VacancyGroup, vacancy.group_id)
+
+
 async def share(session: AsyncSession, vacancy: Vacancy, **values: Any) -> None:
-    """Set the shared fields on the vacancy and, if it is in a group, on all its members."""
+    """Set the shared fields on the vacancy's position."""
+    group = await position(session, vacancy)
     for name, value in values.items():
-        setattr(vacancy, name, value)
+        setattr(group, name, value)
     await session.flush()
-    if vacancy.group_id is not None and values:
-        await session.execute(
-            update(Vacancy).where(Vacancy.group_id == vacancy.group_id).values(**values)
-        )
+
+
+def own_shared(group: VacancyGroup) -> dict[str, Any]:
+    return {name: getattr(group, name) for name in SHARED}
 
 
 async def has_application(session: AsyncSession, vacancy: Vacancy) -> bool:
-    owner = or_(
-        Vacancy.id == vacancy.id,
-        Vacancy.group_id == vacancy.group_id if vacancy.group_id is not None else False,
-    )
+    """The vacancy's position has an application (spec 002 §3 p.8)."""
     return bool(
         await session.scalar(
             select(
                 select(Application.id)
                 .join(Vacancy, Vacancy.id == Application.vacancy_id)
-                .where(owner)
+                .where(Vacancy.group_id == vacancy.group_id)
                 .exists()
             )
         )
     )
+
+
+async def members(session: AsyncSession, group_id: int) -> list[Vacancy]:
+    return list(
+        await session.scalars(
+            select(Vacancy).where(Vacancy.group_id == group_id).order_by(Vacancy.id)
+        )
+    )
+
+
+async def is_alone(session: AsyncSession, vacancy: Vacancy) -> bool:
+    """The vacancy is not linked: its position has no other vacancies."""
+    other = select(Vacancy.id).where(Vacancy.group_id == vacancy.group_id, Vacancy.id != vacancy.id)
+    return not await session.scalar(select(other.exists()))
+
+
+def refresh_sync(session: Session, group_id: int) -> merging.Merged | None:
+    """Recompute the position's metadata from its vacancies (spec 006 §3.4). Resolutions taking
+    the value of a vacancy that left are dropped (§3.3).
+
+    Runs by itself after every flush that changes what it depends on (`db.models`); call
+    `refresh` after bulk updates the ORM does not track.
+    """
+    group = session.get(VacancyGroup, group_id)
+    if group is None:
+        return None
+    vacancies = session.scalars(
+        select(Vacancy).where(Vacancy.group_id == group_id).order_by(Vacancy.id)
+    ).all()
+    ids = {v.id for v in vacancies}
+    resolutions = {
+        k: r for k, r in (group.resolutions or {}).items() if "from" not in r or r["from"] in ids
+    }
+    if resolutions != group.resolutions:
+        group.resolutions = resolutions
+    merged = merging.merge(
+        [merging.member_of(v) for v in vacancies], group.canonical_vacancy_id, resolutions
+    )
+    for name, value in (
+        ("merged", merged.metadata),
+        ("confirmed_metadata", merged.confirmed),
+        ("conflicts", merged.conflicts),
+        ("merged_stale", False),
+    ):
+        if getattr(group, name) != value:
+            setattr(group, name, value)
+    return merged
+
+
+async def refresh(session: AsyncSession, group_id: int) -> merging.Merged | None:
+    merged = await session.run_sync(refresh_sync, group_id)
+    await session.flush()
+    return merged
+
+
+async def refresh_of(session: AsyncSession, vacancy_id: int) -> None:
+    group_id = await session.scalar(select(Vacancy.group_id).where(Vacancy.id == vacancy_id))
+    if group_id is not None:
+        await refresh(session, group_id)
+
+
+async def refresh_stale(session: AsyncSession, limit: int | None = None) -> int:
+    """Positions marked stale (after the migration); returns how many were recomputed."""
+    stmt = select(VacancyGroup.id).where(VacancyGroup.merged_stale).order_by(VacancyGroup.id)
+    ids = list(await session.scalars(stmt.limit(limit) if limit else stmt))
+    for group_id in ids:
+        await refresh(session, group_id)
+    return len(ids)
 
 
 async def _vacancy(session: AsyncSession, vacancy_id: int) -> Vacancy:
@@ -63,10 +137,6 @@ async def _vacancy(session: AsyncSession, vacancy_id: int) -> Vacancy:
     if vacancy is None:
         raise GroupError(f"вакансия {vacancy_id} не найдена")
     return vacancy
-
-
-def own_shared(vacancy: Vacancy) -> dict[str, Any]:
-    return {name: getattr(vacancy, name) for name in SHARED}
 
 
 async def _forget_rejection(session: AsyncSession, a: int, b: int) -> None:
@@ -97,17 +167,21 @@ def _confirm(vacancy: Vacancy) -> None:
     vacancy.link_pending, vacancy.link_score, vacancy.pre_link = False, None, None
 
 
-def _undo(vacancy: Vacancy) -> None:
-    """Back to the vacancy's own shared data from before the auto link."""
-    for name, value in (vacancy.pre_link or {}).items():
-        setattr(vacancy, name, value)
-    _confirm(vacancy)
+def merge_resolutions(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
+    """Both positions' resolutions; a field resolved differently by them loses it (006 §2.1)."""
+    out = dict(a)
+    for key, resolution in b.items():
+        if key not in out:
+            out[key] = resolution
+        elif out[key] != resolution:
+            del out[key]
+    return out
 
 
 async def link(
     session: AsyncSession, current_id: int, other_id: int, *, manual: bool = True
 ) -> VacancyGroup:
-    """Link `other` to `current`; the current vacancy's group (or the current itself) wins.
+    """Merge the other vacancy's position into the current one's.
 
     A manual link confirms both vacancies and forgets a rejection of the pair (spec 004 §3.4).
     """
@@ -119,90 +193,107 @@ async def link(
         for vacancy in (current, other):
             if vacancy.link_pending:
                 _confirm(vacancy)
-    if current.group_id is not None and current.group_id == other.group_id:
+    group = await position(session, current)
+    if current.group_id == other.group_id:
         await session.flush()
-        return await session.get_one(VacancyGroup, current.group_id)
+        await refresh(session, group.id)
+        return group
     if await has_application(session, current) and await has_application(session, other):
         raise GroupConflict(
             "у обеих вакансий есть отклик — у группы дублей он может быть только один"
         )
-    # Members of each side already share these values; the group gets the merged ones.
-    shared = {
-        "priority": max(
-            (p for p in (current.priority, other.priority) if p is not None), default=None
-        ),
-        "hidden": current.hidden or other.hidden,
-        "notes": merge_notes(current.notes, other.notes),
-    }
-
-    if current.group_id is None and other.group_id is None:
-        group = VacancyGroup(canonical_vacancy_id=current.id)
-        session.add(group)
-        await session.flush()
-        current.group_id = other.group_id = group.id
-    elif current.group_id is not None and other.group_id is None:
-        group = await session.get_one(VacancyGroup, current.group_id)
-        other.group_id = group.id
-    elif current.group_id is None:
-        group = await session.get_one(VacancyGroup, other.group_id)
-        current.group_id = group.id
-    else:  # merge other's group into current's
-        group = await session.get_one(VacancyGroup, current.group_id)
-        old_group_id = other.group_id
-        await session.execute(
-            update(Vacancy).where(Vacancy.group_id == old_group_id).values(group_id=group.id)
-        )
-        await session.delete(await session.get_one(VacancyGroup, old_group_id))
+    absorbed = await position(session, other)
+    group.priority = max(
+        (p for p in (group.priority, absorbed.priority) if p is not None), default=None
+    )
+    group.hidden = group.hidden or absorbed.hidden
+    group.notes = merge_notes(group.notes, absorbed.notes)
+    group.resolutions = merge_resolutions(group.resolutions or {}, absorbed.resolutions or {})
+    await session.execute(
+        update(Vacancy)
+        .where(Vacancy.group_id == absorbed.id)
+        .values(group_id=group.id)
+        .execution_options(synchronize_session="fetch")
+    )
     await session.flush()
-    await share(session, current, **shared)
+    await session.delete(absorbed)
+    await session.flush()
+    await refresh(session, group.id)
     return group
 
 
 async def _repair(session: AsyncSession, group_id: int) -> None:
-    """Dissolve groups of < 2 members; make sure canonical is a member.
-
-    A group without unconfirmed members no longer needs the pre-link data; a vacancy left alone
-    by a dissolved unconfirmed group gets its own data back (spec 004 §3.4).
-    """
-    members = list(
-        await session.scalars(
-            select(Vacancy).where(Vacancy.group_id == group_id).order_by(Vacancy.id)
-        )
-    )
+    """A position without vacancies is deleted; one left alone drops its resolutions and gets
+    its own data back if it was linked unconfirmed (spec 004 §3.4); canonical is a member."""
     group = await session.get(VacancyGroup, group_id)
     if group is None:
         return
-    if len(members) < 2:
-        for m in members:
-            m.group_id = None
-            _undo(m)
+    vacancies = await members(session, group_id)
+    if not vacancies:
         await session.delete(group)
-    else:
-        if group.canonical_vacancy_id not in {m.id for m in members}:
-            group.canonical_vacancy_id = members[0].id
-        if not any(m.link_pending for m in members):
-            for m in members:
-                m.pre_link = None
+        await session.flush()
+        return
+    if group.canonical_vacancy_id not in {m.id for m in vacancies}:
+        group.canonical_vacancy_id = vacancies[0].id
+    if len(vacancies) == 1:
+        (alone,) = vacancies
+        for name, value in (alone.pre_link or {}).items():
+            setattr(group, name, value)
+        _confirm(alone)
+        group.resolutions = {}
+    elif not any(m.link_pending for m in vacancies):
+        for m in vacancies:
+            m.pre_link = None
     await session.flush()
+    await refresh(session, group_id)
 
 
-async def unlink(session: AsyncSession, vacancy_id: int, *, remember: bool = True) -> None:
-    """Out of its group. An unconfirmed vacancy gets its own data back («Не дубль»).
+def _differs(a: Any, b: Any) -> bool:
+    return merging.is_empty(a) != merging.is_empty(b) or (
+        not merging.is_empty(a) and merging.normalized(a) != merging.normalized(b)
+    )
+
+
+async def unlink(
+    session: AsyncSession, vacancy_id: int, *, remember: bool = True, keep_values: bool = False
+) -> None:
+    """Out of its position into a new one with a copy of the shared data; an unconfirmed
+    vacancy gets its own data from before the auto link instead («Не дубль»).
 
     `remember`: the pairs with the remaining members are never auto-linked again (spec 004 §3.4).
+    `keep_values`: resolved fields of the position that differ from the vacancy's values become
+    its manual overrides (spec 006 §2.1).
     """
     vacancy = await _vacancy(session, vacancy_id)
-    group_id = vacancy.group_id
-    if group_id is None:
+    old = await position(session, vacancy)
+    others = [m.id for m in await members(session, old.id) if m.id != vacancy_id]
+    if not others:
         return
+    shared = own_shared(old)
     if vacancy.link_pending:
-        _undo(vacancy)
-    vacancy.group_id = None
+        shared |= vacancy.pre_link or {}
+    elif keep_values and old.resolutions:
+        effective = {**vacancy.source_metadata, **vacancy.manual_metadata}
+        manual = dict(vacancy.manual_metadata)
+        for key in old.resolutions:
+            value = merging.value_of(old.merged, key)
+            if not _differs(value, merging.value_of(effective, key)):
+                continue
+            if key == merging.SALARY:
+                for k in merging.SALARY_KEYS:
+                    manual[k] = (value or {}).get(k)
+            else:
+                manual[key] = value
+        vacancy.manual_metadata = manual
+    _confirm(vacancy)
+    new = VacancyGroup(canonical=vacancy, **shared)
+    session.add(new)
+    vacancy.group = new
     await session.flush()
     if remember:
-        others = list(await session.scalars(select(Vacancy.id).where(Vacancy.group_id == group_id)))
         await _remember_rejections(session, vacancy_id, others)
-    await _repair(session, group_id)
+    await refresh(session, new.id)
+    await _repair(session, old.id)
 
 
 async def confirm(session: AsyncSession, vacancy_id: int) -> None:
@@ -210,14 +301,14 @@ async def confirm(session: AsyncSession, vacancy_id: int) -> None:
     vacancy = await _vacancy(session, vacancy_id)
     _confirm(vacancy)
     await session.flush()
-    if vacancy.group_id is not None:
-        await _repair(session, vacancy.group_id)
+    await _repair(session, vacancy.group_id)
 
 
 async def confirm_group(session: AsyncSession, group_id: int) -> None:
-    for vacancy in await session.scalars(select(Vacancy).where(Vacancy.group_id == group_id)):
+    for vacancy in await members(session, group_id):
         _confirm(vacancy)
     await session.flush()
+    await refresh(session, group_id)
 
 
 async def set_canonical(session: AsyncSession, group_id: int, vacancy_id: int) -> None:
@@ -227,6 +318,7 @@ async def set_canonical(session: AsyncSession, group_id: int, vacancy_id: int) -
     group = await session.get_one(VacancyGroup, group_id)
     group.canonical_vacancy_id = vacancy_id
     await session.flush()
+    await refresh(session, group_id)
 
 
 async def repair_groups(session: AsyncSession, group_ids: set[int]) -> None:
