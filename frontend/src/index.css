@@ -71,3 +71,53 @@ body {
 .compare-table tr:hover .row-action {
   opacity: 1;
 }
+
+/* Aligned line diff (spec 006 §4, «как в VS Code»): changed lines tinted, changes inside them
+   marked stronger, no line on a side — a hatched filler. */
+.line-diff {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.5;
+}
+
+.line-diff td {
+  padding: 1px 8px;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.line-diff .ld-num {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+  text-align: right;
+  user-select: none;
+}
+
+.line-diff .ld-left {
+  background: color-mix(in srgb, var(--mantine-color-red-filled) 12%, transparent);
+}
+
+.line-diff .ld-right {
+  background: color-mix(in srgb, var(--mantine-color-green-filled) 12%, transparent);
+}
+
+.line-diff .ld-left-mark {
+  background: color-mix(in srgb, var(--mantine-color-red-filled) 35%, transparent);
+  border-radius: 2px;
+}
+
+.line-diff .ld-right-mark {
+  background: color-mix(in srgb, var(--mantine-color-green-filled) 35%, transparent);
+  border-radius: 2px;
+}
+
+.line-diff .ld-filler {
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent 0 6px,
+    var(--mantine-color-default-border) 6px 7px
+  );
+}

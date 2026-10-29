@@ -44,6 +44,7 @@ import { api } from '../api/client'
 import { useCompare, useFields, useInvalidateVacancies } from '../api/hooks'
 import type { CompareField, CompareOut, CompareVacancy, FieldOut, MergeStatus, PendingNext } from '../api/types'
 import { Editor } from '../components/MetadataTable'
+import { type Row, sideBySide } from '../lib/linediff'
 import { PageHeader } from '../components/PageHeader'
 import { SALARY_KEYS, confirmUnlink, differs } from '../components/Positions'
 import { PLATFORM_LABELS, formatDate, formatSalary, formatValue, valueLabel } from '../lib/format'
@@ -227,14 +228,44 @@ function Head({ vacancy, label, onCanonical }: { vacancy: CompareVacancy; label:
   )
 }
 
-/** Word / line diff of the two descriptions, side by side (spec 006 §4). */
+type DiffMode = 'vscode' | 'words' | 'lines'
+
+/** Lines aligned side by side, changes inside a line highlighted (like VS Code's diff). */
+function AlignedDiff({ left, right }: { left: string; right: string }) {
+  const rows = useMemo(() => sideBySide(left, right), [left, right])
+  const cell = (line: Row['left'], side: 'left' | 'right', kind: Row['kind']) => {
+    if (!line) return [<td key={`${side}n`} className="ld-num ld-filler" />, <td key={side} className="ld-filler" />]
+    return [
+      <td key={`${side}n`} className="ld-num">{line.n}</td>,
+      <td key={side} className={kind === 'changed' ? `ld-${side}` : undefined}>
+        {line.segments.map((s, i) => <span key={i} className={s.changed ? `ld-${side}-mark` : undefined}>{s.text}</span>)}
+      </td>,
+    ]
+  }
+  if (!rows.length) return <Text size="sm" c="dimmed">Описаний нет</Text>
+  return (
+    <table className="line-diff">
+      <colgroup><col width={36} /><col /><col width={36} /><col /></colgroup>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={i}>
+            {cell(r.left, 'left', r.kind)}
+            {cell(r.right, 'right', r.kind)}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+/** The two descriptions compared (spec 006 §4); each side can be edited or reset in place. */
 function DescriptionDiff({ left, right, onSave, onReset }: {
   left: CompareVacancy
   right: CompareVacancy
   onSave: (v: CompareVacancy, text: string) => Promise<unknown>
   onReset: (v: CompareVacancy) => void
 }) {
-  const [mode, setMode] = useState<'words' | 'lines'>('words')
+  const [mode, setMode] = useState<DiffMode>('vscode')
   const [draft, setDraft] = useState<{ id: number; text: string } | null>(null)
   const parts = useMemo(
     () =>
@@ -243,28 +274,29 @@ function DescriptionDiff({ left, right, onSave, onReset }: {
         : diffLines(left.description_text, right.description_text),
     [mode, left.description_text, right.description_text],
   )
-  const side = (v: CompareVacancy, own: 'removed' | 'added') => {
-    if (draft?.id === v.id) {
-      return (
-        <Stack gap="xs">
-          <Textarea autosize minRows={10} maxRows={40} value={draft.text} onChange={(e) => setDraft({ id: v.id, text: e.currentTarget.value })} autoFocus />
-          <Group gap="xs">
-            <Button size="xs" disabled={!draft.text.trim()} onClick={() => onSave(v, draft.text).then(() => setDraft(null))}>Сохранить</Button>
-            <Button size="xs" variant="subtle" onClick={() => setDraft(null)}>Отмена</Button>
-          </Group>
-        </Stack>
-      )
-    }
+  const head = (v: CompareVacancy) => (
+    <Group gap="xs" justify="flex-end">
+      {v.platform_description_text !== null && <Badge size="sm" variant="light" color="orange" mr="auto">изменено вручную</Badge>}
+      <Tooltip label="Изменить описание"><ActionIcon variant="subtle" onClick={() => setDraft({ id: v.id, text: v.description_text })}><IconPencil size={16} /></ActionIcon></Tooltip>
+      {v.platform_description_text !== null && (
+        <Tooltip label="Вернуть описание с площадки"><ActionIcon variant="subtle" color="orange" onClick={() => onReset(v)}><IconArrowBackUp size={16} /></ActionIcon></Tooltip>
+      )}
+    </Group>
+  )
+  const editor = (v: CompareVacancy) =>
+    draft?.id === v.id && (
+      <Stack gap="xs">
+        <Textarea autosize minRows={10} maxRows={40} value={draft.text} onChange={(e) => setDraft({ id: v.id, text: e.currentTarget.value })} autoFocus />
+        <Group gap="xs">
+          <Button size="xs" disabled={!draft.text.trim()} onClick={() => onSave(v, draft.text).then(() => setDraft(null))}>Сохранить</Button>
+          <Button size="xs" variant="subtle" onClick={() => setDraft(null)}>Отмена</Button>
+        </Group>
+      </Stack>
+    )
+  const text = (v: CompareVacancy, own: 'removed' | 'added') => {
     const color = own === 'removed' ? 'var(--mantine-color-red-light)' : 'var(--mantine-color-green-light)'
     return (
-      <Stack gap="xs">
-        <Group gap="xs" justify="flex-end">
-          {v.platform_description_text !== null && <Badge size="sm" variant="light" color="orange" mr="auto">изменено вручную</Badge>}
-          <Tooltip label="Изменить описание"><ActionIcon variant="subtle" onClick={() => setDraft({ id: v.id, text: v.description_text })}><IconPencil size={16} /></ActionIcon></Tooltip>
-          {v.platform_description_text !== null && (
-            <Tooltip label="Вернуть описание с площадки"><ActionIcon variant="subtle" color="orange" onClick={() => onReset(v)}><IconArrowBackUp size={16} /></ActionIcon></Tooltip>
-          )}
-        </Group>
+      editor(v) || (
         <Text size="sm" className="description plain-text">
           {v.description_text
             ? parts.filter((p) => !(own === 'removed' ? p.added : p.removed)).map((p, i) => (
@@ -272,19 +304,28 @@ function DescriptionDiff({ left, right, onSave, onReset }: {
               ))
             : 'Описания нет'}
         </Text>
-      </Stack>
+      )
     )
   }
+  const editing = draft !== null
   return (
     <Card withBorder>
       <Group justify="space-between" mb="sm">
         <Title order={5}>Описание</Title>
-        <SegmentedControl size="xs" value={mode} onChange={(v) => setMode(v as 'words' | 'lines')}
-          data={[{ value: 'words', label: 'по словам' }, { value: 'lines', label: 'по строкам' }]} />
+        <SegmentedControl size="xs" value={mode} onChange={(v) => setMode(v as DiffMode)}
+          data={[{ value: 'vscode', label: 'как в VS Code' }, { value: 'words', label: 'по словам' }, { value: 'lines', label: 'по строкам' }]} />
       </Group>
       <Grid gap="lg">
-        <Grid.Col span={6}>{side(left, 'removed')}</Grid.Col>
-        <Grid.Col span={6}>{side(right, 'added')}</Grid.Col>
+        <Grid.Col span={6}>{head(left)}</Grid.Col>
+        <Grid.Col span={6}>{head(right)}</Grid.Col>
+        {mode === 'vscode' && !editing ? (
+          <Grid.Col span={12}><AlignedDiff left={left.description_text} right={right.description_text} /></Grid.Col>
+        ) : (
+          <>
+            <Grid.Col span={6}>{text(left, 'removed')}</Grid.Col>
+            <Grid.Col span={6}>{text(right, 'added')}</Grid.Col>
+          </>
+        )}
       </Grid>
     </Card>
   )
