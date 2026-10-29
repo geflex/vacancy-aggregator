@@ -5,14 +5,16 @@ from typing import Annotated, Any
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import and_, func, select
 
-from vacancy_aggregator.api.deps import SessionDep, SettingsDep
+from vacancy_aggregator.api.deps import SessionDep, SettingsDep, StoreDep
 from vacancy_aggregator.api.schemas import (
     EnqueueResult,
     RunOut,
     RunRequest,
     SearchUrl,
+    SourceOrder,
     SourceOut,
 )
+from vacancy_aggregator.config import ConfigError
 from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
 from vacancy_aggregator.connectors.registry import parse_search_url, search_urls
 from vacancy_aggregator.db.models import FeedView, Run, Source, Vacancy, VacancyGroup
@@ -99,6 +101,16 @@ async def list_sources(session: SessionDep, settings: SettingsDep) -> list[Sourc
             )
         )
     return result
+
+
+@router.put("/sources/order", status_code=204)
+async def reorder_sources(store: StoreDep, body: SourceOrder) -> None:
+    """Drag-and-drop in the sidebar: reorders `sources` in settings.yaml (spec §8.1)."""
+    try:
+        store.reorder_sources(body.ids)
+    except ConfigError as exc:
+        detail = {"message": "settings.yaml не сохранён", "errors": exc.errors}
+        raise HTTPException(422, detail) from exc
 
 
 @router.post("/sources/{source_id}/runs", response_model=EnqueueResult)

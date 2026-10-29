@@ -25,23 +25,24 @@ WORK_FORMATS = ("remote", "office", "hybrid")
 EMPLOYMENT = ("full", "part", "project", "internship")
 SENIORITY = ("intern", "junior", "middle", "senior", "lead")
 ENGLISH_LEVELS = ("A1", "A2", "B1", "B2", "C1", "C2", "native")
-SALARY_PERIODS = ("month", "year", "hour")
+SALARY_PERIODS = ("month", "year", "hour", "unit")  # unit: per task / piece (spec §5.2)
 SPECIALIZATIONS = ("QA", "Data Engineer", "Backend", "Frontend", "Fullstack", "AI/ML")
 SKILL_KEYS = {"name", "min_years", "optional"}
 
 FIELDS: dict[str, FieldSpec] = {
     f.name: f
+    # The display order (spec §8.3): salary right after the experience.
     for f in [
         FieldSpec("company", "string", "Компания"),
+        FieldSpec("location", "string_list", "Локация"),
+        FieldSpec("work_format", "enum_list", "Формат работы", WORK_FORMATS),
+        FieldSpec("employment", "enum", "Занятость", EMPLOYMENT),
+        FieldSpec("experience_min", "number", "Мин. опыт, лет"),
         FieldSpec("salary_from", "number", "Зарплата от"),
         FieldSpec("salary_to", "number", "Зарплата до"),
         FieldSpec("salary_currency", "string", "Валюта"),
         FieldSpec("salary_period", "enum", "Период оплаты", SALARY_PERIODS),
         FieldSpec("salary_gross", "bool", "До вычета налогов"),
-        FieldSpec("location", "string_list", "Локация"),
-        FieldSpec("work_format", "enum_list", "Формат работы", WORK_FORMATS),
-        FieldSpec("employment", "enum", "Занятость", EMPLOYMENT),
-        FieldSpec("experience_min", "number", "Мин. опыт, лет"),
         FieldSpec("seniority", "enum", "Грейд", SENIORITY),
         FieldSpec("english_level", "enum", "Английский", ENGLISH_LEVELS),
         FieldSpec("specialization", "string_list", "Специализация", SPECIALIZATIONS),

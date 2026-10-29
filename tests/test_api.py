@@ -402,6 +402,14 @@ async def test_settings_roundtrip(client) -> None:
     assert "django" in client.store.raw()
 
 
+async def test_reorder_sources(client) -> None:
+    r = await client.put("/api/sources/order", json={"ids": ["tg", "hh"]})
+    assert r.status_code == 204, r.text
+    assert [x["id"] for x in (await client.get("/api/sources")).json()] == ["tg", "hh"]
+    assert "# comment kept" in client.store.raw()
+    assert (await client.put("/api/sources/order", json={"ids": ["tg", "tg"]})).status_code == 422
+
+
 async def test_seen_marks(client) -> None:
     assert all(i["is_new"] for i in (await client.get("/api/vacancies")).json()["items"])
     assert (await client.post("/api/feeds/all/seen")).status_code == 204

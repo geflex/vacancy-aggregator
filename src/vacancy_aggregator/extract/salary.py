@@ -65,6 +65,9 @@ _KEYWORD_RE = re.compile(
     re.IGNORECASE,
 )
 _HOUR_RE = re.compile(r"/\s?(?:час|ч|h|hr|hour)\b|в\s+час|per\s+hour|hourly|почасов", re.I)
+_UNIT_RE = re.compile(
+    r"за\s+(?:1\s+)?(?:задачу|штуку|единицу)|per\s+(?:task|item|unit|piece)", re.I
+)
 _YEAR_RE = re.compile(r"/\s?(?:год|year|yr)\b|в\s+год|per\s+(?:year|annum)|annual|годов", re.I)
 _GROSS_RE = re.compile(r"\bgross\b|до\s+вычета|брутто|гросс", re.I)
 _NET_RE = re.compile(r"\bnet\b|на\s+руки|нетто|чистыми", re.I)
@@ -128,7 +131,9 @@ def extract_salary(text: str) -> dict[str, Any]:
             if currency:
                 result["salary_currency"] = currency
             tail = line[m.start() :]
-            if _HOUR_RE.search(tail):
+            if _UNIT_RE.search(tail):
+                result["salary_period"] = "unit"
+            elif _HOUR_RE.search(tail):
                 result["salary_period"] = "hour"
             elif _YEAR_RE.search(tail):
                 result["salary_period"] = "year"

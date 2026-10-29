@@ -199,6 +199,10 @@ class RunRequest(BaseModel):
     source_ids: list[str] | None = None  # all enabled sources when empty
 
 
+class SourceOrder(BaseModel):
+    ids: list[str]
+
+
 class EnqueueResult(BaseModel):
     batch_id: uuid.UUID
     queued: list[str]

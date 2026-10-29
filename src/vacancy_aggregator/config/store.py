@@ -132,6 +132,27 @@ class ConfigStore:
             raise ConfigError(self.path, format_validation_error(exc)) from exc
         return self.save_raw(dump(doc))
 
+    def reorder_sources(self, ids: list[str]) -> LoadedConfig:
+        """Put the listed sources in this order (spec §8.1); others keep their places.
+
+        Ids missing from the file (`manual`, removed sources) are ignored. Comments travel with
+        the source they are attached to (ruamel keeps them on the item's nodes).
+        """
+        if len(set(ids)) != len(ids):
+            raise ConfigError(self.path, ["sources: повторяющиеся id в новом порядке"])
+        doc = load_config(self.path).document
+        seq = doc.get("sources")
+        if not isinstance(seq, CommentedSeq):
+            return self.load()
+        rank = {sid: i for i, sid in enumerate(ids)}
+        slots = [
+            i for i, item in enumerate(seq) if isinstance(item, dict) and item.get("id") in rank
+        ]
+        moved = sorted((seq[i] for i in slots), key=lambda item: rank[item["id"]])
+        for slot, item in zip(slots, moved, strict=True):
+            seq[slot] = item
+        return self.save_raw(dump(doc))
+
     def save_raw(self, text: str) -> LoadedConfig:
         loaded = parse_config(text, self.path)  # raises ConfigError, file untouched
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".settings.", suffix=".yaml")

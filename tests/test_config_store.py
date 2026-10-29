@@ -87,3 +87,14 @@ def test_shrinking_a_list_keeps_the_following_comment(store: ConfigStore) -> Non
     data["keywords"] = ["python"]
     store.save_document(data)
     assert "# comment after the list" in store.raw()
+
+
+def test_reorder_sources_keeps_comments_and_ignores_unknown_ids(store: ConfigStore) -> None:
+    store.reorder_sources(["manual", "tg", "hh"])
+    assert [s.id for s in store.settings.sources] == ["tg", "hh"]
+    text = store.raw()
+    assert "# Moscow, SPb" in text and "# web" in text and "# Top comment" in text
+    store.reorder_sources(["hh"])  # a partial list: the others keep their places
+    assert [s.id for s in store.settings.sources] == ["tg", "hh"]
+    with pytest.raises(ConfigError, match="повтор"):
+        store.reorder_sources(["hh", "hh"])

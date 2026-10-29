@@ -77,7 +77,8 @@ def format_salary(metadata: dict[str, Any]) -> str | None:
     if low is None and high is None:
         return None
     currency = metadata.get("salary_currency") or ""
-    period = {"hour": "/час", "year": "/год"}.get(metadata.get("salary_period") or "", "")
+    periods = {"hour": "/час", "year": "/год", "unit": " за единицу"}
+    period = periods.get(metadata.get("salary_period") or "", "")
     if low is not None and high is not None and low != high:
         amount = f"{low:,}–{high:,}"
     elif low is not None:

@@ -36,6 +36,8 @@ def test_corpus(corpus: str, index: int, case: dict) -> None:
         ("Ставка 25-35 $/h", {"salary_from": 25, "salary_to": 35, "salary_period": "hour"}),
         ("вилка 300-400к", {"salary_from": 300000, "salary_to": 400000}),
         ("1,5k USD", {"salary_from": 1500}),
+        ("Оплата: 500 $ за задачу", {"salary_from": 500, "salary_period": "unit"}),
+        ("$30 per item", {"salary_from": 30, "salary_period": "unit"}),
     ],
 )
 def test_salary_forms(text: str, expected: dict) -> None:
