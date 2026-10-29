@@ -36,4 +36,4 @@ specs/
 | 003 | [Веб-коннекторы v2: пресеты, как пользователь](003-web-connectors-v2/spec.md) | Approved |
 | 004 | [Автоматическая линковка дублей](004-auto-linking/spec.md) | Approved |
 | 005 | [Данные вакансии по ссылке на площадку](005-follow-links/spec.md) | Implemented |
-| 006 | [Позиции: общий слой группы, слияние метаданных, сравнение](006-positions/spec.md) | Approved |
+| 006 | [Позиции: общий слой группы, слияние метаданных, сравнение](006-positions/spec.md) | Implemented |

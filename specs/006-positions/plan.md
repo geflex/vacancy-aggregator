@@ -29,12 +29,14 @@
   пять зарплатных ключей сворачиваются в `salary`.
 - `confirmed` — тот же merge по значениям участников без извлечённых (разрешения — как есть).
 
-## 3. Позиции (`domain/positions.py`, бывший `groups.py`)
+## 3. Позиции (`domain/groups.py`)
 
 - `refresh(session, group_id)` — загрузить вакансии, снять разрешения «from» ушедших вакансий,
   записать `metadata/confirmed_metadata/conflicts`, `merged_stale = false`.
-- Вызывается из: `upsert_vacancy` (изменение), `reextract`, `patch_metadata`, `link/unlink/
-  confirm/confirm_group/set_canonical`, `_repair` (удаление), API разрешений.
+- Пересчёт автоматический: `before_flush` (`db/models.py`) запоминает позиции, у вакансий которых
+  изменились метаданные, происхождение, `link_pending` или позиция (и позиции с изменёнными
+  разрешениями/canonical), `after_flush_postexec` пересчитывает их (`refresh_sync`). Явный
+  `refresh` — только после массовых `UPDATE` (слияние позиций при линковке).
 - `link` — слить позицию `other` в позицию `current` (shared по 002, разрешения — объединение,
   расходящиеся удаляются), удалить пустую. `unlink(..., keep_values)` — новая позиция с копией
   данных (или `pre_link`). `_repair`: 0 вакансий — удалить, 1 — сбросить разрешения и снимок.
@@ -51,7 +53,8 @@
 ## 5. API и фронт
 
 - `api/routes/positions.py`: compare, resolutions, pending/next. `VacancyItem` — значения
-  позиции, `group_conflicts`; `VacancyDetail.position_metadata`.
+  позиции, `group_conflicts`; в `VacancyDetail` `metadata` — значения вакансии,
+  `position_metadata` — позиции.
 - Фронт: `pages/ComparePage.tsx` (колонки, дифф описаний — `diff` (jsdiff) по словам/строкам,
   правка на месте), ссылки «Сравнить» из «Похожих» и группы, «Следующая» для очереди;
   в `MetadataTable` — «у позиции: …» и предложение «Применить к позиции»; галочка
