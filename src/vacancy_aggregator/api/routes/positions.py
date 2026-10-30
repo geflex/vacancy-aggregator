@@ -70,10 +70,11 @@ async def compare(session: SessionDep, ids: Annotated[list[int], Query()]) -> Co
     for position in positions:
         resolutions = groups.merge_resolutions(resolutions, position.resolutions or {})
     same = len(positions) == 1
-    # Linking confirms both sides (spec 004 §3.4): the preview merges them as confirmed.
+    # Linking or confirming makes both sides confirmed (spec 004 §3.4, 006 §4): the preview
+    # merges them as such, or an unconfirmed side's values would not be compared at all.
     members = [
         merging.member_of(v)
-        if same or v.id not in requested
+        if v.id not in requested
         else merging.Member(v.id, v.source_metadata, v.manual_metadata, v.metadata_origin)
         for v in vacancies
     ]
