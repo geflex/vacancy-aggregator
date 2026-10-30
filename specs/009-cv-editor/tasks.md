@@ -4,8 +4,8 @@
 
 - [x] T1. Реестр: категории (`Category`, `SkillEntry.categories`, валидация, версия без
   категорий), `set_categories` в store, API `/skills/categories`, тесты.
-- [ ] T2. `cv/model.py`: профиль и переопределения (pydantic), слияние цепочки, тесты.
-- [ ] T3. `cv/resolve.py`: разрешение, валидация, `{years}`; `cv/skills.py`: мои навыки,
+- [x] T2. `cv/model.py`: профиль и переопределения (pydantic), слияние цепочки, тесты.
+- [x] T3. `cv/resolve.py`: разрешение, валидация, `{years}`; `cv/skills.py`: мои навыки,
   навыки вакансии; `cv/refs.py`: переименование навыка, осиротевшие ссылки; тесты.
 - [ ] T4. `cv/render.py` + шаблон, `cv/pdf.py` (Playwright), число страниц; тесты.
 - [ ] T5. Миграция 0011, модели; `domain/cv.py`; тесты.

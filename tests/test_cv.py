@@ -1,0 +1,313 @@
+"""Resumes: overrides, resolving, skills (spec 009). A synthetic profile, no personal data."""
+
+from datetime import date
+
+import pytest
+from pydantic import ValidationError
+
+from vacancy_aggregator.cv.model import Profile, clean, merge
+from vacancy_aggregator.cv.refs import rename_in_overrides, rename_in_profile
+from vacancy_aggregator.cv.resolve import filename, resolve, years_of_experience
+from vacancy_aggregator.cv.skills import my_skills, vacancy_skills
+from vacancy_aggregator.skills.registry import parse_registry
+
+TODAY = date(2026, 10, 30)
+
+REGISTRY = parse_registry(
+    {
+        "categories": [
+            {"name": "Фреймворки", "en": "Frameworks"},
+            {"name": "СУБД", "en": "Databases"},
+            {"name": "Брокеры", "en": "Brokers"},
+        ],
+        "skills": [
+            {"name": "FastAPI", "categories": ["Фреймворки"]},
+            {"name": "React", "categories": ["Фреймворки"]},
+            {"name": "Pytest", "categories": ["Фреймворки"]},
+            {"name": "aiohttp", "categories": ["Фреймворки"]},
+            {"name": "PostgreSQL", "synonyms": ["postgres"], "categories": ["СУБД"]},
+            {"name": "Redis", "categories": ["СУБД", "Брокеры"]},
+            {"name": "Kafka", "categories": ["Брокеры"]},
+            {"name": "Jira"},
+            {"name": "Go"},
+            {"name": "Английский язык", "not_skill": True},
+        ],
+    }
+)
+
+
+def T(ru: str | None, en: str | None = None) -> dict:
+    return {"ru": ru, "en": en}
+
+
+PROFILE = Profile.model_validate(
+    {
+        "name": T("Иван Петров", "Ivan Petrov"),
+        "location": "msk",
+        "locations": [
+            {"id": "msk", "name": T("Москва", "Moscow")},
+            {"id": "rem", "name": T("Удалённо", "Remote")},
+        ],
+        "contacts": [
+            {"id": "tg", "kind": "telegram", "label": "@ivan", "url": "https://t.me/ivan"}
+        ],
+        "about": T("Разработчик с {years}-летним опытом, {{x}}", "Engineer, {years} years"),
+        "companies": [
+            {
+                "id": "acme",
+                "name": "Acme",
+                "location": "rem",
+                "start": "2024-04",
+                "end": None,
+                "positions": [
+                    {"level": "lead", "title": None},
+                    {
+                        "level": "senior",
+                        "title": T("Senior Python-разработчик", "Senior Python Engineer"),
+                    },
+                    {"level": "middle", "title": T("Python-разработчик", "Python Engineer")},
+                ],
+                "stack": ["FastAPI", "React", "PostgreSQL", "Redis", "Jira"],
+                "projects": [{"id": "p1", "text": T("Платформа", "Platform")}],
+                "achievements": [
+                    {
+                        "id": "lead",
+                        "text": T("Возглавил переработку", "Led a rewrite"),
+                        "levels": ["lead"],
+                    },
+                    {
+                        "id": "mid",
+                        "text": T("Переработал алгоритм", "Rewrote"),
+                        "levels": ["middle", "senior"],
+                    },
+                    {"id": "ui", "text": T("Ускорил таблицу", "Faster grid"), "skills": ["React"]},
+                    {"id": "cache", "text": T("Внедрил кэш", None), "skills": ["Redis"]},
+                ],
+            },
+            {
+                "id": "old",
+                "name": "OldCo",
+                "location": "msk",
+                "start": "2021-06",
+                "end": "2024-03",
+                "positions": [{"level": "middle"}],
+                "stack": ["FastAPI", "Pytest", "Kafka", "PostgreSQL"],
+                "achievements": [{"id": "tests", "text": T("Покрыл тестами", "Tests")}],
+            },
+        ],
+        "education": [
+            {"id": "uni", "name": T("Университет", "University"), "end": 2022, "start": 2018}
+        ],
+        "languages": [{"id": "en", "name": T("Английский", "English"), "level": T("B1", "B1")}],
+        "hidden_skills": ["Pytest"],
+        "skill_order": ["PostgreSQL", "Redis", "FastAPI"],
+    }
+)
+
+
+def run(overrides: dict):
+    return resolve(PROFILE, clean(overrides), REGISTRY, TODAY)
+
+
+def achievements(res, company: str = "acme") -> list[str]:
+    return [a.id for c in res.cv.companies if c.id == company for a in c.achievements]
+
+
+def test_merge_chain_and_clean() -> None:
+    parent = clean(
+        {"lang": "en", "about": T("о себе", "about"), "excluded_skills": {"React": True}}
+    )
+    child = clean({"about": {"en": "mine"}, "excluded_skills": {"React": False, "Jira": True}})
+    merged = merge(parent, child)
+    assert merged["lang"] == "en"
+    assert merged["about"] == {"ru": "о себе", "en": "mine"}
+    assert merged["excluded_skills"] == {"React": False, "Jira": True}
+    assert clean({"companies": {"acme": {"include": None}}, "title": None}) == {}
+    with pytest.raises(ValidationError):
+        clean({"unknown": 1})
+
+
+def test_level_selects_position_and_achievements() -> None:
+    middle = run({"level": "middle", "lang": "ru"})
+    acme = middle.cv.companies[0]
+    assert acme.position == "Python-разработчик"
+    assert "mid" in achievements(middle) and "lead" not in achievements(middle)
+    lead = run({"level": "lead", "lang": "ru"})
+    assert lead.cv.companies[0].position == "Ведущий разработчик"  # the level's default
+    assert "lead" in achievements(lead) and "mid" not in achievements(lead)
+    junior = run({"level": "junior"})
+    assert any("нет должности" in i.message for i in junior.errors)
+    assert (
+        run({"level": "lead", "companies": {"acme": {"position": "middle"}}})
+        .cv.companies[0]
+        .position
+        == "Python-разработчик"
+    )
+
+
+def test_excluded_and_hidden_skills() -> None:
+    res = run({"excluded_skills": {"React": True}})
+    acme = res.cv.companies[0]
+    assert "React" not in acme.stack
+    assert "ui" not in achievements(res)  # its only technology is excluded
+    assert res.elements["companies.acme.achievements.ui"].auto is False
+    skills = {g.category: g.skills for g in res.cv.skills}
+    assert "React" not in skills["Фреймворки"]
+    assert "Pytest" not in skills["Фреймворки"]  # hidden in «Навыки»…
+    assert "Pytest" in res.cv.companies[1].stack  # …but stays in the stack
+    assert "Jira" in acme.stack and all("Jira" not in g.skills for g in res.cv.skills)
+    # Order: the profile's order, then alphabetical; Redis is in two categories.
+    assert skills == {
+        "Фреймворки": ["FastAPI"],
+        "СУБД": ["PostgreSQL", "Redis"],
+        "Брокеры": ["Redis", "Kafka"],
+    }
+    unhidden = run({"hidden_skills": {"Pytest": False}, "skill_order": {"Фреймворки": ["Pytest"]}})
+    assert unhidden.cv.skills[0].skills == ["Pytest", "FastAPI", "React"]
+
+
+def test_stack_changes_and_validation() -> None:
+    res = run({"companies": {"old": {"stack": {"aiohttp": True, "Kafka": False}}}})
+    assert res.cv.companies[1].stack == ["FastAPI", "Pytest", "PostgreSQL", "aiohttp"]
+    assert "Kafka" not in {s for g in res.cv.skills for s in g.skills}
+    # A manually included achievement with a technology outside the stack is an error.
+    res = run(
+        {
+            "companies": {
+                "acme": {"stack": {"Redis": False}, "achievements": {"cache": {"include": True}}}
+            }
+        }
+    )
+    assert [i.message for i in res.errors] == ["технология «Redis» не в стеке компании"]
+    assert res.errors[0].ref == "companies.acme.achievements.cache"
+
+
+def test_text_overrides_and_translations() -> None:
+    en = run({"lang": "en"})
+    assert en.cv.about == "Engineer, 5 years"  # 2021-06 .. today
+    assert [i.ref for i in en.errors] == ["companies.acme.achievements.cache"]  # no English
+    fixed = run(
+        {
+            "lang": "en",
+            "companies": {"acme": {"achievements": {"cache": {"text": T(None, "Cache")}}}},
+        }
+    )
+    assert fixed.errors == [] and "Cache" in [a.text for a in fixed.cv.companies[0].achievements]
+    assert run({}).cv.about == "Разработчик с 5-летним опытом, {x}"
+    assert run({"show_projects": False}).cv.companies[0].projects == []
+    assert run({}).cv.companies[0].projects[0].text == "Платформа"
+    assert run({}).cv.companies[0].dates == "2024.04 – н.в."
+    assert run({"layout": {"date_format": "month"}, "lang": "en"}).cv.companies[1].dates == (
+        "June 2021 – March 2024"
+    )
+
+
+def test_extra_skills_and_orphans() -> None:
+    res = run({"extra_skills": {"Go": True, "FastAPI": True}})
+    assert res.cv.extra_skills == ["Go"]  # FastAPI has experience
+    assert any(i.message == "навык «Go» без опыта" for i in res.issues)
+    assert any(i.message == "у навыка «Go» нет категории" for i in res.issues)
+    res = run(
+        {
+            "companies": {
+                "gone": {"include": False},
+                "acme": {"achievements": {"x": {"include": True}}},
+            }
+        }
+    )
+    assert {i.ref for i in res.errors} == {
+        "orphan:companies.gone",
+        "orphan:companies.acme.achievements.x",
+    }
+
+
+def test_inclusion_and_order() -> None:
+    res = run(
+        {
+            "company_order": ["old"],
+            "companies": {
+                "acme": {"achievement_order": ["cache"], "achievements": {"ui": {"include": False}}}
+            },
+            "languages": {"en": {"level": T("B2", "B2")}},
+            "education": {"uni": {"include": False}},
+        }
+    )
+    assert [c.id for c in res.cv.companies] == ["old", "acme"]
+    assert achievements(res) == ["cache", "mid"]
+    assert res.elements["companies.acme.achievements.ui"].model_dump() == {
+        "included": False,
+        "auto": True,
+    }
+    assert res.cv.languages[0].level == "B2" and res.cv.education == []
+    assert run({"companies": {"acme": {"include": False}}}).cv.companies[0].id == "old"
+
+
+def test_years_and_my_skills() -> None:
+    assert years_of_experience(PROFILE, TODAY) == 5
+    skills = {s.name: s for s in my_skills(PROFILE, TODAY)}
+    # 2021-06..2024-03 (34 months) + 2024-04..2026-10 (31 months), no overlap.
+    assert skills["FastAPI"].months == 65 and skills["FastAPI"].years == 5.4
+    assert skills["Kafka"].months == 34 and skills["Pytest"].hidden
+    overlapping = PROFILE.model_copy(deep=True)
+    overlapping.companies[1].end = "2025-03"  # overlaps Acme by a year
+    assert {s.name: s.months for s in my_skills(overlapping, TODAY)}["FastAPI"] == 65
+
+
+def test_vacancy_skills() -> None:
+    overrides = clean({"excluded_skills": {"React": True}, "extra_skills": {"Go": True}})
+    res = resolve(PROFILE, overrides, REGISTRY, TODAY)
+    out = vacancy_skills(
+        ["postgres", "React", "Pytest", "Go", "Rust", "Английский язык", "PostgreSQL"],
+        profile=PROFILE,
+        overrides=overrides,
+        resolution=res,
+        registry=REGISTRY,
+    )
+    assert [(s.name, s.status, s.reasons) for s in out] == [
+        ("PostgreSQL", "in_cv", []),
+        ("React", "hidden", ["excluded"]),
+        ("Pytest", "hidden", ["hidden"]),
+        ("Go", "extra", []),
+        ("Rust", "none", []),
+    ]
+    without_old = clean({"companies": {"old": {"include": False}}})
+    res = resolve(PROFILE, without_old, REGISTRY, TODAY)
+    out = vacancy_skills(
+        ["Kafka"], profile=PROFILE, overrides=without_old, resolution=res, registry=REGISTRY
+    )
+    assert out[0].status == "in_profile"
+
+
+def test_rename_skill() -> None:
+    doc = PROFILE.model_dump()
+    renamed = rename_in_profile(doc, "redis", "Redis Cluster")
+    acme = renamed["companies"][0]
+    assert "Redis Cluster" in acme["stack"] and acme["achievements"][3]["skills"] == [
+        "Redis Cluster"
+    ]
+    assert renamed["skill_order"] == ["PostgreSQL", "Redis Cluster", "FastAPI"]
+    overrides = {
+        "companies": {"acme": {"stack": {"Redis": False}}},
+        "hidden_skills": {"Redis": True},
+    }
+    assert rename_in_overrides(overrides, "Redis", "R") == {
+        "companies": {"acme": {"stack": {"R": False}}},
+        "hidden_skills": {"R": True},
+    }
+
+
+def test_filename() -> None:
+    assert filename(
+        "{name}_{title}", name="Ivan Petrov", title="Senior Python Engineer", lang="en"
+    ) == ("Ivan_Petrov_Senior_Python_Engineer.pdf")
+    assert filename(
+        "{name} {title}", name="Иван", title="Senior Python-разработчик", lang="ru"
+    ) == ("Ivan_Senior_Python-razrabotchik.pdf")
+
+
+def test_profile_validation() -> None:
+    with pytest.raises(ValidationError, match="повторяется id"):
+        Profile.model_validate({"languages": [{"id": "a", "name": T("x"), "level": T("y")}] * 2})
+    with pytest.raises(ValidationError, match="YYYY-MM"):
+        Profile.model_validate({"companies": [{"id": "c", "name": "C", "start": "2024"}]})
+    assert Profile().labels["present"].ru == "н.в."

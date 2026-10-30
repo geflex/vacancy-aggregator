@@ -10,7 +10,7 @@
   включает: правка категорий не запускает переизвлечение.
 - `skills/store.py`: `_edit` меняет весь документ; `set_categories(categories, renames)` —
   справочник целиком (порядок, `en`), переименование/удаление обновляет `categories` навыков.
-- API: `SkillIn/SkillOut.categories`, `GET/PUT /skills/categories` (`{categories, renames,
+- API: `SkillIn/SkillOut.categories`, `PUT /skill-categories` (`{categories, renames,
   version}`); переименование навыка (`PUT /skills/{name}` с другим `name`) переименовывает
   ссылки резюме (§3, `cv.refs.rename_skill`).
 - UI: категории — чипы в таблице, фильтр, мультиселект в диалоге навыка, диалог «Категории»

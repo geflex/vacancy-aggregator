@@ -1,0 +1,537 @@
+"""A variant resolved against the profile: what the resume shows, and what is wrong with it
+(spec 009 §4, §5; plan §3). Pure: profile, merged overrides, registry and today in.
+
+`ref` of an issue or an element state is the element's path, `companies.<id>.achievements.<id>`:
+the editor jumps to it.
+"""
+
+import re
+from collections.abc import Iterable
+from datetime import date
+from typing import Any
+
+from pydantic import BaseModel
+
+from vacancy_aggregator.cv.model import (
+    LEVELS,
+    Achievement,
+    Company,
+    CompanyOverride,
+    Lang,
+    Level,
+    Overrides,
+    Profile,
+    Severity,
+    Text,
+)
+from vacancy_aggregator.skills.registry import Registry, key
+
+DEFAULT_LANG: Lang = "ru"
+DEFAULT_LEVEL: Level = "senior"
+DEFAULT_FILENAME = "{name}_{title}"
+
+_MONTHS = {
+    "ru": "январь февраль март апрель май июнь июль август сентябрь октябрь ноябрь декабрь",
+    "en": "January February March April May June July August September October November December",
+}
+
+
+class Issue(BaseModel):
+    severity: Severity
+    ref: str
+    message: str
+
+
+class ElementState(BaseModel):
+    """Whether an element is in the resume, and whether it would be without manual choice."""
+
+    included: bool
+    auto: bool
+
+
+class RItem(BaseModel):
+    id: str
+    text: str
+
+
+class RCompany(BaseModel):
+    id: str
+    name: str
+    location: str
+    position: str
+    dates: str
+    projects: list[RItem]
+    achievements: list[RItem]
+    stack: list[str]
+    page_break: bool
+
+
+class RSkillGroup(BaseModel):
+    category: str  # the registry's name
+    name: str  # in the resume's language
+    skills: list[str]
+
+
+class REducation(BaseModel):
+    id: str
+    name: str
+    qualification: str
+    location: str
+    dates: str
+
+
+class RLanguage(BaseModel):
+    id: str
+    name: str
+    level: str
+
+
+class RContact(BaseModel):
+    id: str
+    kind: str
+    label: str
+    url: str
+
+
+class RLayout(BaseModel):
+    justify: bool
+    date_format: str
+    filename: str
+    max_pages: int | None
+    section_breaks: dict[str, bool]
+
+
+class ResolvedCv(BaseModel):
+    lang: Lang
+    level: Level
+    name: str
+    title: str
+    location: str
+    contacts: list[RContact]
+    about: str
+    companies: list[RCompany]
+    education: list[REducation]
+    languages: list[RLanguage]
+    skills: list[RSkillGroup]
+    extra_skills: list[str]  # shown without experience (spec §4.2)
+    labels: dict[str, str]
+    layout: RLayout
+
+
+class Resolution(BaseModel):
+    cv: ResolvedCv
+    issues: list[Issue]
+    elements: dict[str, ElementState]
+
+    @property
+    def errors(self) -> list[Issue]:
+        return [i for i in self.issues if i.severity == "error"]
+
+
+# --- dates ---------------------------------------------------------------------------------------
+
+
+def _month_index(value: str) -> int:
+    year, month = value.split("-")
+    return int(year) * 12 + int(month) - 1
+
+
+def _interval(company: Company, today: date) -> tuple[int, int]:
+    """Months `[start, end)`; the end month counts: 2025-07..2026-07 is 13 months."""
+    end = _month_index(company.end) if company.end else today.year * 12 + today.month - 1
+    return _month_index(company.start), end + 1
+
+
+def union_months(intervals: Iterable[tuple[int, int]]) -> int:
+    """Months covered by the intervals; overlaps are counted once."""
+    total, current = 0, None
+    for start, end in sorted(intervals):
+        if current is None or start > current[1]:
+            if current is not None:
+                total += current[1] - current[0]
+            current = [start, end]
+        else:
+            current[1] = max(current[1], end)
+    if current is not None:
+        total += current[1] - current[0]
+    return total
+
+
+def experience_months(companies: Iterable[Company], today: date) -> int:
+    return union_months(_interval(c, today) for c in companies)
+
+
+def years_of_experience(profile: Profile, today: date) -> int:
+    """`{years}`: the whole experience in full years (spec §3.1)."""
+    return experience_months(profile.companies, today) // 12
+
+
+def _format_month(value: str, fmt: str, lang: Lang) -> str:
+    year, month = value.split("-")
+    if fmt == "MM.YYYY":
+        return f"{month}.{year}"
+    if fmt == "month":
+        return f"{_MONTHS[lang].split()[int(month) - 1]} {year}"
+    return f"{year}.{month}"
+
+
+# --- filename ------------------------------------------------------------------------------------
+
+_LATIN = "a b v g d e e zh z i y k l m n o p r s t u f kh ts ch sh shch - y - e yu ya"
+_TRANSLIT = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыьэюя", _LATIN.split(" "), strict=True))
+
+
+def _translit(text: str) -> str:
+    out = []
+    for ch in text:
+        low = ch.lower()
+        if low in _TRANSLIT:
+            t = _TRANSLIT[low].replace("-", "")
+            out.append(t.capitalize() if ch != low else t)
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def filename(template: str, *, name: str, title: str, lang: Lang) -> str:
+    """`{name}_{title}` → `Dmitry_Geflikh_Senior_Python_Software_Engineer.pdf`."""
+    text = template.replace("{name}", name).replace("{title}", title).replace("{lang}", lang)
+    text = _translit(text)
+    text = re.sub(r"[^\w.-]+", "_", text, flags=re.ASCII).strip("_.")
+    return f"{text or 'cv'}.pdf"
+
+
+# --- resolving -----------------------------------------------------------------------------------
+
+_PLACEHOLDER = re.compile(r"\{\{|\}\}|\{years\}")
+
+
+class _Resolver:
+    def __init__(self, profile: Profile, raw: dict[str, Any], registry: Registry, today: date):
+        self.p = profile
+        self.o = Overrides.model_validate(raw)
+        self.registry = registry
+        self.lang: Lang = self.o.lang or DEFAULT_LANG
+        self.level: Level = self.o.level or DEFAULT_LEVEL
+        self.years = str(years_of_experience(profile, today))
+        self.today = today
+        self.issues: list[Issue] = []
+        self.elements: dict[str, ElementState] = {}
+        self.locations = {loc.id: loc.name for loc in profile.locations}
+
+    def issue(self, severity: Severity, ref: str, message: str) -> None:
+        self.issues.append(Issue(severity=severity, ref=ref, message=message))
+
+    def t(self, text: Text | None, ref: str, what: str, *, required: bool = True) -> str:
+        """The text in the resume's language, `{years}` filled in."""
+        value = text.get(self.lang) if text else None
+        if value is None:
+            if required or (text is not None and not text.empty):
+                self.issue("error", ref, f"{what}: нет перевода ({self.lang})")
+            return ""
+        return _PLACEHOLDER.sub(
+            lambda m: {"{{": "{", "}}": "}"}.get(m.group(), self.years), value
+        ).strip()
+
+    def location(self, location_id: str | None, ref: str) -> str:
+        if location_id is None:
+            return ""
+        if location_id not in self.locations:
+            self.issue("warning", ref, f"неизвестная локация {location_id!r}")
+            return ""
+        return self.t(self.locations[location_id], ref, "локация")
+
+    # --- skills ---
+
+    @staticmethod
+    def flags(values: dict[str, bool] | None, base: Iterable[str] = ()) -> set[str]:
+        """A {skill: bool} override over a base set, by `key`."""
+        out = {key(s): s for s in base}
+        for skill, on in (values or {}).items():
+            if on:
+                out[key(skill)] = skill
+            else:
+                out.pop(key(skill), None)
+        return set(out)
+
+    def stack(self, company: Company) -> list[str]:
+        """The company's stack in the variant, before excluded skills."""
+        changes = self.company_override(company).stack or {}
+        removed = {key(s) for s, on in changes.items() if not on}
+        stack = [s for s in company.stack if key(s) not in removed]
+        own = {key(s) for s in stack}
+        stack += [s for s, on in changes.items() if on and key(s) not in own]
+        return stack
+
+    def company_override(self, company: Company) -> CompanyOverride:
+        return (self.o.companies or {}).get(company.id) or CompanyOverride()
+
+    # --- sections ---
+
+    def companies(self, excluded: set[str]) -> list[tuple[Company, list[str]]]:
+        by_id = {c.id: c for c in self.p.companies}
+        order = [by_id[i] for i in dict.fromkeys(self.o.company_order or []) if i in by_id]
+        rest = [c for c in self.p.companies if c not in order]
+        order += sorted(rest, key=lambda c: c.start, reverse=True)
+        out = []
+        for company in order:
+            ref = f"companies.{company.id}"
+            include = self.company_override(company).include
+            self.elements[ref] = ElementState(included=include is not False, auto=True)
+            if include is False:
+                continue
+            stack = [s for s in self.stack(company) if key(s) not in excluded]
+            out.append((company, stack))
+        return out
+
+    def position(self, company: Company, ref: str) -> str:
+        manual = self.company_override(company).position
+        if manual is not None:
+            level = manual
+        else:
+            top = LEVELS.index(self.level)
+            fitting = [p.level for p in company.positions if LEVELS.index(p.level) <= top]
+            if not fitting:
+                self.issue("error", ref, f"нет должности не выше уровня {self.level}")
+                return ""
+            level = max(fitting, key=LEVELS.index)
+        own = next((p.title for p in company.positions if p.level == level and p.title), None)
+        return self.t(own or self.p.levels[level].position, ref, "должность")
+
+    def achievement_auto(self, achievement: Achievement, hidden_by: set[str]) -> bool:
+        if achievement.levels and self.level not in achievement.levels:
+            return False
+        return not (achievement.skills and all(key(s) in hidden_by for s in achievement.skills))
+
+    def company(self, company: Company, stack: list[str], excluded: set[str]) -> RCompany:
+        ref = f"companies.{company.id}"
+        override = self.company_override(company)
+        date_format = (self.o.layout and self.o.layout.date_format) or "YYYY.MM"
+        start = _format_month(company.start, date_format, self.lang)
+        end = (
+            _format_month(company.end, date_format, self.lang)
+            if company.end
+            else self.t(self.p.labels["present"], "labels.present", "подпись «н.в.»")
+        )
+        projects = []
+        show_projects = self.o.show_projects is not False
+        for project in company.projects:
+            pref = f"{ref}.projects.{project.id}"
+            own_project = (override.projects or {}).get(project.id)
+            manual = own_project.include if own_project else None
+            included = show_projects and manual is not False
+            self.elements[pref] = ElementState(included=included, auto=show_projects)
+            if included:
+                projects.append(RItem(id=project.id, text=self.t(project.text, pref, "проект")))
+
+        stack_keys = {key(s) for s in stack}
+        removed = {key(s) for s in company.stack} - {key(s) for s in self.stack(company)}
+        hidden_by = excluded | removed
+        by_id = {a.id: a for a in company.achievements}
+        order = [by_id[i] for i in dict.fromkeys(override.achievement_order or []) if i in by_id]
+        order += [a for a in company.achievements if a not in order]
+        achievements = []
+        for achievement in order:
+            aref = f"{ref}.achievements.{achievement.id}"
+            own = (override.achievements or {}).get(achievement.id)
+            auto = self.achievement_auto(achievement, hidden_by)
+            included = own.include if own and own.include is not None else auto
+            self.elements[aref] = ElementState(included=included, auto=auto)
+            if not included:
+                continue
+            text = own.text if own and own.text and not own.text.empty else achievement.text
+            achievements.append(RItem(id=achievement.id, text=self.t(text, aref, "достижение")))
+            for skill in achievement.skills:
+                if key(skill) not in stack_keys:
+                    self.issue("error", aref, f"технология «{skill}» не в стеке компании")
+        if not achievements:
+            self.issue("warning", ref, f"у компании «{company.name}» нет достижений")
+        return RCompany(
+            id=company.id,
+            name=company.name,
+            location=self.location(company.location, ref),
+            position=self.position(company, ref),
+            dates=f"{start} – {end}",
+            projects=projects,
+            achievements=achievements,
+            stack=stack,
+            page_break=override.page_break is True,
+        )
+
+    def skills(
+        self, stacks: list[list[str]], excluded: set[str]
+    ) -> tuple[list[RSkillGroup], list[str]]:
+        names: dict[str, str] = {}
+        for stack in stacks:
+            for skill in stack:
+                names.setdefault(key(skill), skill)
+        experienced = set(names)
+        hidden = self.flags(self.o.hidden_skills, self.p.hidden_skills)
+        extra = []
+        for skill, on in (self.o.extra_skills or {}).items():
+            if on and key(skill) not in excluded and key(skill) not in experienced:
+                names.setdefault(key(skill), skill)
+                extra.append(skill)
+                self.issue("warning", f"skills.{skill}", f"навык «{skill}» без опыта")
+        shown = [
+            n for k, n in names.items() if k not in excluded and (k not in hidden or n in extra)
+        ]
+        by_category: dict[str, list[str]] = {key(c.name): [] for c in self.registry.categories}
+        for skill in shown:
+            entry = self.registry.entry(skill)
+            if entry is None:
+                self.issue("warning", f"skills.{skill}", f"навыка «{skill}» нет в реестре")
+                continue
+            if not entry.categories and skill in extra:
+                self.issue("warning", f"skills.{skill}", f"у навыка «{skill}» нет категории")
+            for category in entry.categories:
+                by_category[key(category)].append(entry.name)
+        global_order = {key(s): i for i, s in enumerate(self.p.skill_order)}
+        groups = []
+        for category in self.registry.categories:
+            skills = by_category[key(category.name)]
+            if not skills:
+                continue
+            first = {
+                key(s): i for i, s in enumerate((self.o.skill_order or {}).get(category.name, []))
+            }
+            skills.sort(
+                key=lambda s: (
+                    first.get(key(s), len(first)),
+                    global_order.get(key(s), len(global_order)),
+                    s.casefold(),
+                )
+            )
+            name = category.name if self.lang == "ru" else (category.en or category.name)
+            groups.append(RSkillGroup(category=category.name, name=name, skills=skills))
+        return groups, extra
+
+    def orphans(self) -> None:
+        companies = {c.id: c for c in self.p.companies}
+        for cid, override in (self.o.companies or {}).items():
+            company = companies.get(cid)
+            if company is None:
+                self.issue("error", f"orphan:companies.{cid}", "переопределение удалённой компании")
+                continue
+            for kind, items in (
+                ("projects", company.projects),
+                ("achievements", company.achievements),
+            ):
+                ids = {i.id for i in items}
+                for item_id in getattr(override, kind) or {}:
+                    if item_id not in ids:
+                        self.issue(
+                            "error",
+                            f"orphan:companies.{cid}.{kind}.{item_id}",
+                            f"переопределение удалённого элемента ({company.name})",
+                        )
+        for kind, items in (
+            ("education", self.p.education),
+            ("languages", self.p.languages),
+            ("contacts", self.p.contacts),
+        ):
+            ids = {i.id for i in items}
+            for item_id in getattr(self.o, kind) or {}:
+                if item_id not in ids:
+                    self.issue(
+                        "error", f"orphan:{kind}.{item_id}", "переопределение удалённого элемента"
+                    )
+
+    def resolve(self) -> Resolution:
+        self.orphans()
+        excluded = self.flags(self.o.excluded_skills)
+        included = self.companies(excluded)
+        companies = [self.company(c, stack, excluded) for c, stack in included]
+        if not companies:
+            self.issue("warning", "companies", "в резюме нет опыта")
+        skills, extra = self.skills([stack for _, stack in included], excluded)
+
+        education = []
+        for item in self.p.education:
+            ref = f"education.{item.id}"
+            own_item = (self.o.education or {}).get(item.id)
+            include = own_item.include if own_item else None
+            self.elements[ref] = ElementState(included=include is not False, auto=True)
+            if include is False:
+                continue
+            dates = f"{item.start} – {item.end}" if item.start else str(item.end)
+            education.append(
+                REducation(
+                    id=item.id,
+                    name=self.t(item.name, ref, "учреждение"),
+                    qualification=self.t(item.qualification, ref, "квалификация", required=False),
+                    location=self.location(item.location, ref),
+                    dates=dates,
+                )
+            )
+        languages = []
+        for item in self.p.languages:
+            ref = f"languages.{item.id}"
+            own = (self.o.languages or {}).get(item.id)
+            self.elements[ref] = ElementState(
+                included=not (own and own.include is False), auto=True
+            )
+            if own and own.include is False:
+                continue
+            level = own.level if own and own.level and not own.level.empty else item.level
+            languages.append(
+                RLanguage(
+                    id=item.id,
+                    name=self.t(item.name, ref, "язык"),
+                    level=self.t(level, ref, "уровень языка"),
+                )
+            )
+        contacts = []
+        for item in self.p.contacts:
+            ref = f"contacts.{item.id}"
+            own = (self.o.contacts or {}).get(item.id)
+            self.elements[ref] = ElementState(
+                included=not (own and own.include is False), auto=True
+            )
+            if not (own and own.include is False):
+                contacts.append(RContact(**item.model_dump()))
+
+        about = self.o.about if self.o.about and not self.o.about.empty else None
+        about = about or self.p.about_by_level.get(self.level) or self.p.about
+        title = self.o.title if self.o.title and not self.o.title.empty else None
+        title = title or self.p.levels[self.level].title
+        name = self.t(self.p.name, "name", "имя")
+        title_text = self.t(title, "title", "заголовок")
+        layout = self.o.layout
+        breaks = (layout.section_breaks if layout else None) or {}
+        labels = {k: self.t(v, f"labels.{k}", f"подпись «{k}»") for k, v in self.p.labels.items()}
+        cv = ResolvedCv(
+            lang=self.lang,
+            level=self.level,
+            name=name,
+            title=title_text,
+            location=self.location(self.p.location, "location"),
+            contacts=contacts,
+            about=self.t(about, "about", "«О себе»", required=False),
+            companies=companies,
+            education=education,
+            languages=languages,
+            skills=skills,
+            extra_skills=extra,
+            labels=labels,
+            layout=RLayout(
+                justify=not (layout and layout.justify is False),
+                date_format=(layout and layout.date_format) or "YYYY.MM",
+                filename=filename(
+                    (layout and layout.filename) or DEFAULT_FILENAME,
+                    name=self.p.name.get("en") or name,
+                    title=title_text,
+                    lang=self.lang,
+                ),
+                max_pages=layout.max_pages if layout else None,
+                section_breaks={k: v for k, v in breaks.items() if v},
+            ),
+        )
+        return Resolution(cv=cv, issues=self.issues, elements=self.elements)
+
+
+def resolve(
+    profile: Profile, overrides: dict[str, Any], registry: Registry, today: date
+) -> Resolution:
+    """`overrides` — the merged chain (`model.merge`)."""
+    return _Resolver(profile, overrides, registry, today).resolve()
