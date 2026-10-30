@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from vacancy_aggregator.cv.match import Match
 from vacancy_aggregator.domain.feed import (
     ConfirmedField,
     ExcludeField,
@@ -60,7 +61,8 @@ class FeedQuery(BaseModel):
 
 
 class FeedPageQuery(FeedQuery):
-    sort: Literal["published", "first_seen", "relevance", "priority"] = "published"
+    sort: Literal["published", "first_seen", "relevance", "priority", "match"] = "match"
+    rank_by: int | None = None  # a resume variant; none — the profile (spec 011 §6.3)
     cursor: str | None = None
     limit: int = Field(30, ge=1, le=100)
 
@@ -85,6 +87,7 @@ class VacancyItem(BaseModel):
     is_archived: bool
     has_overrides: bool
     rank: float | None = None
+    match: Match | None = None  # how its skills match mine (spec 011 §6)
     # Spec 002: the user's own data.
     priority: int | None = None
     notes: str = ""

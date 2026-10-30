@@ -278,3 +278,57 @@ async def test_pdf_cache(client, monkeypatch) -> None:
     await client.patch(f"/api/cv/variants/{v['id']}", json={"overrides": {"lang": "en"}})
     edited = await client.get(f"/api/cv/variants/{v['id']}/pdf")
     assert edited.headers["x-cv-cache"] == "miss" and len(builds) == 2
+
+
+async def test_feed_ranked_by_skills(client, db) -> None:
+    """The feed sorts by the skill match by default; a variant can be ranked by (spec 011 §6)."""
+    async with db.begin() as s:
+        for external_id, skills in [
+            ("2", [{"name": "FastAPI"}, {"name": "PostgreSQL", "min_years": 1}]),
+            ("3", []),
+            ("4", [{"name": "PostgreSQL", "min_years": 4}, {"name": "Go", "optional": True}]),
+        ]:
+            item = NormalizedVacancy(
+                external_id=external_id, title="Python", metadata={"skills": skills}
+            )
+            await vacancies.upsert_vacancy(s, "hh", item, {})
+
+    async def feed(**params):
+        return (await client.get("/api/vacancies", params=params)).json()
+
+    # No profile: nothing to rank by — newest first, no scores.
+    empty = await feed()
+    assert [v["id"] for v in empty["items"]] == [4, 3, 2, 1]
+    assert {v["match"] for v in empty["items"]} == {None}
+
+    await client.put("/api/cv/profile", json={"document": PROFILE})
+    page = await feed()
+    # 2: 100; 4: (1·0.5 + 0.5·0) / 1.5 = 33; 1: postgres of postgres/Kafka/Go = 33; 3: none.
+    assert [(v["id"], (v["match"] or {}).get("score")) for v in page["items"]] == [
+        (2, 100),
+        (4, 33),
+        (1, 33),
+        (3, None),
+    ]
+    assert page["total"] == 4
+    one = page["items"][1]["match"]
+    assert one["missing"] == [] and one["short"] == [
+        {"name": "PostgreSQL", "years": 2.0, "min_years": 4.0}
+    ]
+    assert page["items"][2]["match"]["missing"] == ["Kafka", "Go"]
+    # Paging by offset.
+    first = await feed(limit=3)
+    rest = await feed(limit=3, cursor=first["next_cursor"])
+    assert [v["id"] for v in first["items"] + rest["items"]] == [2, 4, 1, 3]
+    assert rest["next_cursor"] is None
+    # Scores are shown with any sort.
+    by_date = await feed(sort="published")
+    newest = by_date["items"][0]
+    assert (newest["id"], newest["match"]["score"]) == (4, 33)
+    # A variant with Kafka and Go «without experience»: half for each.
+    extra = {"extra_skills": {"Kafka": True, "Go": True}}
+    v = (await client.post("/api/cv/variants", json={"name": "A", "overrides": extra})).json()
+    ranked = await feed(rank_by=v["id"])
+    assert [(x["id"], x["match"]["score"]) for x in ranked["items"][:2]] == [(2, 100), (1, 67)]
+    # A variant that is gone: the profile.
+    assert [x["id"] for x in (await feed(rank_by=999))["items"]] == [2, 4, 1, 3]

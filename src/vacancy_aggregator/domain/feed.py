@@ -30,7 +30,7 @@ from vacancy_aggregator.db.models import Application, Source, Vacancy, VacancyGr
 from vacancy_aggregator.domain.fields import ENGLISH_LEVELS
 from vacancy_aggregator.matching.query import Node, compile_query, parse_query, rank_expression
 
-Sort = Literal["published", "first_seen", "relevance", "priority"]
+Sort = Literal["published", "first_seen", "relevance", "priority", "match"]
 # Fields with «не задано» (spec §8.2); list fields OR it with the selected values.
 LIST_FIELDS = (
     "company",
@@ -391,6 +391,24 @@ def paged_select(
         k = datetime.fromisoformat(pos["k"])
         stmt = stmt.where(or_(key < k, and_(key == k, Vacancy.id < int(pos["id"]))))
     return stmt.order_by(key.desc(), Vacancy.id.desc()).limit(limit + 1), sort
+
+
+def match_select(f: FeedFilters) -> Select[Any]:
+    """Every filtered vacancy with the position's skills: the score is computed in Python
+    (spec 011 §6.4), so sorting by it reads them all."""
+    return base_select(
+        f, Vacancy.id, MD["skills"].label("skills"), _sort_column("published").label("sort_key")
+    )
+
+
+def ranked_ids(rows: list[Any], scores: dict[int, int | None]) -> list[int]:
+    """By score, the ones without one last; equal scores — newest published first."""
+    ordered = sorted(
+        rows,
+        key=lambda r: (scores.get(r.id) is not None, scores.get(r.id) or 0, r.sort_key, r.id),
+        reverse=True,
+    )
+    return [r.id for r in ordered]
 
 
 def next_cursor(rows: list[Any], sort: Sort, cursor: str | None, limit: int) -> str | None:

@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vacancy_aggregator.api.deps import ResumesDep, SessionDep, SettingsDep
+from vacancy_aggregator.api.deps import ResumesDep, SessionDep, SettingsDep, SkillStoreDep
 from vacancy_aggregator.api.routes.applications import application_out
 from vacancy_aggregator.api.schemas import (
     BulkDeleteRequest,
@@ -33,6 +33,7 @@ from vacancy_aggregator.api.schemas import (
 from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
 from vacancy_aggregator.connectors.base import NormalizedVacancy
 from vacancy_aggregator.connectors.registry import platform_of
+from vacancy_aggregator.cv.match import Experience, Match, match
 from vacancy_aggregator.db.models import (
     Application,
     CvVariant,
@@ -44,8 +45,18 @@ from vacancy_aggregator.db.models import (
 )
 from vacancy_aggregator.domain import autolink, groups
 from vacancy_aggregator.domain.applications import ResumeStore
+from vacancy_aggregator.domain.cv import ranking_experience
 from vacancy_aggregator.domain.deletion import delete_vacancies, resume_paths
-from vacancy_aggregator.domain.feed import base_select, next_cursor, paged_select
+from vacancy_aggregator.domain.feed import (
+    FeedFilters,
+    base_select,
+    decode_cursor,
+    encode_cursor,
+    match_select,
+    next_cursor,
+    paged_select,
+    ranked_ids,
+)
 from vacancy_aggregator.domain.fields import (
     OVERRIDABLE_COLUMNS,
     InvalidFieldValue,
@@ -62,6 +73,7 @@ from vacancy_aggregator.similarity.search import (
     stale_condition,
     store_similar,
 )
+from vacancy_aggregator.skills.registry import Registry
 
 router = APIRouter(tags=["vacancies"])
 
@@ -98,6 +110,7 @@ async def _items(
     *,
     feed_key: str | None = None,
     ranks: dict[int, float] | None = None,
+    matches: dict[int, Match | None] | None = None,
 ) -> list[VacancyItem]:
     sources = await _sources(session)
     group_ids = {v.group_id for v in vacancies}
@@ -154,6 +167,7 @@ async def _items(
                 is_archived=v.is_archived,
                 has_overrides=bool(v.manual_metadata),
                 rank=(ranks or {}).get(v.id),
+                match=(matches or {}).get(v.id),
                 priority=position.priority,
                 notes=position.notes,
                 stage=application.stage if application else None,
@@ -178,10 +192,19 @@ def _feed_key(source_id: str | None) -> str:
 
 
 @router.get("/vacancies", response_model=FeedPage)
-async def feed(session: SessionDep, query: Annotated[FeedPageQuery, Query()]) -> FeedPage:
+async def feed(
+    session: SessionDep, store: SkillStoreDep, query: Annotated[FeedPageQuery, Query()]
+) -> FeedPage:
     filters = query.to_filters()
+    registry = store.load()
+    mine = await ranking_experience(session, registry, query.rank_by)
+    sort = query.sort
+    if sort == "match" and not mine:  # an empty profile: nothing to rank by (spec 011 §6.3)
+        sort = "published"
+    if sort == "match":
+        return await _match_page(session, filters, query, mine, registry)
     try:
-        stmt, sort = paged_select(filters, query.sort, query.cursor, query.limit)
+        stmt, sort = paged_select(filters, sort, query.cursor, query.limit)
     except QuerySyntaxError as exc:
         raise HTTPException(422, f"Ошибка в поисковом запросе: {exc}") from exc
     except ValueError as exc:
@@ -191,14 +214,71 @@ async def feed(session: SessionDep, query: Annotated[FeedPageQuery, Query()]) ->
     total = None
     if query.cursor is None:
         total = await session.scalar(base_select(filters, func.count(Vacancy.id)))
+    vacancies = [r.Vacancy for r in page]
     items = await _items(
         session,
-        [r.Vacancy for r in page],
+        vacancies,
         feed_key=_feed_key(query.source_id),
         ranks={r.Vacancy.id: float(r.rank) for r in page} if sort == "relevance" else None,
+        matches=await _matches(session, vacancies, mine, registry),
     )
     return FeedPage(
         items=items, next_cursor=next_cursor(rows, sort, query.cursor, query.limit), total=total
+    )
+
+
+async def _matches(
+    session: AsyncSession, vacancies: list[Vacancy], mine: Experience, registry: Registry
+) -> dict[int, Match | None]:
+    """The score of each vacancy by its position's skills (spec 011 §6.2)."""
+    if not mine or not vacancies:
+        return {}
+    group_ids = {v.group_id for v in vacancies}
+    merged = dict(
+        (
+            await session.execute(
+                select(VacancyGroup.id, VacancyGroup.merged).where(VacancyGroup.id.in_(group_ids))
+            )
+        ).all()
+    )
+    return {
+        v.id: match((merged.get(v.group_id) or {}).get("skills"), mine, registry) for v in vacancies
+    }
+
+
+async def _match_page(
+    session: AsyncSession,
+    filters: FeedFilters,
+    query: FeedPageQuery,
+    mine: Experience,
+    registry: Registry,
+) -> FeedPage:
+    """Sorted by the score: every filtered vacancy is scored, the page is an offset into them."""
+    try:
+        rows = (await session.execute(match_select(filters))).all()
+        pos = decode_cursor(query.cursor)
+    except QuerySyntaxError as exc:
+        raise HTTPException(422, f"Ошибка в поисковом запросе: {exc}") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    matches = {r.id: match(r.skills, mine, registry) for r in rows}
+    ids = ranked_ids(rows, {k: m.score if m else None for k, m in matches.items()})
+    offset = int(pos["o"]) if pos else 0
+    page_ids = ids[offset : offset + query.limit]
+    by_id = {
+        v.id: v for v in await session.scalars(select(Vacancy).where(Vacancy.id.in_(page_ids)))
+    }
+    items = await _items(
+        session,
+        [by_id[i] for i in page_ids],
+        feed_key=_feed_key(query.source_id),
+        matches={i: matches[i] for i in page_ids},
+    )
+    more = offset + query.limit < len(ids)
+    return FeedPage(
+        items=items,
+        next_cursor=encode_cursor({"o": offset + query.limit}) if more else None,
+        total=len(rows) if query.cursor is None else None,
     )
 
 
