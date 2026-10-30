@@ -40,3 +40,4 @@ specs/
 | 007 | [Реестр навыков](007-skills-registry/spec.md) | Implemented |
 | 008 | [Редактирование свойств: picker, подсветка, отмена](008-property-picker/spec.md) | Implemented |
 | 009 | [Редактор резюме](009-cv-editor/spec.md) | Implemented |
+| 010 | [Редактор резюме v2: LaTeX, шаблоны, основные навыки](010-cv-editor-v2/spec.md) | Approved |
