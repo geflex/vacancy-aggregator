@@ -311,3 +311,29 @@ def test_profile_validation() -> None:
     with pytest.raises(ValidationError, match="YYYY-MM"):
         Profile.model_validate({"companies": [{"id": "c", "name": "C", "start": "2024"}]})
     assert Profile().labels["present"].ru == "н.в."
+
+
+def test_render_html() -> None:
+    from vacancy_aggregator.cv.render import render_html
+
+    res = run({"companies": {"old": {"page_break": True}}, "layout": {"justify": False}})
+    html = render_html(res.cv)
+    assert "Иван Петров" in html and "ACME" in html and "<b>СУБД:</b> PostgreSQL, Redis" in html
+    assert 'class="company break"' in html and "text-align: left" in html
+    assert "Покрыл тестами" in html and "{{" not in html
+
+
+async def test_pdf() -> None:
+    from vacancy_aggregator.cv.pdf import PdfRenderer, page_count
+    from vacancy_aggregator.cv.render import render_html
+
+    renderer = PdfRenderer()
+    try:
+        pdf = await renderer.render(
+            render_html(run({"companies": {"old": {"page_break": True}}}).cv)
+        )
+    except Exception as exc:  # no browser installed
+        pytest.skip(f"no Chromium: {exc}")
+    finally:
+        await renderer.close()
+    assert pdf.startswith(b"%PDF") and page_count(pdf) == 2
