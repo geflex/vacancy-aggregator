@@ -41,3 +41,4 @@ specs/
 | 008 | [Редактирование свойств: picker, подсветка, отмена](008-property-picker/spec.md) | Implemented |
 | 009 | [Редактор резюме](009-cv-editor/spec.md) | Implemented |
 | 010 | [Редактор резюме v2: LaTeX, шаблоны, основные навыки](010-cv-editor-v2/spec.md) | Implemented |
+| 011 | [Кэш PDF резюме, удобство редактора, ранжирование по навыкам](011-cv-polish-ranking/spec.md) | Implemented |

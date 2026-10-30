@@ -22,6 +22,7 @@ export interface VacancyItem {
   is_archived: boolean
   has_overrides: boolean
   rank: number | null
+  match: SkillMatch | null // how its skills match mine (spec 011 §6)
   // Spec 002: the user's own data.
   priority: number | null
   notes: string
@@ -33,6 +34,13 @@ export interface VacancyItem {
   link_score: number | null
   group_pending: boolean
   followed_platform: string | null // spec 005: data taken from this platform's page
+}
+
+/** Spec 011 §6.2: the score 0…100, required skills I lack, skills with fewer years than asked. */
+export interface SkillMatch {
+  score: number
+  missing: string[]
+  short: { name: string; years: number; min_years: number }[]
 }
 
 export interface FeedPage {
@@ -315,7 +323,8 @@ export interface FeedFilters {
   show_archived?: boolean
   extra?: string[]
   dedup?: boolean
-  sort?: 'published' | 'first_seen' | 'relevance' | 'priority'
+  sort?: 'match' | 'published' | 'first_seen' | 'relevance' | 'priority'
+  rank_by?: number // a resume variant to rank by; none — the profile (spec 011 §6.3)
 }
 
 // --- spec 006: positions, comparison ---------------------------------------------------------

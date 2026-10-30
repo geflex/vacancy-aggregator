@@ -20,6 +20,21 @@ export function MetaBadges({ md }: { md: VacancyItem['metadata'] }) {
   return <>{badges}</>
 }
 
+/** The skill match (spec 011 §6.3): the score, what is missing and where years fall short. */
+export function MatchBadge({ match }: { match: VacancyItem['match'] }) {
+  if (!match) return null
+  const color = match.score >= 80 ? 'green' : match.score >= 50 ? 'yellow' : 'red'
+  const lines = [
+    match.missing.length ? `Нет: ${match.missing.join(', ')}` : null,
+    match.short.length ? `Мало лет: ${match.short.map((s) => `${s.name} (${s.years} из ${s.min_years})`).join(', ')}` : null,
+  ].filter(Boolean)
+  return (
+    <Tooltip label={lines.length ? lines.join('\n') : 'Все навыки есть'} multiline maw={360} style={{ whiteSpace: 'pre-line' }}>
+      <Badge size="sm" variant="light" color={color}>навыки {match.score}%</Badge>
+    </Tooltip>
+  )
+}
+
 export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode }) {
   const salary = formatSalary(v.metadata)
   const location = asList(v.metadata.location).join(', ')
@@ -43,6 +58,7 @@ export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode })
         <Group justify="space-between" wrap="nowrap" align="start">
           <Group gap="xs" wrap="nowrap" align="center" style={{ minWidth: 0 }}>
             {v.is_new && <Badge size="xs" color="orange">новая</Badge>}
+            <MatchBadge match={v.match} />
             <Anchor component={Link} to={`/vacancies/${v.id}`} fw={600} lineClamp={2}>
               {v.title}
             </Anchor>

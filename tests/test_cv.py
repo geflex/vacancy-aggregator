@@ -395,3 +395,60 @@ async def test_pdf() -> None:
     finally:
         await renderer.close()
     assert pdf.startswith(b"%PDF") and page_count(pdf) == 2
+
+
+# --- ranking by skills (spec 011 §6) --------------------------------------------------------------
+
+
+def test_match_score() -> None:
+    from vacancy_aggregator.cv.match import match
+
+    mine = {"python": 6.0, "docker": 4.0}
+    skills = [
+        {"name": "Python", "min_years": 3},
+        {"name": "Kafka"},
+        {"name": "Docker", "optional": True},
+    ]
+    # The example of §6.2: (1·1 + 1·0 + 0.5·1) / 2.5.
+    result = match(skills, mine, REGISTRY)
+    assert result is not None and result.score == 60
+    assert result.missing == ["Kafka"] and result.short == []
+    # Optional weighs half: the same skill missing costs less.
+    assert (
+        match([{"name": "Python"}, {"name": "Kafka", "optional": True}], mine, REGISTRY).score == 67
+    )
+    # Less experience than asked: the share; without experience — half or nothing.
+    short = match([{"name": "Docker", "min_years": 8}], mine, REGISTRY)
+    assert short.score == 50 and short.short[0].min_years == 8
+    assert match([{"name": "Go"}], {"go": 0.0}, REGISTRY).score == 50
+    assert match([{"name": "Go", "min_years": 1}], {"go": 0.0}, REGISTRY).score == 0
+    # Synonyms, case, repeats, non-skills; no skills — no score.
+    assert (
+        match([{"name": "postgres"}, {"name": "POSTGRESQL"}], {"postgresql": 1}, REGISTRY).score
+        == 100
+    )
+    assert match([{"name": "Английский язык"}], mine, REGISTRY) is None
+    assert match([], mine, REGISTRY) is None and match(None, mine, REGISTRY) is None
+
+
+def test_profile_and_variant_experience() -> None:
+    from vacancy_aggregator.cv.match import match, profile_experience, variant_experience
+
+    profile = PROFILE.model_copy(deep=True)
+    profile.core_skills = ["Python"]
+    mine = profile_experience(profile, REGISTRY, TODAY)
+    # A core skill outside the stacks is covered by the whole experience.
+    assert mine["python"] == pytest.approx(65 / 12)
+    assert mine["kafka"] == pytest.approx(34 / 12)
+    vacancy = [{"name": "Python"}, {"name": "Kafka"}]
+    assert match(vacancy, mine, REGISTRY).score == 100
+    # A variant without OldCo does not claim Kafka; Python — the experience of its companies.
+    overrides = clean({"companies": {"old": {"include": False}}, "extra_skills": {"Go": True}})
+    res = resolve(profile, overrides, REGISTRY, TODAY)
+    claimed = variant_experience(profile, res, REGISTRY, TODAY)
+    assert "kafka" not in claimed and claimed["python"] == pytest.approx(31 / 12)
+    assert claimed["go"] == 0.0
+    assert match(vacancy, claimed, REGISTRY).score == 50
+    # Excluded technologies are not claimed.
+    res = resolve(profile, clean({"excluded_skills": {"Redis": True}}), REGISTRY, TODAY)
+    assert "redis" not in variant_experience(profile, res, REGISTRY, TODAY)

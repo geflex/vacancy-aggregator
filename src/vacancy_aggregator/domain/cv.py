@@ -10,6 +10,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.cv import latex
+from vacancy_aggregator.cv.cache import get_cache
+from vacancy_aggregator.cv.match import Experience, profile_experience, variant_experience
 from vacancy_aggregator.cv.model import Profile, clean, merge
 from vacancy_aggregator.cv.pdf import get_renderer, page_count
 from vacancy_aggregator.cv.refs import rename_in_overrides, rename_in_profile
@@ -221,6 +223,20 @@ async def resolve_variant(
     return profile, merged, resolve(profile, merged, registry, today or date.today())
 
 
+async def ranking_experience(
+    session: AsyncSession, registry: Registry, variant_id: int | None = None
+) -> Experience:
+    """«My skills» to rank vacancies by (spec 011 §6.1): a variant's, if it is still there, or
+    the profile's."""
+    today = date.today()
+    variant = await session.get(CvVariant, variant_id) if variant_id is not None else None
+    if variant is None:
+        profile = Profile.model_validate((await get_profile(session)).document)
+        return profile_experience(profile, registry, today)
+    profile, _, resolution = await resolve_variant(session, variant, registry, today)
+    return variant_experience(profile, resolution, registry, today)
+
+
 # --- templates (spec 010 §3) ---------------------------------------------------------------------
 
 
@@ -324,6 +340,7 @@ class Built:
     pdf_name: str
     issues: list[Issue]
     pdf: bytes = b""
+    cached: bool = False  # the PDF came from the cache (spec 011 §2)
 
 
 def _base_name(pdf_name: str) -> str:
@@ -363,13 +380,16 @@ async def build(
     )
     if not pdf:
         return built
-    if template.engine == "latex":
+
+    async def build_pdf() -> bytes:
+        if template.engine == "html":
+            return await get_renderer().render(source)
         try:
-            built.pdf = await latex.build(source)
+            return await latex.build(source)
         except latex.LatexError as exc:
             raise CvError(422, str(exc), [exc.log] if exc.log else []) from exc
-    else:
-        built.pdf = await get_renderer().render(source)
+
+    built.pdf, built.cached = await get_cache().get_or_build(template.engine, source, build_pdf)
     limit = cv.layout.max_pages
     if limit is not None and (pages := page_count(built.pdf)) > limit:
         built.issues.append(
