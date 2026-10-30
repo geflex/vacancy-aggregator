@@ -28,7 +28,7 @@ def rename_in_profile(doc: dict[str, Any], old: str, new: str) -> dict[str, Any]
         companies.append(company)
     if "companies" in doc:
         doc["companies"] = companies
-    for field in ("skill_order", "hidden_skills"):
+    for field in ("skill_order", "hidden_skills", "core_skills"):
         if field in doc:
             doc[field] = _rename_list(doc[field] or [], old, new)
     return doc
@@ -41,7 +41,7 @@ def rename_in_overrides(doc: dict[str, Any], old: str, new: str) -> dict[str, An
             cid: {**c, "stack": _rename_keys(c["stack"], old, new)} if "stack" in c else c
             for cid, c in doc["companies"].items()
         }
-    for field in ("excluded_skills", "hidden_skills", "extra_skills"):
+    for field in ("excluded_skills", "hidden_skills", "extra_skills", "core_skills"):
         if field in doc:
             doc[field] = _rename_keys(doc[field], old, new)
     if "skill_order" in doc:

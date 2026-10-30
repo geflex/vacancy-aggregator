@@ -13,6 +13,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from vacancy_aggregator.cv.model import (
+    GRADES,
     LEVELS,
     Achievement,
     Company,
@@ -28,7 +29,8 @@ from vacancy_aggregator.skills.registry import Registry, key
 
 DEFAULT_LANG: Lang = "ru"
 DEFAULT_LEVEL: Level = "senior"
-DEFAULT_FILENAME = "{name}_{title}"
+DEFAULT_FILENAME = "{name}_{grade}_Python"
+DEFAULT_TEMPLATE = "builtin:latex"
 
 _MONTHS = {
     "ru": "январь февраль март апрель май июнь июль август сентябрь октябрь ноябрь декабрь",
@@ -52,6 +54,14 @@ class ElementState(BaseModel):
 class RItem(BaseModel):
     id: str
     text: str
+    project: str | None = None  # an achievement's project id (spec 010 §5)
+
+
+class RProjectGroup(BaseModel):
+    """A shown project with its shown achievements, for templates that group (spec 010 §5)."""
+
+    project: RItem
+    achievements: list[RItem]
 
 
 class RCompany(BaseModel):
@@ -62,6 +72,8 @@ class RCompany(BaseModel):
     dates: str
     projects: list[RItem]
     achievements: list[RItem]
+    groups: list[RProjectGroup]
+    ungrouped: list[RItem]  # achievements without a shown project
     stack: list[str]
     page_break: bool
 
@@ -99,11 +111,13 @@ class RLayout(BaseModel):
     filename: str
     max_pages: int | None
     section_breaks: dict[str, bool]
+    template: str  # the chosen template id; the storage falls back if it is gone
 
 
 class ResolvedCv(BaseModel):
     lang: Lang
     level: Level
+    grade: str
     name: str
     title: str
     location: str
@@ -114,6 +128,7 @@ class ResolvedCv(BaseModel):
     languages: list[RLanguage]
     skills: list[RSkillGroup]
     extra_skills: list[str]  # shown without experience (spec §4.2)
+    core_skills: list[str]  # not shown by themselves (spec 010 §6)
     labels: dict[str, str]
     layout: RLayout
 
@@ -193,9 +208,10 @@ def _translit(text: str) -> str:
     return "".join(out)
 
 
-def filename(template: str, *, name: str, title: str, lang: Lang) -> str:
-    """`{name}_{title}` → `Dmitry_Geflikh_Senior_Python_Software_Engineer.pdf`."""
-    text = template.replace("{name}", name).replace("{title}", title).replace("{lang}", lang)
+def filename(template: str, *, name: str, title: str, grade: str, lang: Lang) -> str:
+    """`{name}_{grade}_Python` → `Dmitry_Geflikh_Senior_Python.pdf` (spec 010 §7.1)."""
+    values = {"{name}": name, "{title}": title, "{grade}": grade, "{lang}": lang}
+    text = re.sub(r"\{(name|title|grade|lang)\}", lambda m: values[m.group()], template)
     text = _translit(text)
     text = re.sub(r"[^\w.-]+", "_", text, flags=re.ASCII).strip("_.")
     return f"{text or 'cv'}.pdf"
@@ -203,7 +219,7 @@ def filename(template: str, *, name: str, title: str, lang: Lang) -> str:
 
 # --- resolving -----------------------------------------------------------------------------------
 
-_PLACEHOLDER = re.compile(r"\{\{|\}\}|\{years\}")
+_PLACEHOLDER = re.compile(r"\{\{|\}\}|\{years\}|\{grade\}")
 
 
 class _Resolver:
@@ -214,6 +230,8 @@ class _Resolver:
         self.lang: Lang = self.o.lang or DEFAULT_LANG
         self.level: Level = self.o.level or DEFAULT_LEVEL
         self.years = str(years_of_experience(profile, today))
+        own_grade = profile.levels[self.level].grade
+        self.grade = (own_grade and own_grade.get(self.lang)) or GRADES[self.level]
         self.today = today
         self.issues: list[Issue] = []
         self.elements: dict[str, ElementState] = {}
@@ -223,14 +241,15 @@ class _Resolver:
         self.issues.append(Issue(severity=severity, ref=ref, message=message))
 
     def t(self, text: Text | None, ref: str, what: str, *, required: bool = True) -> str:
-        """The text in the resume's language, `{years}` filled in."""
+        """The text in the resume's language, `{years}` and `{grade}` filled in."""
         value = text.get(self.lang) if text else None
         if value is None:
             if required or (text is not None and not text.empty):
                 self.issue("error", ref, f"{what}: нет перевода ({self.lang})")
             return ""
         return _PLACEHOLDER.sub(
-            lambda m: {"{{": "{", "}}": "}"}.get(m.group(), self.years), value
+            lambda m: {"{{": "{", "}}": "}", "{grade}": self.grade}.get(m.group(), self.years),
+            value,
         ).strip()
 
     def location(self, location_id: str | None, ref: str) -> str:
@@ -300,8 +319,12 @@ class _Resolver:
         own = next((p.title for p in company.positions if p.level == level and p.title), None)
         return self.t(own or self.p.levels[level].position, ref, "должность")
 
-    def achievement_auto(self, achievement: Achievement, hidden_by: set[str]) -> bool:
+    def achievement_auto(
+        self, achievement: Achievement, hidden_by: set[str], excluded_projects: set[str]
+    ) -> bool:
         if achievement.levels and self.level not in achievement.levels:
+            return False
+        if achievement.project in excluded_projects:
             return False
         return not (achievement.skills and all(key(s) in hidden_by for s in achievement.skills))
 
@@ -316,11 +339,14 @@ class _Resolver:
             else self.t(self.p.labels["present"], "labels.present", "подпись «н.в.»")
         )
         projects = []
+        excluded_projects: set[str] = set()  # by hand; hide their achievements (spec 010 §5)
         show_projects = self.o.show_projects is not False
         for project in company.projects:
             pref = f"{ref}.projects.{project.id}"
             own_project = (override.projects or {}).get(project.id)
             manual = own_project.include if own_project else None
+            if manual is False:
+                excluded_projects.add(project.id)
             included = show_projects and manual is not False
             self.elements[pref] = ElementState(included=included, auto=show_projects)
             if included:
@@ -336,18 +362,29 @@ class _Resolver:
         for achievement in order:
             aref = f"{ref}.achievements.{achievement.id}"
             own = (override.achievements or {}).get(achievement.id)
-            auto = self.achievement_auto(achievement, hidden_by)
+            auto = self.achievement_auto(achievement, hidden_by, excluded_projects)
             included = own.include if own and own.include is not None else auto
             self.elements[aref] = ElementState(included=included, auto=auto)
             if not included:
                 continue
             text = own.text if own and own.text and not own.text.empty else achievement.text
-            achievements.append(RItem(id=achievement.id, text=self.t(text, aref, "достижение")))
+            achievements.append(
+                RItem(
+                    id=achievement.id,
+                    text=self.t(text, aref, "достижение"),
+                    project=achievement.project,
+                )
+            )
             for skill in achievement.skills:
                 if key(skill) not in stack_keys:
                     self.issue("error", aref, f"технология «{skill}» не в стеке компании")
         if not achievements:
             self.issue("warning", ref, f"у компании «{company.name}» нет достижений")
+        groups = [
+            RProjectGroup(project=p, achievements=[a for a in achievements if a.project == p.id])
+            for p in projects
+        ]
+        shown = {p.id for p in projects}
         return RCompany(
             id=company.id,
             name=company.name,
@@ -356,6 +393,8 @@ class _Resolver:
             dates=f"{start} – {end}",
             projects=projects,
             achievements=achievements,
+            groups=groups,
+            ungrouped=[a for a in achievements if a.project not in shown],
             stack=stack,
             page_break=override.page_break is True,
         )
@@ -502,9 +541,14 @@ class _Resolver:
         layout = self.o.layout
         breaks = (layout.section_breaks if layout else None) or {}
         labels = {k: self.t(v, f"labels.{k}", f"подпись «{k}»") for k, v in self.p.labels.items()}
+        own_grade = self.p.levels[self.level].grade
+        file_grade = (own_grade and own_grade.get("en")) or GRADES[self.level]
+        core = self.flags(self.o.core_skills, self.p.core_skills)
+        core_names = {key(s): s for s in [*self.p.core_skills, *(self.o.core_skills or {})]}
         cv = ResolvedCv(
             lang=self.lang,
             level=self.level,
+            grade=self.grade,
             name=name,
             title=title_text,
             location=self.location(self.p.location, "location"),
@@ -515,6 +559,7 @@ class _Resolver:
             languages=languages,
             skills=skills,
             extra_skills=extra,
+            core_skills=[n for k, n in core_names.items() if k in core],
             labels=labels,
             layout=RLayout(
                 justify=not (layout and layout.justify is False),
@@ -523,10 +568,12 @@ class _Resolver:
                     (layout and layout.filename) or DEFAULT_FILENAME,
                     name=self.p.name.get("en") or name,
                     title=title_text,
+                    grade=file_grade,
                     lang=self.lang,
                 ),
                 max_pages=layout.max_pages if layout else None,
                 section_breaks={k: v for k, v in breaks.items() if v},
+                template=(layout and layout.template) or DEFAULT_TEMPLATE,
             ),
         )
         return Resolution(cv=cv, issues=self.issues, elements=self.elements)

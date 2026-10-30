@@ -9,6 +9,7 @@ import asyncio
 import contextlib
 import logging
 import re
+import zlib
 
 from patchright.async_api import Browser, Playwright, async_playwright
 from patchright.async_api import Error as PlaywrightError
@@ -19,8 +20,18 @@ IDLE_S = 300.0
 _PAGE = re.compile(rb"/Type\s*/Page(?![a-zA-Z])")
 
 
+_STREAM = re.compile(rb"stream\r?\n(.*?)\r?\nendstream", re.DOTALL)
+
+
 def page_count(pdf: bytes) -> int:
-    return len(_PAGE.findall(pdf))
+    """Page objects; XeLaTeX keeps them in compressed object streams, so those are looked into."""
+    count = len(_PAGE.findall(pdf))
+    for match in _STREAM.finditer(pdf):
+        try:
+            count += len(_PAGE.findall(zlib.decompress(match.group(1))))
+        except zlib.error:
+            continue
+    return count
 
 
 class PdfRenderer:

@@ -17,28 +17,41 @@ class MySkill(BaseModel):
     months: int
     years: float
     hidden: bool  # not shown in «Навыки» by default
+    core: bool  # a core skill of the profile (spec 010 §6)
 
 
 def my_skills(profile: Profile, today: date) -> list[MySkill]:
-    """Every skill of the profile's stacks with the union of its companies' periods; by
-    experience, longest first."""
+    """Every skill of the profile's stacks with the union of its companies' periods, and the core
+    skills — the whole experience if no stack has them; by experience, longest first."""
     periods: dict[str, list[tuple[int, int]]] = defaultdict(list)
     names: dict[str, str] = {}
     for company in profile.companies:
         for skill in company.stack:
             names.setdefault(key(skill), skill)
             periods[key(skill)].append(_interval(company, today))
+    core = {key(s) for s in profile.core_skills}
+    everything = [_interval(c, today) for c in profile.companies]
+    for skill in profile.core_skills:
+        if key(skill) not in names:
+            names[key(skill)] = skill
+            periods[key(skill)] = everything
     hidden = {key(s) for s in profile.hidden_skills}
     out = []
     for k, name in names.items():
         months = union_months(periods[k])
         out.append(
-            MySkill(name=name, months=months, years=round(months / 12, 1), hidden=k in hidden)
+            MySkill(
+                name=name,
+                months=months,
+                years=round(months / 12, 1),
+                hidden=k in hidden,
+                core=k in core,
+            )
         )
     return sorted(out, key=lambda s: (-s.months, s.name.casefold()))
 
 
-type SkillStatus = Literal["in_cv", "extra", "hidden", "in_profile", "none"]
+type SkillStatus = Literal["in_cv", "extra", "hidden", "core", "in_profile", "none"]
 
 
 class VacancySkill(BaseModel):
@@ -76,6 +89,7 @@ def vacancy_skills(
     for skill, on in (o.hidden_skills or {}).items():
         (hidden.add if on else hidden.discard)(key(skill))
     in_stacks = {key(s) for c in cv.companies for s in c.stack}
+    core = {key(s) for s in cv.core_skills}
 
     out: list[VacancySkill] = []
     seen: set[str] = set()
@@ -92,6 +106,8 @@ def vacancy_skills(
             out.append(VacancySkill(name=name, status="extra"))
         elif k in shown:
             out.append(VacancySkill(name=name, status="in_cv"))
+        elif k in core:
+            out.append(VacancySkill(name=name, status="core"))
         elif k in included_stack:
             reasons = []
             if k in excluded:

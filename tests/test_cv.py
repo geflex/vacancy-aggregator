@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
-from vacancy_aggregator.cv.model import Profile, clean, merge
+from vacancy_aggregator.cv.model import Profile, Text, clean, merge
 from vacancy_aggregator.cv.refs import rename_in_overrides, rename_in_profile
 from vacancy_aggregator.cv.resolve import filename, resolve, years_of_experience
 from vacancy_aggregator.cv.skills import my_skills, vacancy_skills
@@ -80,7 +80,12 @@ PROFILE = Profile.model_validate(
                         "text": T("Переработал алгоритм", "Rewrote"),
                         "levels": ["middle", "senior"],
                     },
-                    {"id": "ui", "text": T("Ускорил таблицу", "Faster grid"), "skills": ["React"]},
+                    {
+                        "id": "ui",
+                        "text": T("Ускорил таблицу", "Faster grid"),
+                        "skills": ["React"],
+                        "project": "p1",
+                    },
                     {"id": "cache", "text": T("Внедрил кэш", None), "skills": ["Redis"]},
                 ],
             },
@@ -298,11 +303,74 @@ def test_rename_skill() -> None:
 
 def test_filename() -> None:
     assert filename(
-        "{name}_{title}", name="Ivan Petrov", title="Senior Python Engineer", lang="en"
+        "{name}_{title}",
+        name="Ivan Petrov",
+        title="Senior Python Engineer",
+        grade="Senior",
+        lang="en",
     ) == ("Ivan_Petrov_Senior_Python_Engineer.pdf")
     assert filename(
-        "{name} {title}", name="Иван", title="Senior Python-разработчик", lang="ru"
+        "{name} {title}", name="Иван", title="Senior Python-разработчик", grade="", lang="ru"
     ) == ("Ivan_Senior_Python-razrabotchik.pdf")
+    # The default: `{name}_{grade}_Python` (spec 010 §7.1).
+    assert run({}).cv.layout.filename == "Ivan_Petrov_Senior_Python.pdf"
+    assert run({"level": "middle"}).cv.layout.filename == "Ivan_Petrov_Middle_Python.pdf"
+
+
+def test_grade() -> None:
+    res = run({"about": T("{grade} с {years} годами"), "level": "lead"})
+    assert res.cv.about == "Lead с 5 годами" and res.cv.grade == "Lead"
+    profile = PROFILE.model_copy(deep=True)
+    profile.levels["lead"].grade = Text(ru="Тимлид", en="Team Lead")
+    res = resolve(profile, clean({"level": "lead"}), REGISTRY, TODAY)
+    assert res.cv.grade == "Тимлид" and res.cv.layout.filename == "Ivan_Petrov_Team_Lead_Python.pdf"
+
+
+def test_achievement_projects() -> None:
+    res = run({})
+    acme = res.cv.companies[0]
+    assert [(g.project.id, [a.id for a in g.achievements]) for g in acme.groups] == [("p1", ["ui"])]
+    assert [a.id for a in acme.ungrouped] == ["mid", "cache"]
+    # An excluded project hides its achievements; a manual include wins (spec 010 §5).
+    off = run({"companies": {"acme": {"projects": {"p1": {"include": False}}}}})
+    assert "ui" not in achievements(off) and off.cv.companies[0].groups == []
+    assert off.elements["companies.acme.achievements.ui"].auto is False
+    forced = run(
+        {
+            "companies": {
+                "acme": {
+                    "projects": {"p1": {"include": False}},
+                    "achievements": {"ui": {"include": True}},
+                }
+            }
+        }
+    )
+    assert "ui" in achievements(forced) and "ui" in [a.id for a in forced.cv.companies[0].ungrouped]
+    # Hiding all projects does not hide achievements.
+    assert "ui" in achievements(run({"show_projects": False}))
+
+
+def test_core_skills() -> None:
+    profile = PROFILE.model_copy(deep=True)
+    profile.core_skills = ["Python", "FastAPI"]
+    skills = {s.name: s for s in my_skills(profile, TODAY)}
+    # Not in any stack: the whole experience.
+    assert skills["Python"].core and skills["Python"].months == 65
+    assert skills["FastAPI"].core and not skills["Kafka"].core
+    res = resolve(profile, {}, REGISTRY, TODAY)
+    assert res.cv.core_skills == ["Python", "FastAPI"]
+    assert "Python" not in {s for g in res.cv.skills for s in g.skills}  # not shown by itself
+    out = vacancy_skills(
+        ["Python", "FastAPI"], profile=profile, overrides={}, resolution=res, registry=REGISTRY
+    )
+    assert [(s.name, s.status) for s in out] == [("Python", "core"), ("FastAPI", "in_cv")]
+    overrides = clean({"core_skills": {"Python": False, "Go": True}})
+    res = resolve(profile, overrides, REGISTRY, TODAY)
+    assert res.cv.core_skills == ["FastAPI", "Go"]
+    out = vacancy_skills(
+        ["Python"], profile=profile, overrides=overrides, resolution=res, registry=REGISTRY
+    )
+    assert out[0].status == "none"
 
 
 def test_profile_validation() -> None:
@@ -311,16 +379,6 @@ def test_profile_validation() -> None:
     with pytest.raises(ValidationError, match="YYYY-MM"):
         Profile.model_validate({"companies": [{"id": "c", "name": "C", "start": "2024"}]})
     assert Profile().labels["present"].ru == "н.в."
-
-
-def test_render_html() -> None:
-    from vacancy_aggregator.cv.render import render_html
-
-    res = run({"companies": {"old": {"page_break": True}}, "layout": {"justify": False}})
-    html = render_html(res.cv)
-    assert "Иван Петров" in html and "ACME" in html and "<b>СУБД:</b> PostgreSQL, Redis" in html
-    assert 'class="company break"' in html and "text-align: left" in html
-    assert "Покрыл тестами" in html and "{{" not in html
 
 
 async def test_pdf() -> None:

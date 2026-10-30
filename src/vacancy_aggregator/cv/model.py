@@ -63,6 +63,15 @@ DEFAULT_LABELS: dict[str, Text] = {
 class LevelInfo(_Model):
     position: Text  # the default job title at a company
     title: Text  # the default resume title
+    grade: Text | None = None  # `{grade}`; None — the level's default (spec 010 §7.1)
+
+
+GRADES: dict[Level, str] = {
+    "junior": "Junior",
+    "middle": "Middle",
+    "senior": "Senior",
+    "lead": "Lead",
+}
 
 
 def _default_levels() -> dict[Level, LevelInfo]:
@@ -105,6 +114,7 @@ class Achievement(_Model):
     text: Text
     levels: list[Level] = []  # empty — for every level
     skills: list[str] = []  # canonical names from the registry; must be in the company's stack
+    project: str | None = None  # Project.id of the same company (spec 010 §5)
 
 
 def _month(value: str | None) -> str | None:
@@ -159,6 +169,7 @@ class Profile(_Model):
     languages: list[Language] = []
     skill_order: list[str] = []  # the default order of skills inside a category
     hidden_skills: list[str] = []  # not shown in «Навыки» by default (still in the stacks)
+    core_skills: list[str] = []  # the specialization; not shown by themselves (spec 010 §6)
 
     @field_validator("levels")
     @classmethod
@@ -220,6 +231,7 @@ class Layout(_Model):
     date_format: Literal["YYYY.MM", "MM.YYYY", "month"] | None = None
     filename: str | None = None
     max_pages: int | None = Field(default=None, ge=1)
+    template: str | None = None  # `builtin:latex`, `builtin:html` or an own template's id
     section_breaks: dict[Literal["experience", "education", "skills", "languages"], bool] | None = (
         None
     )
@@ -236,6 +248,7 @@ class Overrides(_Model):
     excluded_skills: dict[str, bool] | None = None  # removed everywhere
     hidden_skills: dict[str, bool] | None = None  # only from «Навыки»
     extra_skills: dict[str, bool] | None = None  # in «Навыки» without experience
+    core_skills: dict[str, bool] | None = None  # over the profile's (spec 010 §6)
     skill_order: dict[str, list[str]] | None = None  # {category: skills first}
     education: dict[str, Include] | None = None
     languages: dict[str, LanguageOverride] | None = None
