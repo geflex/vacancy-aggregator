@@ -15,6 +15,7 @@ from vacancy_aggregator.api.routes.applications import application_out
 from vacancy_aggregator.api.schemas import (
     BulkDeleteRequest,
     CountResult,
+    CvVariantRef,
     DedupPreview,
     DedupStatus,
     FeedPage,
@@ -34,6 +35,7 @@ from vacancy_aggregator.connectors.base import NormalizedVacancy
 from vacancy_aggregator.connectors.registry import platform_of
 from vacancy_aggregator.db.models import (
     Application,
+    CvVariant,
     FeedView,
     Run,
     Source,
@@ -255,6 +257,12 @@ async def _detail(session: AsyncSession, vacancy: Vacancy) -> VacancyDetail:
         platform_description_text=vacancy.description_text if manual_html else None,
         group=members,
         application=await application_out(session, vacancy.id),
+        cv_variants=[
+            CvVariantRef(id=v.id, name=v.name)
+            for v in await session.scalars(
+                select(CvVariant).where(CvVariant.vacancy_id == vacancy.id).order_by(CvVariant.id)
+            )
+        ],
         followed_url=vacancy.followed_url,
         post_text=(vacancy.raw or {}).get("post", {}).get("description_text")
         if vacancy.followed_url

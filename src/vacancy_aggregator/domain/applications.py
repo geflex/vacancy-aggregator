@@ -115,13 +115,23 @@ class ResumeStore:
             raise ApplicationError(422, "резюме: пустой файл")
         return StoredFile(name=Path(name).name, content_type=content_type, size=size, path=relative)
 
+    async def save_bytes(self, name: str, content_type: str, content: bytes) -> StoredFile:
+        async def chunks() -> AsyncIterator[bytes]:
+            yield content
+
+        return await self.save(name, content_type, chunks())
+
     def delete(self, relative: str) -> None:
         with contextlib.suppress(OSError):
             self.path(relative).unlink(missing_ok=True)
 
 
 async def apply(
-    session: AsyncSession, vacancy_id: int, resume: StoredFile, cover_letter: str
+    session: AsyncSession,
+    vacancy_id: int,
+    resume: StoredFile,
+    cover_letter: str,
+    cv_variant_id: int | None = None,
 ) -> Application:
     if await get_application(session, vacancy_id) is not None:
         raise ApplicationError(409, ALREADY_APPLIED)
@@ -133,6 +143,7 @@ async def apply(
         resume_type=resume.content_type,
         resume_size=resume.size,
         resume_path=resume.path,
+        cv_variant_id=cv_variant_id,
     )
     session.add(application)
     await session.flush()

@@ -18,6 +18,7 @@ from vacancy_aggregator.api.schemas import (
 )
 from vacancy_aggregator.config.store import StaleConfigError
 from vacancy_aggregator.db.models import Vacancy
+from vacancy_aggregator.domain.cv import rename_skill
 from vacancy_aggregator.domain.vacancies import skills_stale
 from vacancy_aggregator.skills import Registry, RegistryError, SkillEntry, SkillStore
 from vacancy_aggregator.skills.registry import key, parse_category, parse_entry
@@ -111,7 +112,10 @@ async def update_skill(
     session: SessionDep, store: SkillStoreDep, name: str, body: SkillWrite
 ) -> SkillsOut:
     entry = _entry(body.skill)
-    return await _edit(session, store, body.version, lambda: store.update(name, entry))
+    out = await _edit(session, store, body.version, lambda: store.update(name, entry))
+    if entry.name != name:
+        await rename_skill(session, name, entry.name)  # the resumes follow (spec 009 §3.4)
+    return out
 
 
 @router.put("/skill-categories", response_model=SkillsOut)

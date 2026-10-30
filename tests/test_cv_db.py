@@ -1,0 +1,195 @@
+"""Resumes in the database and over the API (spec 009)."""
+
+from pathlib import Path
+
+import httpx
+import pytest
+
+from vacancy_aggregator.config import parse_config
+from vacancy_aggregator.connectors.base import NormalizedVacancy
+from vacancy_aggregator.domain import vacancies
+from vacancy_aggregator.domain.sources import sync_sources
+
+pytestmark = pytest.mark.db
+
+SETTINGS = parse_config(
+    "keywords: [python]\nsources:\n  - {id: hh, platform: hh}\n", Path("settings.yaml")
+).settings
+SKILLS = """
+categories:
+  - {name: Фреймворки, en: Frameworks}
+  - {name: СУБД, en: Databases}
+skills:
+  - {name: FastAPI, synonyms: [], categories: [Фреймворки]}
+  - {name: PostgreSQL, synonyms: [postgres], categories: [СУБД]}
+  - {name: Kafka, synonyms: []}
+"""
+
+
+def T(ru, en=None):
+    return {"ru": ru, "en": en}
+
+
+PROFILE = {
+    "name": T("Иван Петров", "Ivan Petrov"),
+    "companies": [
+        {
+            "id": "acme",
+            "name": "Acme",
+            "start": "2022-01",
+            "end": "2023-12",
+            "positions": [{"level": "senior"}, {"level": "middle"}],
+            "stack": ["FastAPI", "PostgreSQL"],
+            "achievements": [{"id": "a1", "text": T("Сделал", "Did")}],
+        }
+    ],
+}
+
+
+@pytest.fixture
+async def client(db, tmp_path, monkeypatch):
+    from vacancy_aggregator.api.app import create_app
+    from vacancy_aggregator.api.deps import get_resumes, get_session, get_skill_store
+    from vacancy_aggregator.domain.applications import ResumeStore
+    from vacancy_aggregator.skills import SkillStore
+
+    path = tmp_path / "skills.yaml"
+    path.write_text(SKILLS, encoding="utf-8")
+    store = SkillStore(path)
+    monkeypatch.setattr(vacancies, "current_registry", store.load)
+
+    async def session():
+        async with db.begin() as s:
+            yield s
+
+    app = create_app(frontend_dist=None, sync_on_start=False)
+    app.dependency_overrides[get_session] = session
+    app.dependency_overrides[get_skill_store] = lambda: store
+    app.dependency_overrides[get_resumes] = lambda: ResumeStore(tmp_path)
+    async with db.begin() as s:
+        await sync_sources(s, SETTINGS)
+        item = NormalizedVacancy(
+            external_id="1",
+            title="Python",
+            metadata={"skills": [{"name": "postgres"}, {"name": "Kafka"}, {"name": "Go"}]},
+        )
+        await vacancies.upsert_vacancy(s, "hh", item, {})
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
+
+
+async def test_profile_and_variants(client) -> None:
+    empty = (await client.get("/api/cv/profile")).json()
+    assert empty["document"]["companies"] == [] and empty["version"] == 1
+    r = await client.put("/api/cv/profile", json={"document": PROFILE, "version": 1})
+    assert r.status_code == 200, r.text
+    assert (
+        await client.put("/api/cv/profile", json={"document": PROFILE, "version": 1})
+    ).status_code == 409
+    bad = await client.put("/api/cv/profile", json={"document": {"companies": [{"id": "x"}]}})
+    assert bad.status_code == 422 and bad.json()["detail"]["errors"]
+
+    base = (
+        await client.post("/api/cv/variants", json={"name": "Senior", "overrides": {"lang": "ru"}})
+    ).json()
+    assert base["resolution"]["cv"]["companies"][0]["position"] == "Senior-разработчик"
+    child = (
+        await client.post(
+            "/api/cv/variants",
+            json={
+                "name": "Под вакансию",
+                "parent_id": base["id"],
+                "vacancy_id": 1,
+                "overrides": {"level": "middle"},
+            },
+        )
+    ).json()
+    assert child["inherited"] == {"lang": "ru"} and child["own"] == {"level": "middle"}
+    assert child["vacancy"]["title"] == "Python"
+    # A cycle is refused.
+    r = await client.patch(f"/api/cv/variants/{base['id']}", json={"parent_id": child["id"]})
+    assert r.status_code == 422
+
+    skills = (await client.get(f"/api/cv/variants/{child['id']}/vacancy-skills")).json()
+    assert [(s["name"], s["status"]) for s in skills] == [
+        ("PostgreSQL", "in_cv"),
+        ("Kafka", "none"),
+        ("Go", "none"),
+    ]
+    vacancy = (await client.get("/api/vacancies/1")).json()
+    assert vacancy["cv_variants"] == [{"id": child["id"], "name": "Под вакансию"}]
+
+    html = (await client.get(f"/api/cv/variants/{child['id']}/preview")).text
+    assert "Иван Петров" in html and "Разработчик" in html
+
+    listed = (await client.get("/api/cv/variants")).json()
+    assert [(v["name"], v["level"], v["errors"]) for v in listed] == [
+        ("Senior", "senior", 0),
+        ("Под вакансию", "middle", 0),
+    ]
+
+    # Deleting the parent flattens the child: its resume stays the same.
+    await client.patch(f"/api/cv/variants/{base['id']}", json={"overrides": {"lang": "en"}})
+    assert (await client.delete(f"/api/cv/variants/{base['id']}")).status_code == 204
+    flat = (await client.get(f"/api/cv/variants/{child['id']}")).json()
+    assert flat["parent_id"] is None and flat["own"] == {"lang": "en", "level": "middle"}
+
+    my = (await client.get("/api/cv/skills")).json()
+    assert my[0] == {"name": "FastAPI", "months": 24, "years": 2.0, "hidden": False}
+
+
+async def test_rename_skill_follows(client) -> None:
+    await client.put("/api/cv/profile", json={"document": PROFILE})
+    v = (
+        await client.post(
+            "/api/cv/variants",
+            json={"name": "x", "overrides": {"hidden_skills": {"FastAPI": True}}},
+        )
+    ).json()
+    r = await client.put(
+        "/api/skills/FastAPI", json={"skill": {"name": "Fast API", "categories": ["Фреймворки"]}}
+    )
+    assert r.status_code == 200, r.text
+    profile = (await client.get("/api/cv/profile")).json()["document"]
+    assert profile["companies"][0]["stack"] == ["Fast API", "PostgreSQL"]
+    assert (await client.get(f"/api/cv/variants/{v['id']}")).json()["own"] == {
+        "hidden_skills": {"Fast API": True}
+    }
+
+
+async def test_export_import(client) -> None:
+    await client.put("/api/cv/profile", json={"document": PROFILE})
+    a = (await client.post("/api/cv/variants", json={"name": "A", "vacancy_id": 1})).json()
+    await client.post("/api/cv/variants", json={"name": "B", "parent_id": a["id"]})
+    data = (await client.get("/api/cv/export")).json()
+    data["variants"][0]["vacancy_id"] = 999  # not here: dropped
+    assert (await client.post("/api/cv/import", json=data)).status_code == 204
+    listed = (await client.get("/api/cv/variants")).json()
+    assert [v["name"] for v in listed] == ["A", "B"]
+    assert listed[1]["parent_id"] == listed[0]["id"] and listed[0]["vacancy"] is None
+
+
+async def test_apply_with_variant(client) -> None:
+    await client.put("/api/cv/profile", json={"document": PROFILE})
+    v = (
+        await client.post("/api/cv/variants", json={"name": "A", "overrides": {"lang": "en"}})
+    ).json()
+    r = await client.post("/api/vacancies/1/application", data={"cover_letter": ""})
+    assert r.status_code == 422
+    try:
+        r = await client.post("/api/vacancies/1/application", data={"cv_variant_id": str(v["id"])})
+    except Exception as exc:  # no browser installed
+        pytest.skip(f"no Chromium: {exc}")
+    assert r.status_code == 201, r.text
+    app = r.json()
+    assert app["cv_variant"] == {"id": v["id"], "name": "A"}
+    assert app["resume"]["name"] == "Ivan_Petrov_Senior_Software_Engineer.pdf"
+    before = (await client.get("/api/vacancies/1/application/resume")).content
+    assert before.startswith(b"%PDF")
+    # The snapshot does not follow later edits; deleting the variant keeps the file.
+    await client.patch(f"/api/cv/variants/{v['id']}", json={"overrides": {"lang": "ru"}})
+    assert (await client.get("/api/vacancies/1/application/resume")).content == before
+    await client.delete(f"/api/cv/variants/{v['id']}")
+    after = (await client.get("/api/vacancies/1/application")).json()
+    assert after["cv_variant"] is None and after["resume"]["size"] == len(before)

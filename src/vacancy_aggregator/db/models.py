@@ -315,6 +315,10 @@ class Application(Base):
     resume_type: Mapped[str] = mapped_column(Text)
     resume_size: Mapped[int] = mapped_column(Integer)
     resume_path: Mapped[str] = mapped_column(Text)
+    # The resume variant the file is a snapshot of (spec 009 §7).
+    cv_variant_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cv_variants.id", ondelete="SET NULL")
+    )
 
 
 class ApplicationEvent(Base):
@@ -382,3 +386,31 @@ class FeedView(Base):
 
     feed_key: Mapped[str] = mapped_column(Text, primary_key=True)  # all | source:<id>
     last_viewed_at: Mapped[datetime]
+
+
+class CvProfile(Base):
+    """The resume profile, one document (spec 009 §3, §9); created empty on first read."""
+
+    __tablename__ = "cv_profile"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_cv_profile_single"),)
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    document: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    updated_at: Mapped[datetime] = _now()
+
+
+class CvVariant(Base):
+    """A resume variant: overrides over its parent or the profile (spec 009 §4)."""
+
+    __tablename__ = "cv_variants"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("cv_variants.id", ondelete="RESTRICT"))
+    vacancy_id: Mapped[int | None] = mapped_column(
+        ForeignKey("vacancies.id", ondelete="SET NULL"), index=True
+    )
+    overrides: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()

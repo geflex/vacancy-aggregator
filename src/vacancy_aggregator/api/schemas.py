@@ -190,6 +190,7 @@ class VacancyDetail(VacancyItem):
     platform_description_text: str | None = None
     group: list[GroupMember] = []
     application: "ApplicationOut | None" = None
+    cv_variants: "list[CvVariantRef]" = []  # resumes made for this vacancy (spec 009 §4.3)
     # Spec 005: the platform vacancy the data comes from, and the post's own text.
     followed_url: str | None = None
     post_text: str | None = None
@@ -387,6 +388,7 @@ class ApplicationOut(BaseModel):
     outcome: str | None
     cover_letter: str
     resume: ResumeOut
+    cv_variant: "CvVariantRef | None" = None  # the resume file is a snapshot of it (spec 009 §7)
     events: list[ApplicationEventOut]
     can_cancel: bool
 
@@ -416,9 +418,6 @@ class BoardItem(BaseModel):
     vacancy: VacancyItem
     applied_at: datetime
     last_event_at: datetime
-
-
-VacancyDetail.model_rebuild()  # `application` refers to ApplicationOut defined below it
 
 
 # --- spec 006: positions, comparison ------------------------------------------------------
@@ -495,3 +494,69 @@ class ResolveAllIn(BaseModel):
 class PendingNext(BaseModel):
     group_id: int
     ids: list[int]  # [linked vacancy, unconfirmed one]
+
+
+# --- resumes (spec 009) --------------------------------------------------------------------------
+
+
+class CvVariantRef(BaseModel):
+    id: int
+    name: str
+
+
+class CvProfileOut(BaseModel):
+    document: dict[str, Any]
+    version: int
+    updated_at: datetime
+
+
+class CvProfileIn(BaseModel):
+    document: dict[str, Any]
+    version: int | None = None
+
+
+class CvVacancyRef(BaseModel):
+    id: int
+    title: str
+    company: str | None
+
+
+class CvVariantOut(BaseModel):
+    id: int
+    name: str
+    parent_id: int | None
+    vacancy: CvVacancyRef | None
+    lang: str
+    level: str
+    updated_at: datetime
+    errors: int
+    warnings: int
+    has_extra_skills: bool  # skills without experience (spec 009 §4.2)
+
+
+class CvVariantDetail(CvVariantOut):
+    own: dict[str, Any]  # the variant's overrides
+    inherited: dict[str, Any]  # the merged overrides of its ancestors
+    resolution: dict[str, Any]  # cv, issues, elements (`cv.resolve.Resolution`)
+
+
+class CvVariantCreate(BaseModel):
+    name: str
+    parent_id: int | None = None
+    vacancy_id: int | None = None
+    overrides: dict[str, Any] = {}
+
+
+class CvVariantPatch(BaseModel):
+    """Only the fields present are changed; `overrides` is the variant's own, as a whole."""
+
+    name: str | None = None
+    parent_id: int | None = None
+    vacancy_id: int | None = None
+    overrides: dict[str, Any] | None = None
+    detach: bool = False
+
+
+# Forward references to models defined below the ones using them.
+ApplicationOut.model_rebuild()
+VacancyDetail.model_rebuild()

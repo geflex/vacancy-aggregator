@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from vacancy_aggregator.api.deps import get_store
 from vacancy_aggregator.api.routes import (
     applications,
+    cv,
     meta,
     positions,
     settings,
@@ -18,6 +19,7 @@ from vacancy_aggregator.api.routes import (
     sources,
     vacancies,
 )
+from vacancy_aggregator.cv.pdf import get_renderer
 from vacancy_aggregator.db.session import get_sessionmaker
 from vacancy_aggregator.domain.sources import sync_sources
 
@@ -29,13 +31,14 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     async with get_sessionmaker().begin() as session:
         await sync_sources(session, get_store().settings)
     yield
+    await get_renderer().close()
 
 
 def create_app(
     *, frontend_dist: Path | None = FRONTEND_DIST, sync_on_start: bool = True
 ) -> FastAPI:
     app = FastAPI(title="Vacancy aggregator", lifespan=lifespan if sync_on_start else None)
-    for module in (vacancies, positions, applications, sources, settings, skills, meta):
+    for module in (vacancies, positions, applications, cv, sources, settings, skills, meta):
         app.include_router(module.router, prefix="/api")
 
     @app.get("/api/health")

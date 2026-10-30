@@ -7,19 +7,27 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vacancy_aggregator.api.deps import ResumesDep, SessionDep
+from vacancy_aggregator.api.deps import ResumesDep, SessionDep, SkillStoreDep
+from vacancy_aggregator.api.routes.cv import variant_pdf
 from vacancy_aggregator.api.schemas import (
     ApplicationCatalog,
     ApplicationEventOut,
     ApplicationOut,
     BoardItem,
     CatalogItem,
+    CvVariantRef,
     OutcomeChange,
     ResumeOut,
     StageChange,
     VacancyItem,
 )
-from vacancy_aggregator.db.models import Application, ApplicationEvent, Vacancy, VacancyGroup
+from vacancy_aggregator.db.models import (
+    Application,
+    ApplicationEvent,
+    CvVariant,
+    Vacancy,
+    VacancyGroup,
+)
 from vacancy_aggregator.domain import applications as domain
 from vacancy_aggregator.domain.applications import ApplicationError
 from vacancy_aggregator.domain.feed import group_application, is_group_representative
@@ -35,6 +43,11 @@ async def application_out(session: AsyncSession, vacancy_id: int) -> Application
     if application is None:
         return None
     events = await domain.events(session, application.id)
+    variant = (
+        await session.get(CvVariant, application.cv_variant_id)
+        if application.cv_variant_id
+        else None
+    )
     return ApplicationOut(
         vacancy_id=application.vacancy_id,  # the member it was made through
         applied_at=application.applied_at,
@@ -46,6 +59,7 @@ async def application_out(session: AsyncSession, vacancy_id: int) -> Application
             content_type=application.resume_type,
             size=application.resume_size,
         ),
+        cv_variant=CvVariantRef(id=variant.id, name=variant.name) if variant else None,
         events=[ApplicationEventOut.model_validate(e, from_attributes=True) for e in events],
         can_cancel=len(events) <= 1,
     )
@@ -83,24 +97,40 @@ async def catalog() -> ApplicationCatalog:
 async def apply(
     session: SessionDep,
     resumes: ResumesDep,
+    skill_store: SkillStoreDep,
     vacancy_id: int,
-    resume: Annotated[UploadFile, File()],
+    resume: Annotated[UploadFile | None, File()] = None,
+    cv_variant_id: Annotated[int | None, Form()] = None,
     cover_letter: Annotated[str, Form()] = "",
 ) -> ApplicationOut:
+    """The resume is a file or a resume variant, whose PDF is stored as a snapshot (009 §7)."""
     await _vacancy(session, vacancy_id)
+    if (resume is None) == (cv_variant_id is None):
+        raise HTTPException(422, "резюме: нужен файл или вариант резюме")
 
     async def chunks():
+        assert resume is not None
         while chunk := await resume.read(_CHUNK):
             yield chunk
 
     try:
         if await domain.get_application(session, vacancy_id) is not None:
             raise ApplicationError(409, domain.ALREADY_APPLIED)
-        stored = await resumes.save(
-            resume.filename or "resume", resume.content_type or "application/octet-stream", chunks()
-        )
+        if cv_variant_id is not None:
+            variant = await session.get(CvVariant, cv_variant_id)
+            if variant is None:
+                raise ApplicationError(422, "вариант резюме не найден")
+            pdf, name, _ = await variant_pdf(session, variant, skill_store.load())
+            stored = await resumes.save_bytes(name, "application/pdf", pdf)
+        else:
+            assert resume is not None
+            stored = await resumes.save(
+                resume.filename or "resume",
+                resume.content_type or "application/octet-stream",
+                chunks(),
+            )
         try:
-            await domain.apply(session, vacancy_id, stored, cover_letter)
+            await domain.apply(session, vacancy_id, stored, cover_letter, cv_variant_id)
         except BaseException:
             resumes.delete(stored.path)
             raise
