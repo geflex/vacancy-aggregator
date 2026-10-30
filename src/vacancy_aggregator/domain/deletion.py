@@ -52,9 +52,12 @@ async def resume_paths(session: AsyncSession, ids: Sequence[int]) -> list[str]:
     lost = [a for a, target in (await _handover(session, ids)).items() if target is None]
     if not lost:
         return []
-    return list(
-        await session.scalars(select(Application.resume_path).where(Application.id.in_(lost)))
+    rows = await session.execute(
+        select(Application.resume_path, Application.resume_source_path).where(
+            Application.id.in_(lost)
+        )
     )
+    return [path for row in rows for path in row if path]
 
 
 async def delete_vacancies(

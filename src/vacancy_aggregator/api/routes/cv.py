@@ -1,4 +1,5 @@
-"""Resumes: the profile, variants, preview, PDF, skills, export (spec 009 §11)."""
+"""Resumes: the profile, variants, preview, PDF and source, templates, skills, export
+(spec 009 §11, spec 010 §8)."""
 
 from datetime import date
 from typing import Any
@@ -13,6 +14,9 @@ from vacancy_aggregator.api.deps import SessionDep, SkillStoreDep
 from vacancy_aggregator.api.schemas import (
     CvProfileIn,
     CvProfileOut,
+    CvTemplateCheck,
+    CvTemplateCreate,
+    CvTemplatePatch,
     CvVacancyRef,
     CvVariantCreate,
     CvVariantDetail,
@@ -20,9 +24,8 @@ from vacancy_aggregator.api.schemas import (
     CvVariantPatch,
 )
 from vacancy_aggregator.cv.model import Profile
-from vacancy_aggregator.cv.pdf import get_renderer, page_count
-from vacancy_aggregator.cv.render import render_html
-from vacancy_aggregator.cv.resolve import Issue, Resolution
+from vacancy_aggregator.cv.render import Template
+from vacancy_aggregator.cv.resolve import Resolution
 from vacancy_aggregator.cv.skills import MySkill, VacancySkill, my_skills, vacancy_skills
 from vacancy_aggregator.db.models import CvVariant, Vacancy
 from vacancy_aggregator.domain import cv as domain
@@ -32,7 +35,7 @@ from vacancy_aggregator.skills import Registry
 router = APIRouter(prefix="/cv", tags=["cv"])
 
 
-def _http(exc: CvError) -> HTTPException:
+def http_error(exc: CvError) -> HTTPException:
     if exc.errors:
         return HTTPException(exc.status, {"message": str(exc), "errors": exc.errors})
     return HTTPException(exc.status, str(exc))
@@ -90,7 +93,7 @@ async def _variant(session: AsyncSession, variant_id: int) -> CvVariant:
     try:
         return await domain.get_variant(session, variant_id)
     except CvError as exc:
-        raise _http(exc) from exc
+        raise http_error(exc) from exc
 
 
 # --- profile -------------------------------------------------------------------------------------
@@ -106,7 +109,7 @@ async def save_profile(session: SessionDep, body: CvProfileIn) -> CvProfileOut:
     try:
         return _profile_out(await domain.save_profile(session, body.document, body.version))
     except CvError as exc:
-        raise _http(exc) from exc
+        raise http_error(exc) from exc
 
 
 @router.get("/skills", response_model=list[MySkill])
@@ -144,7 +147,7 @@ async def create_variant(
             overrides=body.overrides,
         )
     except CvError as exc:
-        raise _http(exc) from exc
+        raise http_error(exc) from exc
     return await _detail(session, variant, store.load())
 
 
@@ -170,7 +173,7 @@ async def patch_variant(
             **{k: getattr(body, k) for k in ("parent_id", "vacancy_id") if k in fields},
         )
     except CvError as exc:
-        raise _http(exc) from exc
+        raise http_error(exc) from exc
     return await _detail(session, variant, store.load())
 
 
@@ -179,37 +182,53 @@ async def delete_variant(session: SessionDep, variant_id: int) -> None:
     try:
         await domain.delete_variant(session, variant_id)
     except CvError as exc:
-        raise _http(exc) from exc
+        raise http_error(exc) from exc
 
 
-@router.get("/variants/{variant_id}/preview", response_class=HTMLResponse)
-async def preview(session: SessionDep, store: SkillStoreDep, variant_id: int) -> HTMLResponse:
+def _file(content: str | bytes, media_type: str, name: str, *, download: bool) -> Response:
+    disposition = "attachment" if download else "inline"
+    headers = {"Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(name)}"}
+    return Response(content, media_type=media_type, headers=headers)
+
+
+async def _build(
+    session: AsyncSession,
+    variant: CvVariant,
+    registry: Registry,
+    *,
+    pdf: bool,
+    strict: bool = True,
+    template: Template | None = None,
+) -> domain.Built:
+    try:
+        return await domain.build(
+            session, variant, registry, pdf=pdf, strict=strict, template=template
+        )
+    except CvError as exc:
+        raise http_error(exc) from exc
+
+
+def _preview(built: domain.Built) -> Response:
+    """HTML is shown as is; LaTeX — as its PDF (spec 010 §8)."""
+    if built.engine == "html":
+        return HTMLResponse(built.source)
+    response = _file(built.pdf, "application/pdf", built.pdf_name, download=False)
+    response.headers["X-Cv-Warnings"] = _warnings(built)
+    return response
+
+
+def _warnings(built: domain.Built) -> str:
+    return quote("; ".join(i.message for i in built.issues if i.ref == "layout"))
+
+
+@router.get("/variants/{variant_id}/preview")
+async def preview(session: SessionDep, store: SkillStoreDep, variant_id: int) -> Response:
+    """Shown even with errors in the resume: they are listed next to it."""
     variant = await _variant(session, variant_id)
-    _, _, resolution = await domain.resolve_variant(session, variant, store.load())
-    return HTMLResponse(render_html(resolution.cv))
-
-
-async def variant_pdf(
-    session: AsyncSession, variant: CvVariant, registry: Registry
-) -> tuple[bytes, str, list[Issue]]:
-    """The PDF, its file name and the issues; resolution errors refuse it (422)."""
-    _, _, resolution = await domain.resolve_variant(session, variant, registry)
-    if resolution.errors:
-        raise HTTPException(
-            422,
-            {
-                "message": "в резюме есть ошибки — PDF не собран",
-                "errors": [i.message for i in resolution.errors],
-            },
-        )
-    pdf = await get_renderer().render(render_html(resolution.cv))
-    issues = list(resolution.issues)
-    limit = resolution.cv.layout.max_pages
-    if limit is not None and (pages := page_count(pdf)) > limit:
-        issues.append(
-            Issue(severity="warning", ref="layout", message=f"страниц: {pages}, больше {limit}")
-        )
-    return pdf, resolution.cv.layout.filename, issues
+    built = await _build(session, variant, store.load(), pdf=False, strict=False)
+    if built.engine == "latex":
+        built = await _build(session, variant, store.load(), pdf=True, strict=False)
+    return _preview(built)
 
 
 @router.get("/variants/{variant_id}/pdf")
@@ -217,13 +236,75 @@ async def pdf(
     session: SessionDep, store: SkillStoreDep, variant_id: int, download: bool = True
 ) -> Response:
     variant = await _variant(session, variant_id)
-    content, name, issues = await variant_pdf(session, variant, store.load())
-    disposition = "attachment" if download else "inline"
-    headers = {
-        "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(name)}",
-        "X-Cv-Warnings": quote("; ".join(i.message for i in issues if i.ref == "layout")),
-    }
-    return Response(content, media_type="application/pdf", headers=headers)
+    built = await _build(session, variant, store.load(), pdf=True)
+    response = _file(built.pdf, "application/pdf", built.pdf_name, download=download)
+    response.headers["X-Cv-Warnings"] = _warnings(built)
+    return response
+
+
+@router.get("/variants/{variant_id}/source")
+async def source(session: SessionDep, store: SkillStoreDep, variant_id: int) -> Response:
+    """The `.tex` or `.html` the PDF is built from (spec 010 §4)."""
+    variant = await _variant(session, variant_id)
+    built = await _build(session, variant, store.load(), pdf=False)
+    return _file(built.source, built.source_type, built.source_name, download=True)
+
+
+# --- templates (spec 010 §3) ---------------------------------------------------------------------
+
+
+@router.get("/templates", response_model=list[Template])
+async def list_templates(session: SessionDep) -> list[Template]:
+    return await domain.list_templates(session)
+
+
+@router.post("/templates", response_model=Template, status_code=201)
+async def create_template(session: SessionDep, body: CvTemplateCreate) -> Template:
+    try:
+        return await domain.create_template(session, body.name, body.copy_from)
+    except CvError as exc:
+        raise http_error(exc) from exc
+
+
+@router.get("/templates/{template_id}", response_model=Template)
+async def get_template(session: SessionDep, template_id: str) -> Template:
+    try:
+        return await domain.get_template(session, template_id)
+    except CvError as exc:
+        raise http_error(exc) from exc
+
+
+@router.put("/templates/{template_id}", response_model=Template)
+async def update_template(session: SessionDep, template_id: str, body: CvTemplatePatch) -> Template:
+    try:
+        return await domain.update_template(session, template_id, name=body.name, body=body.body)
+    except CvError as exc:
+        raise http_error(exc) from exc
+
+
+@router.delete("/templates/{template_id}", status_code=204)
+async def delete_template(session: SessionDep, template_id: str) -> None:
+    try:
+        await domain.delete_template(session, template_id)
+    except CvError as exc:
+        raise http_error(exc) from exc
+
+
+@router.post("/templates/{template_id}/check")
+async def check_template(
+    session: SessionDep, store: SkillStoreDep, template_id: str, body: CvTemplateCheck
+) -> Response:
+    """The variant through an unsaved text of the template: its preview, or the error."""
+    try:
+        saved = await domain.get_template(session, template_id)
+    except CvError as exc:
+        raise http_error(exc) from exc
+    variant = await _variant(session, body.variant_id)
+    template = saved.model_copy(update={"body": body.body})
+    built = await _build(
+        session, variant, store.load(), pdf=saved.engine == "latex", strict=False, template=template
+    )
+    return _preview(built)
 
 
 @router.get("/variants/{variant_id}/vacancy-skills", response_model=list[VacancySkill])
@@ -261,4 +342,4 @@ async def import_(session: SessionDep, body: dict[str, Any]) -> None:
     try:
         await domain.import_all(session, body)
     except CvError as exc:
-        raise _http(exc) from exc
+        raise http_error(exc) from exc

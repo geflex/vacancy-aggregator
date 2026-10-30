@@ -1,17 +1,30 @@
 """Resumes in the database: the profile, variants and their chains (spec 009 §4, §9)."""
 
+from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from vacancy_aggregator.cv import latex
 from vacancy_aggregator.cv.model import Profile, clean, merge
+from vacancy_aggregator.cv.pdf import get_renderer, page_count
 from vacancy_aggregator.cv.refs import rename_in_overrides, rename_in_profile
-from vacancy_aggregator.cv.resolve import Resolution, resolve
-from vacancy_aggregator.db.models import CvProfile, CvVariant, Vacancy
+from vacancy_aggregator.cv.render import (
+    ENGINES,
+    SOURCE_TYPES,
+    Engine,
+    Template,
+    TemplateError,
+    builtin_templates,
+    check,
+    render,
+)
+from vacancy_aggregator.cv.resolve import DEFAULT_TEMPLATE, Issue, Resolution, resolve
+from vacancy_aggregator.db.models import CvProfile, CvTemplate, CvVariant, Vacancy
 from vacancy_aggregator.skills.registry import Registry
 
 
@@ -208,6 +221,163 @@ async def resolve_variant(
     return profile, merged, resolve(profile, merged, registry, today or date.today())
 
 
+# --- templates (spec 010 §3) ---------------------------------------------------------------------
+
+
+def _own(row: CvTemplate) -> Template:
+    return Template(id=str(row.id), name=row.name, engine=row.engine, body=row.body)  # type: ignore[arg-type]
+
+
+async def _template_row(session: AsyncSession, template_id: str) -> CvTemplate:
+    row = await session.get(CvTemplate, int(template_id)) if template_id.isdigit() else None
+    if row is None:
+        raise CvError(404, "шаблон не найден")
+    return row
+
+
+async def list_templates(session: AsyncSession) -> list[Template]:
+    rows = await session.scalars(select(CvTemplate).order_by(CvTemplate.name, CvTemplate.id))
+    return [*builtin_templates().values(), *map(_own, rows)]
+
+
+async def get_template(session: AsyncSession, template_id: str) -> Template:
+    if template_id in builtin_templates():
+        return builtin_templates()[template_id]
+    return _own(await _template_row(session, template_id))
+
+
+async def template_for(session: AsyncSession, template_id: str) -> Template:
+    """The variant's template; a deleted one falls back to the built-in LaTeX."""
+    try:
+        return await get_template(session, template_id)
+    except CvError:
+        return builtin_templates()[DEFAULT_TEMPLATE]
+
+
+def _check_body(engine: Engine, body: str) -> None:
+    try:
+        check(engine, body)
+    except TemplateError as exc:
+        raise CvError(422, str(exc)) from exc
+
+
+async def create_template(session: AsyncSession, name: str, copy_from: str) -> Template:
+    if not name.strip():
+        raise CvError(422, "название шаблона обязательно")
+    source = await get_template(session, copy_from)
+    row = CvTemplate(name=name.strip(), engine=source.engine, body=source.body)
+    session.add(row)
+    await session.flush()
+    return _own(row)
+
+
+async def update_template(
+    session: AsyncSession, template_id: str, *, name: str | None, body: str | None
+) -> Template:
+    if template_id in builtin_templates():
+        raise CvError(422, "встроенный шаблон не меняется — сделайте копию")
+    row = await _template_row(session, template_id)
+    if name is not None:
+        if not name.strip():
+            raise CvError(422, "название шаблона обязательно")
+        row.name = name.strip()
+    if body is not None:
+        _check_body(row.engine, body)  # type: ignore[arg-type]
+        row.body = body
+    row.updated_at = func.now()
+    await session.flush()
+    return _own(row)
+
+
+def _with_template(overrides: dict[str, Any], old: str, new: str | None) -> dict[str, Any]:
+    layout = overrides.get("layout") or {}
+    if layout.get("template") != old:
+        return overrides
+    return clean({**overrides, "layout": {**layout, "template": new}})
+
+
+async def delete_template(session: AsyncSession, template_id: str) -> None:
+    """Variants that chose it move to the built-in template of the same engine."""
+    if template_id in builtin_templates():
+        raise CvError(422, "встроенный шаблон не удаляется")
+    row = await _template_row(session, template_id)
+    for variant in await all_variants(session):
+        overrides = _with_template(variant.overrides, template_id, f"builtin:{row.engine}")
+        if overrides != variant.overrides:
+            variant.overrides = overrides
+    await session.delete(row)
+    await session.flush()
+
+
+# --- building ------------------------------------------------------------------------------------
+
+
+@dataclass
+class Built:
+    """A resume built through its template: the source and, unless only the source was asked,
+    the PDF (spec 010 §2, §4)."""
+
+    engine: Engine
+    source: str
+    source_name: str
+    source_type: str
+    pdf_name: str
+    issues: list[Issue]
+    pdf: bytes = b""
+
+
+def _base_name(pdf_name: str) -> str:
+    return pdf_name.removesuffix(".pdf")
+
+
+async def build(
+    session: AsyncSession,
+    variant: CvVariant,
+    registry: Registry,
+    *,
+    pdf: bool = True,
+    strict: bool = True,
+    template: Template | None = None,
+) -> Built:
+    """Template/LaTeX errors refuse it (422 with `errors`), and so do resolution errors unless
+    not `strict` (the preview shows the resume with its errors listed next to it)."""
+    _, _, resolution = await resolve_variant(session, variant, registry)
+    if strict and resolution.errors:
+        raise CvError(
+            422, "в резюме есть ошибки — PDF не собран", [i.message for i in resolution.errors]
+        )
+    cv = resolution.cv
+    template = template or await template_for(session, cv.layout.template)
+    try:
+        source = render(cv, template)
+    except TemplateError as exc:
+        raise CvError(422, str(exc)) from exc
+    suffix, content_type = SOURCE_TYPES[template.engine]
+    built = Built(
+        engine=template.engine,
+        source=source,
+        source_name=_base_name(cv.layout.filename) + suffix,
+        source_type=content_type,
+        pdf_name=cv.layout.filename,
+        issues=list(resolution.issues),
+    )
+    if not pdf:
+        return built
+    if template.engine == "latex":
+        try:
+            built.pdf = await latex.build(source)
+        except latex.LatexError as exc:
+            raise CvError(422, str(exc), [exc.log] if exc.log else []) from exc
+    else:
+        built.pdf = await get_renderer().render(source)
+    limit = cv.layout.max_pages
+    if limit is not None and (pages := page_count(built.pdf)) > limit:
+        built.issues.append(
+            Issue(severity="warning", ref="layout", message=f"страниц: {pages}, больше {limit}")
+        )
+    return built
+
+
 # --- skills, export -----------------------------------------------------------------------------
 
 
@@ -238,14 +408,27 @@ async def export_all(session: AsyncSession) -> dict[str, Any]:
             }
             for v in await all_variants(session)
         ],
+        "templates": [
+            t.model_dump(exclude={"builtin"})
+            for t in await list_templates(session)
+            if not t.builtin
+        ],
     }
 
 
 async def import_all(session: AsyncSession, data: dict[str, Any]) -> None:
-    """Replaces the profile and every variant; ids are reassigned, parents follow; a vacancy
-    that does not exist here is dropped. Snapshots in applications stay (their link is reset)."""
+    """Replaces the profile, every variant and own template; ids are reassigned, parents and
+    chosen templates follow; a vacancy that does not exist here is dropped. Snapshots in
+    applications stay (their link is reset)."""
     profile = parse_profile(data.get("profile") or {})
     variants = data.get("variants") or []
+    templates = data.get("templates") or []
+    for t in templates:
+        if not isinstance(t, dict) or not str(t.get("name") or "").strip():
+            raise CvError(422, "импорт: у шаблона нет названия")
+        if t.get("engine") not in ENGINES:
+            raise CvError(422, f"импорт: неизвестный движок шаблона «{t['name']}»")
+        _check_body(t["engine"], str(t.get("body") or ""))
     known = {v.get("id") for v in variants}
     for v in variants:
         if not isinstance(v, dict) or not str(v.get("name") or "").strip():
@@ -262,7 +445,24 @@ async def import_all(session: AsyncSession, data: dict[str, Any]) -> None:
     await session.execute(update(CvVariant).values(parent_id=None))
     for old in await all_variants(session):
         await session.delete(old)
+    await session.execute(delete(CvTemplate))
     await session.flush()
+
+    template_ids: dict[str, str] = {}
+    for t in templates:
+        created_template = CvTemplate(
+            name=str(t["name"]).strip(), engine=t["engine"], body=t["body"]
+        )
+        session.add(created_template)
+        await session.flush()
+        template_ids[str(t.get("id"))] = str(created_template.id)
+
+    def overrides_of(v: dict[str, Any]) -> dict[str, Any]:
+        overrides = clean(v.get("overrides") or {})
+        chosen = (overrides.get("layout") or {}).get("template")
+        if chosen in template_ids:
+            overrides = _with_template(overrides, chosen, template_ids[chosen])
+        return overrides
 
     vacancy_ids = {v["vacancy_id"] for v in variants if isinstance(v.get("vacancy_id"), int)}
     existing = (
@@ -281,7 +481,7 @@ async def import_all(session: AsyncSession, data: dict[str, Any]) -> None:
                 name=str(v["name"]).strip(),
                 parent_id=new_ids.get(v.get("parent_id")),
                 vacancy_id=v.get("vacancy_id") if v.get("vacancy_id") in existing else None,
-                overrides=clean(v.get("overrides") or {}),
+                overrides=overrides_of(v),
             )
             session.add(created)
             await session.flush()

@@ -116,10 +116,13 @@ class ResumeStore:
         return StoredFile(name=Path(name).name, content_type=content_type, size=size, path=relative)
 
     async def save_bytes(self, name: str, content_type: str, content: bytes) -> StoredFile:
-        async def chunks() -> AsyncIterator[bytes]:
-            yield content
-
-        return await self.save(name, content_type, chunks())
+        """A file the app made itself (a snapshot's PDF or source): no format or size checks."""
+        self.root.mkdir(parents=True, exist_ok=True)
+        relative = f"{uuid.uuid4().hex}{Path(name).suffix.lower()}"
+        self.path(relative).write_bytes(content)
+        return StoredFile(
+            name=Path(name).name, content_type=content_type, size=len(content), path=relative
+        )
 
     def delete(self, relative: str) -> None:
         with contextlib.suppress(OSError):
@@ -132,7 +135,9 @@ async def apply(
     resume: StoredFile,
     cover_letter: str,
     cv_variant_id: int | None = None,
+    source: StoredFile | None = None,
 ) -> Application:
+    """`source` — what a variant's snapshot was built from (spec 010 §4)."""
     if await get_application(session, vacancy_id) is not None:
         raise ApplicationError(409, ALREADY_APPLIED)
     application = Application(
@@ -143,6 +148,9 @@ async def apply(
         resume_type=resume.content_type,
         resume_size=resume.size,
         resume_path=resume.path,
+        resume_source_name=source.name if source else None,
+        resume_source_type=source.content_type if source else None,
+        resume_source_path=source.path if source else None,
         cv_variant_id=cv_variant_id,
     )
     session.add(application)
@@ -196,15 +204,16 @@ async def set_outcome(
     await session.flush()
 
 
-async def cancel(session: AsyncSession, vacancy_id: int) -> str:
-    """Undo a mistaken application while nothing happened after it; returns the resume path."""
+async def cancel(session: AsyncSession, vacancy_id: int) -> list[str]:
+    """Undo a mistaken application while nothing happened after it; returns the paths of its
+    files (the resume and a snapshot's source)."""
     application = await _existing(session, vacancy_id)
     count = await session.scalar(
         select(func.count()).where(ApplicationEvent.application_id == application.id)
     )
     if (count or 0) > 1:
         raise ApplicationError(409, "отклик нельзя отменить: после него уже были изменения")
-    path = application.resume_path
+    paths = [p for p in (application.resume_path, application.resume_source_path) if p]
     await session.delete(application)
     await session.flush()
-    return path
+    return paths

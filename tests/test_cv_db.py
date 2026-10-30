@@ -120,8 +120,10 @@ async def test_profile_and_variants(client) -> None:
     vacancy = (await client.get("/api/vacancies/1")).json()
     assert vacancy["cv_variants"] == [{"id": child["id"], "name": "Под вакансию"}]
 
-    html = (await client.get(f"/api/cv/variants/{child['id']}/preview")).text
-    assert "Иван Петров" in html and "Разработчик" in html
+    source = await client.get(f"/api/cv/variants/{child['id']}/source")
+    assert source.headers["content-type"].startswith("application/x-tex")
+    assert "Иван Петров" in source.text and "Разработчик" in source.text
+    assert "Ivan_Petrov_Middle_Python.tex" in source.headers["content-disposition"]
 
     listed = (await client.get("/api/cv/variants")).json()
     assert [(v["name"], v["level"], v["errors"]) for v in listed] == [
@@ -136,7 +138,13 @@ async def test_profile_and_variants(client) -> None:
     assert flat["parent_id"] is None and flat["own"] == {"lang": "en", "level": "middle"}
 
     my = (await client.get("/api/cv/skills")).json()
-    assert my[0] == {"name": "FastAPI", "months": 24, "years": 2.0, "hidden": False}
+    assert my[0] == {
+        "name": "FastAPI",
+        "months": 24,
+        "years": 2.0,
+        "hidden": False,
+        "core": False,
+    }
 
 
 async def test_rename_skill_follows(client) -> None:
@@ -184,7 +192,10 @@ async def test_apply_with_variant(client) -> None:
     assert r.status_code == 201, r.text
     app = r.json()
     assert app["cv_variant"] == {"id": v["id"], "name": "A"}
-    assert app["resume"]["name"] == "Ivan_Petrov_Senior_Software_Engineer.pdf"
+    assert app["resume"]["name"] == "Ivan_Petrov_Senior_Python.pdf"
+    assert app["resume"]["source_name"] == "Ivan_Petrov_Senior_Python.tex"
+    source = (await client.get("/api/vacancies/1/application/resume-source")).text
+    assert source.startswith("% The built-in") and "Ivan Petrov" in source
     before = (await client.get("/api/vacancies/1/application/resume")).content
     assert before.startswith(b"%PDF")
     # The snapshot does not follow later edits; deleting the variant keeps the file.
@@ -193,3 +204,54 @@ async def test_apply_with_variant(client) -> None:
     await client.delete(f"/api/cv/variants/{v['id']}")
     after = (await client.get("/api/vacancies/1/application")).json()
     assert after["cv_variant"] is None and after["resume"]["size"] == len(before)
+
+
+async def test_templates(client) -> None:
+    await client.put("/api/cv/profile", json={"document": PROFILE})
+    listed = (await client.get("/api/cv/templates")).json()
+    assert [(t["id"], t["engine"], t["builtin"]) for t in listed] == [
+        ("builtin:latex", "latex", True),
+        ("builtin:html", "html", True),
+    ]
+    r = await client.put("/api/cv/templates/builtin:html", json={"body": "x"})
+    assert r.status_code == 422  # built-in ones are read-only
+    own = (
+        await client.post("/api/cv/templates", json={"name": "Мой", "copy_from": "builtin:html"})
+    ).json()
+    assert own["engine"] == "html" and not own["builtin"] and "<html" in own["body"]
+    body = own["body"].replace("<body>", "<body><p>МОЙ ШАБЛОН</p>")
+    r = await client.put(f"/api/cv/templates/{own['id']}", json={"body": body})
+    assert r.status_code == 200, r.text
+    bad = await client.put(f"/api/cv/templates/{own['id']}", json={"body": "{% for %}"})
+    assert bad.status_code == 422 and "строка 1" in bad.json()["detail"]
+
+    overrides = {"layout": {"template": own["id"]}}
+    v = (await client.post("/api/cv/variants", json={"name": "A", "overrides": overrides})).json()
+    preview = await client.get(f"/api/cv/variants/{v['id']}/preview")
+    assert preview.headers["content-type"].startswith("text/html")
+    assert "МОЙ ШАБЛОН" in preview.text and "Иван Петров" in preview.text
+    source = await client.get(f"/api/cv/variants/{v['id']}/source")
+    assert "Ivan_Petrov_Senior_Python.html" in source.headers["content-disposition"]
+    # An unsaved text is checked against a variant; errors come with the line.
+    check = f"/api/cv/templates/{own['id']}/check"
+    r = await client.post(check, json={"body": "<b>{{ cv.name }}</b>", "variant_id": v["id"]})
+    assert r.text == "<b>Иван Петров</b>"
+    r = await client.post(check, json={"body": "ok\n{{ cv.nope.deeper }}", "variant_id": v["id"]})
+    assert r.status_code == 422 and "строка 2" in r.json()["detail"]
+
+    # Export/import keeps the template and the variant's choice of it.
+    data = (await client.get("/api/cv/export")).json()
+    assert [t["name"] for t in data["templates"]] == ["Мой"]
+    assert (await client.post("/api/cv/import", json=data)).status_code == 204
+    templates = (await client.get("/api/cv/templates")).json()
+    new_id = templates[-1]["id"]
+    assert new_id != own["id"] and "МОЙ ШАБЛОН" in templates[-1]["body"]
+    variant = (await client.get("/api/cv/variants")).json()[0]
+    detail = (await client.get(f"/api/cv/variants/{variant['id']}")).json()
+    assert detail["own"] == {"layout": {"template": new_id}}
+
+    # Deleting it moves the variant to the built-in template of the same engine.
+    assert (await client.delete(f"/api/cv/templates/{new_id}")).status_code == 204
+    detail = (await client.get(f"/api/cv/variants/{variant['id']}")).json()
+    assert detail["own"] == {"layout": {"template": "builtin:html"}}
+    assert (await client.delete("/api/cv/templates/builtin:latex")).status_code == 422

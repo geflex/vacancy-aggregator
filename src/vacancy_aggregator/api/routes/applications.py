@@ -8,7 +8,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.api.deps import ResumesDep, SessionDep, SkillStoreDep
-from vacancy_aggregator.api.routes.cv import variant_pdf
+from vacancy_aggregator.api.routes.cv import http_error as cv_http
 from vacancy_aggregator.api.schemas import (
     ApplicationCatalog,
     ApplicationEventOut,
@@ -29,7 +29,9 @@ from vacancy_aggregator.db.models import (
     VacancyGroup,
 )
 from vacancy_aggregator.domain import applications as domain
+from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.domain.applications import ApplicationError
+from vacancy_aggregator.domain.cv import CvError
 from vacancy_aggregator.domain.feed import group_application, is_group_representative
 
 router = APIRouter(tags=["applications"])
@@ -58,6 +60,7 @@ async def application_out(session: AsyncSession, vacancy_id: int) -> Application
             name=application.resume_name,
             content_type=application.resume_type,
             size=application.resume_size,
+            source_name=application.resume_source_name,
         ),
         cv_variant=CvVariantRef(id=variant.id, name=variant.name) if variant else None,
         events=[ApplicationEventOut.model_validate(e, from_attributes=True) for e in events],
@@ -116,12 +119,19 @@ async def apply(
     try:
         if await domain.get_application(session, vacancy_id) is not None:
             raise ApplicationError(409, domain.ALREADY_APPLIED)
+        source = None
         if cv_variant_id is not None:
             variant = await session.get(CvVariant, cv_variant_id)
             if variant is None:
                 raise ApplicationError(422, "вариант резюме не найден")
-            pdf, name, _ = await variant_pdf(session, variant, skill_store.load())
-            stored = await resumes.save_bytes(name, "application/pdf", pdf)
+            try:
+                built = await cv_domain.build(session, variant, skill_store.load())
+            except CvError as exc:
+                raise cv_http(exc) from exc
+            stored = await resumes.save_bytes(built.pdf_name, "application/pdf", built.pdf)
+            source = await resumes.save_bytes(
+                built.source_name, built.source_type, built.source.encode()
+            )
         else:
             assert resume is not None
             stored = await resumes.save(
@@ -130,9 +140,11 @@ async def apply(
                 chunks(),
             )
         try:
-            await domain.apply(session, vacancy_id, stored, cover_letter, cv_variant_id)
+            await domain.apply(session, vacancy_id, stored, cover_letter, cv_variant_id, source)
         except BaseException:
             resumes.delete(stored.path)
+            if source is not None:
+                resumes.delete(source.path)
             raise
     except ApplicationError as exc:
         raise _http(exc) from exc
@@ -149,10 +161,11 @@ async def cancel(
     session: SessionDep, resumes: ResumesDep, tasks: BackgroundTasks, vacancy_id: int
 ) -> None:
     try:
-        path = await domain.cancel(session, vacancy_id)
+        paths = await domain.cancel(session, vacancy_id)
     except ApplicationError as exc:
         raise _http(exc) from exc
-    tasks.add_task(resumes.delete, path)  # after the transaction is committed
+    for path in paths:
+        tasks.add_task(resumes.delete, path)  # after the transaction is committed
 
 
 @router.post("/vacancies/{vacancy_id}/application/stage", response_model=ApplicationOut)
@@ -184,6 +197,26 @@ async def download_resume(
     if not path.is_file():
         raise HTTPException(404, "файл резюме не найден")
     return FileResponse(path, media_type=application.resume_type, filename=application.resume_name)
+
+
+@router.get("/vacancies/{vacancy_id}/application/resume-source")
+async def download_resume_source(
+    session: SessionDep, resumes: ResumesDep, vacancy_id: int
+) -> FileResponse:
+    """The source a variant's snapshot was built from (spec 010 §4)."""
+    application = await domain.get_application(session, vacancy_id)
+    if application is None:
+        raise HTTPException(404, "на вакансию нет отклика")
+    if not application.resume_source_path:
+        raise HTTPException(404, "у резюме отклика нет исходника")
+    path = resumes.path(application.resume_source_path)
+    if not path.is_file():
+        raise HTTPException(404, "файл исходника не найден")
+    return FileResponse(
+        path,
+        media_type=application.resume_source_type or "text/plain",
+        filename=application.resume_source_name,
+    )
 
 
 def _board_filters(stmt: Any, source_id: str | None, priority: list[int], q: str | None) -> Any:

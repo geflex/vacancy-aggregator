@@ -11,6 +11,14 @@ RUN npm run build
 # `patchright` (Playwright fork) in uv.lock.
 FROM mcr.microsoft.com/playwright/python:v1.64.1-noble
 
+# XeLaTeX and the Tinos font for LaTeX resume templates (spec 010 §9). Its own layer before the
+# dependencies and the code: changing them does not download TeX again.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        texlive-xetex texlive-latex-recommended texlive-latex-extra texlive-pictures \
+        texlive-fonts-recommended fonts-croscore \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --from=ghcr.io/astral-sh/uv:0.12.21 /uv /uvx /bin/
 
 ENV UV_COMPILE_BYTECODE=1 \

@@ -370,6 +370,7 @@ class ResumeOut(BaseModel):
     name: str
     content_type: str
     size: int
+    source_name: str | None = None  # a variant snapshot's source (spec 010 §4)
 
 
 class ApplicationEventOut(BaseModel):
@@ -555,6 +556,21 @@ class CvVariantPatch(BaseModel):
     vacancy_id: int | None = None
     overrides: dict[str, Any] | None = None
     detach: bool = False
+
+
+class CvTemplateCreate(BaseModel):
+    name: str
+    copy_from: str  # a template id: built-in or own (spec 010 §3.1)
+
+
+class CvTemplatePatch(BaseModel):
+    name: str | None = None
+    body: str | None = None
+
+
+class CvTemplateCheck(BaseModel):
+    body: str  # unsaved text of the template
+    variant_id: int  # the variant to build with it
 
 
 # Forward references to models defined below the ones using them.

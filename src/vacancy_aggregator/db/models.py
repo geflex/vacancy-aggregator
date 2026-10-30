@@ -315,6 +315,10 @@ class Application(Base):
     resume_type: Mapped[str] = mapped_column(Text)
     resume_size: Mapped[int] = mapped_column(Integer)
     resume_path: Mapped[str] = mapped_column(Text)
+    # The source the snapshot's PDF was built from, next to it (spec 010 §4); None for a file.
+    resume_source_name: Mapped[str | None] = mapped_column(Text)
+    resume_source_type: Mapped[str | None] = mapped_column(Text)
+    resume_source_path: Mapped[str | None] = mapped_column(Text)
     # The resume variant the file is a snapshot of (spec 009 §7).
     cv_variant_id: Mapped[int | None] = mapped_column(
         ForeignKey("cv_variants.id", ondelete="SET NULL")
@@ -397,6 +401,21 @@ class CvProfile(Base):
     id: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
     document: Mapped[dict[str, Any]] = mapped_column(JSONB)
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    updated_at: Mapped[datetime] = _now()
+
+
+class CvTemplate(Base):
+    """An own resume template (spec 010 §3); the built-in ones ship with the package."""
+
+    __tablename__ = "cv_templates"
+    __table_args__ = (
+        CheckConstraint("engine IN ('latex', 'html')", name="ck_cv_templates_engine"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    engine: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[datetime] = _now()
 
 
