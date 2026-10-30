@@ -114,3 +114,11 @@ async def db(engine: AsyncEngine) -> AsyncIterator[async_sessionmaker[AsyncSessi
             )
         )
     yield async_sessionmaker(engine, expire_on_commit=False)
+
+
+@pytest.fixture(autouse=True)
+def _pdf_cache(tmp_path, monkeypatch) -> None:
+    """Built PDFs go to the test's own directory, not `data/cv-cache` (spec 011 §2)."""
+    from vacancy_aggregator.cv import cache
+
+    monkeypatch.setattr(cache, "_cache", cache.PdfCache(tmp_path / "cv-cache"))

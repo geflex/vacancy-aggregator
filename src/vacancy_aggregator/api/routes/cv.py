@@ -216,6 +216,7 @@ def _preview(built: domain.Built) -> Response:
         return HTMLResponse(built.source)
     response = _file(built.pdf, "application/pdf", built.pdf_name, download=False)
     response.headers["X-Cv-Warnings"] = _warnings(built)
+    response.headers["X-Cv-Cache"] = "hit" if built.cached else "miss"
     return response
 
 
@@ -241,6 +242,7 @@ async def pdf(
     built = await _build(session, variant, store.load(), pdf=True)
     response = _file(built.pdf, "application/pdf", built.pdf_name, download=download)
     response.headers["X-Cv-Warnings"] = _warnings(built)
+    response.headers["X-Cv-Cache"] = "hit" if built.cached else "miss"
     return response
 
 

@@ -255,3 +255,26 @@ async def test_templates(client) -> None:
     detail = (await client.get(f"/api/cv/variants/{variant['id']}")).json()
     assert detail["own"] == {"layout": {"template": "builtin:html"}}
     assert (await client.delete("/api/cv/templates/builtin:latex")).status_code == 422
+
+
+async def test_pdf_cache(client, monkeypatch) -> None:
+    """An unchanged resume is not rebuilt; an edit is (spec 011 §2)."""
+    from vacancy_aggregator.cv import latex
+
+    builds = []
+
+    async def build(source: str, timeout_s: float = 0) -> bytes:
+        builds.append(source)
+        return b"%PDF-1.5\n/Type /Page\n"
+
+    monkeypatch.setattr(latex, "build", build)
+    await client.put("/api/cv/profile", json={"document": PROFILE})
+    v = (await client.post("/api/cv/variants", json={"name": "A"})).json()
+    first = await client.get(f"/api/cv/variants/{v['id']}/pdf")
+    again = await client.get(f"/api/cv/variants/{v['id']}/preview")
+    assert first.status_code == again.status_code == 200, first.text
+    assert (first.headers["x-cv-cache"], again.headers["x-cv-cache"]) == ("miss", "hit")
+    assert len(builds) == 1
+    await client.patch(f"/api/cv/variants/{v['id']}", json={"overrides": {"lang": "en"}})
+    edited = await client.get(f"/api/cv/variants/{v['id']}/pdf")
+    assert edited.headers["x-cv-cache"] == "miss" and len(builds) == 2
