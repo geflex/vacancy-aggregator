@@ -779,6 +779,14 @@ async def test_auto_link_confirm_reject_and_pending_filter(client) -> None:
         r = await client.get("/api/dedup/status", params={"source_id": source_id})
         assert r.json()["pending_groups"] == n
 
+    # The comparison previews the confirmation: the new side's values take part (006 §4).
+    await client.patch(f"/api/vacancies/{new['id']}/metadata", json={"set": {"company": "Globex"}})
+    cmp = (await client.get("/api/compare", params={"ids": [hh, new["id"]]})).json()
+    assert cmp["same_position"]
+    company = {f["key"]: f for f in cmp["fields"]}["company"]
+    assert (company["status"], company["value"]) == ("by_trust", "Globex")  # not "same"
+    assert (await client.get(f"/api/vacancies/{hh}")).json()["group_conflicts"] == 0
+
     d = (await client.post(f"/api/vacancies/{new['id']}/link/confirm")).json()
     assert not d["link_pending"] and not d["group_pending"]
     assert await ids(client, linked="pending") == []
