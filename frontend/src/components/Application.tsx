@@ -18,13 +18,15 @@ import {
   Tooltip,
 } from '@mantine/core'
 import { modals } from '@mantine/modals'
-import { IconFileText, IconNote, IconSend } from '@tabler/icons-react'
+import { IconFileCv, IconFileText, IconNote, IconPlus, IconSend } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
 
-import { useApplicationMutation } from '../api/hooks'
+import { useApplicationMutation, useCvVariants } from '../api/hooks'
 import type { ApplicationEvent, VacancyDetail, VacancyItem } from '../api/types'
 import { OUTCOME_COLORS, STAGE_COLORS, priorityColor, useLabels } from '../lib/applications'
 import { formatDate } from '../lib/format'
+import { CreateVariantModal } from './cv/CreateVariantModal'
 import { SubmitButton } from './SubmitButton'
 
 export function ApplicationBadges({ v }: { v: VacancyItem }) {
@@ -97,17 +99,34 @@ export function PrioritySelect({ vacancy }: { vacancy: VacancyDetail }) {
   )
 }
 
-export function ApplyModal({ vacancyId, opened, onClose, onDone }: { vacancyId: number; opened: boolean; onClose: () => void; onDone?: () => void }) {
+type ApplyProps = {
+  vacancyId: number
+  opened: boolean
+  onClose: () => void
+  onDone?: () => void
+  /** The variant made for this vacancy, preselected (spec 009 §7). */
+  variantId?: number
+}
+
+/** The resume is a variant (its PDF is stored as a snapshot) or a file. */
+export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: ApplyProps) {
+  const variants = useCvVariants().data ?? []
+  const [source, setSource] = useState<'variant' | 'file'>('variant')
+  const [variant, setVariant] = useState<string | null>(null)
   const [resume, setResume] = useState<File | null>(null)
   const [letter, setLetter] = useState('')
   const mutate = useApplicationMutation()
+  const chosen = variant ?? (variantId ? String(variantId) : null)
+  const useVariant = source === 'variant' && variants.length > 0
   const submit = () => {
     const body = new FormData()
-    body.append('resume', resume!)
+    if (useVariant) body.append('cv_variant_id', chosen!)
+    else body.append('resume', resume!)
     body.append('cover_letter', letter)
     mutate.mutate({ path: `/vacancies/${vacancyId}/application`, method: 'POST', body }, {
       onSuccess: () => {
         setResume(null)
+        setVariant(null)
         setLetter('')
         onDone?.()
         onClose()
@@ -117,12 +136,26 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone }: { vacancyId: 
   return (
     <Modal opened={opened} onClose={onClose} title="Отклик" size="lg">
       <Stack gap="sm">
-        <FileInput label="Резюме" required clearable placeholder="PDF, DOC, DOCX, ODT, RTF, TXT — до 10 МБ"
-          accept=".pdf,.doc,.docx,.odt,.rtf,.txt" leftSection={<IconFileText size={16} />} value={resume} onChange={setResume} />
+        {variants.length > 0 && (
+          <SegmentedControl size="xs" value={source} onChange={(v) => setSource(v as 'variant' | 'file')}
+            data={[{ value: 'variant', label: 'Вариант резюме' }, { value: 'file', label: 'Файл' }]} />
+        )}
+        {useVariant ? (
+          <Select label="Резюме" required searchable value={chosen} onChange={setVariant} leftSection={<IconFileCv size={16} />}
+            description="К отклику сохранится PDF варианта — дальнейшие правки варианта его не изменят"
+            data={variants.map((v) => ({
+              value: String(v.id),
+              label: `${v.name} (${v.lang.toUpperCase()})${v.errors ? ' — есть ошибки' : ''}`,
+              disabled: v.errors > 0,
+            }))} />
+        ) : (
+          <FileInput label="Резюме" required clearable placeholder="PDF, DOC, DOCX, ODT, RTF, TXT — до 10 МБ"
+            accept=".pdf,.doc,.docx,.odt,.rtf,.txt" leftSection={<IconFileText size={16} />} value={resume} onChange={setResume} />
+        )}
         <Textarea label="Сопроводительное письмо" autosize minRows={6} resize="vertical" value={letter} onChange={(e) => setLetter(e.currentTarget.value)} />
         <Group justify="flex-end">
           <Button variant="subtle" onClick={onClose}>Отмена</Button>
-          <SubmitButton disabled={!resume} loading={mutate.isPending} onClick={submit}>Откликнуться</SubmitButton>
+          <SubmitButton disabled={useVariant ? !chosen : !resume} loading={mutate.isPending} onClick={submit}>Откликнуться</SubmitButton>
         </Group>
       </Stack>
     </Modal>
@@ -200,8 +233,10 @@ export function ApplicationBlock({ vacancy }: { vacancy: VacancyDetail }) {
   const labels = useLabels()
   const mutate = useApplicationMutation()
   const [applying, setApplying] = useState(false)
+  const [creatingCv, setCreatingCv] = useState(false)
   const [change, setChange] = useState<ChangeRequest | null>(null)
   const app = vacancy.application
+  const company = typeof vacancy.metadata.company === 'string' ? vacancy.metadata.company : null
   const base = `/vacancies/${vacancy.id}/application`
 
   const confirmCancel = () =>
@@ -221,6 +256,15 @@ export function ApplicationBlock({ vacancy }: { vacancy: VacancyDetail }) {
           <Button size="xs" leftSection={<IconSend size={14} />} onClick={() => setApplying(true)}>Откликнуться</Button>
         )}
       </Group>
+      <Group gap="xs" mb="xs">
+        <Text size="sm" c="dimmed">Резюме под вакансию:</Text>
+        {vacancy.cv_variants.map((v) => (
+          <Anchor key={v.id} component={Link} to={`/cv/${v.id}`} size="sm">{v.name}</Anchor>
+        ))}
+        <Button size="compact-xs" variant="subtle" leftSection={<IconPlus size={12} />} onClick={() => setCreatingCv(true)}>
+          {vacancy.cv_variants.length ? 'ещё' : 'создать'}
+        </Button>
+      </Group>
       {!app ? (
         <Text size="sm" c="dimmed">Отклика ещё нет. Этап и итог можно указать после отклика.</Text>
       ) : (
@@ -239,6 +283,11 @@ export function ApplicationBlock({ vacancy }: { vacancy: VacancyDetail }) {
             <IconFileText size={16} />
             <Anchor size="sm" href={`/api${base}/resume`}>{app.resume.name}</Anchor>
             <Text size="xs" c="dimmed">{formatSize(app.resume.size)}</Text>
+            {app.cv_variant && (
+              <Text size="xs" c="dimmed">
+                снимок варианта <Anchor component={Link} to={`/cv/${app.cv_variant.id}`} size="xs">{app.cv_variant.name}</Anchor>
+              </Text>
+            )}
           </Group>
           {app.cover_letter && (
             <div>
@@ -256,7 +305,9 @@ export function ApplicationBlock({ vacancy }: { vacancy: VacancyDetail }) {
           </Timeline>
         </Stack>
       )}
-      <ApplyModal vacancyId={vacancy.id} opened={applying} onClose={() => setApplying(false)} />
+      <ApplyModal vacancyId={vacancy.id} opened={applying} onClose={() => setApplying(false)} variantId={vacancy.cv_variants[0]?.id} />
+      <CreateVariantModal opened={creatingCv} onClose={() => setCreatingCv(false)}
+        vacancy={{ id: vacancy.id, name: company ? `${company} — ${vacancy.title}` : vacancy.title }} />
       {app && <ChangeModal vacancyId={vacancy.id} current={app} request={change} onClose={() => setChange(null)} />}
     </Card>
   )

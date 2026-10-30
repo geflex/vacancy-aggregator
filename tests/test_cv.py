@@ -167,7 +167,7 @@ def test_excluded_and_hidden_skills() -> None:
 
 
 def test_stack_changes_and_validation() -> None:
-    res = run({"companies": {"old": {"stack": {"aiohttp": True, "Kafka": False}}}})
+    res = run({"companies": {"old": {"stack": {"aiohttp": True, "Kafka": False, "fastapi": True}}}})
     assert res.cv.companies[1].stack == ["FastAPI", "Pytest", "PostgreSQL", "aiohttp"]
     assert "Kafka" not in {s for g in res.cv.skills for s in g.skills}
     # A manually included achievement with a technology outside the stack is an error.

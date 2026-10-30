@@ -258,10 +258,12 @@ class _Resolver:
         """The company's stack in the variant, before excluded skills."""
         changes = self.company_override(company).stack or {}
         removed = {key(s) for s, on in changes.items() if not on}
-        stack = [s for s in company.stack if key(s) not in removed]
-        own = {key(s) for s in stack}
-        stack += [s for s, on in changes.items() if on and key(s) not in own]
-        return stack
+        stack = [s for s, on in changes.items() if on]
+        stack = [s for s in [*company.stack, *stack] if key(s) not in removed]
+        out: dict[str, str] = {}
+        for skill in stack:
+            out.setdefault(key(skill), skill)  # no repeats
+        return list(out.values())
 
     def company_override(self, company: Company) -> CompanyOverride:
         return (self.o.companies or {}).get(company.id) or CompanyOverride()

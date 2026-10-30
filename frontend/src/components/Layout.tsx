@@ -3,7 +3,7 @@ import type { DragEndEvent, DragOverEvent } from '@dnd-kit/core'
 import { AppShell, Badge, Box, Burger, Button, Group, NavLink, ScrollArea, Stack, Text, Title, Tooltip } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
-import { IconGripVertical, IconLayoutKanban, IconList, IconPlayerPlay, IconPlus, IconServer, IconSettings } from '@tabler/icons-react'
+import { IconFileCv, IconGripVertical, IconLayoutKanban, IconList, IconPlayerPlay, IconPlus, IconServer, IconSettings } from '@tabler/icons-react'
 import { type ReactNode, useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 
@@ -177,6 +177,14 @@ export function Layout() {
             label="Отклики"
             leftSection={<IconLayoutKanban size={16} />}
             active={location.pathname === '/applications'}
+            onClick={close}
+          />
+          <NavLink
+            component={Link}
+            to="/cv"
+            label="Резюме"
+            leftSection={<IconFileCv size={16} />}
+            active={location.pathname.startsWith('/cv')}
             onClick={close}
           />
           <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={({ active }) => setDrag({ active: String(active.id), over: null })}

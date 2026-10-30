@@ -74,6 +74,8 @@ export interface VacancyDetail extends VacancyItem {
   platform_description_text: string | null
   group: GroupMember[]
   application: ApplicationOut | null
+  /** Resume variants made for this vacancy (spec 009 §4.3). */
+  cv_variants: CvVariantRef[]
   followed_url: string | null // spec 005: the platform vacancy the data comes from
   post_text: string | null // the post's own text when the data comes from the platform
 }
@@ -94,6 +96,8 @@ export interface ApplicationOut {
   outcome: string | null
   cover_letter: string
   resume: { name: string; content_type: string; size: number }
+  /** The resume file is a snapshot of this variant (spec 009 §7). */
+  cv_variant: CvVariantRef | null
   events: ApplicationEvent[]
   can_cancel: boolean
 }
@@ -366,4 +370,156 @@ export interface CompareOut {
 export interface PendingNext {
   group_id: number
   ids: number[]
+}
+
+// --- resumes (spec 009); keep in sync with `cv/model.py`, `cv/resolve.py`, `api/schemas.py` ---
+
+export type CvLevel = 'junior' | 'middle' | 'senior' | 'lead'
+export type CvLang = 'ru' | 'en'
+
+/** A bilingual text; a missing translation is an error where it is shown. */
+export interface CvText {
+  ru?: string | null
+  en?: string | null
+}
+
+export type CvContactKind = 'telegram' | 'email' | 'phone' | 'linkedin' | 'github' | 'site' | 'other'
+
+export interface CvContact { id: string; kind: CvContactKind; label: string; url: string }
+export interface CvLocation { id: string; name: CvText }
+export interface CvPosition { level: CvLevel; title?: CvText | null }
+export interface CvProject { id: string; text: CvText }
+export interface CvAchievement { id: string; text: CvText; levels: CvLevel[]; skills: string[] }
+
+export interface CvCompany {
+  id: string
+  name: string
+  location?: string | null
+  /** YYYY-MM */
+  start: string
+  /** YYYY-MM; null — to the present */
+  end?: string | null
+  positions: CvPosition[]
+  stack: string[]
+  projects: CvProject[]
+  achievements: CvAchievement[]
+}
+
+export interface CvEducation {
+  id: string
+  name: CvText
+  qualification: CvText
+  location?: string | null
+  start?: number | null
+  end: number
+}
+
+export interface CvLanguage { id: string; name: CvText; level: CvText }
+
+export interface CvProfileDocument {
+  name: CvText
+  location?: string | null
+  contacts: CvContact[]
+  locations: CvLocation[]
+  levels: Record<CvLevel, { position: CvText; title: CvText }>
+  about: CvText
+  about_by_level: Partial<Record<CvLevel, CvText>>
+  labels: Record<string, CvText>
+  companies: CvCompany[]
+  education: CvEducation[]
+  languages: CvLanguage[]
+  skill_order: string[]
+  hidden_skills: string[]
+}
+
+export interface CvProfileOut {
+  document: CvProfileDocument
+  version: number
+  updated_at: string
+}
+
+export interface CvCompanyOverride {
+  include?: boolean
+  position?: CvLevel
+  page_break?: boolean
+  projects?: Record<string, { include?: boolean }>
+  achievements?: Record<string, { include?: boolean; text?: CvText }>
+  achievement_order?: string[]
+  stack?: Record<string, boolean>
+}
+
+export type CvSection = 'experience' | 'education' | 'skills' | 'languages'
+
+/** A variant's overrides: a partial document; absent — inherited (spec 009 §4). */
+export interface CvOverrides {
+  lang?: CvLang
+  level?: CvLevel
+  title?: CvText
+  about?: CvText
+  show_projects?: boolean
+  company_order?: string[]
+  companies?: Record<string, CvCompanyOverride>
+  excluded_skills?: Record<string, boolean>
+  hidden_skills?: Record<string, boolean>
+  extra_skills?: Record<string, boolean>
+  skill_order?: Record<string, string[]>
+  education?: Record<string, { include?: boolean }>
+  languages?: Record<string, { include?: boolean; level?: CvText }>
+  contacts?: Record<string, { include?: boolean }>
+  layout?: {
+    justify?: boolean
+    date_format?: 'YYYY.MM' | 'MM.YYYY' | 'month'
+    filename?: string
+    max_pages?: number
+    section_breaks?: Partial<Record<CvSection, boolean>>
+  }
+}
+
+export interface CvIssue { severity: 'error' | 'warning'; ref: string; message: string }
+
+export interface CvResolved {
+  lang: CvLang
+  level: CvLevel
+  name: string
+  title: string
+  companies: { id: string; name: string; position: string; dates: string; stack: string[] }[]
+  skills: { category: string; name: string; skills: string[] }[]
+  extra_skills: string[]
+  layout: { filename: string }
+}
+
+export interface CvResolution {
+  cv: CvResolved
+  issues: CvIssue[]
+  /** By element path: in the resume, and whether it would be without a manual choice. */
+  elements: Record<string, { included: boolean; auto: boolean }>
+}
+
+export interface CvVariantOut {
+  id: number
+  name: string
+  parent_id: number | null
+  vacancy: { id: number; title: string; company: string | null } | null
+  lang: CvLang
+  level: CvLevel
+  updated_at: string
+  errors: number
+  warnings: number
+  has_extra_skills: boolean
+}
+
+export interface CvVariantDetail extends CvVariantOut {
+  own: CvOverrides
+  inherited: CvOverrides
+  resolution: CvResolution
+}
+
+export interface CvVariantRef { id: number; name: string }
+
+export type CvVacancySkillStatus = 'in_cv' | 'extra' | 'hidden' | 'in_profile' | 'none'
+
+export interface CvVacancySkill {
+  name: string
+  status: CvVacancySkillStatus
+  reasons: ('excluded' | 'hidden' | 'no_category' | 'removed')[]
 }

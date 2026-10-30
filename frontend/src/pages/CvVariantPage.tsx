@@ -1,0 +1,585 @@
+import { Accordion, ActionIcon, Alert, Anchor, Badge, Button, Card, Center, Checkbox, Group, Loader, MultiSelect, NumberInput, Pill, SegmentedControl, Select, Stack, Switch, Text, TextInput, Tooltip } from '@mantine/core'
+import { useElementSize } from '@mantine/hooks'
+import { modals } from '@mantine/modals'
+import { IconArrowBackUp, IconDownload, IconExternalLink, IconLinkOff, IconPencil } from '@tabler/icons-react'
+import { type ReactNode, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+
+import { useCvProfile, useCvVacancySkills, useCvVariant, useCvVariants, usePatchCvVariant, useSkills } from '../api/hooks'
+import type { CvCompany, CvOverrides, CvProfileDocument, CvText, CvVacancySkill, CvVariantDetail } from '../api/types'
+import { BiText, ItemActions, YearsHint } from '../components/cv/fields'
+import { PageHeader } from '../components/PageHeader'
+import { SplitView } from '../components/SplitView'
+import { LANGS, LEVELS, getPath, isEmptyText, merge, moved, setPath, textOf } from '../lib/cv'
+import { skillKey } from '../lib/skills'
+
+type Ctx = {
+  variant: CvVariantDetail
+  profile: CvProfileDocument
+  effective: CvOverrides
+  /** The variant's own value at the path (undefined — inherited). */
+  own: (path: string[]) => unknown
+  inheritedAt: (path: string[]) => unknown
+  set: (path: string[], value: unknown) => void
+}
+
+/** A variant: its choices over the profile, with the preview (spec 009 §4, §10). */
+export function CvVariantPage() {
+  const id = Number(useParams().id)
+  const variant = useCvVariant(id)
+  const profile = useCvProfile()
+  const patch = usePatchCvVariant(id)
+  if (variant.isPending || profile.isPending) return <Center py="xl"><Loader /></Center>
+  if (!variant.data || !profile.data) return <Alert color="red">Вариант не найден</Alert>
+  const v = variant.data
+  const ctx: Ctx = {
+    variant: v,
+    profile: profile.data.document,
+    effective: merge(v.inherited, v.own),
+    own: (path) => getPath(v.own, path),
+    inheritedAt: (path) => getPath(v.inherited, path),
+    set: (path, value) => patch.mutate({ overrides: setPath(v.own, path, value) }),
+  }
+  return (
+    <>
+      <PageHeader>{`Резюме: ${v.name}`}</PageHeader>
+      <SplitView className="vacancy-split">
+        <div className="vacancy-split-main" style={{ flex: 5 }}>
+        <Stack gap="sm">
+          <VariantHeader ctx={ctx} />
+          <Issues ctx={ctx} />
+          {v.vacancy && <VacancySkills ctx={ctx} />}
+          <Accordion multiple variant="separated" defaultValue={['experience', 'skills']}>
+            <Section value="head" title="Заголовок и «О себе»"><HeadSection ctx={ctx} /></Section>
+            <Section value="experience" title="Опыт"><ExperienceSection ctx={ctx} /></Section>
+            <Section value="skills" title="Навыки"><SkillsSection ctx={ctx} /></Section>
+            <Section value="other" title="Образование, языки, контакты"><OtherSection ctx={ctx} /></Section>
+            <Section value="layout" title="Вёрстка"><LayoutSection ctx={ctx} /></Section>
+          </Accordion>
+        </Stack>
+        </div>
+        <Preview src={`/api/cv/variants/${id}/preview?t=${variant.dataUpdatedAt}-${profile.dataUpdatedAt}`} />
+      </SplitView>
+    </>
+  )
+}
+
+/** The A4 page is wider than the column: the frame is scaled to fit its width. */
+const PAGE_WIDTH = 830 // 210mm + margins of the screen view
+
+function Preview({ src }: { src: string }) {
+  const { ref, width, height } = useElementSize()
+  const scale = width ? Math.min(1, width / PAGE_WIDTH) : 1
+  return (
+    <div ref={ref} className="vacancy-split-side" style={{ flex: 6, overflow: 'hidden', minHeight: 600 }}>
+      <iframe title="Предпросмотр" src={src}
+        style={{ width: PAGE_WIDTH, height: Math.max(height, 600) / scale, border: 0, borderRadius: 8, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
+    </div>
+  )
+}
+
+function Section({ value, title, children }: { value: string; title: string; children: ReactNode }) {
+  return (
+    <Accordion.Item value={value}>
+      <Accordion.Control><Text fw={500}>{title}</Text></Accordion.Control>
+      <Accordion.Panel>{children}</Accordion.Panel>
+    </Accordion.Item>
+  )
+}
+
+/** «Переопределено» + «Вернуть к основе» for a path of the variant's own overrides. */
+function Reset({ ctx, path }: { ctx: Ctx; path: string[] }) {
+  if (ctx.own(path) === undefined) return null
+  return (
+    <Tooltip label={ctx.variant.parent_id ? 'Переопределено — вернуть к родителю' : 'Переопределено — вернуть к профилю'}>
+      <ActionIcon size="xs" variant="subtle" color="orange" onClick={() => ctx.set(path, undefined)}>
+        <IconArrowBackUp size={14} />
+      </ActionIcon>
+    </Tooltip>
+  )
+}
+
+function VariantHeader({ ctx }: { ctx: Ctx }) {
+  const v = ctx.variant
+  const patch = usePatchCvVariant(v.id)
+  const variants = useCvVariants().data ?? []
+  const navigate = useNavigate()
+  const [name, setName] = useState(v.name)
+  const [savedName, setSavedName] = useState(v.name)
+  if (savedName !== v.name) {
+    setSavedName(v.name)
+    setName(v.name)
+  }
+  // A parent cannot be the variant itself or its descendant.
+  const descendants = new Set<number>([v.id])
+  for (let grew = true; grew; ) {
+    grew = false
+    for (const x of variants) if (x.parent_id !== null && descendants.has(x.parent_id) && !descendants.has(x.id)) { descendants.add(x.id); grew = true }
+  }
+  const detach = () =>
+    modals.openConfirmModal({
+      title: 'Отвязать от родителя?',
+      children: <Text size="sm">Всё унаследованное станет собственным; правки родителя больше не будут видны в этом варианте.</Text>,
+      labels: { confirm: 'Отвязать', cancel: 'Отмена' },
+      onConfirm: () => patch.mutate({ detach: true }),
+    })
+  return (
+    <Card withBorder>
+      <Stack gap="xs">
+        <Group gap="xs" align="flex-end">
+          <TextInput label="Название" value={name} onChange={(e) => setName(e.currentTarget.value)} style={{ flex: 1 }}
+            onBlur={() => name.trim() && name !== v.name && patch.mutate({ name })} />
+          <Select label="Родитель" value={v.parent_id ? String(v.parent_id) : 'profile'} allowDeselect={false} w={240}
+            data={[{ value: 'profile', label: 'Профиль' }, ...variants.filter((x) => !descendants.has(x.id)).map((x) => ({ value: String(x.id), label: x.name }))]}
+            onChange={(p) => patch.mutate({ parent_id: p === 'profile' || !p ? null : Number(p) })} />
+          {v.parent_id && <Tooltip label="Отвязать от родителя"><ActionIcon variant="default" size="lg" onClick={detach}><IconLinkOff size={16} /></ActionIcon></Tooltip>}
+        </Group>
+        <Group gap="md" align="center">
+          <Group gap={4}>
+            <SegmentedControl size="xs" data={LANGS} value={ctx.effective.lang ?? 'ru'} onChange={(lang) => ctx.set(['lang'], lang)} />
+            <Reset ctx={ctx} path={['lang']} />
+          </Group>
+          <Group gap={4}>
+            <SegmentedControl size="xs" data={LEVELS} value={ctx.effective.level ?? 'senior'} onChange={(level) => ctx.set(['level'], level)} />
+            <Reset ctx={ctx} path={['level']} />
+          </Group>
+          <Button size="xs" component="a" href={`/api/cv/variants/${v.id}/pdf`} leftSection={<IconDownload size={14} />}
+            disabled={v.errors > 0}>PDF</Button>
+          <Button size="xs" variant="subtle" component="a" target="_blank" href={`/api/cv/variants/${v.id}/pdf?download=false`}
+            leftSection={<IconExternalLink size={14} />} disabled={v.errors > 0}>Открыть PDF</Button>
+        </Group>
+        <Group gap="xs">
+          <Text size="sm" c="dimmed">Вакансия:</Text>
+          {v.vacancy ? (
+            <>
+              <Anchor component={Link} to={`/vacancies/${v.vacancy.id}`} size="sm">
+                {v.vacancy.company ? `${v.vacancy.company} — ` : ''}{v.vacancy.title}
+              </Anchor>
+              <Button size="compact-xs" variant="subtle" color="gray" onClick={() => patch.mutate({ vacancy_id: null })}>отвязать</Button>
+            </>
+          ) : (
+            <Text size="sm" c="dimmed">не привязана (привязать — «Резюме под вакансию» в карточке вакансии)</Text>
+          )}
+          <Text size="sm" c="dimmed" ml="auto">Файл: {v.resolution.cv.layout.filename}</Text>
+          <Button size="compact-xs" variant="subtle" onClick={() => navigate('/cv')}>Все варианты</Button>
+        </Group>
+      </Stack>
+    </Card>
+  )
+}
+
+function Issues({ ctx }: { ctx: Ctx }) {
+  const issues = ctx.variant.resolution.issues
+  if (!issues.length) return null
+  const errors = issues.filter((i) => i.severity === 'error')
+  const warnings = issues.filter((i) => i.severity === 'warning')
+  /** An orphan's path in the overrides: `orphan:companies.<id>[.achievements.<id>]`. */
+  const orphanPath = (ref: string) => ref.slice('orphan:'.length).split('.')
+  return (
+    <Stack gap={4}>
+      {errors.length > 0 && (
+        <Alert color="red" py="xs" title={`Ошибки (${errors.length}) — PDF не собирается`}>
+          {errors.map((i, n) => (
+            <Group key={n} gap="xs">
+              <Text size="sm">{i.message}</Text>
+              {i.ref.startsWith('orphan:') && ctx.own(orphanPath(i.ref)) !== undefined && (
+                <Button size="compact-xs" variant="white" color="red" onClick={() => ctx.set(orphanPath(i.ref), undefined)}>убрать</Button>
+              )}
+            </Group>
+          ))}
+        </Alert>
+      )}
+      {warnings.length > 0 && (
+        <Alert color="yellow" py="xs" title={`Предупреждения (${warnings.length})`}>
+          {warnings.map((i, n) => <Text key={n} size="sm">{i.message}</Text>)}
+        </Alert>
+      )}
+    </Stack>
+  )
+}
+
+const STATUS: Record<CvVacancySkill['status'], { label: string; color: string }> = {
+  in_cv: { label: 'в резюме', color: 'green' },
+  extra: { label: 'в резюме без опыта', color: 'yellow' },
+  hidden: { label: 'скрыт', color: 'orange' },
+  in_profile: { label: 'есть в профиле', color: 'blue' },
+  none: { label: 'нет опыта', color: 'gray' },
+}
+const REASONS: Record<string, string> = {
+  excluded: 'исключён',
+  hidden: 'скрыт в навыках',
+  removed: 'убран из стека',
+  no_category: 'нет категории в реестре',
+}
+
+function VacancySkills({ ctx }: { ctx: Ctx }) {
+  const v = ctx.variant
+  const skills = useCvVacancySkills(v.id, !!v.vacancy)
+  /** Un-exclude and un-hide: an own `false` over an inherited (or profile) `true`, else no key. */
+  const show = (name: string) => {
+    let own = v.own
+    const find = (map: Record<string, boolean> | undefined) => Object.keys(map ?? {}).find((k) => skillKey(k) === skillKey(name))
+    const excluded = find(ctx.effective.excluded_skills)
+    if (excluded) own = setPath(own, ['excluded_skills', excluded], v.inherited.excluded_skills?.[excluded] ? false : undefined)
+    const hiddenByBase = ctx.profile.hidden_skills.some((h) => skillKey(h) === skillKey(name)) || !!v.inherited.hidden_skills?.[find(v.inherited.hidden_skills) ?? '']
+    const hidden = find(v.own.hidden_skills)
+    if (hidden) own = setPath(own, ['hidden_skills', hidden], undefined)
+    if (hiddenByBase) own = setPath(own, ['hidden_skills', name], false)
+    return own
+  }
+  const patch = usePatchCvVariant(v.id)
+  return (
+    <Card withBorder>
+      <Text fw={500} mb={4}>Навыки вакансии</Text>
+      {skills.isPending ? <Loader size="xs" /> : !skills.data?.length ? (
+        <Text size="sm" c="dimmed">У вакансии нет навыков.</Text>
+      ) : (
+        <Stack gap={4}>
+          {skills.data.map((s) => (
+            <Group key={s.name} gap="xs">
+              <Badge color={STATUS[s.status].color} variant="light" w={150}>{STATUS[s.status].label}</Badge>
+              <Text size="sm">{s.name}</Text>
+              {s.reasons.length > 0 && <Text size="xs" c="dimmed">{s.reasons.map((r) => REASONS[r]).join(', ')}</Text>}
+              {s.status === 'hidden' && !s.reasons.includes('no_category') && !s.reasons.includes('removed') && (
+                <Button size="compact-xs" variant="subtle" onClick={() => patch.mutate({ overrides: show(s.name) })}>показать</Button>
+              )}
+              {s.status === 'none' && (
+                <Button size="compact-xs" variant="subtle" color="yellow" onClick={() => ctx.set(['extra_skills', s.name], true)}>
+                  добавить без опыта
+                </Button>
+              )}
+            </Group>
+          ))}
+        </Stack>
+      )}
+    </Card>
+  )
+}
+
+/** A text override: the base value as the placeholder, saved on leaving the field. */
+function TextOverride({ ctx, path, base, label, multiline, description }: {
+  ctx: Ctx
+  path: string[]
+  base: CvText | null | undefined
+  label: ReactNode
+  multiline?: boolean
+  description?: ReactNode
+}) {
+  const stored = (ctx.own(path) as CvText | undefined) ?? {}
+  const [value, setValue] = useState<CvText>(stored)
+  const storedJson = JSON.stringify(stored)
+  const [seen, setSeen] = useState(storedJson)
+  if (seen !== storedJson) {
+    setSeen(storedJson)
+    setValue(stored)
+  }
+  const inherited = ctx.inheritedAt(path) as CvText | undefined
+  const placeholder = merge(base ?? {}, inherited ?? {})
+  return (
+    <div
+      onBlur={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node)) return
+        if (JSON.stringify(value) !== storedJson) ctx.set(path, isEmptyText(value) ? undefined : value)
+      }}>
+      <Group gap={4} mb={2}>
+        <Text size="sm" fw={500}>{label}</Text>
+        <Reset ctx={ctx} path={path} />
+      </Group>
+      <BiText value={value} onChange={setValue} multiline={multiline} description={description}
+        placeholder={{ ru: textOf(placeholder, 'ru'), en: textOf(placeholder, 'en') }} />
+    </div>
+  )
+}
+
+function HeadSection({ ctx }: { ctx: Ctx }) {
+  const level = ctx.effective.level ?? 'senior'
+  const p = ctx.profile
+  const about = isEmptyText(p.about_by_level[level]) ? p.about : p.about_by_level[level]
+  return (
+    <Stack gap="sm">
+      <TextOverride ctx={ctx} path={['title']} base={p.levels[level].title} label="Заголовок" />
+      <TextOverride ctx={ctx} path={['about']} base={about} label="«О себе»" multiline description={<YearsHint />} />
+    </Stack>
+  )
+}
+
+/** In / out of the resume over the automatic choice: a click flips it; back to auto — no override. */
+function Include({ ctx, path, element, label }: { ctx: Ctx; path: string[]; element: string; label: ReactNode }) {
+  const state = ctx.variant.resolution.elements[element] ?? { included: true, auto: true }
+  const manual = state.included !== state.auto
+  const flip = () => {
+    const next = !state.included
+    ctx.set([...path, 'include'], next === state.auto && ctx.inheritedAt([...path, 'include']) === undefined ? undefined : next)
+  }
+  return (
+    <Group gap={4} wrap="nowrap" align="flex-start" style={{ flex: 1, minWidth: 0 }}>
+      <Checkbox size="xs" mt={3} checked={state.included} onChange={flip}
+        color={manual ? 'orange' : undefined}
+        title={manual ? (state.included ? 'Включено вручную' : 'Исключено вручную') : 'Автоматически'} />
+      <div style={{ flex: 1, minWidth: 0, opacity: state.included ? 1 : 0.5 }}>{label}</div>
+      <Reset ctx={ctx} path={[...path, 'include']} />
+    </Group>
+  )
+}
+
+function companiesInOrder(ctx: Ctx): CvCompany[] {
+  const order = ctx.effective.company_order ?? []
+  const byId = new Map(ctx.profile.companies.map((c) => [c.id, c]))
+  const first = order.map((id) => byId.get(id)).filter((c): c is CvCompany => !!c)
+  const rest = ctx.profile.companies.filter((c) => !first.includes(c)).sort((a, b) => b.start.localeCompare(a.start))
+  return [...first, ...rest]
+}
+
+function ExperienceSection({ ctx }: { ctx: Ctx }) {
+  const companies = companiesInOrder(ctx)
+  return (
+    <Stack gap="sm">
+      <Group gap={4}>
+        <Switch size="xs" label="Показывать проекты" checked={ctx.effective.show_projects !== false}
+          onChange={(e) => ctx.set(['show_projects'], e.currentTarget.checked)} />
+        <Reset ctx={ctx} path={['show_projects']} />
+      </Group>
+      {companies.map((c, i) => (
+        <CompanyEditor key={c.id} ctx={ctx} company={c}
+          actions={<ItemActions index={i} count={companies.length}
+            onMove={(a, b) => ctx.set(['company_order'], moved(companies, a, b).map((x) => x.id))} />} />
+      ))}
+      <Group gap={4}><Text size="xs" c="dimmed">Порядок компаний</Text><Reset ctx={ctx} path={['company_order']} /></Group>
+    </Stack>
+  )
+}
+
+function CompanyEditor({ ctx, company: c, actions }: { ctx: Ctx; company: CvCompany; actions: ReactNode }) {
+  const base = ['companies', c.id]
+  const ref = `companies.${c.id}`
+  const resolved = ctx.variant.resolution.cv.companies.find((x) => x.id === c.id)
+  const override = ctx.effective.companies?.[c.id] ?? {}
+  const skillNames = (useSkills().data?.skills ?? []).filter((s) => !s.not_skill).map((s) => s.name)
+  const [editing, setEditing] = useState<string | null>(null)
+  const changes = override.stack ?? {}
+  const removed = c.stack.filter((s) => Object.entries(changes).some(([k, on]) => !on && skillKey(k) === skillKey(s)))
+  const added = Object.entries(changes).filter(([, on]) => on).map(([k]) => k)
+  const order = override.achievement_order ?? []
+  const achievements = [
+    ...order.map((id) => c.achievements.find((a) => a.id === id)).filter((a) => !!a),
+    ...c.achievements.filter((a) => !order.includes(a.id)),
+  ]
+  const lang = ctx.effective.lang ?? 'ru'
+  return (
+    <Card withBorder padding="sm">
+      <Stack gap={6}>
+        <Group justify="space-between" wrap="nowrap">
+          <Include ctx={ctx} path={base} element={ref} label={
+            <Text fw={600}>{c.name} <Text span size="sm" c="dimmed">{resolved ? `${resolved.position} · ${resolved.dates}` : ''}</Text></Text>
+          } />
+          {actions}
+        </Group>
+        {resolved && (
+          <>
+            <Group gap="xs">
+              <Select size="xs" w={200} placeholder="Должность: авто" clearable value={override.position ?? null}
+                data={c.positions.map((p) => ({ value: p.level, label: LEVELS.find((l) => l.value === p.level)?.label ?? p.level }))}
+                onChange={(v) => ctx.set([...base, 'position'], v ?? undefined)} />
+              <Checkbox size="xs" label="Разрыв страницы перед компанией" checked={override.page_break === true}
+                onChange={(e) => ctx.set([...base, 'page_break'], e.currentTarget.checked || undefined)} />
+            </Group>
+            {ctx.effective.show_projects !== false && c.projects.map((p) => (
+              <Include key={p.id} ctx={ctx} path={[...base, 'projects', p.id]} element={`${ref}.projects.${p.id}`}
+                label={<Text size="sm" c="dimmed">Проект: {textOf(p.text, lang) || textOf(p.text, lang === 'ru' ? 'en' : 'ru')}</Text>} />
+            ))}
+            {achievements.map((a, i) => {
+              const own = override.achievements?.[a.id]?.text
+              const text = (own && !isEmptyText(own) ? own : a.text)
+              const aPath = [...base, 'achievements', a.id]
+              return (
+                <Stack key={a.id} gap={2} pl="xs">
+                  <Group gap={4} wrap="nowrap" align="flex-start">
+                    <Include ctx={ctx} path={aPath} element={`${ref}.achievements.${a.id}`} label={
+                      <Text size="sm">
+                        {textOf(text, lang) || <Text span c="red">нет перевода ({lang})</Text>}
+                        {a.levels.length > 0 && <Badge size="xs" ml={4} variant="light" color="grape">{a.levels.join(', ')}</Badge>}
+                        {a.skills.map((s) => <Badge key={s} size="xs" ml={4} variant="outline">{s}</Badge>)}
+                        {own && !isEmptyText(own) && <Badge size="xs" ml={4} color="orange" variant="light">свой текст</Badge>}
+                      </Text>
+                    } />
+                    <Tooltip label="Свой текст в этом варианте">
+                      <ActionIcon size="sm" variant="subtle" onClick={() => setEditing(editing === a.id ? null : a.id)}><IconPencil size={14} /></ActionIcon>
+                    </Tooltip>
+                    <ItemActions index={i} count={achievements.length}
+                      onMove={(x, y) => ctx.set([...base, 'achievement_order'], moved(achievements, x, y).map((z) => z.id))} />
+                  </Group>
+                  {editing === a.id && <TextOverride ctx={ctx} path={[...aPath, 'text']} base={a.text} label="Текст достижения" multiline />}
+                </Stack>
+              )
+            })}
+            <Group gap={4} wrap="wrap">
+              <Text size="sm" fw={500}>Стек:</Text>
+              {c.stack.map((s) => {
+                const off = removed.includes(s)
+                return (
+                  <Pill key={s} withRemoveButton={!off} onRemove={() => ctx.set([...base, 'stack', s], false)}
+                    style={{ textDecoration: off ? 'line-through' : undefined, opacity: off ? 0.5 : 1, cursor: off ? 'pointer' : undefined }}
+                    onClick={() => off && ctx.set([...base, 'stack', Object.keys(changes).find((k) => skillKey(k) === skillKey(s)) ?? s], undefined)}
+                    title={off ? 'Убран в варианте — вернуть' : undefined}>
+                    {s}
+                  </Pill>
+                )
+              })}
+              {added.map((s) => (
+                <Pill key={s} withRemoveButton onRemove={() => ctx.set([...base, 'stack', s], undefined)} style={{ background: 'var(--mantine-color-orange-light)' }}>
+                  + {s}
+                </Pill>
+              ))}
+              <Select size="xs" w={160} placeholder="+ в стек" searchable value={null}
+                data={skillNames.filter((s) => !c.stack.some((x) => skillKey(x) === skillKey(s)) && !added.includes(s))}
+                onChange={(s) => s && ctx.set([...base, 'stack', s], true)} />
+              <Reset ctx={ctx} path={[...base, 'stack']} />
+            </Group>
+          </>
+        )}
+      </Stack>
+    </Card>
+  )
+}
+
+/** A {skill: bool} override as a list: what is on in the effective value. */
+const onKeys = (map: Record<string, boolean> | undefined) => Object.entries(map ?? {}).filter(([, on]) => on).map(([k]) => k)
+
+function SkillsSection({ ctx }: { ctx: Ctx }) {
+  const registry = useSkills().data
+  const allStack = [...new Map(ctx.profile.companies.flatMap((c) => c.stack).map((s) => [skillKey(s), s])).values()]
+  const setMap = (field: 'excluded_skills' | 'hidden_skills' | 'extra_skills', next: string[], base: string[] = []) => {
+    // Own map = the difference from what is inherited (+ the profile default for hidden).
+    const inherited = ctx.variant.inherited[field] ?? {}
+    const was = new Set([...base.map(skillKey), ...onKeys(inherited).map(skillKey)])
+    for (const [k, on] of Object.entries(inherited)) if (!on) was.delete(skillKey(k))
+    const now = new Set(next.map(skillKey))
+    const own: Record<string, boolean> = {}
+    for (const s of next) if (!was.has(skillKey(s))) own[s] = true
+    for (const s of [...base, ...Object.keys(inherited)]) if (was.has(skillKey(s)) && !now.has(skillKey(s))) own[s] = false
+    ctx.set([field], Object.keys(own).length ? own : undefined)
+  }
+  const hiddenNow = (() => {
+    const set = new Map(ctx.profile.hidden_skills.map((s) => [skillKey(s), s]))
+    for (const [k, on] of Object.entries(ctx.effective.hidden_skills ?? {})) {
+      if (on) set.set(skillKey(k), k)
+      else set.delete(skillKey(k))
+    }
+    return [...set.values()]
+  })()
+  const groups = ctx.variant.resolution.cv.skills
+  return (
+    <Stack gap="sm">
+      <Group gap={4} align="flex-end" wrap="nowrap">
+        <MultiSelect size="xs" style={{ flex: 1 }} label="Исключённые технологии" searchable data={allStack}
+          description="Убираются отовсюду: из стеков, из «Навыков», скрывают достижения с ними"
+          value={onKeys(ctx.effective.excluded_skills)} onChange={(v) => setMap('excluded_skills', v)} />
+        <Reset ctx={ctx} path={['excluded_skills']} />
+      </Group>
+      <Group gap={4} align="flex-end" wrap="nowrap">
+        <MultiSelect size="xs" style={{ flex: 1 }} label="Скрытые в «Навыках»" searchable data={allStack}
+          description="Остаются в стеках компаний; по умолчанию — из профиля"
+          value={hiddenNow} onChange={(v) => setMap('hidden_skills', v, ctx.profile.hidden_skills)} />
+        <Reset ctx={ctx} path={['hidden_skills']} />
+      </Group>
+      <Group gap={4} align="flex-end" wrap="nowrap">
+        <MultiSelect size="xs" style={{ flex: 1 }} label="Навыки без опыта" searchable
+          data={(registry?.skills ?? []).filter((s) => !s.not_skill).map((s) => s.name)}
+          description="Показываются в «Навыках» без компании; вариант помечается"
+          value={onKeys(ctx.effective.extra_skills)} onChange={(v) => setMap('extra_skills', v)} />
+        <Reset ctx={ctx} path={['extra_skills']} />
+      </Group>
+      <Text size="sm" fw={500}>Порядок в группах</Text>
+      {groups.map((g) => (
+        <div key={g.category}>
+          <Group gap={4}><Text size="sm" c="dimmed">{g.name}</Text><Reset ctx={ctx} path={['skill_order', g.category]} /></Group>
+          {g.skills.map((s, i) => (
+            <Group key={s} gap="xs" justify="space-between" maw={420} pl="xs">
+              <Text size="sm" c={ctx.variant.resolution.cv.extra_skills.includes(s) ? 'yellow.8' : undefined}>{s}</Text>
+              <ItemActions index={i} count={g.skills.length} onMove={(a, b) => ctx.set(['skill_order', g.category], moved(g.skills, a, b))} />
+            </Group>
+          ))}
+        </div>
+      ))}
+    </Stack>
+  )
+}
+
+function OtherSection({ ctx }: { ctx: Ctx }) {
+  const lang = ctx.effective.lang ?? 'ru'
+  const p = ctx.profile
+  return (
+    <Stack gap="xs">
+      <Text size="sm" fw={500}>Образование</Text>
+      {p.education.map((e) => (
+        <Include key={e.id} ctx={ctx} path={['education', e.id]} element={`education.${e.id}`}
+          label={<Text size="sm">{textOf(e.name, lang)} {e.start ? `${e.start}–` : ''}{e.end}</Text>} />
+      ))}
+      <Text size="sm" fw={500} mt="xs">Языки</Text>
+      {p.languages.map((l) => (
+        <Stack key={l.id} gap={2}>
+          <Include ctx={ctx} path={['languages', l.id]} element={`languages.${l.id}`}
+            label={<Text size="sm">{textOf(l.name, lang)} – {textOf(l.level, lang)}</Text>} />
+          <div style={{ paddingLeft: 24 }}>
+            <TextOverride ctx={ctx} path={['languages', l.id, 'level']} base={l.level} label={<Text size="xs">Уровень в этом варианте</Text>} />
+          </div>
+        </Stack>
+      ))}
+      <Text size="sm" fw={500} mt="xs">Контакты</Text>
+      {p.contacts.map((c) => (
+        <Include key={c.id} ctx={ctx} path={['contacts', c.id]} element={`contacts.${c.id}`} label={<Text size="sm">{c.label}</Text>} />
+      ))}
+    </Stack>
+  )
+}
+
+function LayoutSection({ ctx }: { ctx: Ctx }) {
+  const layout = ctx.effective.layout ?? {}
+  const [filename, setFilename] = useState(layout.filename ?? '')
+  const [seen, setSeen] = useState(layout.filename)
+  if (seen !== layout.filename) {
+    setSeen(layout.filename)
+    setFilename(layout.filename ?? '')
+  }
+  const sections = [
+    { value: 'experience', label: 'Опыт' },
+    { value: 'education', label: 'Образование' },
+    { value: 'skills', label: 'Навыки' },
+    { value: 'languages', label: 'Языки' },
+  ] as const
+  return (
+    <Stack gap="sm">
+      <Group gap={4}>
+        <Switch size="xs" label="Выравнивание по ширине" checked={layout.justify !== false}
+          onChange={(e) => ctx.set(['layout', 'justify'], e.currentTarget.checked)} />
+        <Reset ctx={ctx} path={['layout', 'justify']} />
+      </Group>
+      <Group gap={4} align="flex-end">
+        <Select size="xs" label="Формат дат" w={200} allowDeselect={false} value={layout.date_format ?? 'YYYY.MM'}
+          data={[{ value: 'YYYY.MM', label: '2025.07' }, { value: 'MM.YYYY', label: '07.2025' }, { value: 'month', label: 'июль 2025' }]}
+          onChange={(v) => ctx.set(['layout', 'date_format'], v)} />
+        <Reset ctx={ctx} path={['layout', 'date_format']} />
+      </Group>
+      <Group gap={4} align="flex-end">
+        <TextInput size="xs" label="Имя файла PDF" w={320} placeholder="{name}_{title}" value={filename}
+          description="{name}, {title}, {lang}; кириллица транслитерируется"
+          onChange={(e) => setFilename(e.currentTarget.value)}
+          onBlur={() => filename !== (layout.filename ?? '') && ctx.set(['layout', 'filename'], filename.trim() || undefined)} />
+        <Reset ctx={ctx} path={['layout', 'filename']} />
+      </Group>
+      <Group gap={4} align="flex-end">
+        <NumberInput size="xs" label="Не больше страниц" w={160} min={1} value={layout.max_pages ?? ''}
+          description="Предупреждение при экспорте"
+          onChange={(v) => ctx.set(['layout', 'max_pages'], typeof v === 'number' ? v : undefined)} />
+        <Reset ctx={ctx} path={['layout', 'max_pages']} />
+      </Group>
+      <Text size="sm" fw={500}>Разрыв страницы перед разделом</Text>
+      <Group>
+        {sections.map((s) => (
+          <Checkbox key={s.value} size="xs" label={s.label} checked={layout.section_breaks?.[s.value] === true}
+            onChange={(e) => ctx.set(['layout', 'section_breaks', s.value], e.currentTarget.checked || undefined)} />
+        ))}
+      </Group>
+    </Stack>
+  )
+}

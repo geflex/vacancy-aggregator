@@ -39,4 +39,4 @@ specs/
 | 006 | [Позиции: общий слой группы, слияние метаданных, сравнение](006-positions/spec.md) | Implemented |
 | 007 | [Реестр навыков](007-skills-registry/spec.md) | Implemented |
 | 008 | [Редактирование свойств: picker, подсветка, отмена](008-property-picker/spec.md) | Implemented |
-| 009 | [Редактор резюме](009-cv-editor/spec.md) | Approved |
+| 009 | [Редактор резюме](009-cv-editor/spec.md) | Implemented |

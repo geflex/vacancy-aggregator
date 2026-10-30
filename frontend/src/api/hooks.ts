@@ -7,6 +7,12 @@ import type {
   Area,
   BoardItem,
   CompareOut,
+  CvOverrides,
+  CvProfileDocument,
+  CvProfileOut,
+  CvVacancySkill,
+  CvVariantDetail,
+  CvVariantOut,
   DedupStatus,
   EnqueueResult,
   ExclusionPage,
@@ -309,3 +315,95 @@ export function useEditSkill() {
   })
 }
 
+
+// --- resumes (spec 009) --------------------------------------------------------------------------
+
+export const cvKeys = {
+  profile: ['cv', 'profile'] as const,
+  variants: ['cv', 'variants'] as const,
+  variant: (id: number) => ['cv', 'variant', id] as const,
+  vacancySkills: (id: number) => ['cv', 'vacancy-skills', id] as const,
+}
+
+export function useCvProfile() {
+  return useQuery({ queryKey: cvKeys.profile, queryFn: () => api<CvProfileOut>('/cv/profile') })
+}
+
+/** Variants resolve against the profile: they are refetched after a save. */
+export function useSaveCvProfile() {
+  const qc = useQueryClient()
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: (body: { document: CvProfileDocument; version: number | null }) =>
+      api<CvProfileOut>('/cv/profile', { method: 'PUT', json: body }),
+    onSuccess: (data) => {
+      qc.setQueryData(cvKeys.profile, data)
+      qc.invalidateQueries({ queryKey: ['cv'], predicate: (q) => q.queryKey[1] !== 'profile' })
+    },
+  })
+}
+
+export function useCvVariants() {
+  return useQuery({ queryKey: cvKeys.variants, queryFn: () => api<CvVariantOut[]>('/cv/variants') })
+}
+
+export function useCvVariant(id: number) {
+  return useQuery({ queryKey: cvKeys.variant(id), queryFn: () => api<CvVariantDetail>(`/cv/variants/${id}`) })
+}
+
+export function useCvVacancySkills(id: number, enabled: boolean) {
+  return useQuery({
+    queryKey: cvKeys.vacancySkills(id),
+    queryFn: () => api<CvVacancySkill[]>(`/cv/variants/${id}/vacancy-skills`),
+    enabled,
+  })
+}
+
+export function useCreateCvVariant() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { name: string; parent_id?: number | null; vacancy_id?: number | null; overrides?: CvOverrides }) =>
+      api<CvVariantDetail>('/cv/variants', { method: 'POST', json: body }),
+    onSuccess: (data) => {
+      qc.setQueryData(cvKeys.variant(data.id), data)
+      qc.invalidateQueries({ queryKey: cvKeys.variants })
+      if (data.vacancy) qc.invalidateQueries({ queryKey: keys.vacancy(data.vacancy.id) })
+    },
+  })
+}
+
+export type CvVariantPatch = {
+  name?: string
+  parent_id?: number | null
+  vacancy_id?: number | null
+  overrides?: CvOverrides
+  detach?: boolean
+}
+
+/** Children resolve through the variant: every variant is refetched after a change. */
+export function usePatchCvVariant(id: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (patch: CvVariantPatch) => api<CvVariantDetail>(`/cv/variants/${id}`, { method: 'PATCH', json: patch }),
+    onSuccess: (data) => {
+      qc.setQueryData(cvKeys.variant(id), data)
+      qc.invalidateQueries({ queryKey: ['cv'], predicate: (q) => !(q.queryKey[1] === 'variant' && q.queryKey[2] === id) && q.queryKey[1] !== 'profile' })
+    },
+  })
+}
+
+export function useDeleteCvVariant() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api<void>(`/cv/variants/${id}`, { method: 'DELETE' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['cv'] }),
+  })
+}
+
+export function useImportCv() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data: unknown) => api<void>('/cv/import', { method: 'POST', json: data }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['cv'] }),
+  })
+}
