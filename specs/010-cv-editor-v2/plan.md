@@ -35,14 +35,19 @@
 - Jinja `SandboxedEnvironment`, `StrictUndefined`. HTML — автоэкранирование HTML. LaTeX —
   разделители `<< >>`, `<% %>`, `<# #>`, финализатор `tex_escape` для всех выражений, `raw` —
   маркер без экранирования (`Markup`-подобный класс `TexRaw`).
-- Иконки: SVG-пути (одни для обоих движков); в HTML — `<svg>`, в LaTeX — TikZ `svg.path`
+- Иконки (`cv/icons.py`): иконки `editor_py` — PNG, обведённые potrace, и `tg.svg` — SVG-пути
+  в своих рамках с размером/сдвигом оригинала (одни для обоих движков); в HTML — `<svg>`,
+  в LaTeX — TikZ `svg.path`
   (`\cvicon{<path>}`), в контексте — `icons[kind]` готовым фрагментом.
 - `TemplateError(message, line)` — синтаксис/рендер Jinja.
-- `cv/latex.py`: `xelatex -interaction=nonstopmode -halt-on-error -no-shell-escape` во временном
-  каталоге, таймаут 60 с, `asyncio.Lock`; нет `xelatex` — `LatexError("XeLaTeX не установлен")`;
+- `cv/latex.py`: `lualatex -interaction=nonstopmode -halt-on-error -no-shell-escape` во временном
+  каталоге, таймаут 60 с, `asyncio.Lock`; нет `lualatex` — `LatexError("LuaLaTeX не установлен")`;
   ошибка — `LatexError` с хвостом лога (строки от `!`). Шрифт: `Tinos`, иначе `Liberation Serif`
   (`\IfFontExistsTF`).
-- `build(cv, template) -> Built(engine, source, pdf)`: HTML → Playwright, LaTeX → xelatex.
+- `build(cv, template) -> Built(engine, source, pdf)`: HTML → Playwright, LaTeX → lualatex.
+- Встроенный LaTeX-шаблон: microtype (expansion + protrusion), `\tolerance=1000`,
+  `\emergencystretch=3em`, Lua `post_linebreak_filter` «строка с `glue_set` > `\cvraggedratio`
+  — по левому краю»; компания — `minipage[t]`. В HTML — `.company { break-inside: avoid }`.
 
 ## 5. БД (миграция 0012)
 
