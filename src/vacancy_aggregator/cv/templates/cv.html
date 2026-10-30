@@ -15,17 +15,20 @@
   header { text-align: center; margin-bottom: 0.6em; }
   header .name { font-size: 24.9pt; line-height: 1.1; }
   header .title { font-size: 14.4pt; margin: 0.15em 0 0.35em; }
-  .contacts { display: flex; justify-content: center; flex-wrap: wrap; align-items: center; }
-  .contact { display: inline-flex; align-items: center; gap: 0.25em; }
-  .contact + .contact::before { content: ""; display: inline-block; width: 0.4pt; height: 1.1em;
-                                background: #000; margin: 0 0.5em; }
-  .contact svg { width: 1.05em; height: 1.05em; }
+  /* As in editor_py: icon, a space, the text; the size and the shift of icons are inline. */
+  .contacts { text-align: center; }
+  .contact { white-space: nowrap; }
+  .contact + .contact::before { content: ""; display: inline-block; width: 0; height: 1.1em;
+                                vertical-align: -0.2em; border-left: 0.4pt solid #000;
+                                margin: 0 0.75em 0 0.5em; }
+  .contact.location svg { margin-right: -0.2em; }
 
   h2 { font-size: 12pt; font-weight: bold; font-variant: small-caps; margin: 1.2em 0 0.4em;
        padding-bottom: 0.1em; border-bottom: 0.4pt solid #000; break-after: avoid; }
   .row { display: flex; justify-content: space-between; gap: 1em; }
   .row > :last-child { white-space: nowrap; }
   .company + .company { margin-top: 1em; }
+  .company { break-inside: avoid; }  /* one company never splits across pages */
   .company .head { font-weight: bold; margin-top: 0.1em; }
   .company .sub { font-weight: bold; margin-bottom: 0.15em; }
   .company .head > :last-child, .edu .head > :last-child { font-weight: normal; }
@@ -55,10 +58,10 @@
   <div class="name">{{ cv.name }}</div>
   <div class="title">{{ cv.title }}</div>
   <div class="contacts">
-    {% if cv.location %}<span class="contact">{{ icons.location | safe }}{{ cv.location }}</span>{% endif %}
-    {% for c in cv.contacts %}
-    <span class="contact">{{ icons[c.kind] | safe }}{% if c.url %}<a href="{{ c.url }}">{{ c.label }}</a>{% else %}{{ c.label }}{% endif %}</span>
-    {% endfor %}
+    {%- if cv.location %}<span class="contact location">{{ icons.location | safe }} {{ cv.location }}</span>{% endif -%}
+    {%- for c in cv.contacts -%}
+    <span class="contact">{{ icons[c.kind] | safe }} {% if c.url %}<a href="{{ c.url }}">{{ c.label }}</a>{% else %}{{ c.label }}{% endif %}</span>
+    {%- endfor %}
   </div>
 </header>
 

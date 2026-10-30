@@ -15,6 +15,7 @@ from jinja2.sandbox import SandboxedEnvironment
 from markupsafe import Markup
 from pydantic import BaseModel
 
+from vacancy_aggregator.cv.icons import ICONS, Icon
 from vacancy_aggregator.cv.resolve import ResolvedCv
 
 type Engine = Literal["latex", "html"]
@@ -59,50 +60,27 @@ class TemplateError(Exception):
 # --- icons ---------------------------------------------------------------------------------------
 
 
-def _circle(cx: float, cy: float, r: float) -> str:
-    return f"M{cx - r} {cy}a{r} {r} 0 1 0 {2 * r} 0a{r} {r} 0 1 0 {-2 * r} 0z"
-
-
-# Outline icons in the spirit of Tabler (MIT), 24×24, as SVG path data only: the same paths are
-# drawn by the browser and by TikZ (`svg.path`), so the LaTeX source needs no image files.
-ICON_PATHS: dict[str, str] = {
-    "location": "M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z " + _circle(12, 9.5, 2.5),
-    "telegram": "M15 10l-4 4 6 6 4-16-18 7 4 2 2 6 3-4",
-    "email": "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M3 7l9 6 9-6",
-    "phone": (
-        "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"
-    ),
-    "linkedin": (
-        "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z "
-        "M8 11v5 M8 8v0.01 M12 16v-5 M16 16v-3a2 2 0 0 0-4 0"
-    ),
-    "github": (
-        "M9 19c-4.3 1.4-4.3-2.5-6-3 M15 21v-3.5c0-1 0.1-1.4-0.5-2 2.8-0.3 5.5-1.4 5.5-6"
-        "a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-0.1-3.2s-1.1-0.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0"
-        "C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-0.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6"
-        "-0.6 0.6-0.6 1.2-0.5 2V21"
-    ),
-    "site": (
-        _circle(12, 12, 9)
-        + " M3.6 9h16.8 M3.6 15h16.8 M12 3a15 15 0 0 1 0 18 M12 3a15 15 0 0 0 0 18"
-    ),
-    "other": (
-        "M10 14a3.5 3.5 0 0 0 5 0l4-4a3.5 3.5 0 0 0-5-5l-0.5 0.5 "
-        "M14 10a3.5 3.5 0 0 0-5 0l-4 4a3.5 3.5 0 0 0 5 5l0.5-0.5"
-    ),
-}
-
-
-def _svg(path: str) -> Markup:
+def _svg(icon: Icon) -> Markup:
+    paint = (
+        f'fill="none" stroke="currentColor" stroke-width="{icon.stroke}" '
+        'stroke-linecap="round" stroke-linejoin="round"'
+        if icon.stroke
+        else 'fill="currentColor" fill-rule="evenodd"'
+    )
+    style = f"height: {icon.height_em}em; width: auto; vertical-align: {icon.raise_em}em"
     return Markup(
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
-        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
-        f'<path d="{path}"/></svg>'
+        f'<svg viewBox="0 0 {icon.width} {icon.height}" style="{style}" {paint} '
+        f'aria-hidden="true"><path d="{icon.path}"/></svg>'
     )
 
 
-def _tikz(path: str) -> Markup:
-    return Markup(f"\\cvicon{{{path}}}")  # \cvicon is defined by the template's preamble
+def _tikz(icon: Icon) -> Markup:
+    """`\\cvicon{height}{raise}{box width}{box height}{paint}{path}`, defined by the template."""
+    paint = f"draw, line width={icon.stroke}pt" if icon.stroke else "fill"
+    return Markup(
+        f"\\cvicon{{{icon.height_em}em}}{{{icon.raise_em}em}}{{{icon.width}}}{{{icon.height}}}"
+        f"{{{paint}}}{{{icon.path}}}"
+    )
 
 
 # --- LaTeX escaping ------------------------------------------------------------------------------
@@ -197,7 +175,7 @@ def render(cv: ResolvedCv, template: Template) -> str:
     try:
         compiled = env.from_string(template.body)
         return compiled.render(
-            cv=cv.model_dump(mode="json"), icons={k: icon(p) for k, p in ICON_PATHS.items()}
+            cv=cv.model_dump(mode="json"), icons={k: icon(i) for k, i in ICONS.items()}
         )
     except TemplateError:
         raise

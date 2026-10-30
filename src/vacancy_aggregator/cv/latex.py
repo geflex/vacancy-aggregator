@@ -1,4 +1,4 @@
-"""LaTeX → PDF with XeLaTeX (spec 010 §2, §9; plan §4).
+"""LaTeX → PDF with LuaLaTeX (spec 010 §2, §9; plan §4).
 
 Each build runs in its own temporary directory, without shell escape, with a timeout; builds go
 one at a time.
@@ -14,7 +14,7 @@ _lock = asyncio.Lock()
 
 
 class LatexError(Exception):
-    """The source does not build; `log` — the tail of XeLaTeX's log."""
+    """The source does not build; `log` — the tail of LuaLaTeX's log."""
 
     def __init__(self, message: str, log: str = "") -> None:
         self.log = log
@@ -22,7 +22,7 @@ class LatexError(Exception):
 
 
 def available() -> bool:
-    return shutil.which("xelatex") is not None
+    return shutil.which("lualatex") is not None
 
 
 def log_tail(log: str, lines: int = 25) -> str:
@@ -35,15 +35,15 @@ def log_tail(log: str, lines: int = 25) -> str:
 
 
 async def build(source: str, timeout_s: float = TIMEOUT_S) -> bytes:
-    xelatex = shutil.which("xelatex")
-    if xelatex is None:
-        raise LatexError("XeLaTeX не установлен — LaTeX-шаблоны недоступны")
+    lualatex = shutil.which("lualatex")
+    if lualatex is None:
+        raise LatexError("LuaLaTeX не установлен — LaTeX-шаблоны недоступны")
     async with _lock:
         with tempfile.TemporaryDirectory(prefix="va-cv-") as tmp:
             workdir = Path(tmp)
             (workdir / "cv.tex").write_text(source, "utf-8")
             process = await asyncio.create_subprocess_exec(
-                xelatex,
+                lualatex,
                 "-interaction=nonstopmode",
                 "-halt-on-error",
                 "-no-shell-escape",
@@ -58,7 +58,7 @@ async def build(source: str, timeout_s: float = TIMEOUT_S) -> bytes:
             except TimeoutError:
                 process.kill()
                 await process.wait()
-                raise LatexError(f"XeLaTeX не уложился в {timeout_s:.0f} с") from None
+                raise LatexError(f"LuaLaTeX не уложился в {timeout_s:.0f} с") from None
             pdf = workdir / "cv.pdf"
             if process.returncode != 0 or not pdf.is_file():
                 log_file = workdir / "cv.log"

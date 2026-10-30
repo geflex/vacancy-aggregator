@@ -1,6 +1,28 @@
-% The built-in resume template (spec 010 §2), ported from editor_py.
+% The built-in resume template (spec 010 §2), ported from editor_py; built with LuaLaTeX.
 % Jinja with LaTeX-friendly delimiters: expressions in double angle brackets, blocks in angle
 % brackets with percent signs, comments with hashes; expressions are escaped unless `| raw`.
+%
+% How the formatting works:
+%
+% * Justified text without hyphenation (hyphenat). Without hyphens TeX often cannot break a
+%   paragraph so that every line fits the tolerance, and with the defaults it would leave a line
+%   running into the margin. So, in order:
+%   1. microtype: letters stretch or shrink by up to 2% (font expansion, LuaLaTeX only) and
+%      punctuation hangs slightly into the margin (protrusion), so lines need less space stretch;
+%   2. \tolerance=1000 and \emergencystretch=3em: spaces may stretch more, so every paragraph
+%      finds a break and no line runs into the margin;
+%   3. \cvraggedratio: a line whose spaces are still stretched more than this ratio of their
+%      stretchability is set flush left with natural spaces (a Lua post_linebreak_filter). The
+%      ratio is TeX's glue_set: 1 — the full stretch of the spaces (badness 100); 2 — twice that.
+%      Each such line is listed in the log as "cv: flush left line".
+%   Layout → «Выравнивание по ширине» off sets the texts \raggedright instead.
+% * A company is one unbreakable box (minipage): if it does not fit the rest of the page, it
+%   moves to the next one whole; pages break only between companies. A manual break before a
+%   company or a section (the variant's layout) adds \newpage.
+% * The title of the current section is shown at the top of every following page (fancyhdr +
+%   atbegshi): \sectionmark remembers the title, every page shipout passes it to the header;
+%   the first page of the document has no header.
+% * Contact icons: editor_py's icons as vector paths drawn by TikZ (\cvicon), no image files.
 \documentclass[12pt]{article}
 
 \usepackage{fontspec}
@@ -11,6 +33,7 @@
 \usepackage{url}
 \usepackage{mathptmx}
 \usepackage{setspace}
+\usepackage{graphicx}
 \usepackage{tikz}
 \usetikzlibrary{svg.path}
 % Disable hyphenation
@@ -19,6 +42,37 @@
 \usepackage{atbegshi}    % for hooking into page shipout
 
 \IfFontExistsTF{Tinos}{\setmainfont{Tinos}}{\IfFontExistsTF{Liberation Serif}{\setmainfont{Liberation Serif}}{}}
+
+% LuaLaTeX: letters may stretch or shrink by up to 2% (invisible), so a justified line needs to
+% stretch its spaces less; protrusion hangs punctuation slightly into the margin.
+\usepackage[protrusion=true, expansion=true, stretch=20, shrink=20, step=5, final]{microtype}
+
+% A justified line whose spaces would still stretch more than \cvraggedratio of their
+% stretchability is set flush left with natural spaces instead (the last line of a paragraph is
+% always flush left). The ratio is TeX's glue_set: 1 — the spaces' full stretch, badness 100.
+\newcommand{\cvraggedratio}{2}
+\directlua{
+  local GLUE, HLIST = node.id("glue"), node.id("hlist")
+  local RIGHTSKIP = 9
+  luatexbase.add_to_callback("post_linebreak_filter", function(head)
+    local limit = tonumber(token.get_macro("cvraggedratio"))
+    for line in node.traverse_id(HLIST, head) do
+      if line.glue_sign == 1 and line.glue_order == 0 and line.glue_set > limit then
+        texio.write_nl("log", "cv: flush left line, ratio " .. tostring(line.glue_set))
+        for g in node.traverse_id(GLUE, line.head) do
+          if g.subtype == RIGHTSKIP then
+            g.stretch, g.stretch_order = 65536, 1
+          end
+        end
+        local packed = node.hpack(line.head, line.width, "exactly")
+        line.glue_set, line.glue_sign, line.glue_order = packed.glue_set, packed.glue_sign, packed.glue_order
+        packed.head = nil
+        node.free(packed)
+      end
+    end
+    return head
+  end, "cv.ragged_loose_lines")
+}
 
 % =========== Section title on each page ===============
 
@@ -67,6 +121,14 @@
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0pt}
 
+% Justified lines stretch their spaces instead of running into the margin. Without hyphenation
+% TeX often finds no break within the default tolerance (200) and leaves an overfull line;
+% penalties do not help, there is nothing to penalize. A higher tolerance lets spaces stretch more,
+% \emergencystretch is a last pass for paragraphs that still do not fit.
+\tolerance=1000
+\setlength{\emergencystretch}{3em}
+\hbadness=10000
+
 % Section formatting
 \titleformat{\section}
 {\normalsize\bfseries\scshape}
@@ -86,10 +148,12 @@
   \hspace{0.5em}%
 }
 
-% A contact icon: SVG path data on a 24×24 grid, drawn by TikZ
-\newcommand{\cvicon}[1]{%
-  \raisebox{-0.2em}{\tikz[yscale=-1, scale=0.52, line width=1.1pt, line cap=round, line join=round]{\draw svg{#1};}}%
-  \hspace{0.25em}%
+% A contact icon: SVG path data drawn by TikZ in its box, scaled to the height like the original
+% \includegraphics[height=...]: {height}{raise}{box width}{box height}{fill | draw, ...}{path}
+\newcommand{\cvicon}[6]{%
+  \raisebox{#2}{\resizebox{!}{#1}{\tikz[yscale=-1, line cap=round, line join=round]{%
+    \path[use as bounding box] (0pt,0pt) rectangle (#3pt,#4pt);%
+    \path[#5, even odd rule] svg{#6};}}}%
 }
 
 \newcommand{\jobheader}[2]{%
@@ -130,10 +194,10 @@
     {\Large << cv.title >>} \\[0.3\baselineskip]
 
 <% if cv.location %>
-    << icons.location >><< cv.location >><% if cv.contacts %>\contactsep<% endif %>
+    << icons.location >> \hspace*{-0.2em}<< cv.location >><% if cv.contacts %>\contactsep<% endif %>
 <% endif %>
 <% for c in cv.contacts %>
-    << icons[c.kind] >><% if c.url %>\href{<< c.url | texurl >>}{<< c.label >>}<% else %><< c.label >><% endif %><% if not loop.last %>\contactsep<% endif %>
+    << icons[c.kind] >> <% if c.url %>\href{<< c.url | texurl >>}{<< c.label >>}<% else %><< c.label >><% endif %><% if not loop.last %>\contactsep<% endif %>
 <% endfor %>
 \end{center}
 
@@ -152,6 +216,9 @@
 \jobsep
 <% endif %>
 
+% A company never splits across pages: it is one box, moved to the next page whole if it does
+% not fit (the page breaks only between companies).
+\noindent\begin{minipage}[t]{\linewidth}
 \jobheader{<< c.name | upper >>}{<< c.location >>}
 \jobsubheader{<< c.position >>}{<< c.dates >>}
 
@@ -180,6 +247,8 @@
 \textbf{<< cv.labels.stack >>:} << c.stack | join(', ') >>
 
 <% endif %>
+\end{minipage}\par
+
 <% endfor %>
 <% endif %>
 <% if cv.education %>

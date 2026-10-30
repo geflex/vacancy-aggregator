@@ -44,9 +44,13 @@ def test_latex_source() -> None:
     source = render(res.cv, LATEX)
     assert r"\begin{document}" in source and r"{\huge Иван Петров}" in source
     assert r"\item {\raggedright 50\% \& \$\_\#" in source  # escaped, aligned left
-    assert r"\href{https://t.me/ivan}{@ivan}" in source and r"\cvicon{M15 10" in source
-    assert source.count(r"\newpage") == 2  # before OldCo and before «Навыки»
+    assert r"\href{https://t.me/ivan}{@ivan}" in source
+    assert r"\cvicon{1.0em}{-0.15em}{16}{16}{fill}{M16 8C16" in source  # editor_py's tg.svg
+    assert source.splitlines().count(r"\newpage") == 2  # before OldCo and before «Навыки»
     assert r"\textbf{СУБД:} PostgreSQL, Redis" in source and "<<" not in source
+    # Every company is an unbreakable box; loose lines over the ratio go flush left.
+    assert source.count(r"\begin{minipage}[t]{\linewidth}") == 2
+    assert r"\newcommand{\cvraggedratio}{2}" in source and "microtype" in source
 
 
 def test_html_source() -> None:
@@ -54,6 +58,7 @@ def test_html_source() -> None:
     html = render(res.cv, HTML)
     assert "Иван Петров" in html and "ACME" in html and "<b>СУБД:</b> PostgreSQL, Redis" in html
     assert 'class="company break"' in html and "text-align: left" in html
+    assert ".company { break-inside: avoid; }" in html
     assert "<svg" in html and "{{" not in html
 
 
@@ -90,10 +95,10 @@ def test_log_tail() -> None:
     assert log_tail(log) == "! Undefined control sequence.\nl.5 \\foo\nc"
 
 
-needs_xelatex = pytest.mark.skipif(shutil.which("xelatex") is None, reason="no xelatex")
+needs_lualatex = pytest.mark.skipif(shutil.which("lualatex") is None, reason="no lualatex")
 
 
-@needs_xelatex
+@needs_lualatex
 async def test_latex_build() -> None:
     res = run(
         {
@@ -107,7 +112,7 @@ async def test_latex_build() -> None:
     assert pdf.startswith(b"%PDF") and page_count(pdf) == 2
 
 
-@needs_xelatex
+@needs_lualatex
 async def test_latex_error() -> None:
     with pytest.raises(LatexError) as info:
         await build("\\documentclass{article}\\begin{document}\\nosuchmacro\\end{document}")

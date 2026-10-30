@@ -7,7 +7,7 @@ const PAGE_WIDTH = 830 // 210mm + margins of the screen view
 
 type Shown = { url: string; pdf: boolean } | { error: string; details: string[] }
 
-/** A resume's preview: HTML as is, LaTeX as its PDF; a build error with XeLaTeX's log instead
+/** A resume's preview: HTML as is, LaTeX as its PDF; a build error with LuaLaTeX's log instead
  * (spec 010 §2, §3.3). `body` — POST it (an unsaved template); `version` — refetch on change. */
 export function CvPreview({ url, body, version }: { url: string; body?: unknown; version: string }) {
   const { ref, width, height } = useElementSize()
