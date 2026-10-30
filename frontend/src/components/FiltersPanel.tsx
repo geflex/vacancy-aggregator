@@ -25,7 +25,7 @@ import { IconAdjustments, IconBan, IconExclamationMark, IconHelp, IconSearch, Ic
 import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
 
-import { useFacets } from '../api/hooks'
+import { useCvProfile, useCvVariants, useFacets } from '../api/hooks'
 import type { FeedFilters } from '../api/types'
 import { useLabels } from '../lib/applications'
 import { VALUE_LABELS } from '../lib/format'
@@ -161,6 +161,32 @@ function SegmentedField({ label, ...props }: SegmentedControlProps & { label: st
 
 const ENGLISH = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2', 'native'].map((v) => ({ value: v, label: `от ${v}` }))
 
+/** «Ранжировать по»: the profile or a resume variant (spec 011 §6.3). */
+function RankBy({ value, onChange }: { value?: number; onChange: (id: number | undefined) => void }) {
+  const variants = useCvVariants().data ?? []
+  const profile = useCvProfile().data?.document
+  const empty = !!profile && !profile.core_skills.length && !profile.companies.some((c) => c.stack.length)
+  if (empty) {
+    return <Text size="xs" c="dimmed" maw={180}>Не по чему ранжировать — заполните профиль резюме; пока по дате</Text>
+  }
+  // A variant that is gone ranks by the profile on the server: show it as the profile.
+  const known = value != null && variants.some((v) => v.id === value)
+  return (
+    <Select
+      w={220}
+      title="Ранжировать по"
+      value={known ? String(value) : 'profile'}
+      onChange={(v) => onChange(v && v !== 'profile' ? Number(v) : undefined)}
+      data={[
+        { value: 'profile', label: 'Ранжировать по профилю' },
+        { group: 'Резюме', items: variants.map((v) => ({ value: String(v.id), label: v.name })) },
+      ]}
+      allowDeselect={false}
+      searchable
+    />
+  )
+}
+
 interface Props {
   filters: FeedFilters
   onChange: (next: FeedFilters) => void
@@ -239,10 +265,11 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
           }
         />
         <Select
-          w={190}
-          value={filters.sort ?? 'published'}
+          w={220}
+          value={filters.sort ?? 'match'}
           onChange={(v) => set({ sort: (v as FeedFilters['sort']) ?? undefined })}
           data={[
+            { value: 'match', label: 'По совпадению навыков' },
             { value: 'published', label: 'По дате публикации' },
             { value: 'first_seen', label: 'По дате обнаружения' },
             { value: 'relevance', label: 'По релевантности', disabled: !filters.q },
@@ -250,12 +277,13 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
           ]}
           allowDeselect={false}
         />
+        {(filters.sort ?? 'match') === 'match' && <RankBy value={filters.rank_by} onChange={(rank_by) => set({ rank_by })} />}
         <Button variant={opened ? 'light' : 'default'} leftSection={<IconAdjustments size={16} />} onClick={toggle}>
           Фильтры{activeCount ? ` (${activeCount})` : ''}
         </Button>
         {activeCount > 0 && (
           <Tooltip label="Сбросить фильтры">
-            <ActionIcon variant="subtle" size="lg" onClick={() => onChange({ q: filters.q, sort: filters.sort })}>
+            <ActionIcon variant="subtle" size="lg" onClick={() => onChange({ q: filters.q, sort: filters.sort, rank_by: filters.rank_by })}>
               <IconX size={18} />
             </ActionIcon>
           </Tooltip>

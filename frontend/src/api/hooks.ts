@@ -54,8 +54,9 @@ export const keys = {
   unknownSkills: ['skills', 'unknown'] as const,
 }
 
-export function useFeed(filters: FeedFilters) {
+export function useFeed(filters: FeedFilters, enabled = true) {
   return useInfiniteQuery({
+    enabled,
     queryKey: keys.feed(filters),
     queryFn: ({ pageParam }) =>
       api<FeedPage>(`/vacancies${toQuery({ ...filters, cursor: pageParam, limit: 30 })}`),
