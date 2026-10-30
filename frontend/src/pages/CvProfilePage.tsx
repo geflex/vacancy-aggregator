@@ -1,8 +1,8 @@
-import { Button, Card, Center, Checkbox, Group, Loader, MultiSelect, Select, Stack, Tabs, TagsInput, Text, TextInput, Title } from '@mantine/core'
+import { ActionIcon, Button, Card, Center, Checkbox, Group, Loader, MultiSelect, Select, Stack, Tabs, TagsInput, Text, TextInput, Title } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
 import { useQueryClient } from '@tanstack/react-query'
-import { IconPlus } from '@tabler/icons-react'
+import { IconChevronDown, IconChevronRight, IconPlus } from '@tabler/icons-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useBlocker, useParams, useNavigate } from 'react-router'
 
@@ -175,16 +175,26 @@ function useSkillNames() {
 
 function ExperienceTab({ doc, update }: { doc: Doc; update: Update }) {
   const setCompanies = (companies: CvCompany[]) => update((d) => ({ ...d, companies }))
-  const add = () =>
+  // Companies are collapsed by default; a new one is open (spec 011 §4).
+  const [open, setOpen] = useState<Set<string>>(new Set())
+  const toggle = (id: string) => setOpen((o) => (o.has(id) ? new Set([...o].filter((x) => x !== id)) : new Set([...o, id])))
+  const add = () => {
+    const id = newId()
+    setOpen((o) => new Set([...o, id]))
     setCompanies([
-      { id: newId(), name: '', start: new Date().toISOString().slice(0, 7), end: null, positions: [], stack: [], projects: [], achievements: [] },
+      { id, name: '', start: new Date().toISOString().slice(0, 7), end: null, positions: [], stack: [], projects: [], achievements: [] },
       ...doc.companies,
     ])
+  }
   return (
     <Stack>
-      <Button size="xs" w="fit-content" leftSection={<IconPlus size={14} />} onClick={add}>Компания</Button>
+      <Group gap="xs">
+        <Button size="xs" w="fit-content" leftSection={<IconPlus size={14} />} onClick={add}>Компания</Button>
+        <Button size="xs" variant="subtle" onClick={() => setOpen(new Set(doc.companies.map((c) => c.id)))}>Развернуть все</Button>
+        <Button size="xs" variant="subtle" onClick={() => setOpen(new Set())}>Свернуть все</Button>
+      </Group>
       {doc.companies.map((c, i) => (
-        <CompanyCard key={c.id} doc={doc} company={c}
+        <CompanyCard key={c.id} doc={doc} company={c} opened={open.has(c.id)} onToggle={() => toggle(c.id)}
           onChange={(company) => setCompanies(doc.companies.map((x, j) => (j === i ? company : x)))}
           actions={
             <ItemActions index={i} count={doc.companies.length} onMove={(a, b) => setCompanies(moved(doc.companies, a, b))}
@@ -203,9 +213,16 @@ function ExperienceTab({ doc, update }: { doc: Doc; update: Update }) {
   )
 }
 
-function CompanyCard({ doc, company: c, onChange, actions }: {
+const plural = (n: number, one: string, few: string, many: string) => {
+  const m10 = n % 10, m100 = n % 100
+  return `${n} ${m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many}`
+}
+
+function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
   doc: Doc
   company: CvCompany
+  opened: boolean
+  onToggle: () => void
   onChange: (c: CvCompany) => void
   actions: React.ReactNode
 }) {
@@ -221,11 +238,36 @@ function CompanyCard({ doc, company: c, onChange, actions }: {
         : c.positions.filter((p) => p.level !== level),
     })
   const missing = c.achievements.flatMap((a) => a.skills).filter((s) => !c.stack.some((x) => skillKey(x) === skillKey(s)))
+  const invalid = !c.name.trim() || !MONTH.test(c.start) || (c.end != null && !MONTH.test(c.end)) || missing.length > 0
+  const chevron = (
+    <ActionIcon variant="subtle" color="gray" onClick={onToggle} mt={opened ? 22 : 0} title={opened ? 'Свернуть' : 'Развернуть'}>
+      {opened ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
+    </ActionIcon>
+  )
+  if (!opened) {
+    const location = locations.find((l) => l.value === c.location)?.label
+    return (
+      <Card withBorder py="xs" style={invalid ? { borderColor: 'var(--mantine-color-red-6)' } : undefined}>
+        <Group justify="space-between" wrap="nowrap">
+          <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={onToggle}>
+            {chevron}
+            <Text fw={600} c={invalid ? 'red' : undefined}>{c.name || 'Без названия'}</Text>
+            <Text size="sm" c="dimmed" truncate>
+              {[`${c.start} — ${c.end ?? 'по н.в.'}`, location, plural(c.projects.length, 'проект', 'проекта', 'проектов'),
+                plural(c.achievements.length, 'достижение', 'достижения', 'достижений')].filter(Boolean).join(' · ')}
+            </Text>
+          </Group>
+          {actions}
+        </Group>
+      </Card>
+    )
+  }
   return (
     <Card withBorder>
       <Stack gap="sm">
         <Group justify="space-between" align="flex-start">
           <Group gap="xs" align="flex-start">
+            {chevron}
             <TextInput size="xs" label="Компания" value={c.name} onChange={(e) => set({ name: e.currentTarget.value })} w={220} />
             <Select size="xs" label="Локация" data={locations} value={c.location ?? null} clearable w={200} onChange={(location) => set({ location })} />
             <TextInput size="xs" label="Начало" placeholder="YYYY-MM" w={100} value={c.start}

@@ -1,6 +1,6 @@
 import { Accordion, ActionIcon, Alert, Anchor, Badge, Button, Card, Center, Checkbox, Group, Loader, MultiSelect, NumberInput, Pill, SegmentedControl, Select, Stack, Switch, Text, TextInput, Tooltip } from '@mantine/core'
 import { modals } from '@mantine/modals'
-import { IconArrowBackUp, IconCode, IconDownload, IconExternalLink, IconLinkOff, IconPencil } from '@tabler/icons-react'
+import { IconArrowBackUp, IconChevronDown, IconChevronRight, IconCode, IconDownload, IconExternalLink, IconLinkOff, IconPencil } from '@tabler/icons-react'
 import { type ReactNode, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
@@ -325,15 +325,20 @@ function companiesInOrder(ctx: Ctx): CvCompany[] {
 
 function ExperienceSection({ ctx }: { ctx: Ctx }) {
   const companies = companiesInOrder(ctx)
+  // Companies are collapsed by default (spec 011 §4).
+  const [open, setOpen] = useState<Set<string>>(new Set())
+  const toggle = (id: string) => setOpen((o) => (o.has(id) ? new Set([...o].filter((x) => x !== id)) : new Set([...o, id])))
   return (
     <Stack gap="sm">
       <Group gap={4}>
         <Switch size="xs" label="Показывать проекты" checked={ctx.effective.show_projects !== false}
           onChange={(e) => ctx.set(['show_projects'], e.currentTarget.checked)} />
         <Reset ctx={ctx} path={['show_projects']} />
+        <Button size="compact-xs" variant="subtle" ml="auto" onClick={() => setOpen(new Set(companies.map((c) => c.id)))}>Развернуть все</Button>
+        <Button size="compact-xs" variant="subtle" onClick={() => setOpen(new Set())}>Свернуть все</Button>
       </Group>
       {companies.map((c, i) => (
-        <CompanyEditor key={c.id} ctx={ctx} company={c}
+        <CompanyEditor key={c.id} ctx={ctx} company={c} opened={open.has(c.id)} onToggle={() => toggle(c.id)}
           actions={<ItemActions index={i} count={companies.length}
             onMove={(a, b) => ctx.set(['company_order'], moved(companies, a, b).map((x) => x.id))} />} />
       ))}
@@ -342,7 +347,13 @@ function ExperienceSection({ ctx }: { ctx: Ctx }) {
   )
 }
 
-function CompanyEditor({ ctx, company: c, actions }: { ctx: Ctx; company: CvCompany; actions: ReactNode }) {
+function CompanyEditor({ ctx, company: c, opened, onToggle, actions }: {
+  ctx: Ctx
+  company: CvCompany
+  opened: boolean
+  onToggle: () => void
+  actions: ReactNode
+}) {
   const base = ['companies', c.id]
   const ref = `companies.${c.id}`
   const resolved = ctx.variant.resolution.cv.companies.find((x) => x.id === c.id)
@@ -358,16 +369,29 @@ function CompanyEditor({ ctx, company: c, actions }: { ctx: Ctx; company: CvComp
     ...c.achievements.filter((a) => !order.includes(a.id)),
   ]
   const lang = ctx.effective.lang ?? 'ru'
+  const errors = ctx.variant.resolution.issues.filter((i) => i.severity === 'error' && (i.ref === ref || i.ref.startsWith(`${ref}.`)))
+  // What the variant changed in the company, besides including it and the page break.
+  const changed = Object.keys(override).some((k) => !['include', 'page_break'].includes(k))
   return (
-    <Card withBorder padding="sm">
+    <Card withBorder padding="sm" style={errors.length ? { borderColor: 'var(--mantine-color-red-6)' } : undefined}>
       <Stack gap={6}>
         <Group justify="space-between" wrap="nowrap">
-          <Include ctx={ctx} path={base} element={ref} label={
-            <Text fw={600}>{c.name} <Text span size="sm" c="dimmed">{resolved ? `${resolved.position} · ${resolved.dates}` : ''}</Text></Text>
-          } />
+          <Group gap={4} wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
+            <ActionIcon size="sm" variant="subtle" color="gray" onClick={onToggle} title={opened ? 'Свернуть' : 'Развернуть'}>
+              {opened ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
+            </ActionIcon>
+            <Include ctx={ctx} path={base} element={ref} label={
+              <Text fw={600} c={errors.length ? 'red' : undefined} style={{ cursor: 'pointer' }} onClick={onToggle}>
+                {c.name} <Text span size="sm" c="dimmed">{resolved ? `${resolved.position} · ${resolved.dates}` : ''}</Text>
+                {override.page_break === true && <Badge size="xs" ml={6} variant="light" color="gray">разрыв страницы</Badge>}
+                {changed && <Badge size="xs" ml={6} variant="light" color="orange">переопределено</Badge>}
+                {!opened && errors.length > 0 && <Badge size="xs" ml={6} variant="light" color="red">ошибки: {errors.length}</Badge>}
+              </Text>
+            } />
+          </Group>
           {actions}
         </Group>
-        {resolved && (
+        {opened && resolved && (
           <>
             <Group gap="xs">
               <Select size="xs" w={200} placeholder="Должность: авто" clearable value={override.position ?? null}
