@@ -117,7 +117,8 @@ skills:
   - name: MySQL
     synonyms: []
   - name: MS SQL
-    synonyms: [mssql, ms sql server, sql server, microsoft sql server, t-sql, tsql]
+    synonyms: [mssql, ms sql server, sql server, microsoft sql server, t-sql, 
+          tsql]
   - name: Oracle
     synonyms: []
   - name: MongoDB
@@ -132,8 +133,10 @@ skills:
     synonyms: []
   - name: NoSQL
     synonyms: []
-  - name: S3
-    synonyms: []
+  - name: AWS S3
+    synonyms:
+      - S3
+      - MinIO
 
   # --- данные ---------------------------------------------------------------------------------
   - name: Kafka
@@ -197,21 +200,20 @@ skills:
   - name: Excel
     synonyms: [ms excel, microsoft excel]
   - name: A/B-тесты
-    synonyms: [a/b тесты, a/b testing, a b testing, a/b-тестирование, a/b тестирование, ab tests]
+    synonyms: [a/b тесты, a/b testing, a b testing, a/b-тестирование, a/b 
+          тестирование, ab tests]
   - name: Математическая статистика
     synonyms: [mathematical statistics, statistics]
 
   # --- ML и AI --------------------------------------------------------------------------------
   - name: ML
     synonyms: [machine learning, машинное обучение]
-  - name: AI
-    synonyms: [ии, artificial intelligence, искусственный интеллект]
+  - name: AI-agents
+    synonyms: [/(?i)\b(ии|llm)\s*-?\s*агент/, /(?i)\b(ai|llm)\s*-?\s*agent/]
   - name: LLM
     synonyms: [llms]
   - name: RAG
     synonyms: []
-  - name: AI Agents
-    synonyms: [llm agents, ai-агенты]
   - name: Prompt Engineering
     synonyms: [промпт-инжиниринг]
   - name: MCP
@@ -276,7 +278,7 @@ skills:
     synonyms: [gitlab ci/cd, gitlab-ci]
   - name: Git
     synonyms: []
-  - name: GitHub
+  - name: GitHub Actions
     synonyms: []
   - name: GitLab
     synonyms: []
@@ -301,7 +303,8 @@ skills:
   - name: Zabbix
     synonyms: []
   - name: ELK
-    synonyms: []
+    synonyms:
+      - ELK stack
   - name: Sentry
     synonyms: []
   - name: Nginx
@@ -341,8 +344,8 @@ skills:
   - name: QA
     synonyms: [qa, тестировщик, '/(?i)^(?:тестирование|testing)$/']
   - name: QA Automation
-    synonyms: [автоматизация тестирования, автоматизированное тестирование, automated testing,
-      test automation, autotests, автотесты]
+    synonyms: [автоматизация тестирования, автоматизированное тестирование, 
+          automated testing, test automation, autotests, автотесты]
   - name: Manual QA
     synonyms: [ручное тестирование, manual testing]
   - name: API Testing
@@ -420,3 +423,62 @@ skills:
   - name: IT
     synonyms: [информационные технологии]
     not_skill: true
+  - name: Unity
+    synonyms: []
+  - name: data structures
+    synonyms: []
+  - name: AutoCAD
+    synonyms: []
+  - name: Управление командой
+    synonyms:
+      - /(?i)\bуправл(ени[ея]|я(ть|ет))\s*команд/
+  - name: Codex
+    synonyms: []
+  - name: Cursor
+    synonyms: []
+  - name: Claude
+    synonyms: []
+  - name: webhooks
+    synonyms: []
+  - name: Yandex Cloud
+    synonyms: []
+  - name: Alembic
+    synonyms: []
+  - name: Cassandra
+    synonyms: []
+  - name: Nexus
+    synonyms: []
+  - name: ArgoCD
+    synonyms: []
+  - name: VK Cloud
+    synonyms: []
+  - name: OpenStack
+    synonyms: []
+  - name: Vault
+    synonyms: []
+  - name: Calico
+    synonyms: []
+  - name: Cilium
+    synonyms: []
+  - name: molecule
+    synonyms: []
+  - name: terraform test
+    synonyms: []
+  - name: MSK Connect
+    synonyms: []
+  - name: Debezium
+    synonyms: []
+  - name: Istio
+    synonyms: []
+  - name: AWS EKS
+    synonyms: [EKS]
+  - name: AWS VPC
+    synonyms: [VPC]
+  - name: AWS IAM
+    synonyms: [IAM]
+  - name: AWS RDS
+    synonyms: [RDS]
+  - name: AWS KMS
+    synonyms: [KMS]
+  - name: Финтех
+    synonyms: [/(?i)финтехе?/]
