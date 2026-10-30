@@ -204,10 +204,25 @@ async def _profile_lock(profile: Path, ctx: RunContext) -> AsyncIterator[None]:
         except BlockingIOError:
             ctx.log.info("browser profile %s is busy, waiting", profile.name)
             await asyncio.to_thread(fcntl.flock, f, fcntl.LOCK_EX)
+        _clear_singleton(profile)
         try:
             yield
         finally:
             fcntl.flock(f, fcntl.LOCK_UN)
+
+
+_SINGLETON_FILES = ("SingletonLock", "SingletonCookie", "SingletonSocket")
+
+
+def _clear_singleton(profile: Path) -> None:
+    """Drop Chrome's profile lock left by a crashed run or a killed container.
+
+    Called under `_profile_lock`, so no Chrome of ours holds the profile: whatever lock is
+    there is stale. Chrome refuses such a profile when the lock names another host, which is
+    what a recreated container looks like. The files are symlinks, often dangling.
+    """
+    for name in _SINGLETON_FILES:
+        (profile / name).unlink(missing_ok=True)
 
 
 async def _launch(
