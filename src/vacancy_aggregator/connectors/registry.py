@@ -31,6 +31,19 @@ def vacancy_ref(platform: str, url: str) -> tuple[str, str] | None:
     return module.vacancy_ref(url)
 
 
+def is_redirect(url: str) -> bool:
+    """A redirect link of a web platform that may lead to a vacancy page (spec 005 §3)."""
+    for platform, path in _CONNECTORS.items():
+        module = importlib.import_module(path.split(":")[0])
+        if (
+            platform != "telegram"
+            and getattr(module, "is_redirect", None)
+            and module.is_redirect(url)
+        ):
+            return True
+    return False
+
+
 def platform_of(url: str | None) -> str | None:
     """The web platform whose vacancy page `url` is."""
     if url:

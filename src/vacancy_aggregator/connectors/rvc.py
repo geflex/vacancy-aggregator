@@ -232,7 +232,7 @@ def _query_value(value: Any) -> str:
 
 def vacancy_ref(url: str) -> tuple[str, str] | None:
     """(external_id, canonical URL) of a link to an rvc vacancy: its page or the list with
-    `job=<maskedId>` (spec 005 §3). Not `api.rvc.global/r/out/...`: those leave rvc."""
+    `job=<maskedId>` (spec 005 §3). Not `api.rvc.global/r/out/...`: see `is_redirect`."""
     parts = on_site(url, BASE)
     if parts is None or (parts.hostname or "").startswith("api."):
         return None
@@ -240,6 +240,14 @@ def vacancy_ref(url: str) -> tuple[str, str] | None:
     masked = m.group(1) if m else parse_qs(parts.query).get("job", [""])[0]
     m = re.fullmatch(r"[^/]*-(\d+)", masked)
     return (m.group(1), f"{BASE}/vacancy/view/{masked}") if m else None
+
+
+def is_redirect(url: str) -> bool:
+    """`api.rvc.global/r/out/<id>`: an outbound link of rvc, to its own vacancy page or to another
+    site (spec 005 §3)."""
+    parts = on_site(url, BASE)
+    host = (parts.hostname or "") if parts else ""
+    return parts is not None and host.startswith("api.") and parts.path.startswith("/r/out/")
 
 
 def search_url(params: dict[str, Any]) -> str:

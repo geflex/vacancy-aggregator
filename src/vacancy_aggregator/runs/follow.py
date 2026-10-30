@@ -4,17 +4,20 @@ A post (Telegram) with a link to exactly one vacancy of a `follow_links` platfor
 description and metadata of that vacancy, opened by the platform's connector like a refresh of one
 vacancy. The post stays in `raw.post`, the platform data and the attempts in `raw.follow`, so a
 re-read post gets the stored data back without opening the page again, and a failed attempt is
-retried from `raw.post` on later runs.
+retried from `raw.post` on later runs. Redirect links of the platforms are expanded first (the
+`Location` they lead to, kept in `raw.follow.redirects`).
 """
 
 import dataclasses
 import logging
 import re
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urljoin
 
+import httpx
 from pydantic import TypeAdapter
 from sqlalchemy import Integer, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -28,12 +31,13 @@ from vacancy_aggregator.connectors.base import (
     RunContext,
     StoredVacancy,
 )
-from vacancy_aggregator.connectors.registry import vacancy_ref
+from vacancy_aggregator.connectors.registry import is_redirect, vacancy_ref
 from vacancy_aggregator.db.models import Vacancy
 from vacancy_aggregator.domain.vacancies import excluded_ids
 
 FOLLOW_ATTEMPTS = 3  # failed openings of one link before giving up
 RETRIES_PER_RUN = 10
+REDIRECT_TIMEOUT = 15.0
 
 _URL_RE = re.compile(r"https?://[^\s<>\"'`)\]]+")
 
@@ -43,6 +47,7 @@ class Target:
     platform: str
     external_id: str
     url: str  # canonical link to the platform vacancy
+    redirects: dict[str, str | None] = field(default_factory=dict, compare=False)
 
     @property
     def key(self) -> str:
@@ -56,10 +61,17 @@ def links_of(item: NormalizedVacancy) -> list[str]:
     return list(dict.fromkeys(links))
 
 
-def find_target(item: NormalizedVacancy, platforms: Iterable[str]) -> Target | None:
-    """The one platform vacancy the post links to; none or several different -> None (§3)."""
+def find_target(
+    item: NormalizedVacancy,
+    platforms: Iterable[str],
+    redirects: Mapping[str, str | None] | None = None,
+) -> Target | None:
+    """The one platform vacancy the post links to; none or several different -> None (§3).
+    `redirects`: where the post's redirect links lead, used in their place."""
+    redirects = redirects or {}
     found: dict[tuple[str, str], str] = {}
-    for url in links_of(item):
+    for link in links_of(item):
+        url = redirects.get(link) or link
         for platform in platforms:
             if ref := vacancy_ref(platform, url):
                 found.setdefault((platform, ref[0]), ref[1])
@@ -67,7 +79,15 @@ def find_target(item: NormalizedVacancy, platforms: Iterable[str]) -> Target | N
     if len(found) != 1:
         return None
     ((platform, external_id), url), *_ = found.items()
-    return Target(platform, external_id, url)
+    return Target(platform, external_id, url, dict(redirects))
+
+
+async def location(url: str, transport: httpx.AsyncBaseTransport | None = None) -> str | None:
+    """Where a redirect link leads: one hop, the page itself is not loaded; no redirect -> None."""
+    async with httpx.AsyncClient(timeout=REDIRECT_TIMEOUT, transport=transport) as client:
+        response = await client.get(url, follow_redirects=False)
+    target = response.headers.get("location") if response.is_redirect else None
+    return urljoin(url, target) if target else None
 
 
 def dump(item: NormalizedVacancy) -> dict[str, Any]:
@@ -91,12 +111,23 @@ def post_of(item: NormalizedVacancy) -> NormalizedVacancy:
     return load(raw["post"]) if "follow" in raw else item
 
 
+def _follow(target: Target, attempts: int, error: str | None) -> dict[str, Any]:
+    follow = {"target": target.key, "url": target.url, "attempts": attempts, "error": error}
+    return follow | ({"redirects": target.redirects} if target.redirects else {})
+
+
+def with_redirects(post: NormalizedVacancy, redirects: dict[str, str | None]) -> NormalizedVacancy:
+    """The post without a target, its expanded redirects remembered for a re-read post (§3)."""
+    follow = {"target": None, "redirects": redirects}
+    return dataclasses.replace(post, raw={"post": dump(post), "follow": follow})
+
+
 def apply_followed(
     post: NormalizedVacancy, data: NormalizedVacancy, target: Target
 ) -> NormalizedVacancy:
     """The platform data replaces the post's (§4); the post's link, date and `tg.*` stay."""
     own = {k: v for k, v in post.metadata.items() if k.startswith("tg.")}
-    follow = {"target": target.key, "url": target.url, "attempts": 0, "error": None}
+    follow = _follow(target, 0, None)
     return dataclasses.replace(
         post,
         title=data.title,
@@ -113,7 +144,7 @@ def not_followed(
     post: NormalizedVacancy, target: Target, attempts: int, error: str | None
 ) -> NormalizedVacancy:
     """The post's own data, with the failed attempt remembered for a retry."""
-    follow = {"target": target.key, "url": target.url, "attempts": attempts, "error": error}
+    follow = _follow(target, attempts, error)
     return dataclasses.replace(
         post, followed_url=None, raw={"post": dump(post), "follow": follow | {"data": None}}
     )
@@ -149,28 +180,56 @@ class Follower:
     ) -> None:
         """Lay platform data over the items in place (stored data first, else open the page).
         Excluded and too old items are left alone: the run drops them anyway."""
-        targets = {
-            i: t
+        fresh = [
+            i
             for i, item in enumerate(items)
             if (item.published_at is None or item.published_at >= since)
-            and (t := find_target(item, platforms))
-        }
-        if not targets:
+            and (find_target(item, platforms) or any(map(is_redirect, links_of(item))))
+        ]
+        if not fresh:
             return
         async with self.sessionmaker() as session:
-            ids = [items[i].external_id for i in targets]
+            ids = [items[i].external_id for i in fresh]
             excluded = await excluded_ids(session, source_id, ids)
             stored = await _stored_follow(session, source_id, ids)
-        targets = {i: t for i, t in targets.items() if items[i].external_id not in excluded}
-        for i, target in targets.items():
-            post, prev = items[i], stored.get(items[i].external_id)
-            same = prev is not None and prev.get("target") == target.key
+        for i in fresh:
+            post, prev = items[i], stored.get(items[i].external_id) or {}
+            if post.external_id in excluded:
+                continue
+            target, redirects = await self.find(post, platforms, prev.get("redirects") or {})
+            if target is None:
+                if redirects:
+                    items[i] = with_redirects(post, redirects)
+                continue
+            same = prev.get("target") == target.key
             if same and prev.get("data"):
                 items[i] = apply_followed(post, load(prev["data"]), target)
             elif same and prev.get("attempts", 0) >= FOLLOW_ATTEMPTS:
                 items[i] = not_followed(post, target, prev["attempts"], prev.get("error"))
             else:
                 items[i] = await self.follow(post, target, prev.get("attempts", 0) if same else 0)
+
+    async def find(
+        self,
+        post: NormalizedVacancy,
+        platforms: list[str],
+        known: Mapping[str, str | None] | None = None,
+    ) -> tuple[Target | None, dict[str, str | None]]:
+        """The post's target after expanding its redirect links (`known`: expanded before, not
+        asked again); a link that failed to expand is left as is and counted as an error."""
+        known = known or {}
+        redirects: dict[str, str | None] = {}
+        for url in filter(is_redirect, links_of(post)):
+            if url in known:
+                redirects[url] = known[url]
+                continue
+            try:
+                redirects[url] = await location(url)
+            except httpx.HTTPError as exc:
+                self.errors.append(
+                    f"{url}: не удалось раскрыть ссылку ({exc or type(exc).__name__})"
+                )
+        return find_target(post, platforms, redirects), redirects
 
     async def follow(
         self, post: NormalizedVacancy, target: Target, attempts: int
@@ -220,7 +279,8 @@ class Follower:
         result = []
         for raw in rows:
             platform, external_id = raw["follow"]["target"].split(":", 1)
-            target = Target(platform, external_id, raw["follow"]["url"])
+            redirects = raw["follow"].get("redirects") or {}
+            target = Target(platform, external_id, raw["follow"]["url"], redirects)
             result.append((load(raw["post"]), target, raw["follow"]["attempts"]))
         return result
 

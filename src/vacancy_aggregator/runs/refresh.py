@@ -23,7 +23,7 @@ from vacancy_aggregator.connectors.base import (
 from vacancy_aggregator.db.models import Run, Vacancy
 from vacancy_aggregator.domain.vacancies import upsert_vacancy
 from vacancy_aggregator.extract import extract_metadata
-from vacancy_aggregator.runs.follow import Follower, find_target, one_vacancy_context
+from vacancy_aggregator.runs.follow import Follower, one_vacancy_context, with_redirects
 from vacancy_aggregator.runs.pipeline import ConnectorFactory, default_connector_factory
 from vacancy_aggregator.runs.queue import CHANNEL
 
@@ -95,9 +95,13 @@ async def refresh_vacancy(
         )
         # Spec 005: the post and the platform page it links to, opened again.
         platforms = list(getattr(source, "follow_links", []))
-        if item is not None and platforms and (target := find_target(item, platforms)):
+        if item is not None and platforms:
             follower = Follower(settings, env, sessionmaker, connector_factory, log, options)
-            item = await follower.follow(item, target, 0)
+            target, redirects = await follower.find(item, platforms)
+            if target is not None:
+                item = await follower.follow(item, target, 0)
+            elif redirects:
+                item = with_redirects(item, redirects)
             follow_error = follower.errors[0] if follower.errors else None
         async with sessionmaker.begin() as session:
             if item is None:
