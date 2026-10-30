@@ -8,6 +8,7 @@ import { useCvProfile, useCvTemplates, useCvVacancySkills, useCvVariant, useCvVa
 import type { CvCompany, CvOverrides, CvProfileDocument, CvText, CvVacancySkill, CvVariantDetail } from '../api/types'
 import { BiText, FilenameHint, ItemActions, SubstitutionsHint } from '../components/cv/fields'
 import { CvPreview } from '../components/cv/Preview'
+import { SortableSkills } from '../components/cv/SortableSkills'
 import { PageHeader } from '../components/PageHeader'
 import { SplitView } from '../components/SplitView'
 import { LANGS, LEVELS, getPath, isEmptyText, merge, moved, setPath, textOf } from '../lib/cv'
@@ -491,15 +492,12 @@ function SkillsSection({ ctx }: { ctx: Ctx }) {
         <Reset ctx={ctx} path={['core_skills']} />
       </Group>
       <Text size="sm" fw={500}>Порядок в группах</Text>
+      <Text size="xs" c="dimmed" mt={-8}>Перетащите навык, чтобы поменять порядок</Text>
       {groups.map((g) => (
         <div key={g.category}>
           <Group gap={4}><Text size="sm" c="dimmed">{g.name}</Text><Reset ctx={ctx} path={['skill_order', g.category]} /></Group>
-          {g.skills.map((s, i) => (
-            <Group key={s} gap="xs" justify="space-between" maw={420} pl="xs">
-              <Text size="sm" c={ctx.variant.resolution.cv.extra_skills.includes(s) ? 'yellow.8' : undefined}>{s}</Text>
-              <ItemActions index={i} count={g.skills.length} onMove={(a, b) => ctx.set(['skill_order', g.category], moved(g.skills, a, b))} />
-            </Group>
-          ))}
+          <SortableSkills skills={g.skills} onReorder={(next) => ctx.set(['skill_order', g.category], next)}
+            color={(s) => (ctx.variant.resolution.cv.extra_skills.includes(s) ? 'yellow.8' : undefined)} />
         </div>
       ))}
     </Stack>

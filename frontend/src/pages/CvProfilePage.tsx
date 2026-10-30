@@ -1,12 +1,15 @@
-import { Button, Card, Center, Checkbox, Group, Loader, MultiSelect, Select, SimpleGrid, Stack, Tabs, TagsInput, Text, TextInput, Title } from '@mantine/core'
+import { Button, Card, Center, Checkbox, Group, Loader, MultiSelect, Select, Stack, Tabs, TagsInput, Text, TextInput, Title } from '@mantine/core'
 import { modals } from '@mantine/modals'
+import { notifications } from '@mantine/notifications'
+import { useQueryClient } from '@tanstack/react-query'
 import { IconPlus } from '@tabler/icons-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useBlocker, useParams, useNavigate } from 'react-router'
 
-import { useCvProfile, useSaveCvProfile, useSkills } from '../api/hooks'
+import { useCvProfile, useEditSkill, useSaveCvProfile, useSkills } from '../api/hooks'
 import type { CvAchievement, CvCompany, CvContactKind, CvLevel, CvProfileDocument, CvText } from '../api/types'
 import { BiText, ItemActions, SubstitutionsHint } from '../components/cv/fields'
+import { SortableSkills } from '../components/cv/SortableSkills'
 import { PageHeader } from '../components/PageHeader'
 import { SaveErrors } from '../components/SettingsForm'
 import { SubmitButton } from '../components/SubmitButton'
@@ -387,12 +390,23 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
     const at = new Map(doc.skill_order.map((s, i) => [skillKey(s), i]))
     return [...skills].sort((a, b) => (at.get(skillKey(a)) ?? 1e9) - (at.get(skillKey(b)) ?? 1e9) || a.localeCompare(b))
   }
-  const categoryOf = (s: string) => registry?.skills.find((x) => skillKey(x.name) === skillKey(s))?.categories ?? []
-  const reorder = (list: string[], from: number, to: number) => {
+  const entryOf = (s: string) => registry?.skills.find((x) => skillKey(x.name) === skillKey(s))
+  const categoryOf = (s: string) => entryOf(s)?.categories ?? []
+  const reorder = (next: string[]) => {
     // The category's new order goes first; the rest of the global order keeps its relative order.
-    const inList = new Set(list.map(skillKey))
-    const next = moved(list, from, to)
+    const inList = new Set(next.map(skillKey))
     update((d) => ({ ...d, skill_order: [...next, ...d.skill_order.filter((s) => !inList.has(skillKey(s)))] }))
+  }
+  // A skill's categories are the registry's: saved at once, not with the profile (spec 011 §3.3).
+  const editSkill = useEditSkill()
+  const qc = useQueryClient()
+  const setCategories = (name: string, categories: string[]) => {
+    const entry = entryOf(name)
+    const skill = { name: entry?.name ?? name, synonyms: entry?.synonyms ?? [], not_skill: entry?.not_skill ?? false, categories }
+    editSkill.mutate(entry ? { op: 'update', name: entry.name, skill } : { op: 'add', skill }, {
+      onSuccess: () => qc.invalidateQueries({ queryKey: ['cv'] }), // the variants' «Навыки» follow
+      onError: (e) => notifications.show({ color: 'red', message: `Реестр навыков: ${e.message}` }),
+    })
   }
   return (
     <Stack>
@@ -425,25 +439,32 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
           description="Специализация (Python): учитываются в ранжировании вакансий и в «Навыках вакансии», в тексте резюме сами не появляются; опыт — по стекам, а если в стеках нет — весь стаж. Вариант может дополнить или снять"
           data={[...new Set([...(registry?.skills ?? []).filter((s) => !s.not_skill).map((s) => s.name), ...doc.core_skills])]}
           value={doc.core_skills} onChange={(core_skills) => update((d) => ({ ...d, core_skills }))} />
-        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg" verticalSpacing="md">
+        <Text size="xs" c="dimmed" mb="xs">
+          Перетащите навык, чтобы поменять порядок. «+ навык» и × меняют категории в реестре навыков сразу, без «Сохранить».
+        </Text>
+        <Stack gap="md">
           {(registry?.categories ?? []).map((cat) => {
-            const list = order(stackSkills.filter((s) => categoryOf(s).some((c) => skillKey(c) === skillKey(cat.name))))
-            if (!list.length) return null
+            const inCat = (s: string) => categoryOf(s).some((c) => skillKey(c) === skillKey(cat.name))
+            const list = order(stackSkills.filter(inCat))
+            const others = stackSkills.filter((s) => !inCat(s))
             return (
               <div key={cat.name}>
                 <div className="cv-skill-group-title">
                   {cat.name}{cat.en ? <Text span c="dimmed" fw={400} inherit>{` / ${cat.en}`}</Text> : ''}
                 </div>
-                {list.map((s, i) => (
-                  <Group key={s} gap="xs" justify="space-between" pl="xs">
-                    <Text size="sm" c={doc.hidden_skills.some((h) => skillKey(h) === skillKey(s)) ? 'dimmed' : undefined}>{s}</Text>
-                    <ItemActions index={i} count={list.length} onMove={(a, b) => reorder(list, a, b)} />
-                  </Group>
-                ))}
+                <SortableSkills skills={list} onReorder={reorder}
+                  color={(s) => (doc.hidden_skills.some((h) => skillKey(h) === skillKey(s)) ? 'dimmed' : undefined)}
+                  removeLabel={`Убрать из «${cat.name}» (в реестре)`}
+                  onRemove={(s) => setCategories(s, categoryOf(s).filter((c) => skillKey(c) !== skillKey(cat.name)))}
+                  addOptions={[
+                    { group: 'Без категории', items: others.filter((s) => !categoryOf(s).length) },
+                    { group: 'Из других групп', items: others.filter((s) => categoryOf(s).length) },
+                  ]}
+                  onAdd={(s) => setCategories(s, [...categoryOf(s), cat.name])} />
               </div>
             )
           })}
-        </SimpleGrid>
+        </Stack>
         {(() => {
           const none = stackSkills.filter((s) => !categoryOf(s).length)
           return none.length ? <Text size="sm" c="dimmed" mt="sm">Без категории (не показываются): {none.join(', ')}</Text> : null

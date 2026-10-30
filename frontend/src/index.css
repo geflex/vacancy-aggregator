@@ -236,3 +236,34 @@ body {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+
+/* A group's skills in a line, dragged to reorder (spec 011 §3.1). */
+.cv-sortable-skills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  padding-left: var(--mantine-spacing-xs);
+}
+
+.cv-sortable-skill {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  cursor: grab;
+  border-radius: 4px;
+  touch-action: none;
+}
+
+.cv-sortable-skill:hover,
+.cv-sortable-skill:focus-visible {
+  background: var(--mantine-color-default-hover);
+}
+
+.cv-sortable-skill-remove {
+  visibility: hidden;
+}
+
+.cv-sortable-skill:hover .cv-sortable-skill-remove {
+  visibility: visible;
+}
