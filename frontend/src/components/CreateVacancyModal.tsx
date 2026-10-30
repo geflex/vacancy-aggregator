@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { useCreateVacancy } from '../api/hooks'
+import { SubmitButton } from './SubmitButton'
 
 const EMPTY = { title: '', url: '', company: '', description: '' }
 
@@ -42,7 +43,7 @@ export function CreateVacancyModal({ opened, onClose }: { opened: boolean; onClo
         </Text>
         <Group justify="flex-end">
           <Button variant="subtle" onClick={onClose}>Отмена</Button>
-          <Button disabled={!form.title.trim()} loading={create.isPending} onClick={submit}>Создать</Button>
+          <SubmitButton disabled={!form.title.trim()} loading={create.isPending} onClick={submit}>Создать</SubmitButton>
         </Group>
       </Stack>
     </Modal>

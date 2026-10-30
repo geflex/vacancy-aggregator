@@ -2,6 +2,7 @@ import { ActionIcon, Tooltip } from '@mantine/core'
 import { IconCheck, IconX } from '@tabler/icons-react'
 import { useEffect, useEffectEvent } from 'react'
 
+import { dialogOpen } from '../lib/dialogs'
 import type { Span } from '../lib/textmap'
 import type { PickHandler } from './Picker'
 import { usePicker } from './Picker'
@@ -9,6 +10,8 @@ import { usePicker } from './Picker'
 /** Ctrl+Enter saves, Esc cancels — also with the focus in the description (spec 008 §2). */
 export function useEditorKeys(save: () => void, cancel: () => void) {
   const onKey = useEffectEvent((e: KeyboardEvent) => {
+    // A dialog over the card («Добавить в реестр») has its own keys (spec 001 §8).
+    if (dialogOpen()) return
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault()
       save()

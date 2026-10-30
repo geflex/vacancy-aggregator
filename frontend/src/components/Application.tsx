@@ -25,6 +25,7 @@ import { useApplicationMutation } from '../api/hooks'
 import type { ApplicationEvent, VacancyDetail, VacancyItem } from '../api/types'
 import { OUTCOME_COLORS, STAGE_COLORS, priorityColor, useLabels } from '../lib/applications'
 import { formatDate } from '../lib/format'
+import { SubmitButton } from './SubmitButton'
 
 export function ApplicationBadges({ v }: { v: VacancyItem }) {
   const labels = useLabels()
@@ -121,7 +122,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone }: { vacancyId: 
         <Textarea label="Сопроводительное письмо" autosize minRows={6} resize="vertical" value={letter} onChange={(e) => setLetter(e.currentTarget.value)} />
         <Group justify="flex-end">
           <Button variant="subtle" onClick={onClose}>Отмена</Button>
-          <Button disabled={!resume} loading={mutate.isPending} onClick={submit}>Откликнуться</Button>
+          <SubmitButton disabled={!resume} loading={mutate.isPending} onClick={submit}>Откликнуться</SubmitButton>
         </Group>
       </Stack>
     </Modal>
@@ -177,7 +178,7 @@ function ChangeForm({ vacancyId, current, request, onClose, onDone }: ChangeProp
           onChange={(e) => setComment(e.currentTarget.value)} data-autofocus />
         <Group justify="flex-end">
           <Button variant="subtle" onClick={onClose}>Отмена</Button>
-          <Button disabled={!value || !comment.trim()} loading={mutate.isPending} onClick={submit}>Сохранить</Button>
+          <SubmitButton disabled={!value || !comment.trim()} loading={mutate.isPending} onClick={submit}>Сохранить</SubmitButton>
         </Group>
       </Stack>
     </Modal>

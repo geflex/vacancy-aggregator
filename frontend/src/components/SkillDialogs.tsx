@@ -1,11 +1,13 @@
-import { ActionIcon, Button, Checkbox, Group, Menu, Modal, Select, Stack, TagsInput, Text, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, Button, Checkbox, Group, Menu, Modal, Pill, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core'
 import { IconBook2 } from '@tabler/icons-react'
 import { useState } from 'react'
+import { flushSync } from 'react-dom'
 
 import { useEditSkill, useSkills } from '../api/hooks'
 import type { SkillEntry } from '../api/types'
 import { skillEntry } from '../lib/skills'
 import { SaveErrors } from './SettingsForm'
+import { SubmitButton } from './SubmitButton'
 
 function useReload(edit: ReturnType<typeof useEditSkill>) {
   const skills = useSkills()
@@ -21,6 +23,74 @@ type SkillModalProps = {
   /** Editing this skill; otherwise a new one starting from `initial`. */
   editing?: SkillEntry
   initial?: Partial<SkillEntry>
+}
+
+/**
+ * Synonyms as chips; a click on a chip puts it into the input to fix or copy, Enter brings it
+ * back, Esc or leaving the input without Enter — the original (spec 007 §4). Commas do not
+ * split: regexes have them.
+ */
+function SynonymsInput({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const [draft, setDraft] = useState('')
+  // The synonym being fixed and where it was.
+  const [original, setOriginal] = useState<{ text: string; at: number } | null>(null)
+  const insert = (list: string[], text: string, at: number) => [...list.slice(0, at), text, ...list.slice(at)]
+  const commit = () => {
+    const text = draft.trim()
+    const rest = value.filter((x) => x.toLowerCase() !== text.toLowerCase())
+    if (text) onChange(original ? insert(rest, text, Math.min(original.at, rest.length)) : [...rest, text])
+    else if (original) onChange(insert(value, original.text, original.at))
+    setDraft('')
+    setOriginal(null)
+  }
+  const restore = () => {
+    if (original) onChange(insert(value, original.text, original.at))
+    setDraft('')
+    setOriginal(null)
+  }
+  const edit = (i: number) => {
+    if (original) return
+    setOriginal({ text: value[i], at: i })
+    setDraft(value[i])
+    onChange(value.filter((_, j) => j !== i))
+  }
+  return (
+    <Stack gap={6}>
+      <TextInput label="Синонимы" value={draft} onChange={(e) => setDraft(e.currentTarget.value)}
+        placeholder={original ? 'Enter — сохранить синоним, Esc — вернуть как было' : 'Enter — добавить'}
+        description={<>
+          Без учёта регистра, в тексте — отдельным словом. <b>/…/</b> — регулярное выражение с учётом регистра
+          ((?i) — без); с ним само название в тексте не ищется. Регулярка ищется <b>без границ слов</b>: если
+          нужны — задайте явно, например <code>/(?i)\b(ии|llm)\s*-?\s*агент/</code>. Клик по синониму — исправить.
+        </>}
+        // Esc while fixing a synonym restores it, the dialog stays open.
+        data-mantine-stop-propagation={original ? 'true' : undefined}
+        onBlur={() => original && restore()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            // The dialog saves right after: the typed synonym goes in first.
+            flushSync(commit)
+          } else if (e.key === 'Enter') {
+            e.preventDefault()
+            commit()
+          } else if (e.key === 'Escape' && original) {
+            restore()
+          }
+        }} />
+      {value.length > 0 && (
+        <Pill.Group>
+          {value.map((x, i) => (
+            <Pill key={x} withRemoveButton onRemove={() => onChange(value.filter((_, j) => j !== i))}
+              // Keep the focus in the input: a synonym being fixed is not lost on blur.
+              onMouseDown={(e) => original && e.preventDefault()}
+              onClick={(e) => !(e.target as Element).closest('button') && edit(i)} style={{ cursor: 'pointer' }} title="Исправить">
+              {x}
+            </Pill>
+          ))}
+        </Pill.Group>
+      )}
+    </Stack>
+  )
 }
 
 /** A registry item: name, synonyms (`/regex/` too), «не навык». */
@@ -46,13 +116,12 @@ function SkillForm({ onClose, editing, initial }: Omit<SkillModalProps, 'opened'
     <Stack gap="sm">
       <SaveErrors error={edit.error} onReload={reload} />
       <TextInput label="Каноническое название" data-autofocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
-      <TagsInput label="Синонимы" value={synonyms} onChange={setSynonyms} placeholder="Enter — добавить"
-        description="Без учёта регистра, в тексте — отдельным словом. /…/ — регулярное выражение с учётом регистра ((?i) — без); с ним само название в тексте не ищется." />
+      <SynonymsInput value={synonyms} onChange={setSynonyms} />
       <Checkbox label="Не навык — выкидывать из навыков площадок (например, «Английский язык»)" checked={notSkill}
         onChange={(e) => setNotSkill(e.currentTarget.checked)} />
       <Group justify="flex-end">
         <Button variant="subtle" onClick={onClose}>Отмена</Button>
-        <Button loading={edit.isPending} disabled={!skill.name} onClick={save}>Сохранить</Button>
+        <SubmitButton loading={edit.isPending} disabled={!skill.name} onClick={save}>Сохранить</SubmitButton>
       </Group>
     </Stack>
   )
@@ -85,7 +154,7 @@ function SynonymForm({ synonym, onClose }: { synonym: string; onClose: () => voi
         nothingFoundMessage="Нет такого навыка" />
       <Group justify="flex-end">
         <Button variant="subtle" onClick={onClose}>Отмена</Button>
-        <Button loading={edit.isPending} disabled={!target} onClick={save}>Добавить синоним</Button>
+        <SubmitButton loading={edit.isPending} disabled={!target} onClick={save}>Добавить синоним</SubmitButton>
       </Group>
     </Stack>
   )

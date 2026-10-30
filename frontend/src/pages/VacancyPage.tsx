@@ -56,6 +56,7 @@ import { SplitView } from '../components/SplitView'
 import { MetaBadges } from '../components/VacancyCard'
 import { PLATFORM_LABELS, asList, formatDate, formatSalary } from '../lib/format'
 import type { FieldState, FieldStates, Step } from '../lib/history'
+import { dialogOpen } from '../lib/dialogs'
 import { fieldState, record, takeRedo, takeUndo, useHistory } from '../lib/history'
 
 function useVacancyMutation(id: number) {
@@ -372,7 +373,7 @@ function UndoButtons({ vacancyId, fields, onApply }: { vacancyId: number; fields
   const redoLast = () => run(takeRedo, 'after')
   // By the key's position, not the layout: Ctrl+Z works with the Russian layout too.
   const onKey = useEffectEvent((e: KeyboardEvent) => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || dialogOpen()) return
     if ((e.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"]')) return
     if (e.code === 'KeyZ' && !e.shiftKey) {
       e.preventDefault()

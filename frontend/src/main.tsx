@@ -18,6 +18,7 @@ import { ComparePage } from './pages/ComparePage'
 import { FeedPage } from './pages/FeedPage'
 import { SourcesPage } from './pages/SourcesPage'
 import { VacancyPage } from './pages/VacancyPage'
+import { installDialogSubmit } from './lib/dialogs'
 
 // CodeMirror is heavy and only needed on the settings page.
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
@@ -71,6 +72,8 @@ const theme = createTheme({
       .map((name) => [name, belowHint]),
   ),
 })
+
+installDialogSubmit()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

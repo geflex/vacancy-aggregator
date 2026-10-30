@@ -33,6 +33,7 @@ import { PageHeader } from '../components/PageHeader'
 import { SaveButtons, SaveErrors, SourceForm, Sticky } from '../components/SettingsForm'
 import { SplitView } from '../components/SplitView'
 import { PLATFORM_LABELS, RUN_STATUS, formatDate, fromNow } from '../lib/format'
+import { SubmitButton } from '../components/SubmitButton'
 
 function StatusBadge({ run, running }: { run: RunOut | null; running?: boolean }) {
   if (running) return <Badge color="blue" variant="light">выполняется</Badge>
@@ -162,7 +163,7 @@ function AddSource({ settings }: { settings: ReturnType<typeof useSettings> }) {
           )}
           <SaveErrors error={save.error} />
           <Group justify="flex-end">
-            <Button onClick={submit} loading={save.isPending} disabled={!id || (tg && !url)}>Добавить</Button>
+            <SubmitButton onClick={submit} loading={save.isPending} disabled={!id || (tg && !url)}>Добавить</SubmitButton>
           </Group>
         </Stack>
       </Modal>

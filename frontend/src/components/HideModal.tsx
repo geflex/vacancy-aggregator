@@ -2,6 +2,7 @@ import { Button, Group, Modal, Stack, Textarea } from '@mantine/core'
 import { useState } from 'react'
 
 import { useSetHidden } from '../api/hooks'
+import { SubmitButton } from './SubmitButton'
 
 type Props = { vacancy: { id: number; notes: string }; opened: boolean; onClose: () => void }
 
@@ -26,7 +27,7 @@ function HideForm({ vacancy, onClose }: Omit<Props, 'opened'>) {
         data-autofocus value={draft} onChange={(e) => setDraft(e.currentTarget.value)} />
       <Group justify="flex-end">
         <Button variant="subtle" onClick={onClose}>Отмена</Button>
-        <Button loading={setHidden.isPending} onClick={hide}>Скрыть</Button>
+        <SubmitButton loading={setHidden.isPending} onClick={hide}>Скрыть</SubmitButton>
       </Group>
     </Stack>
   )
