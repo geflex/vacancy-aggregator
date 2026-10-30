@@ -20,13 +20,15 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 
 import { useFacets, useSkills } from '../api/hooks'
-import type { FieldOut, FieldType, Skill, VacancyDetail } from '../api/types'
-import { formatValue, valueLabel } from '../lib/format'
+import type { FieldOut, FieldType, Mention, Skill, VacancyDetail } from '../api/types'
+import { formatSalary, formatValue, valueLabel } from '../lib/format'
 import { pickValue, valueSpans } from '../lib/pick'
 import { skillKey, useKnownSkillNames } from '../lib/skills'
+import type { Span } from '../lib/textmap'
 import { EditorButtons, useEditorKeys, usePickMode } from './EditorParts'
 import { extractText, usePicker } from './Picker'
-import { formatPositionValue, positionDiffers } from './Positions'
+import { SALARY_KEYS, formatPositionValue, positionDiffers } from './Positions'
+import { SalaryEditor, salarySpans } from './SalaryEditor'
 import { AddToRegistry } from './SkillDialogs'
 import { cleanSkills, GROUP_LABELS, inGroup, SkillGroupEditor, SkillsValue } from './SkillGroups'
 
@@ -37,7 +39,8 @@ interface Props {
   fields: FieldOut[]
   saving: boolean
   onSet: (name: string, value: Value) => Promise<unknown>
-  onReset: (name: string) => Promise<unknown>
+  /** Several fields in one edit (one undo step): the salary, confirming, clearing. */
+  onPatch: (set: Record<string, Value>, reset: string[]) => Promise<unknown>
 }
 
 function guessType(value: Value): FieldType {
@@ -140,7 +143,7 @@ export function Editor({ type, values, field, initial, onSave, onCancel }: {
   )
 }
 
-export function MetadataTable({ vacancy, fields, saving, onSet, onReset }: Props) {
+export function MetadataTable({ vacancy, fields, saving, onSet, onPatch }: Props) {
   const facets = useFacets()
   const registry = useSkills().data?.skills
   const picker = usePicker()
@@ -166,7 +169,7 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onReset }: Props
   // Free-form lists autocomplete from the field's catalog and values already seen in the database;
   // skills — canonical names of the registry first (spec 007 §3.2).
   function suggestions(f: FieldOut): string[] {
-    if (f.type !== 'string_list' && f.type !== 'skill_list') return f.values
+    if (f.type !== 'string_list' && f.type !== 'skill_list' && f.name !== 'salary_currency') return f.values
     const seen = (facets.data?.values[f.name] ?? []).map(([v]) => v)
     const canonical = f.type === 'skill_list' ? (registry ?? []).filter((s) => !s.not_skill).map((s) => s.name) : []
     return [...new Set([...canonical, ...f.values, ...seen])]
@@ -178,29 +181,112 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onReset }: Props
   }
 
   /** Hovering a value taken from the text or set by hand highlights it there (spec 008 §4). */
-  const hover = (name: string, value: Value) => ({
-    onMouseEnter: () => picker?.map && picker.setHover(valueSpans(name, value, picker.map.text, picker.mentions)),
+  const hover = (spans: (text: string, mentions: Mention[]) => Span[]) => ({
+    onMouseEnter: () => picker?.map && picker.setHover(spans(picker.map.text, picker.mentions)),
     onMouseLeave: () => picker?.setHover([]),
   })
+  // Taken from the text or set by hand; skills — all of them, the registry finds them in the text.
+  const highlightable = (name: string) =>
+    name in vacancy.manual_metadata || vacancy.metadata_origin[name] === 'extracted' || name === 'skills'
 
-  const editorRow = (key: string, label: string, editor: ReactNode) => (
+  /** The label stays, the editor starts where the value does and spans to the right edge (spec 008 §2). */
+  const editorRow = (key: string, label: ReactNode, editor: ReactNode) => (
     <Table.Tr key={key}>
-      <Table.Td colSpan={3}>
-        <Stack gap={4}>
-          <Group gap="xs" justify="space-between">
-            <Text size="sm" c="dimmed">{label}</Text>
-            {picker?.map && <Text size="xs" c="blue.7">Кликните слово или выделите фрагмент в описании</Text>}
-          </Group>
+      <Table.Td valign="top">{label}</Table.Td>
+      <Table.Td colSpan={2}>
+        <Stack gap={2}>
           {editor}
+          {picker?.map && <Text size="xs" c="blue.7">Кликните слово или выделите фрагмент в описании</Text>}
         </Stack>
       </Table.Td>
     </Table.Tr>
   )
+  const fieldLabel = (label: string) => <Text size="sm" c="dimmed">{label}</Text>
+
+  /**
+   * A row of one field or of several shown as one (the salary, spec 008 §2.1): marks and actions
+   * over all of them.
+   */
+  const fieldRow = ({ key, label, names, display, platformDisplay, spans, onEdit }: {
+    key: string
+    label: string
+    names: string[]
+    display: ReactNode
+    platformDisplay: string
+    spans: (text: string, mentions: Mention[]) => Span[]
+    onEdit?: () => void
+  }) => {
+    const { manual_metadata: manual, source_metadata: source, metadata, metadata_origin: origin } = vacancy
+    const overriddenNames = names.filter((n) => n in manual)
+    const overridden = overriddenNames.length > 0
+    // Skills from the text added to the platform's make the value partly extracted (007 §3.1).
+    const fromText = names.flatMap((n) => extractedSkills(source[n]))
+    const extractedNames = names.filter((n) => origin[n] === 'extracted' || extractedSkills(source[n]).length > 0)
+    const extracted = extractedNames.length > 0
+    // A confirmed extracted value is an override equal to it (spec §5.3 p.7).
+    const platformDiffers = overriddenNames.some((n) => !same(source[n], metadata[n]))
+    const confirmed = overridden && extracted && !platformDiffers
+    const empty = names.every((n) => metadata[n] === undefined)
+    const wholeExtracted = extractedNames.some((n) => origin[n] === 'extracted')
+    return (
+      <Table.Tr key={key} {...hover(spans)}>
+        <Table.Td valign="top">{fieldLabel(label)}</Table.Td>
+        <Table.Td style={{ overflowWrap: 'anywhere' }}>
+          <Stack gap={2} className={onEdit ? 'metadata-value' : undefined} onClick={onEdit}>
+            <Group gap={6}>
+              {display}
+              {confirmed && (
+                <Tooltip label="Извлечено из текста и подтверждено"><Badge size="xs" color="teal" variant="light">подтверждено</Badge></Tooltip>
+              )}
+              {overridden && !confirmed && <Badge size="xs" color="orange" variant="light">изменено вручную</Badge>}
+              {!overridden && extracted && (
+                <Tooltip label={wholeExtracted ? 'Извлечено из текста автоматически' : 'Серым — навыки, найденные в тексте, в дополнение к навыкам площадки'}>
+                  <Badge size="xs" color="gray" variant="light">{wholeExtracted ? 'из текста' : `+${fromText.length} из текста`}</Badge>
+                </Tooltip>
+              )}
+            </Group>
+            {platformDiffers && <Text size="xs" c="dimmed">с площадки: {platformDisplay}</Text>}
+            {positionDiffers(vacancy, names[0]) && (
+              <Text size="xs" c="violet.6">у позиции: {formatPositionValue(vacancy.position_metadata, names[0])}</Text>
+            )}
+          </Stack>
+        </Table.Td>
+        <Table.Td valign="top" px={0}>
+          <Group gap={2} justify="end" wrap="nowrap">
+            {!overridden && extracted && !empty && (
+              <Tooltip label="Подтвердить значение из текста">
+                <ActionIcon size="sm" variant="subtle" color="teal" loading={saving}
+                  onClick={() => onPatch(Object.fromEntries(extractedNames.map((n) => [n, unmarked(metadata[n])])), [])}>
+                  <IconCheck size={14} />
+                </ActionIcon>
+              </Tooltip>
+            )}
+            {onEdit && (
+              <Tooltip label="Изменить"><ActionIcon size="sm" variant="subtle" onClick={onEdit}><IconPencil size={14} /></ActionIcon></Tooltip>
+            )}
+            {!empty && (
+              <Tooltip label="Очистить">
+                <ActionIcon size="sm" variant="subtle" color="gray" loading={saving}
+                  onClick={() => onPatch(Object.fromEntries(names.filter((n) => metadata[n] !== undefined).map((n) => [n, null])), [])}>
+                  <IconEraser size={14} />
+                </ActionIcon>
+              </Tooltip>
+            )}
+            {overridden && (
+              <Tooltip label={confirmed ? 'Снять подтверждение' : 'Вернуть значение с площадки'}>
+                <ActionIcon size="sm" variant="subtle" color="orange" loading={saving} onClick={() => onPatch({}, overriddenNames)}><IconArrowBackUp size={14} /></ActionIcon>
+              </Tooltip>
+            )}
+          </Group>
+        </Table.Td>
+      </Table.Tr>
+    )
+  }
 
   return (
     <Stack gap="xs">
       <Table verticalSpacing={6} highlightOnHover layout="fixed">
-        {/* Widths of the columns: an editor row spans all of them (spec 008 §2). */}
+        {/* Widths of the columns: an editor row spans the value and the actions (spec 008 §2). */}
         <colgroup>
           <col style={{ width: 130 }} />
           <col />
@@ -208,86 +294,58 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onReset }: Props
         </colgroup>
         <Table.Tbody>
           {rows.flatMap(({ name, label, type, values }) => {
-            const overridden = name in vacancy.manual_metadata
             const effective = vacancy.metadata[name]
-            const platform = vacancy.source_metadata[name]
-            const origin = vacancy.metadata_origin[name]
+            // The salary fields are one row «Зарплата» (spec 008 §2.1).
+            if (SALARY_KEYS.includes(name)) {
+              if (name !== SALARY_KEYS[0]) return []
+              const currencies = rows.find((r) => r.name === 'salary_currency')?.values ?? []
+              if (editing === 'salary') {
+                return [editorRow('salary', fieldLabel('Зарплата'), <SalaryEditor initial={vacancy.metadata} currencies={currencies}
+                  onSave={(changed) => (Object.keys(changed).length ? onPatch(changed, []) : Promise.resolve()).then(() => setEditing(null))}
+                  onCancel={() => setEditing(null)} />)]
+              }
+              const shown = Object.fromEntries(SALARY_KEYS.filter(highlightable).map((k) => [k, vacancy.metadata[k]]))
+              const salary = formatSalary(vacancy.metadata)
+              return [fieldRow({
+                key: 'salary', label: 'Зарплата', names: SALARY_KEYS,
+                display: <Text size="sm" c={salary ? undefined : 'dimmed'}>{salary ?? '—'}</Text>,
+                platformDisplay: formatSalary(vacancy.source_metadata) ?? '—',
+                spans: (text, mentions) => salarySpans(shown, text, mentions),
+                onEdit: () => setEditing('salary'),
+              })]
+            }
+            const overridden = name in vacancy.manual_metadata
             const empty = effective === undefined
-            // Skills from the text added to the platform's make the value partly extracted (007 §3.1).
-            const fromText = extractedSkills(platform)
-            const extracted = origin === 'extracted' || fromText.length > 0
-            // A confirmed extracted value is an override equal to it (spec §5.3 p.7).
-            const confirmed = overridden && extracted && same(platform, effective)
             if (empty && !overridden && editing !== name && !known.has(name)) return []
             const skills = type === 'skill_list'
             if (!skills && editing === name) {
-              return [editorRow(name, label, <Editor type={type} values={values} field={name} initial={effective}
+              return [editorRow(name, fieldLabel(label), <Editor type={type} values={values} field={name} initial={effective}
                 onSave={(v) => save(name, v)} onCancel={() => setEditing(null)} />)]
             }
-            // Highlighted: the whole value if taken from the text or set by hand, else the skills found in the text.
-            const highlighted = (value: Value): Value =>
-              overridden || origin === 'extracted' ? value : isSkills(value) ? value.filter((s) => s.extracted) : null
-            const field = (
-              <Table.Tr key={name} {...(skills ? {} : hover(name, highlighted(effective)))}>
-                <Table.Td valign="top">
-                  <Text size="sm" c="dimmed">{label}</Text>
-                </Table.Td>
-                <Table.Td style={{ overflowWrap: 'anywhere' }}>
-                  <Stack gap={2} className={skills ? undefined : 'metadata-value'} onClick={skills ? undefined : () => setEditing(name)}>
-                    <Group gap={6}>
-                      {!skills && <Text size="sm" c={empty ? 'dimmed' : undefined}>{formatValue(name, effective)}</Text>}
-                      {skills && empty && <Text size="sm" c="dimmed">—</Text>}
-                      {confirmed && (
-                        <Tooltip label="Извлечено из текста и подтверждено"><Badge size="xs" color="teal" variant="light">подтверждено</Badge></Tooltip>
-                      )}
-                      {overridden && !confirmed && <Badge size="xs" color="orange" variant="light">изменено вручную</Badge>}
-                      {!overridden && extracted && (
-                        <Tooltip label={origin === 'extracted' ? 'Извлечено из текста автоматически' : 'Серым — навыки, найденные в тексте, в дополнение к навыкам площадки'}>
-                          <Badge size="xs" color="gray" variant="light">{origin === 'extracted' ? 'из текста' : `+${fromText.length} из текста`}</Badge>
-                        </Tooltip>
-                      )}
-                    </Group>
-                    {overridden && !same(platform, effective) && (
-                      <Text size="xs" c="dimmed">с площадки: {formatValue(name, platform)}</Text>
-                    )}
-                    {positionDiffers(vacancy, name) && (
-                      <Text size="xs" c="violet.6">у позиции: {formatPositionValue(vacancy.position_metadata, name)}</Text>
-                    )}
-                  </Stack>
-                </Table.Td>
-                <Table.Td valign="top" px={0}>
-                  <Group gap={2} justify="end" wrap="nowrap">
-                    {!overridden && extracted && !empty && (
-                      <Tooltip label="Подтвердить значение из текста"><ActionIcon size="sm" variant="subtle" color="teal" loading={saving} onClick={() => onSet(name, unmarked(effective))}><IconCheck size={14} /></ActionIcon></Tooltip>
-                    )}
-                    {!skills && (
-                      <Tooltip label="Изменить"><ActionIcon size="sm" variant="subtle" onClick={() => setEditing(name)}><IconPencil size={14} /></ActionIcon></Tooltip>
-                    )}
-                    {!empty && (
-                      <Tooltip label="Очистить"><ActionIcon size="sm" variant="subtle" color="gray" loading={saving} onClick={() => onSet(name, null)}><IconEraser size={14} /></ActionIcon></Tooltip>
-                    )}
-                    {overridden && (
-                      <Tooltip label={confirmed ? 'Снять подтверждение' : 'Вернуть значение с площадки'}><ActionIcon size="sm" variant="subtle" color="orange" loading={saving} onClick={() => onReset(name)}><IconArrowBackUp size={14} /></ActionIcon></Tooltip>
-                    )}
-                  </Group>
-                </Table.Td>
-              </Table.Tr>
-            )
+            const spansOf = (value: Value) => (text: string, mentions: Mention[]) => (highlightable(name) ? valueSpans(name, value, text, mentions) : [])
+            const field = fieldRow({
+              key: name, label, names: [name],
+              display: skills
+                ? empty && <Text size="sm" c="dimmed">—</Text>
+                : <Text size="sm" c={empty ? 'dimmed' : undefined}>{formatValue(name, effective)}</Text>,
+              platformDisplay: formatValue(name, vacancy.source_metadata[name]),
+              spans: spansOf(effective),
+              onEdit: skills ? undefined : () => setEditing(name),
+            })
             if (!skills) return [field]
             // Skills: a row per group, each edited separately (spec 008 §5).
             const all = isSkills(effective) ? effective : []
             const groups = (['required', 'optional'] as const).map((group) => {
               const key = `${name}:${group}`
+              const groupLabel = <Text size="xs" c="dimmed" pl="xs">{GROUP_LABELS[group]}</Text>
               if (editing === key) {
-                return editorRow(key, `${label}: ${GROUP_LABELS[group]}`, <SkillGroupEditor initial={all} group={group} suggestions={values}
+                return editorRow(key, groupLabel, <SkillGroupEditor initial={all} group={group} suggestions={values}
                   onSave={(v) => save(name, v)} onCancel={() => setEditing(null)} />)
               }
               const members = all.filter((s) => inGroup(s, group))
               return (
-                <Table.Tr key={key} {...hover(name, highlighted(members))}>
-                  <Table.Td valign="top" pl="md">
-                    <Text size="xs" c="dimmed">{GROUP_LABELS[group]}</Text>
-                  </Table.Td>
+                <Table.Tr key={key} {...hover(spansOf(members))}>
+                  <Table.Td valign="top">{groupLabel}</Table.Td>
                   <Table.Td style={{ overflowWrap: 'anywhere' }}>
                     <div className="metadata-value" onClick={() => setEditing(key)}><SkillsValue skills={members} /></div>
                   </Table.Td>

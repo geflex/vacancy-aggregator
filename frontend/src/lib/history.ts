@@ -4,10 +4,12 @@ import { useSyncExternalStore } from 'react'
 /** A field's override: its value, or none (the platform's value is effective). */
 export type FieldState = { manual: true; value: unknown } | { manual: false }
 
+/** States of the edited fields: the salary is one step of several fields (spec 008 §2.1). */
+export type FieldStates = Record<string, FieldState>
+
 export interface Step {
-  field: string
-  before: FieldState
-  after: FieldState
+  before: FieldStates
+  after: FieldStates
 }
 
 interface Stacks {

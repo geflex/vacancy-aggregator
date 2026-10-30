@@ -1,0 +1,81 @@
+import { Autocomplete, Group, NumberInput, Select, Stack, Text } from '@mantine/core'
+import { useState } from 'react'
+
+import type { Mention, Metadata } from '../api/types'
+import { valueLabel } from '../lib/format'
+import { valueSpans } from '../lib/pick'
+import { parseNumber } from '../lib/textmap'
+import { EditorButtons, useEditorKeys, usePickMode } from './EditorParts'
+import { extractText, usePicker } from './Picker'
+import { SALARY_KEYS } from './Positions'
+
+const PERIODS = ['month', 'year', 'hour', 'unit'].map((p) => ({ value: p, label: valueLabel('salary_period', p) }))
+const TAXES = [{ value: 'false', label: 'net' }, { value: 'true', label: 'gross' }]
+
+/** Where the salary is in the text: the amounts and the currency (spec 008 §2.1). */
+export function salarySpans(md: Metadata, text: string, mentions: Mention[]) {
+  return ['salary_from', 'salary_to', 'salary_currency'].flatMap((k) => valueSpans(k, md[k], text, mentions))
+}
+
+/**
+ * The salary fields in one line, placeholders instead of labels (spec 008 §2.1). Saves the
+ * changed fields only: `null` — cleared.
+ */
+export function SalaryEditor({ initial, currencies, onSave, onCancel }: {
+  initial: Metadata
+  currencies: string[]
+  onSave: (changed: Metadata) => void
+  onCancel: () => void
+}) {
+  const picker = usePicker()
+  const [v, setV] = useState<Metadata>(() => Object.fromEntries(SALARY_KEYS.map((k) => [k, initial[k] ?? null])))
+  // A single number picked goes to the amount focused last.
+  const [amount, setAmount] = useState<'salary_from' | 'salary_to'>('salary_from')
+  const [hint, setHint] = useState<string | null>(null)
+  const set = (k: string, value: unknown) => setV((old) => ({ ...old, [k]: value === '' || value === undefined ? null : value }))
+
+  const save = () => onSave(Object.fromEntries(SALARY_KEYS.filter((k) => v[k] !== (initial[k] ?? null)).map((k) => [k, v[k]])))
+  useEditorKeys(save, onCancel)
+
+  usePickMode('salary', async (pick) => {
+    const { metadata } = await extractText(pick.text)
+    const found = Object.fromEntries(SALARY_KEYS.filter((k) => metadata[k] != null).map((k) => [k, metadata[k]]))
+    // A lone amount (the extractor gives it as both "from" and "to") goes to the amount focused last.
+    if (found.salary_from != null && found.salary_from === found.salary_to) {
+      const value = found.salary_from
+      delete found.salary_from
+      delete found.salary_to
+      found[amount] = value
+    }
+    // "month" is the extractor's default, not something the fragment says.
+    if (found.salary_period === 'month' && v.salary_period) delete found.salary_period
+    if (!Object.keys(found).length) {
+      const number = parseNumber(pick.text)
+      const currency = currencies.find((c) => c.toLowerCase() === pick.text.trim().toLowerCase())
+      if (number !== null) found[amount] = number
+      else if (currency) found.salary_currency = currency
+    }
+    setHint(Object.keys(found).length ? null : `не распознано: ${pick.text}`)
+    setV((old) => ({ ...old, ...found }))
+  }, picker?.map ? salarySpans(v, picker.map.text, picker.mentions) : [])
+
+  return (
+    <Stack gap={2}>
+      <Group gap={4} wrap="nowrap">
+        <NumberInput size="xs" flex={1} miw={60} placeholder="от" thousandSeparator=" " hideControls autoFocus value={(v.salary_from as number) ?? ''}
+          onFocus={() => setAmount('salary_from')} onChange={(x) => set('salary_from', x)} />
+        <NumberInput size="xs" flex={1} miw={60} placeholder="до" thousandSeparator=" " hideControls value={(v.salary_to as number) ?? ''}
+          onFocus={() => setAmount('salary_to')} onChange={(x) => set('salary_to', x)} />
+        <Autocomplete size="xs" w={64} placeholder="валюта" data={currencies} value={(v.salary_currency as string) ?? ''}
+          onChange={(x) => set('salary_currency', x.trim().toUpperCase())} />
+        {/* No clear button to stay compact: picking the selected option again clears it. */}
+        <Select size="xs" w={96} placeholder="период" rightSectionWidth={20} data={PERIODS} comboboxProps={{ width: 'max-content' }} value={(v.salary_period as string) ?? null}
+          onChange={(x) => set('salary_period', x)} />
+        <Select size="xs" w={82} placeholder="налоги" rightSectionWidth={20} data={TAXES} value={v.salary_gross == null ? null : String(v.salary_gross)}
+          onChange={(x) => set('salary_gross', x == null ? null : x === 'true')} />
+        <EditorButtons onSave={save} onCancel={onCancel} />
+      </Group>
+      {hint && <Text size="xs" c="orange.7">{hint}</Text>}
+    </Stack>
+  )
+}

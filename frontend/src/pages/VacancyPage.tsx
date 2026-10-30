@@ -49,13 +49,13 @@ import { confirmDeleteVacancy } from '../components/DeleteVacancy'
 import { HideModal } from '../components/HideModal'
 import { MetadataTable } from '../components/MetadataTable'
 import { PickableDescription, PickerProvider, usePicker } from '../components/Picker'
-import { confirmUnlink, offerApplyToPosition } from '../components/Positions'
+import { SALARY_KEYS, confirmUnlink, offerApplyToPosition } from '../components/Positions'
 import { PageHeader } from '../components/PageHeader'
 import { RefreshButton } from '../components/RefreshButton'
 import { SplitView } from '../components/SplitView'
 import { MetaBadges } from '../components/VacancyCard'
 import { PLATFORM_LABELS, asList, formatDate, formatSalary } from '../lib/format'
-import type { FieldState, Step } from '../lib/history'
+import type { FieldState, FieldStates, Step } from '../lib/history'
 import { fieldState, record, takeRedo, takeUndo, useHistory } from '../lib/history'
 
 function useVacancyMutation(id: number) {
@@ -346,19 +346,24 @@ function GroupBlock({ vacancy, onUnlink, onCanonical, onConfirm, onReject, onCon
 }
 
 /** Undo / redo of property edits (spec 008 §6): buttons by «Метаданные» and Ctrl+Z / Ctrl+Shift+Z. */
-function UndoButtons({ vacancyId, fields, onApply }: { vacancyId: number; fields: FieldOut[]; onApply: (field: string, state: FieldState) => Promise<unknown> }) {
+function UndoButtons({ vacancyId, fields, onApply }: { vacancyId: number; fields: FieldOut[]; onApply: (states: FieldStates) => Promise<unknown> }) {
   const { undo, redo } = useHistory(vacancyId)
   const editing = usePicker()?.editing
   const [busy, setBusy] = useState(false)
-  const label = (field: string) =>
-    field === 'title' ? 'заголовок' : field === 'description_text' ? 'описание' : (fields.find((f) => f.name === field)?.label ?? field).toLowerCase()
+  const label = ({ after }: Step) => {
+    const field = Object.keys(after)[0]
+    if (field === 'title') return 'заголовок'
+    if (field === 'description_text') return 'описание'
+    if (SALARY_KEYS.includes(field)) return 'зарплата'
+    return (fields.find((f) => f.name === field)?.label ?? field).toLowerCase()
+  }
   const run = async (take: (id: number) => Step | null, which: 'before' | 'after') => {
     if (busy || editing) return
     const step = take(vacancyId)
     if (!step) return
     setBusy(true)
     try {
-      await onApply(step.field, step[which])
+      await onApply(step[which])
     } finally {
       setBusy(false)
     }
@@ -385,10 +390,10 @@ function UndoButtons({ vacancyId, fields, onApply }: { vacancyId: number; fields
   const next = redo.at(-1)
   return (
     <Group gap={2}>
-      <Tooltip label={last ? `Отменить: ${label(last.field)} (Ctrl+Z)` : 'Нечего отменять'}>
+      <Tooltip label={last ? `Отменить: ${label(last)} (Ctrl+Z)` : 'Нечего отменять'}>
         <ActionIcon size="sm" variant="subtle" disabled={!last || !!editing} loading={busy} onClick={undoLast}><IconArrowBackUp size={16} /></ActionIcon>
       </Tooltip>
-      <Tooltip label={next ? `Повторить: ${label(next.field)} (Ctrl+Shift+Z)` : 'Нечего повторять'}>
+      <Tooltip label={next ? `Повторить: ${label(next)} (Ctrl+Shift+Z)` : 'Нечего повторять'}>
         <ActionIcon size="sm" variant="subtle" disabled={!next || !!editing} onClick={redoLast}><IconArrowForwardUp size={16} /></ActionIcon>
       </Tooltip>
     </Group>
@@ -420,17 +425,26 @@ function VacancyCard() {
 
   // A linked vacancy's edit may be taken for the position (spec 006 §3.4).
   const offer = (name: string) => (detail: VacancyDetail) => offerApplyToPosition(detail, name, invalidate)
-  const apply = (name: string, state: FieldState) =>
-    mutate
-      .mutateAsync({ path: `/vacancies/${id}/metadata`, method: 'PATCH', json: state.manual ? { set: { [name]: state.value } } : { reset: [name] } })
-      .then(offer(name))
-  // Every edit goes to the undo history (spec 008 §6).
-  const edit = (name: string, after: FieldState) => {
-    const before = fieldState(v.manual_metadata, name)
-    return apply(name, after).then(() => record(id, { field: name, before, after }))
+  const apply = (states: FieldStates) => {
+    const entries = Object.entries(states)
+    const json = {
+      set: Object.fromEntries(entries.flatMap(([name, state]) => (state.manual ? [[name, state.value]] : []))),
+      reset: entries.filter(([, state]) => !state.manual).map(([name]) => name),
+    }
+    return mutate.mutateAsync({ path: `/vacancies/${id}/metadata`, method: 'PATCH', json }).then(offer(entries[0][0]))
   }
-  const setField = (name: string, value: unknown) => edit(name, { manual: true, value })
-  const resetField = (name: string) => edit(name, { manual: false })
+  // Every edit goes to the undo history (spec 008 §6).
+  const edit = (after: FieldStates) => {
+    const before = Object.fromEntries(Object.keys(after).map((name) => [name, fieldState(v.manual_metadata, name)]))
+    return apply(after).then(() => record(id, { before, after }))
+  }
+  const patchFields = (set: Record<string, unknown>, reset: string[]) =>
+    edit({
+      ...Object.fromEntries(Object.entries(set).map(([name, value]): [string, FieldState] => [name, { manual: true, value }])),
+      ...Object.fromEntries(reset.map((name): [string, FieldState] => [name, { manual: false }])),
+    })
+  const setField = (name: string, value: unknown) => patchFields({ [name]: value }, [])
+  const resetField = (name: string) => patchFields({}, [name])
   const groupAction = (path: string, method: string, json?: unknown) => mutate.mutate({ path, method, json })
 
   const confirmDelete = () =>
@@ -499,7 +513,7 @@ function VacancyCard() {
               <UndoButtons vacancyId={id} fields={fields.data ?? []} onApply={apply} />
             </Group>
             {fields.data && (
-              <MetadataTable vacancy={v} fields={fields.data} saving={mutate.isPending} onSet={setField} onReset={resetField} />
+              <MetadataTable vacancy={v} fields={fields.data} saving={mutate.isPending} onSet={setField} onPatch={patchFields} />
             )}
           </Card>
         </Stack>
