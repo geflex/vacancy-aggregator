@@ -1,4 +1,5 @@
-import { Autocomplete, Group, NumberInput, Select, Stack, Text } from '@mantine/core'
+import { ActionIcon, Autocomplete, Group, NumberInput, Select, Stack, Text, Tooltip } from '@mantine/core'
+import { IconArrowBackUp } from '@tabler/icons-react'
 import { useState } from 'react'
 
 import type { Mention, Metadata } from '../api/types'
@@ -9,8 +10,10 @@ import { EditorButtons, useEditorKeys, usePickMode } from './EditorParts'
 import { extractText, usePicker } from './Picker'
 import { SALARY_KEYS } from './Positions'
 
-const PERIODS = ['month', 'year', 'hour', 'unit'].map((p) => ({ value: p, label: valueLabel('salary_period', p) }))
-const TAXES = [{ value: 'false', label: 'net' }, { value: 'true', label: 'gross' }]
+// «не задано» clears the field (spec 008 §2.1).
+const UNSET = { value: '', label: 'не задано' }
+const PERIODS = [UNSET, ...['month', 'year', 'hour', 'unit'].map((p) => ({ value: p, label: valueLabel('salary_period', p) }))]
+const TAXES = [UNSET, { value: 'false', label: 'net' }, { value: 'true', label: 'gross' }]
 
 /** Where the salary is in the text: the amounts and the currency (spec 008 §2.1). */
 export function salarySpans(md: Metadata, text: string, mentions: Mention[]) {
@@ -18,13 +21,17 @@ export function salarySpans(md: Metadata, text: string, mentions: Mention[]) {
 }
 
 /**
- * The salary fields in one line, placeholders instead of labels (spec 008 §2.1). Saves the
- * changed fields only: `null` — cleared.
+ * The salary fields, placeholders instead of labels, wrapped when they do not fit (spec 008
+ * §2.1). Saves the changed fields only (`null` — cleared) and drops the overrides reverted to
+ * the platform's values.
  */
-export function SalaryEditor({ initial, currencies, onSave, onCancel }: {
+export function SalaryEditor({ initial, platform, overridden, currencies, onSave, onCancel }: {
   initial: Metadata
+  /** The platform's values and the overridden fields: for «Вернуть значения с площадки». */
+  platform: Metadata
+  overridden: string[]
   currencies: string[]
-  onSave: (changed: Metadata) => void
+  onSave: (set: Metadata, reset: string[]) => void
   onCancel: () => void
 }) {
   const picker = usePicker()
@@ -34,7 +41,17 @@ export function SalaryEditor({ initial, currencies, onSave, onCancel }: {
   const [hint, setHint] = useState<string | null>(null)
   const set = (k: string, value: unknown) => setV((old) => ({ ...old, [k]: value === '' || value === undefined ? null : value }))
 
-  const save = () => onSave(Object.fromEntries(SALARY_KEYS.filter((k) => v[k] !== (initial[k] ?? null)).map((k) => [k, v[k]])))
+  // Fields reverted to the platform's values: reset, unless edited again.
+  const [reverted, setReverted] = useState<string[]>([])
+  const revert = () => {
+    setV((old) => ({ ...old, ...Object.fromEntries(overridden.map((k) => [k, platform[k] ?? null])) }))
+    setReverted(overridden)
+  }
+  const save = () => {
+    const reset = reverted.filter((k) => v[k] === (platform[k] ?? null))
+    const changed = SALARY_KEYS.filter((k) => !reset.includes(k) && v[k] !== (initial[k] ?? null))
+    onSave(Object.fromEntries(changed.map((k) => [k, v[k]])), reset)
+  }
   useEditorKeys(save, onCancel)
 
   usePickMode('salary', async (pick) => {
@@ -61,19 +78,25 @@ export function SalaryEditor({ initial, currencies, onSave, onCancel }: {
 
   return (
     <Stack gap={2}>
-      <Group gap={4} wrap="nowrap">
-        <NumberInput size="xs" flex={1} miw={60} placeholder="от" thousandSeparator=" " hideControls autoFocus value={(v.salary_from as number) ?? ''}
+      <Group gap={4} wrap="wrap">
+        <NumberInput size="xs" flex="1 1 100px" miw={100} placeholder="от" thousandSeparator=" " hideControls autoFocus value={(v.salary_from as number) ?? ''}
           onFocus={() => setAmount('salary_from')} onChange={(x) => set('salary_from', x)} />
-        <NumberInput size="xs" flex={1} miw={60} placeholder="до" thousandSeparator=" " hideControls value={(v.salary_to as number) ?? ''}
+        <NumberInput size="xs" flex="1 1 100px" miw={100} placeholder="до" thousandSeparator=" " hideControls value={(v.salary_to as number) ?? ''}
           onFocus={() => setAmount('salary_to')} onChange={(x) => set('salary_to', x)} />
-        <Autocomplete size="xs" w={64} placeholder="валюта" data={currencies} value={(v.salary_currency as string) ?? ''}
+        <Autocomplete size="xs" flex="0 0 72px" placeholder="валюта" data={currencies} value={(v.salary_currency as string) ?? ''}
           onChange={(x) => set('salary_currency', x.trim().toUpperCase())} />
-        {/* No clear button to stay compact: picking the selected option again clears it. */}
-        <Select size="xs" w={96} placeholder="период" rightSectionWidth={20} data={PERIODS} comboboxProps={{ width: 'max-content' }} value={(v.salary_period as string) ?? null}
-          onChange={(x) => set('salary_period', x)} />
-        <Select size="xs" w={82} placeholder="налоги" rightSectionWidth={20} data={TAXES} value={v.salary_gross == null ? null : String(v.salary_gross)}
-          onChange={(x) => set('salary_gross', x == null ? null : x === 'true')} />
-        <EditorButtons onSave={save} onCancel={onCancel} />
+        <Select size="xs" flex="1 1 110px" miw={110} placeholder="период" data={PERIODS} comboboxProps={{ width: 'max-content' }}
+          value={(v.salary_period as string) ?? null} onChange={(x) => set('salary_period', x)} />
+        <Select size="xs" flex="1 1 90px" miw={90} placeholder="налоги" data={TAXES}
+          value={v.salary_gross == null ? null : String(v.salary_gross)} onChange={(x) => set('salary_gross', x ? x === 'true' : null)} />
+        <Group gap={4} wrap="nowrap" ml="auto">
+          {overridden.length > 0 && (
+            <Tooltip label="Вернуть значения с площадки">
+              <ActionIcon color="orange" variant="subtle" onClick={revert}><IconArrowBackUp size={14} /></ActionIcon>
+            </Tooltip>
+          )}
+          <EditorButtons onSave={save} onCancel={onCancel} />
+        </Group>
       </Group>
       {hint && <Text size="xs" c="orange.7">{hint}</Text>}
     </Stack>

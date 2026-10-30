@@ -301,7 +301,8 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onPatch }: Props
               const currencies = rows.find((r) => r.name === 'salary_currency')?.values ?? []
               if (editing === 'salary') {
                 return [editorRow('salary', fieldLabel('Зарплата'), <SalaryEditor initial={vacancy.metadata} currencies={currencies}
-                  onSave={(changed) => (Object.keys(changed).length ? onPatch(changed, []) : Promise.resolve()).then(() => setEditing(null))}
+                  platform={vacancy.source_metadata} overridden={SALARY_KEYS.filter((k) => k in vacancy.manual_metadata)}
+                  onSave={(set, reset) => (Object.keys(set).length || reset.length ? onPatch(set, reset) : Promise.resolve()).then(() => setEditing(null))}
                   onCancel={() => setEditing(null)} />)]
               }
               const shown = Object.fromEntries(SALARY_KEYS.filter(highlightable).map((k) => [k, vacancy.metadata[k]]))
