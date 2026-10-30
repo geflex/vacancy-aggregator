@@ -5,7 +5,8 @@ import type { SkillEntry } from '../api/types'
 export const skillKey = (s: string) => s.trim().split(/\s+/).join(' ').toLowerCase()
 
 /** A registry item without the vacancy count. */
-export const skillEntry = ({ name, synonyms, not_skill }: SkillEntry): SkillEntry => ({ name, synonyms, not_skill })
+export const skillEntry = ({ name, synonyms, not_skill, categories }: SkillEntry): SkillEntry =>
+  ({ name, synonyms, not_skill, categories: categories ?? [] })
 
 /** Names and plain synonyms the registry knows (null while loading). */
 export function useKnownSkillNames(): Set<string> | null {

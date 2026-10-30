@@ -218,10 +218,19 @@ export interface SkillEntry {
   name: string
   synonyms: string[]
   not_skill: boolean
+  /** Names of `SkillsOut.categories` (spec 007 §2.1). */
+  categories?: string[]
+}
+
+/** A flat group of skills; `en` — its English name for resumes (spec 007 §2.1). */
+export interface SkillCategory {
+  name: string
+  en?: string | null
 }
 
 export interface SkillsOut {
   skills: (SkillEntry & { vacancies: number })[]
+  categories: SkillCategory[]
   version: string
   path: string
   /** Of skills.yaml on disk; the previous registry stays in use. */
