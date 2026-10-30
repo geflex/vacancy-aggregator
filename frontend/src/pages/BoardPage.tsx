@@ -1,6 +1,6 @@
-import { Anchor, Badge, Card, Group, MultiSelect, Paper, ScrollArea, Select, Stack, Switch, Text, TextInput } from '@mantine/core'
-import { DndContext, PointerSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core'
-import type { DragEndEvent } from '@dnd-kit/core'
+import { Anchor, Badge, Card, Group, MultiSelect, Paper, Select, Stack, Switch, Text, TextInput } from '@mantine/core'
+import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core'
+import type { DragEndEvent, UniqueIdentifier } from '@dnd-kit/core'
 import { IconSearch } from '@tabler/icons-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
@@ -11,6 +11,7 @@ import { useBoard, useBoardCandidates, useSources } from '../api/hooks'
 import type { BoardItem, VacancyItem } from '../api/types'
 import { ApplyModal, ChangeModal, type ChangeRequest } from '../components/Application'
 import { PageHeader } from '../components/PageHeader'
+import { SplitView } from '../components/SplitView'
 import { OUTCOME_COLORS, priorityColor, useLabels } from '../lib/applications'
 import { formatSalary, fromNow } from '../lib/format'
 
@@ -18,12 +19,20 @@ const OUTCOME_COLUMN = 'outcome'
 const CANDIDATES_COLUMN = 'candidates'
 
 function BoardCard({ v, applied }: { v: VacancyItem; applied?: BoardItem }) {
+  // The card itself stays in place while dragged: the overlay above the columns moves (spec 011 §5).
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: v.id })
+  return (
+    <div ref={setNodeRef} style={{ cursor: 'grab', opacity: isDragging ? 0.4 : 1 }} {...listeners} {...attributes}>
+      <CardBody v={v} applied={applied} />
+    </div>
+  )
+}
+
+function CardBody({ v, applied }: { v: VacancyItem; applied?: BoardItem }) {
   const labels = useLabels()
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: v.id })
-  const style = transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: 10 } : undefined
   const salary = formatSalary(v.metadata)
   return (
-    <Card ref={setNodeRef} withBorder padding="xs" style={{ ...style, cursor: 'grab', opacity: isDragging ? 0.8 : 1 }} {...listeners} {...attributes}>
+    <Card withBorder padding="xs">
       <Stack gap={4}>
         <Anchor component={Link} to={`/vacancies/${v.id}`} size="sm" fw={600} lineClamp={2}>{v.title}</Anchor>
         <Text size="xs" c="dimmed" lineClamp={1}>
@@ -46,12 +55,12 @@ function BoardCard({ v, applied }: { v: VacancyItem; applied?: BoardItem }) {
 function Column({ id, title, items }: { id: string; title: string; items: BoardItem[] }) {
   const { setNodeRef, isOver } = useDroppable({ id })
   return (
-    <Paper ref={setNodeRef} withBorder p="xs" w={260} miw={260} bg={isOver ? 'var(--mantine-color-default-hover)' : undefined}>
+    <Paper ref={setNodeRef} withBorder p="xs" className="board-column" bg={isOver ? 'var(--mantine-color-default-hover)' : undefined}>
       <Group justify="space-between" mb="xs">
         <Text fw={600} size="sm">{title}</Text>
         <Badge size="sm" variant="light" color="gray">{items.length}</Badge>
       </Group>
-      <Stack gap="xs" mih={80}>
+      <Stack gap="xs" mih={80} className="board-column-body">
         {items.map((item) => <BoardCard key={item.vacancy.id} v={item.vacancy} applied={item} />)}
       </Stack>
     </Paper>
@@ -64,12 +73,12 @@ function CandidatesColumn({ items }: { items: VacancyItem[] }) {
   const { setNodeRef } = useDroppable({ id: CANDIDATES_COLUMN })
   const levels = [...new Set(items.map((v) => v.priority!))]
   return (
-    <Paper ref={setNodeRef} withBorder p="xs" w={260} miw={260}>
+    <Paper ref={setNodeRef} withBorder p="xs" className="board-column">
       <Group justify="space-between" mb="xs">
         <Text fw={600} size="sm">С приоритетом</Text>
         <Badge size="sm" variant="light" color="gray">{items.length}</Badge>
       </Group>
-      <Stack gap="xs" mih={80}>
+      <Stack gap="xs" mih={80} className="board-column-body">
         {levels.map((level) => (
           <Stack key={level} gap="xs">
             <Text size="xs" c="dimmed" tt="uppercase" fw={700}>{labels.priority(level)}</Text>
@@ -97,6 +106,7 @@ export function BoardPage() {
   // A dropped card stays in the target column while the comment dialog is open; cancel moves it back.
   const [pending, setPending] = useState<{ item: BoardItem; column: string; request: ChangeRequest } | null>(null)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
+  const [dragged, setDragged] = useState<UniqueIdentifier | null>(null)
 
   const stages = labels.catalog?.stages ?? []
   const columnOf = (item: BoardItem): string => {
@@ -108,6 +118,7 @@ export function BoardPage() {
   const inColumn = (id: string) => items.filter((i) => columnOf(i) === id)
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
+    setDragged(null)
     const candidate = candidates.data?.find((v) => v.id === active.id)
     if (candidate) {
       if (!over || over.id === CANDIDATES_COLUMN) return
@@ -140,14 +151,22 @@ export function BoardPage() {
       {board.data?.length === 0 && candidates.data?.length === 0 && (
         <Text c="dimmed">Пусто: задайте вакансиям приоритет или откликнитесь в карточке вакансии.</Text>
       )}
-      <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-        <ScrollArea type="auto" offsetScrollbars>
-          <Group align="start" wrap="nowrap" gap="sm">
-            <CandidatesColumn items={candidates.data ?? []} />
-            {stages.map((s) => <Column key={s.value} id={s.value} title={s.label} items={inColumn(s.value)} />)}
-            {!outcomesInStages && <Column id={OUTCOME_COLUMN} title="Итог" items={inColumn(OUTCOME_COLUMN)} />}
-          </Group>
-        </ScrollArea>
+      <DndContext sensors={sensors} onDragStart={({ active }) => setDragged(active.id)} onDragEnd={onDragEnd}
+        onDragCancel={() => setDragged(null)}>
+        {/* Each column scrolls on its own, the board fills the window (spec 011 §5). */}
+        <SplitView className="board">
+          <CandidatesColumn items={candidates.data ?? []} />
+          {stages.map((s) => <Column key={s.value} id={s.value} title={s.label} items={inColumn(s.value)} />)}
+          {!outcomesInStages && <Column id={OUTCOME_COLUMN} title="Итог" items={inColumn(OUTCOME_COLUMN)} />}
+        </SplitView>
+        <DragOverlay>
+          {(() => {
+            const item = items.find((i) => i.vacancy.id === dragged)
+            const candidate = candidates.data?.find((v) => v.id === dragged)
+            if (item) return <CardBody v={item.vacancy} applied={item} />
+            return candidate ? <CardBody v={candidate} /> : null
+          })()}
+        </DragOverlay>
       </DndContext>
       {applying && (
         <ApplyModal vacancyId={applying.id} opened onClose={() => setApplying(null)} />

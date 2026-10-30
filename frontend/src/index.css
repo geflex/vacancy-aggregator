@@ -211,3 +211,28 @@ body {
   border-bottom: 1px solid var(--mantine-color-default-border);
   margin-bottom: 4px;
 }
+
+/* The board of applications: as tall as the window, every column scrolls on its own (spec 011 §5). */
+.board {
+  display: flex;
+  gap: var(--mantine-spacing-sm);
+  align-items: stretch;
+  height: var(--split-height);
+  min-height: 320px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.board-column {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 260px;
+  min-height: 0;
+}
+
+.board-column-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
