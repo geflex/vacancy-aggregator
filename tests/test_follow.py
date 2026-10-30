@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 from sqlalchemy import select
 
@@ -14,13 +15,16 @@ from vacancy_aggregator.connectors.base import (
     NormalizedVacancy,
     RunContext,
 )
-from vacancy_aggregator.connectors.registry import vacancy_ref
+from vacancy_aggregator.connectors.registry import is_redirect, vacancy_ref
 from vacancy_aggregator.db.models import Run, Vacancy
-from vacancy_aggregator.runs.follow import FOLLOW_ATTEMPTS, find_target
+from vacancy_aggregator.runs import follow
+from vacancy_aggregator.runs.follow import FOLLOW_ATTEMPTS, find_target, location
 from vacancy_aggregator.runs.pipeline import run_source
 from vacancy_aggregator.runs.refresh import enqueue_refresh, refresh_vacancy
 
 HH = "https://hh.ru/vacancy/123"
+OUT = "https://api.rvc.global/r/out/448aaace-a470-45d7-a124-2b9cb95b2574"
+RVC = "https://app.rvc.global/vacancy/view/torrero-python-614446"
 
 
 @pytest.mark.parametrize(
@@ -67,6 +71,36 @@ def test_find_target() -> None:
     two = post("https://hirify.me/jobs/1-a", [HH])
     assert find_target(two, ["hh", "hirify"]) is None
     assert find_target(two, ["hirify"]).key == "hirify:1"  # type: ignore[union-attr]
+
+
+def test_is_redirect() -> None:
+    assert is_redirect(OUT)
+    assert not is_redirect(RVC)
+    assert not is_redirect("https://api.rvc.global/v1/jobs")
+    assert not is_redirect("https://lnkd.in/abc")  # not a platform's
+
+
+def test_find_target_through_a_redirect() -> None:
+    target = find_target(post("", [OUT]), ["rvc"], {OUT: f"{RVC}?utm_source=telegram"})
+    assert target is not None and (target.key, target.url) == ("rvc:614446", RVC)
+    assert target.redirects == {OUT: f"{RVC}?utm_source=telegram"}
+    assert find_target(post("", [OUT]), ["rvc"], {OUT: "https://torrero.com/jobs"}) is None
+    assert find_target(post("", [OUT]), ["rvc"], {OUT: None}) is None
+
+
+async def test_location() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/r/out/"):
+            return httpx.Response(302, headers={"location": f"{RVC}?utm_source=telegram"})
+        if request.url.path == "/relative":
+            return httpx.Response(301, headers={"location": "/vacancy/view/a-1"})
+        return httpx.Response(200)
+
+    transport = httpx.MockTransport(respond)
+    assert await location(OUT, transport) == f"{RVC}?utm_source=telegram"
+    relative = await location("https://app.rvc.global/relative", transport)
+    assert relative == "https://app.rvc.global/vacancy/view/a-1"
+    assert await location("https://api.rvc.global/r/other", transport) is None
 
 
 # --- runs -------------------------------------------------------------------------------------
@@ -200,3 +234,45 @@ async def test_refresh_opens_the_platform_page_again(db) -> None:
     assert status == "success" and hh.asked == [HH, HH]
     async with db() as s:
         assert (await s.get_one(Run, run_id)).fetched == 1
+
+
+@pytest.mark.db
+async def test_redirect_links_are_expanded_once(db, monkeypatch) -> None:
+    leads = {OUT: f"{HH}?from=rvc", f"{OUT}-2": "https://acme.com/jobs/1"}
+    asked: list[str] = []
+
+    async def fake_location(url: str) -> str | None:
+        asked.append(url)
+        return leads[url]
+
+    monkeypatch.setattr(follow, "location", fake_location)
+    tg, hh = FakeTelegram([post("python", [OUT]), post("python", [f"{OUT}-2"], "2")]), FakeHh()
+    assert (await run(db, tg, hh)).status == "success"
+    vacancies = await stored(db)
+    assert vacancies["1"].followed_url == HH and vacancies["1"].title == "Python разработчик"
+    assert vacancies["1"].raw["follow"]["redirects"] == {OUT: f"{HH}?from=rvc"}
+    assert vacancies["2"].followed_url is None and vacancies["2"].title == "Пост"
+    assert vacancies["2"].raw["follow"]["redirects"] == {f"{OUT}-2": "https://acme.com/jobs/1"}
+
+    await run(db, tg, hh)  # the posts read again: neither the links nor the page are asked again
+    assert sorted(asked) == [OUT, f"{OUT}-2"] and hh.asked == [HH]
+    assert (await stored(db))["1"].followed_url == HH
+
+
+@pytest.mark.db
+async def test_failed_redirect_is_expanded_on_the_next_read(db, monkeypatch) -> None:
+    async def down(url: str) -> str | None:
+        raise httpx.ConnectTimeout("timed out")
+
+    monkeypatch.setattr(follow, "location", down)
+    tg, hh = FakeTelegram([post("python", [OUT])]), FakeHh()
+    result = await run(db, tg, hh)
+    assert result.status == "partial" and "раскрыть" in (result.error or "")
+    assert (await stored(db))["1"].title == "Пост"
+
+    async def up(url: str) -> str | None:
+        return HH
+
+    monkeypatch.setattr(follow, "location", up)
+    assert (await run(db, tg, hh)).status == "success"
+    assert (await stored(db))["1"].followed_url == HH
