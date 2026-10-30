@@ -1,5 +1,5 @@
 import { ActionIcon, Group, Text, TextInput, Textarea, Tooltip } from '@mantine/core'
-import { IconArrowDown, IconArrowUp, IconTrash } from '@tabler/icons-react'
+import { IconArrowDown, IconArrowUp, IconLanguage, IconTrash } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 
 import type { CvText } from '../../api/types'
@@ -13,9 +13,32 @@ type BiTextProps = {
   placeholder?: { ru?: string; en?: string }
 }
 
-/** A bilingual text: RU and EN side by side (spec 009 §10). */
+type Lang = 'ru' | 'en'
+
+/** Yandex Translator with the other language's text (spec 010 §7.3). */
+function translateUrl(from: Lang, to: Lang, text: string): string {
+  const query = new URLSearchParams({ source_lang: from, target_lang: to, text })
+  return `https://translate.yandex.ru/?${query}`
+}
+
+function TranslateLink({ from, to, text }: { from: Lang; to: Lang; text: string }) {
+  const label = text ? `Перевести ${from.toUpperCase()} → ${to.toUpperCase()} в Яндекс Переводчике` : `Нет текста ${from.toUpperCase()} для перевода`
+  return (
+    <Tooltip label={label}>
+      <ActionIcon size="xs" variant="subtle" color="gray" component="a" target="_blank" rel="noreferrer"
+        href={text ? translateUrl(from, to, text) : undefined} disabled={!text} tabIndex={-1}>
+        <IconLanguage size={14} />
+      </ActionIcon>
+    </Tooltip>
+  )
+}
+
+/** A bilingual text: RU and EN side by side (spec 009 §10), each with a link to translate the
+ * other one. */
 export function BiText({ label, value, onChange, multiline, description, placeholder }: BiTextProps) {
-  const field = (lang: 'ru' | 'en') => {
+  const field = (lang: Lang) => {
+    const other: Lang = lang === 'ru' ? 'en' : 'ru'
+    const source = value?.[other]?.trim() || placeholder?.[other]?.trim() || ''
     const props = {
       size: 'xs' as const,
       value: value?.[lang] ?? '',
@@ -24,6 +47,8 @@ export function BiText({ label, value, onChange, multiline, description, placeho
         onChange({ ...value, [lang]: e.currentTarget.value || null }),
       leftSection: <Text size="xs" c="dimmed">{lang.toUpperCase()}</Text>,
       leftSectionWidth: 30,
+      rightSection: <TranslateLink from={other} to={lang} text={source} />,
+      rightSectionPointerEvents: 'all' as const,
       style: { flex: 1 },
     }
     return multiline ? <Textarea {...props} autosize minRows={2} /> : <TextInput {...props} />
@@ -64,6 +89,19 @@ export function ItemActions({ index, count, onMove, onDelete }: {
   )
 }
 
-export function YearsHint() {
-  return <>«{'{years}'}» — общий стаж в годах из дат компаний.</>
+const YEARS = '«{years}» — общий стаж в полных годах по датам компаний, округление вниз: 5 лет 11 мес. → 5'
+const GRADE = '«{grade}» — грейд уровня варианта (Junior, Middle, Senior, Lead; задаётся в «Справочниках»)'
+
+/** Substitutions in texts (spec 009 §3.1, spec 010 §7.1). */
+export function SubstitutionsHint() {
+  return <>{YEARS}; {GRADE}; «{'{{'}» и «{'}}'}» — фигурные скобки.</>
+}
+
+export function FilenameHint() {
+  return (
+    <>
+      «{'{name}'}» — имя (EN), «{'{grade}'}» — грейд, «{'{title}'}» — заголовок, «{'{lang}'}» — язык;
+      кириллица транслитерируется. Исходник — то же имя с .tex / .html
+    </>
+  )
 }

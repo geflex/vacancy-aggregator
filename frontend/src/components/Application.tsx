@@ -283,6 +283,11 @@ export function ApplicationBlock({ vacancy }: { vacancy: VacancyDetail }) {
             <IconFileText size={16} />
             <Anchor size="sm" href={`/api${base}/resume`}>{app.resume.name}</Anchor>
             <Text size="xs" c="dimmed">{formatSize(app.resume.size)}</Text>
+            {app.resume.source_name && (
+              <Anchor size="xs" href={`/api${base}/resume-source`} title="Исходник, из которого собран PDF">
+                исходник ({app.resume.source_name.split('.').pop()})
+              </Anchor>
+            )}
             {app.cv_variant && (
               <Text size="xs" c="dimmed">
                 снимок варианта <Anchor component={Link} to={`/cv/${app.cv_variant.id}`} size="xs">{app.cv_variant.name}</Anchor>

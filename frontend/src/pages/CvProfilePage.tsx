@@ -1,4 +1,4 @@
-import { Button, Card, Center, Checkbox, Group, Loader, MultiSelect, Select, Stack, Tabs, TagsInput, Text, TextInput, Title } from '@mantine/core'
+import { Button, Card, Center, Checkbox, Group, Loader, MultiSelect, Select, SimpleGrid, Stack, Tabs, TagsInput, Text, TextInput, Title } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import { IconPlus } from '@tabler/icons-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -6,11 +6,11 @@ import { useBlocker, useParams, useNavigate } from 'react-router'
 
 import { useCvProfile, useSaveCvProfile, useSkills } from '../api/hooks'
 import type { CvAchievement, CvCompany, CvContactKind, CvLevel, CvProfileDocument, CvText } from '../api/types'
-import { BiText, ItemActions, YearsHint } from '../components/cv/fields'
+import { BiText, ItemActions, SubstitutionsHint } from '../components/cv/fields'
 import { PageHeader } from '../components/PageHeader'
 import { SaveErrors } from '../components/SettingsForm'
 import { SubmitButton } from '../components/SubmitButton'
-import { LEVELS, moved, newId, textOf } from '../lib/cv'
+import { LEVELS, isEmptyText, moved, newId, textOf } from '../lib/cv'
 import { skillKey } from '../lib/skills'
 
 const TABS = [
@@ -81,7 +81,7 @@ export function CvProfilePage() {
   }
 
   return (
-    <Stack maw={1300} pb={80}>
+    <Stack maw={1400} pb={80} className="cv-profile">
       <PageHeader>Профиль резюме</PageHeader>
       <SaveErrors error={save.error} onReload={reload} />
       <Tabs value={tab} onChange={(t) => navigate(t === 'header' ? '/cv/profile' : `/cv/profile/${t}`)} keepMounted={false}>
@@ -142,7 +142,7 @@ function HeaderTab({ doc, update }: { doc: Doc; update: Update }) {
       <Card withBorder>
         <Title order={5} mb="sm">Заголовок и «О себе»</Title>
         <Stack gap="sm">
-          <BiText label="«О себе» — общий текст" multiline value={doc.about} description={<YearsHint />}
+          <BiText label="«О себе» — общий текст" multiline value={doc.about} description={<SubstitutionsHint />}
             onChange={(about) => update((d) => ({ ...d, about }))} />
           {LEVELS.map(({ value: level, label }) => (
             <Card key={level} withBorder padding="xs">
@@ -152,6 +152,9 @@ function HeaderTab({ doc, update }: { doc: Doc; update: Update }) {
                   onChange={(title) => update((d) => ({ ...d, levels: { ...d.levels, [level]: { ...d.levels[level], title } } }))} />
                 <BiText label={<Text size="xs">Должность по умолчанию в компании</Text>} value={doc.levels[level].position}
                   onChange={(position) => update((d) => ({ ...d, levels: { ...d.levels, [level]: { ...d.levels[level], position } } }))} />
+                <BiText label={<Text size="xs">Грейд — «{'{grade}'}» в текстах и имени файла</Text>} value={doc.levels[level].grade}
+                  placeholder={{ ru: label, en: label }}
+                  onChange={(grade) => update((d) => ({ ...d, levels: { ...d.levels, [level]: { ...d.levels[level], grade: isEmptyText(grade) ? null : grade } } }))} />
                 <BiText label={<Text size="xs">«О себе» для уровня (пусто — общий текст)</Text>} multiline value={doc.about_by_level[level]}
                   onChange={(text) => update((d) => ({ ...d, about_by_level: { ...d.about_by_level, [level]: text } }))} />
               </Stack>
@@ -262,7 +265,11 @@ function CompanyCard({ doc, company: c, onChange, actions }: {
                   <BiText value={p.text} multiline onChange={(text) => set({ projects: c.projects.map((x, j) => (j === i ? { ...x, text } : x)) })} />
                 </div>
                 <ItemActions index={i} count={c.projects.length} onMove={(a, b) => set({ projects: moved(c.projects, a, b) })}
-                  onDelete={() => set({ projects: c.projects.filter((_, j) => j !== i) })} />
+                  onDelete={() => set({
+                    projects: c.projects.filter((_, j) => j !== i),
+                    // Its achievements stay, without a project (spec 010 §5).
+                    achievements: c.achievements.map((x) => (x.project === p.id ? { ...x, project: null } : x)),
+                  })} />
               </Group>
             ))}
             <Button size="xs" variant="subtle" w="fit-content" leftSection={<IconPlus size={14} />}
@@ -276,13 +283,17 @@ function CompanyCard({ doc, company: c, onChange, actions }: {
               <Card key={a.id} withBorder padding="xs">
                 <Group gap="xs" wrap="nowrap" align="flex-start">
                   <Stack gap={6} style={{ flex: 1 }}>
-                    <BiText value={a.text} multiline description={i === 0 ? <YearsHint /> : undefined}
+                    <BiText value={a.text} multiline description={i === 0 ? <SubstitutionsHint /> : undefined}
                       onChange={(text) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, text } : x)))} />
                     <Group gap="xs" grow>
                       <MultiSelect size="xs" placeholder="Уровни: все" data={LEVELS} value={a.levels}
                         onChange={(levels) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, levels: levels as CvLevel[] } : x)))} />
                       <MultiSelect size="xs" placeholder="Технологии (из стека)" data={c.stack} value={a.skills} searchable
                         onChange={(s) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, skills: s } : x)))} />
+                      <Select size="xs" placeholder="Проект: нет" clearable value={a.project ?? null}
+                        data={c.projects.map((p) => ({ value: p.id, label: textOf(p.text) || textOf(p.text, 'en') || 'без текста' }))}
+                        title="Исключение проекта в варианте скрывает его достижения"
+                        onChange={(project) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, project } : x)))} />
                     </Group>
                   </Stack>
                   <ItemActions index={i} count={c.achievements.length} onMove={(x, y) => setAchievements(moved(c.achievements, x, y))}
@@ -410,15 +421,21 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
         </Text>
         <MultiSelect label="Скрытые в «Навыках» по умолчанию" description="В стеках компаний остаются" data={stackSkills}
           value={doc.hidden_skills} searchable mb="md" onChange={(hidden_skills) => update((d) => ({ ...d, hidden_skills }))} />
-        <Stack gap="sm">
+        <MultiSelect label="Основные навыки" searchable mb="md"
+          description="Специализация (Python): учитываются в ранжировании вакансий и в «Навыках вакансии», в тексте резюме сами не появляются; опыт — по стекам, а если в стеках нет — весь стаж. Вариант может дополнить или снять"
+          data={[...new Set([...(registry?.skills ?? []).filter((s) => !s.not_skill).map((s) => s.name), ...doc.core_skills])]}
+          value={doc.core_skills} onChange={(core_skills) => update((d) => ({ ...d, core_skills }))} />
+        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg" verticalSpacing="md">
           {(registry?.categories ?? []).map((cat) => {
             const list = order(stackSkills.filter((s) => categoryOf(s).some((c) => skillKey(c) === skillKey(cat.name))))
             if (!list.length) return null
             return (
               <div key={cat.name}>
-                <Text size="sm" fw={500}>{cat.name}{cat.en ? ` / ${cat.en}` : ''}</Text>
+                <div className="cv-skill-group-title">
+                  {cat.name}{cat.en ? <Text span c="dimmed" fw={400} inherit>{` / ${cat.en}`}</Text> : ''}
+                </div>
                 {list.map((s, i) => (
-                  <Group key={s} gap="xs" justify="space-between" maw={420}>
+                  <Group key={s} gap="xs" justify="space-between" pl="xs">
                     <Text size="sm" c={doc.hidden_skills.some((h) => skillKey(h) === skillKey(s)) ? 'dimmed' : undefined}>{s}</Text>
                     <ItemActions index={i} count={list.length} onMove={(a, b) => reorder(list, a, b)} />
                   </Group>
@@ -426,11 +443,11 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
               </div>
             )
           })}
-          {(() => {
-            const none = stackSkills.filter((s) => !categoryOf(s).length)
-            return none.length ? <Text size="sm" c="dimmed">Без категории (не показываются): {none.join(', ')}</Text> : null
-          })()}
-        </Stack>
+        </SimpleGrid>
+        {(() => {
+          const none = stackSkills.filter((s) => !categoryOf(s).length)
+          return none.length ? <Text size="sm" c="dimmed" mt="sm">Без категории (не показываются): {none.join(', ')}</Text> : null
+        })()}
       </Card>
       <Card withBorder>
         <Title order={5} mb="sm">Подписи шаблона</Title>

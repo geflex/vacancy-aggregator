@@ -16,6 +16,7 @@ import { Layout } from './components/Layout'
 import { BoardPage } from './pages/BoardPage'
 import { CvListPage } from './pages/CvListPage'
 import { CvProfilePage } from './pages/CvProfilePage'
+import { CvTemplatesPage } from './pages/CvTemplatesPage'
 import { CvVariantPage } from './pages/CvVariantPage'
 import { ComparePage } from './pages/ComparePage'
 import { FeedPage } from './pages/FeedPage'
@@ -54,6 +55,7 @@ const router = createBrowserRouter([
       { path: '/applications', element: <BoardPage /> },
       { path: '/cv', element: <CvListPage /> },
       { path: '/cv/profile/:tab?', element: <CvProfilePage /> },
+      { path: '/cv/templates/:id?', element: <CvTemplatesPage /> },
       { path: '/cv/:id', element: <CvVariantPage /> },
       { path: '/sources/:sourceId?', element: <SourcesPage /> },
       { path: '/runs', element: <SourcesPage /> },

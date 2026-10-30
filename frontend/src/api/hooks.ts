@@ -10,6 +10,7 @@ import type {
   CvOverrides,
   CvProfileDocument,
   CvProfileOut,
+  CvTemplate,
   CvVacancySkill,
   CvVariantDetail,
   CvVariantOut,
@@ -396,6 +397,44 @@ export function useDeleteCvVariant() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => api<void>(`/cv/variants/${id}`, { method: 'DELETE' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['cv'] }),
+  })
+}
+
+// --- resume templates (spec 010 §3) --------------------------------------------------------------
+
+export const cvTemplateKeys = {
+  all: ['cv', 'templates'] as const,
+}
+
+export function useCvTemplates() {
+  return useQuery({ queryKey: cvTemplateKeys.all, queryFn: () => api<CvTemplate[]>('/cv/templates') })
+}
+
+export function useCreateCvTemplate() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { name: string; copy_from: string }) =>
+      api<CvTemplate>('/cv/templates', { method: 'POST', json: body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: cvTemplateKeys.all }),
+  })
+}
+
+/** Variants built with the template change too: everything of resumes is refetched. */
+export function useSaveCvTemplate() {
+  const qc = useQueryClient()
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: ({ id, ...body }: { id: string; name?: string; body?: string }) =>
+      api<CvTemplate>(`/cv/templates/${id}`, { method: 'PUT', json: body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['cv'], predicate: (q) => q.queryKey[1] !== 'profile' }),
+  })
+}
+
+export function useDeleteCvTemplate() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`/cv/templates/${id}`, { method: 'DELETE' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['cv'] }),
   })
 }

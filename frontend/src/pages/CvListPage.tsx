@@ -1,6 +1,6 @@
 import { ActionIcon, Badge, Button, Card, Center, FileButton, Group, Loader, Stack, Text, Tooltip } from '@mantine/core'
 import { modals } from '@mantine/modals'
-import { IconAlertTriangle, IconDownload, IconPlus, IconTrash, IconUpload, IconUser } from '@tabler/icons-react'
+import { IconAlertTriangle, IconDownload, IconPlus, IconTemplate, IconTrash, IconUpload, IconUser } from '@tabler/icons-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 
@@ -91,6 +91,7 @@ export function CvListPage() {
       <Group justify="space-between">
         <Group>
           <Button component={Link} to="/cv/profile" variant="default" leftSection={<IconUser size={16} />}>Профиль</Button>
+          <Button component={Link} to="/cv/templates" variant="default" leftSection={<IconTemplate size={16} />}>Шаблоны</Button>
           <Button leftSection={<IconPlus size={16} />} onClick={() => setCreating(true)}>Новый вариант</Button>
         </Group>
         <Group>

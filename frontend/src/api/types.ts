@@ -95,7 +95,7 @@ export interface ApplicationOut {
   stage: string
   outcome: string | null
   cover_letter: string
-  resume: { name: string; content_type: string; size: number }
+  resume: { name: string; content_type: string; size: number; source_name: string | null }
   /** The resume file is a snapshot of this variant (spec 009 §7). */
   cv_variant: CvVariantRef | null
   events: ApplicationEvent[]
@@ -389,7 +389,14 @@ export interface CvContact { id: string; kind: CvContactKind; label: string; url
 export interface CvLocation { id: string; name: CvText }
 export interface CvPosition { level: CvLevel; title?: CvText | null }
 export interface CvProject { id: string; text: CvText }
-export interface CvAchievement { id: string; text: CvText; levels: CvLevel[]; skills: string[] }
+export interface CvAchievement {
+  id: string
+  text: CvText
+  levels: CvLevel[]
+  skills: string[]
+  /** A project of the same company (spec 010 §5). */
+  project?: string | null
+}
 
 export interface CvCompany {
   id: string
@@ -421,7 +428,7 @@ export interface CvProfileDocument {
   location?: string | null
   contacts: CvContact[]
   locations: CvLocation[]
-  levels: Record<CvLevel, { position: CvText; title: CvText }>
+  levels: Record<CvLevel, { position: CvText; title: CvText; grade?: CvText | null }>
   about: CvText
   about_by_level: Partial<Record<CvLevel, CvText>>
   labels: Record<string, CvText>
@@ -430,6 +437,8 @@ export interface CvProfileDocument {
   languages: CvLanguage[]
   skill_order: string[]
   hidden_skills: string[]
+  /** The specialization: count for ranking, not shown by themselves (spec 010 §6). */
+  core_skills: string[]
 }
 
 export interface CvProfileOut {
@@ -462,6 +471,7 @@ export interface CvOverrides {
   excluded_skills?: Record<string, boolean>
   hidden_skills?: Record<string, boolean>
   extra_skills?: Record<string, boolean>
+  core_skills?: Record<string, boolean>
   skill_order?: Record<string, string[]>
   education?: Record<string, { include?: boolean }>
   languages?: Record<string, { include?: boolean; level?: CvText }>
@@ -472,7 +482,19 @@ export interface CvOverrides {
     filename?: string
     max_pages?: number
     section_breaks?: Partial<Record<CvSection, boolean>>
+    /** `builtin:latex`, `builtin:html` or an own template's id (spec 010 §3). */
+    template?: string
   }
+}
+
+export type CvEngine = 'latex' | 'html'
+
+export interface CvTemplate {
+  id: string
+  name: string
+  engine: CvEngine
+  body: string
+  builtin: boolean
 }
 
 export interface CvIssue { severity: 'error' | 'warning'; ref: string; message: string }
@@ -480,12 +502,14 @@ export interface CvIssue { severity: 'error' | 'warning'; ref: string; message: 
 export interface CvResolved {
   lang: CvLang
   level: CvLevel
+  grade: string
   name: string
   title: string
-  companies: { id: string; name: string; position: string; dates: string; stack: string[] }[]
+  companies: { id: string; name: string; position: string; dates: string; stack: string[]; page_break: boolean }[]
   skills: { category: string; name: string; skills: string[] }[]
   extra_skills: string[]
-  layout: { filename: string }
+  core_skills: string[]
+  layout: { filename: string; template: string }
 }
 
 export interface CvResolution {
@@ -516,7 +540,7 @@ export interface CvVariantDetail extends CvVariantOut {
 
 export interface CvVariantRef { id: number; name: string }
 
-export type CvVacancySkillStatus = 'in_cv' | 'extra' | 'hidden' | 'in_profile' | 'none'
+export type CvVacancySkillStatus = 'in_cv' | 'extra' | 'hidden' | 'core' | 'in_profile' | 'none'
 
 export interface CvVacancySkill {
   name: string

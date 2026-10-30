@@ -1,13 +1,13 @@
 import { Accordion, ActionIcon, Alert, Anchor, Badge, Button, Card, Center, Checkbox, Group, Loader, MultiSelect, NumberInput, Pill, SegmentedControl, Select, Stack, Switch, Text, TextInput, Tooltip } from '@mantine/core'
-import { useElementSize } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
-import { IconArrowBackUp, IconDownload, IconExternalLink, IconLinkOff, IconPencil } from '@tabler/icons-react'
+import { IconArrowBackUp, IconCode, IconDownload, IconExternalLink, IconLinkOff, IconPencil } from '@tabler/icons-react'
 import { type ReactNode, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
-import { useCvProfile, useCvVacancySkills, useCvVariant, useCvVariants, usePatchCvVariant, useSkills } from '../api/hooks'
+import { useCvProfile, useCvTemplates, useCvVacancySkills, useCvVariant, useCvVariants, usePatchCvVariant, useSkills } from '../api/hooks'
 import type { CvCompany, CvOverrides, CvProfileDocument, CvText, CvVacancySkill, CvVariantDetail } from '../api/types'
-import { BiText, ItemActions, YearsHint } from '../components/cv/fields'
+import { BiText, FilenameHint, ItemActions, SubstitutionsHint } from '../components/cv/fields'
+import { CvPreview } from '../components/cv/Preview'
 import { PageHeader } from '../components/PageHeader'
 import { SplitView } from '../components/SplitView'
 import { LANGS, LEVELS, getPath, isEmptyText, merge, moved, setPath, textOf } from '../lib/cv'
@@ -21,6 +21,8 @@ type Ctx = {
   own: (path: string[]) => unknown
   inheritedAt: (path: string[]) => unknown
   set: (path: string[], value: unknown) => void
+  /** Several paths in one request. */
+  setMany: (entries: [string[], unknown][]) => void
 }
 
 /** A variant: its choices over the profile, with the preview (spec 009 §4, §10). */
@@ -39,6 +41,7 @@ export function CvVariantPage() {
     own: (path) => getPath(v.own, path),
     inheritedAt: (path) => getPath(v.inherited, path),
     set: (path, value) => patch.mutate({ overrides: setPath(v.own, path, value) }),
+    setMany: (entries) => patch.mutate({ overrides: entries.reduce((own, [path, value]) => setPath(own, path, value), v.own) }),
   }
   return (
     <>
@@ -58,23 +61,9 @@ export function CvVariantPage() {
           </Accordion>
         </Stack>
         </div>
-        <Preview src={`/api/cv/variants/${id}/preview?t=${variant.dataUpdatedAt}-${profile.dataUpdatedAt}`} />
+        <CvPreview url={`/api/cv/variants/${id}/preview`} version={`${variant.dataUpdatedAt}-${profile.dataUpdatedAt}`} />
       </SplitView>
     </>
-  )
-}
-
-/** The A4 page is wider than the column: the frame is scaled to fit its width. */
-const PAGE_WIDTH = 830 // 210mm + margins of the screen view
-
-function Preview({ src }: { src: string }) {
-  const { ref, width, height } = useElementSize()
-  const scale = width ? Math.min(1, width / PAGE_WIDTH) : 1
-  return (
-    <div ref={ref} className="vacancy-split-side" style={{ flex: 6, overflow: 'hidden', minHeight: 600 }}>
-      <iframe title="Предпросмотр" src={src}
-        style={{ width: PAGE_WIDTH, height: Math.max(height, 600) / scale, border: 0, borderRadius: 8, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
-    </div>
   )
 }
 
@@ -147,6 +136,8 @@ function VariantHeader({ ctx }: { ctx: Ctx }) {
             disabled={v.errors > 0}>PDF</Button>
           <Button size="xs" variant="subtle" component="a" target="_blank" href={`/api/cv/variants/${v.id}/pdf?download=false`}
             leftSection={<IconExternalLink size={14} />} disabled={v.errors > 0}>Открыть PDF</Button>
+          <Button size="xs" variant="subtle" component="a" href={`/api/cv/variants/${v.id}/source`}
+            leftSection={<IconCode size={14} />} disabled={v.errors > 0}>Исходник</Button>
         </Group>
         <Group gap="xs">
           <Text size="sm" c="dimmed">Вакансия:</Text>
@@ -202,6 +193,7 @@ const STATUS: Record<CvVacancySkill['status'], { label: string; color: string }>
   in_cv: { label: 'в резюме', color: 'green' },
   extra: { label: 'в резюме без опыта', color: 'yellow' },
   hidden: { label: 'скрыт', color: 'orange' },
+  core: { label: 'основной', color: 'teal' },
   in_profile: { label: 'есть в профиле', color: 'blue' },
   none: { label: 'нет опыта', color: 'gray' },
 }
@@ -297,8 +289,8 @@ function HeadSection({ ctx }: { ctx: Ctx }) {
   const about = isEmptyText(p.about_by_level[level]) ? p.about : p.about_by_level[level]
   return (
     <Stack gap="sm">
-      <TextOverride ctx={ctx} path={['title']} base={p.levels[level].title} label="Заголовок" />
-      <TextOverride ctx={ctx} path={['about']} base={about} label="«О себе»" multiline description={<YearsHint />} />
+      <TextOverride ctx={ctx} path={['title']} base={p.levels[level].title} label="Заголовок" description={<SubstitutionsHint />} />
+      <TextOverride ctx={ctx} path={['about']} base={about} label="«О себе»" multiline description={<SubstitutionsHint />} />
     </Stack>
   )
 }
@@ -381,7 +373,8 @@ function CompanyEditor({ ctx, company: c, actions }: { ctx: Ctx; company: CvComp
                 data={c.positions.map((p) => ({ value: p.level, label: LEVELS.find((l) => l.value === p.level)?.label ?? p.level }))}
                 onChange={(v) => ctx.set([...base, 'position'], v ?? undefined)} />
               <Checkbox size="xs" label="Разрыв страницы перед компанией" checked={override.page_break === true}
-                onChange={(e) => ctx.set([...base, 'page_break'], e.currentTarget.checked || undefined)} />
+                onChange={(e) => ctx.set([...base, 'page_break'],
+                  e.currentTarget.checked ? true : ctx.inheritedAt([...base, 'page_break']) === true ? false : undefined)} />
             </Group>
             {ctx.effective.show_projects !== false && c.projects.map((p) => (
               <Include key={p.id} ctx={ctx} path={[...base, 'projects', p.id]} element={`${ref}.projects.${p.id}`}
@@ -448,7 +441,7 @@ const onKeys = (map: Record<string, boolean> | undefined) => Object.entries(map 
 function SkillsSection({ ctx }: { ctx: Ctx }) {
   const registry = useSkills().data
   const allStack = [...new Map(ctx.profile.companies.flatMap((c) => c.stack).map((s) => [skillKey(s), s])).values()]
-  const setMap = (field: 'excluded_skills' | 'hidden_skills' | 'extra_skills', next: string[], base: string[] = []) => {
+  const setMap = (field: 'excluded_skills' | 'hidden_skills' | 'extra_skills' | 'core_skills', next: string[], base: string[] = []) => {
     // Own map = the difference from what is inherited (+ the profile default for hidden).
     const inherited = ctx.variant.inherited[field] ?? {}
     const was = new Set([...base.map(skillKey), ...onKeys(inherited).map(skillKey)])
@@ -488,6 +481,14 @@ function SkillsSection({ ctx }: { ctx: Ctx }) {
           description="Показываются в «Навыках» без компании; вариант помечается"
           value={onKeys(ctx.effective.extra_skills)} onChange={(v) => setMap('extra_skills', v)} />
         <Reset ctx={ctx} path={['extra_skills']} />
+      </Group>
+      <Group gap={4} align="flex-end" wrap="nowrap">
+        <MultiSelect size="xs" style={{ flex: 1 }} label="Основные навыки" searchable
+          data={[...new Set([...(registry?.skills ?? []).filter((s) => !s.not_skill).map((s) => s.name), ...ctx.variant.resolution.cv.core_skills])]}
+          description="Специализация: учитываются в ранжировании и в «Навыках вакансии», в тексте резюме сами не появляются; по умолчанию — из профиля"
+          value={ctx.variant.resolution.cv.core_skills}
+          onChange={(v) => setMap('core_skills', v, ctx.profile.core_skills)} />
+        <Reset ctx={ctx} path={['core_skills']} />
       </Group>
       <Text size="sm" fw={500}>Порядок в группах</Text>
       {groups.map((g) => (
@@ -541,14 +542,51 @@ function LayoutSection({ ctx }: { ctx: Ctx }) {
     setSeen(layout.filename)
     setFilename(layout.filename ?? '')
   }
+  const templates = useCvTemplates().data ?? []
+  const template = ctx.variant.resolution.cv.layout.template
   const sections = [
     { value: 'experience', label: 'Опыт' },
     { value: 'education', label: 'Образование' },
     { value: 'skills', label: 'Навыки' },
     { value: 'languages', label: 'Языки' },
   ] as const
+  // Breaks before companies (also the checkbox in a company's card) and before sections (spec 010 §7.2).
+  const companies = companiesInOrder(ctx).filter((c) => ctx.variant.resolution.cv.companies.some((r) => r.id === c.id))
+  const breaks = [
+    ...companies.filter((c) => ctx.effective.companies?.[c.id]?.page_break === true).map((c) => `company:${c.id}`),
+    ...sections.filter((s) => layout.section_breaks?.[s.value] === true).map((s) => `section:${s.value}`),
+  ]
+  const setBreaks = (next: string[]) => {
+    const value = (path: string[], on: boolean) => (on ? true : ctx.inheritedAt(path) === true ? false : undefined)
+    ctx.setMany([
+      ...companies.map((c): [string[], unknown] => {
+        const path = ['companies', c.id, 'page_break']
+        return [path, value(path, next.includes(`company:${c.id}`))]
+      }),
+      ...sections.map((s): [string[], unknown] => {
+        const path = ['layout', 'section_breaks', s.value]
+        return [path, value(path, next.includes(`section:${s.value}`))]
+      }),
+    ])
+  }
   return (
     <Stack gap="sm">
+      <Group gap={4} align="flex-end">
+        <Select size="xs" label="Шаблон" w={320} allowDeselect={false} value={template}
+          description={<>Движок — LaTeX или HTML; свои шаблоны — в <Anchor component={Link} to="/cv/templates" size="xs">«Шаблонах»</Anchor></>}
+          data={[
+            { group: 'LaTeX', items: templates.filter((t) => t.engine === 'latex').map((t) => ({ value: t.id, label: t.name })) },
+            { group: 'HTML', items: templates.filter((t) => t.engine === 'html').map((t) => ({ value: t.id, label: t.name })) },
+          ]}
+          onChange={(t) => ctx.set(['layout', 'template'], t)} />
+        <Reset ctx={ctx} path={['layout', 'template']} />
+      </Group>
+      <MultiSelect size="xs" label="Разрыв страницы перед" placeholder="—" clearable value={breaks} onChange={setBreaks}
+        description="Перед компанией (как чекбокс в её карточке) или перед разделом"
+        data={[
+          { group: 'Компании', items: companies.map((c) => ({ value: `company:${c.id}`, label: c.name })) },
+          { group: 'Разделы', items: sections.map((s) => ({ value: `section:${s.value}`, label: s.label })) },
+        ]} />
       <Group gap={4}>
         <Switch size="xs" label="Выравнивание по ширине" checked={layout.justify !== false}
           onChange={(e) => ctx.set(['layout', 'justify'], e.currentTarget.checked)} />
@@ -561,8 +599,8 @@ function LayoutSection({ ctx }: { ctx: Ctx }) {
         <Reset ctx={ctx} path={['layout', 'date_format']} />
       </Group>
       <Group gap={4} align="flex-end">
-        <TextInput size="xs" label="Имя файла PDF" w={320} placeholder="{name}_{title}" value={filename}
-          description="{name}, {title}, {lang}; кириллица транслитерируется"
+        <TextInput size="xs" label="Имя файла" w={360} placeholder="{name}_{grade}_Python" value={filename}
+          description={<FilenameHint />}
           onChange={(e) => setFilename(e.currentTarget.value)}
           onBlur={() => filename !== (layout.filename ?? '') && ctx.set(['layout', 'filename'], filename.trim() || undefined)} />
         <Reset ctx={ctx} path={['layout', 'filename']} />
@@ -572,13 +610,6 @@ function LayoutSection({ ctx }: { ctx: Ctx }) {
           description="Предупреждение при экспорте"
           onChange={(v) => ctx.set(['layout', 'max_pages'], typeof v === 'number' ? v : undefined)} />
         <Reset ctx={ctx} path={['layout', 'max_pages']} />
-      </Group>
-      <Text size="sm" fw={500}>Разрыв страницы перед разделом</Text>
-      <Group>
-        {sections.map((s) => (
-          <Checkbox key={s.value} size="xs" label={s.label} checked={layout.section_breaks?.[s.value] === true}
-            onChange={(e) => ctx.set(['layout', 'section_breaks', s.value], e.currentTarget.checked || undefined)} />
-        ))}
       </Group>
     </Stack>
   )

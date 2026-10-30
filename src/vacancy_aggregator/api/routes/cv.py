@@ -42,7 +42,9 @@ def http_error(exc: CvError) -> HTTPException:
 
 
 def _profile_out(row: Any) -> CvProfileOut:
-    return CvProfileOut(document=row.document, version=row.version, updated_at=row.updated_at)
+    """Through the model: a document stored before new fields gets their defaults."""
+    document = Profile.model_validate(row.document).model_dump(mode="json")
+    return CvProfileOut(document=document, version=row.version, updated_at=row.updated_at)
 
 
 async def _vacancy_refs(session: AsyncSession, ids: set[int]) -> dict[int, CvVacancyRef]:
