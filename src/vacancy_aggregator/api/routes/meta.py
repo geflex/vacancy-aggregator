@@ -1,4 +1,4 @@
-"""Field catalog and filter facets (spec §8.2)."""
+"""Field catalog, filter facets (spec §8.2), the extractor on a fragment (spec 008 §7)."""
 
 import time
 
@@ -6,10 +6,12 @@ from fastapi import APIRouter
 from sqlalchemy import case, func, literal_column, select
 
 from vacancy_aggregator.api.deps import SessionDep
-from vacancy_aggregator.api.schemas import Facets, FieldOut
+from vacancy_aggregator.api.schemas import ExtractIn, ExtractOut, Facets, FieldOut, MentionOut
 from vacancy_aggregator.db.models import Vacancy
 from vacancy_aggregator.domain.feed import position_hidden
 from vacancy_aggregator.domain.fields import FIELDS
+from vacancy_aggregator.extract import extract_metadata
+from vacancy_aggregator.extract.mentions import find_mentions
 
 router = APIRouter(tags=["metadata"])
 
@@ -77,3 +79,12 @@ async def facets(session: SessionDep, source_id: str | None = None) -> Facets:
     result = Facets(values=values, extra_keys=extra_keys)
     _CACHE[source_id] = (time.monotonic(), result)
     return result
+
+
+@router.post("/extract", response_model=ExtractOut)
+async def extract(body: ExtractIn) -> ExtractOut:
+    """Nothing is saved: metadata found in the text and where its values are mentioned."""
+    return ExtractOut(
+        metadata=extract_metadata(body.text),
+        mentions=[MentionOut(**vars(m)) for m in find_mentions(body.text)],
+    )

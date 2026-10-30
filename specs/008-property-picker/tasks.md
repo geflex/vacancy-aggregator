@@ -2,8 +2,8 @@
 
 План: [plan.md](plan.md).
 
-- [ ] T1. `Registry.mentions`, `extract/mentions.py`, UTF-16 позиции; тесты.
-- [ ] T2. `POST /extract`; тест API.
+- [x] T1. `Registry.mentions`, `extract/mentions.py`, UTF-16 позиции; тесты.
+- [x] T2. `POST /extract`; тест API.
 - [ ] T3. `lib/textmap.ts`: карта текста, слово, выделение, поиск значения, подсветка.
 - [ ] T4. `Picker.tsx`: контекст, описание с выбором, `pickValue`.
 - [ ] T5. Редактор: на всю ширину, Ctrl+Enter / Esc, подсказки, клик по значению, picker,

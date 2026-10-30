@@ -327,6 +327,24 @@ class FieldOut(BaseModel):
     values: list[str]
 
 
+class ExtractIn(BaseModel):
+    text: str = Field(max_length=200_000)
+
+
+class MentionOut(BaseModel):
+    field: str
+    value: str
+    start: int
+    end: int
+
+
+class ExtractOut(BaseModel):
+    """The extractor on arbitrary text, for the property picker (spec 008 §7)."""
+
+    metadata: dict[str, Any]
+    mentions: list[MentionOut]
+
+
 class Facets(BaseModel):
     values: dict[str, list[tuple[str, int]]]
     extra_keys: list[str]

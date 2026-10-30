@@ -1,10 +1,14 @@
 from pathlib import Path
 
+import httpx
 import pytest
 from ruamel.yaml import YAML
 
+from vacancy_aggregator.api.app import create_app
 from vacancy_aggregator.extract import extract_metadata
+from vacancy_aggregator.extract.mentions import find_mentions, utf16_offsets
 from vacancy_aggregator.extract.salary import extract_salary
+from vacancy_aggregator.skills.registry import parse_registry
 
 FIXTURES = Path(__file__).parent / "fixtures" / "extract"
 CASES = [
@@ -83,3 +87,32 @@ def test_skill_list_validation() -> None:
             validate_value("skills", bad)
     assert skill_list(["Python", " ", "Python", "SQL"]) == [{"name": "Python"}, {"name": "SQL"}]
     assert skill_list(None) is None
+
+
+def test_mentions_positions_in_utf16() -> None:
+    registry = parse_registry({"skills": [{"name": "Python", "synonyms": ["питон"]}]})
+    text = "🚀 Python, удалённо, Москва\nEnglish B2, от 3000$, питон"
+    found = {
+        (m.field, m.value, text.encode("utf-16-le")[m.start * 2 : m.end * 2].decode("utf-16-le"))
+        for m in find_mentions(text, registry)
+    }
+    assert found == {
+        ("skills", "Python", "Python"),
+        ("skills", "Python", "питон"),
+        ("work_format", "remote", "удалённо"),
+        ("location", "Москва", "Москва"),
+        ("english_level", "B2", "B2"),
+        ("salary_currency", "USD", "$"),
+    }
+    assert utf16_offsets("a🚀b") == [0, 1, 3, 4]
+
+
+async def test_extract_api() -> None:
+    app = create_app(frontend_dist=None, sync_on_start=False)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        r = await c.post("/api/extract", json={"text": "от 250 000 до 300 000 ₽, пишите @hr_anna"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["metadata"]["salary_from"] == 250000
+    assert body["metadata"]["contacts"] == ["@hr_anna"]
+    assert {"field": "salary_currency", "value": "RUB", "start": 22, "end": 23} in body["mentions"]

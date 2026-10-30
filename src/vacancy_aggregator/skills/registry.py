@@ -117,6 +117,23 @@ class Registry:
                 hit(entry, m.start())
         return sorted(hits, key=hits.__getitem__)
 
+    def mentions(self, text: str) -> list[tuple[str, int, int]]:
+        """Every mention as `(canonical name, start, end)`, in text order (spec 008 §4)."""
+        found: list[tuple[str, int, int]] = []
+        if self._text_re is not None:
+            for m in self._text_re.finditer(text):
+                entry = self._plain[key(m.group())]
+                if not entry.not_skill:
+                    found.append((entry.name, m.start(), m.end()))
+        for rx, entry in self._regexes:
+            if not entry.not_skill:
+                found += [
+                    (entry.name, m.start(), m.end())
+                    for m in rx.finditer(text)
+                    if m.end() > m.start()
+                ]
+        return sorted(found, key=lambda m: (m[1], -m[2]))
+
     def canonical(self, name: str) -> str | None:
         """A platform's skill name as a whole: the canonical name, `NOT_SKILL` or None."""
         entry = self._plain.get(key(name))

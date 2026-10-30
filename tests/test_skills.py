@@ -169,3 +169,13 @@ def test_extracted_skills_are_not_confirmed() -> None:
     assert merged.confirmed["skills"] == [{"name": "Python"}]
     # Confirming sends the value back with the mark: it is not stored in overrides.
     assert validate_value("skills", [{"name": "Kafka", "extracted": True}]) == [{"name": "Kafka"}]
+
+
+def test_mentions_every_occurrence() -> None:
+    text = "Python, Go; питон и golang. English. Go to market"
+    assert REGISTRY.mentions(text) == [
+        ("Python", 0, 6),
+        ("Go", 8, 10),
+        ("Python", 12, 17),
+        ("Go", 20, 26),
+    ]
