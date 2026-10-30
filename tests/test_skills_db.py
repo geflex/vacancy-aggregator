@@ -110,8 +110,15 @@ async def client(db, tmp_path, monkeypatch):
 async def test_skills_api(client, db) -> None:
     r = (await client.get("/api/skills")).json()
     assert r["skills"] == [
-        {"name": "PostgreSQL", "synonyms": ["postgres"], "not_skill": False, "vacancies": 1}
+        {
+            "name": "PostgreSQL",
+            "synonyms": ["postgres"],
+            "not_skill": False,
+            "categories": [],
+            "vacancies": 1,
+        }
     ]
+    assert r["categories"] == []
     assert (r["stale"], r["total"], r["errors"]) == (0, 3, [])
     unknown = (await client.get("/api/skills/unknown")).json()
     assert unknown == [{"name": "Go", "vacancies": 2}, {"name": "Rust", "vacancies": 2}]
@@ -147,3 +154,22 @@ async def test_skills_api(client, db) -> None:
     assert r["stale"] == 0
     r = await client.delete("/api/skills/Go")
     assert [s["name"] for s in r.json()["skills"]] == ["PostgreSQL", "Rust"]
+
+    await vacancies.reextract_stale(db, client.store.load)
+    r = await client.put(
+        "/api/skill-categories",
+        json={"categories": [{"name": "СУБД", "en": "Databases"}], "version": None},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["stale"] == 0  # categories do not re-extract vacancies
+    r = await client.put(
+        "/api/skills/PostgreSQL",
+        json={"skill": {"name": "PostgreSQL", "synonyms": ["postgres"], "categories": ["Cloud"]}},
+    )
+    assert r.status_code == 422 and "неизвестная категория" in str(r.json()["detail"]["errors"])
+    r = await client.put(
+        "/api/skills/PostgreSQL",
+        json={"skill": {"name": "PostgreSQL", "synonyms": ["postgres"], "categories": ["СУБД"]}},
+    )
+    assert r.json()["skills"][0]["categories"] == ["СУБД"]
+    assert r.json()["categories"] == [{"name": "СУБД", "en": "Databases"}]

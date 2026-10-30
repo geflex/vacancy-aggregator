@@ -133,6 +133,20 @@ class SkillIn(BaseModel):
     name: str
     synonyms: list[str] = []
     not_skill: bool = False
+    categories: list[str] = []
+
+
+class CategoryIn(BaseModel):
+    """A skill category (spec 007 §2.1)."""
+
+    name: str
+    en: str | None = None
+
+
+class CategoriesWrite(BaseModel):
+    categories: list[CategoryIn]
+    renames: dict[str, str | None] = {}  # {old name: new name | None — removed}
+    version: str | None = None
 
 
 class SkillOut(SkillIn):
@@ -141,6 +155,7 @@ class SkillOut(SkillIn):
 
 class SkillsOut(BaseModel):
     skills: list[SkillOut]
+    categories: list[CategoryIn]
     version: str  # of the file: edits with another one get 409
     path: str
     errors: list[str]  # of the file on disk; the previous registry stays in use

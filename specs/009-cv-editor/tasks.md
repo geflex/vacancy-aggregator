@@ -2,7 +2,7 @@
 
 План: [plan.md](plan.md).
 
-- [ ] T1. Реестр: категории (`Category`, `SkillEntry.categories`, валидация, версия без
+- [x] T1. Реестр: категории (`Category`, `SkillEntry.categories`, валидация, версия без
   категорий), `set_categories` в store, API `/skills/categories`, тесты.
 - [ ] T2. `cv/model.py`: профиль и переопределения (pydantic), слияние цепочки, тесты.
 - [ ] T3. `cv/resolve.py`: разрешение, валидация, `{years}`; `cv/skills.py`: мои навыки,

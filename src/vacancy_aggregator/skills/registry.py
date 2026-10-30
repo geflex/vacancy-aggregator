@@ -1,4 +1,4 @@
-"""The skills registry: canonical names and synonyms (spec 007 §2, §3).
+"""The skills registry: canonical names, synonyms and categories (spec 007 §2, §3).
 
 Pure: the parsed `skills.yaml` in, a compiled matcher out. A synonym is a plain string (case-
 insensitive, a separate "word" in text) or `/regex/` (case-sensitive unless `(?i)`).
@@ -26,15 +26,38 @@ class RegistryError(Exception):
 
 
 @dataclass(frozen=True)
+class Category:
+    """A flat group of skills (spec 007 §2.1); `en` — the English name for resumes."""
+
+    name: str
+    en: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"name": self.name}
+        if self.en:
+            out["en"] = self.en
+        return out
+
+
+@dataclass(frozen=True)
 class SkillEntry:
     name: str
     synonyms: tuple[str, ...] = ()
     not_skill: bool = False
+    categories: tuple[str, ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"name": self.name, "synonyms": list(self.synonyms)}
         if self.not_skill:
             out["not_skill"] = True
+        if self.categories:
+            out["categories"] = list(self.categories)
+        return out
+
+    def matching_dict(self) -> dict[str, Any]:
+        """What matching depends on: categories do not re-extract vacancies."""
+        out = self.as_dict()
+        out.pop("categories", None)
         return out
 
 
@@ -58,6 +81,7 @@ def _plain_pattern(synonym: str) -> str:
 @dataclass
 class Registry:
     entries: list[SkillEntry]
+    categories: list[Category] = field(default_factory=list)
     _plain: dict[str, SkillEntry] = field(init=False, repr=False, compare=False)
     _regexes: list[tuple[re.Pattern[str], SkillEntry]] = field(
         init=False, repr=False, compare=False
@@ -98,7 +122,9 @@ class Registry:
     @property
     def version(self) -> str:
         """Of the content, not the file: editing comments does not re-extract anything."""
-        data = json.dumps([e.as_dict() for e in self.entries], ensure_ascii=False, sort_keys=True)
+        data = json.dumps(
+            [e.matching_dict() for e in self.entries], ensure_ascii=False, sort_keys=True
+        )
         return hashlib.sha256(data.encode()).hexdigest()[:16]
 
     def find(self, text: str) -> list[str]:
@@ -134,6 +160,11 @@ class Registry:
                 ]
         return sorted(found, key=lambda m: (m[1], -m[2]))
 
+    def entry(self, name: str) -> SkillEntry | None:
+        """The entry by its canonical name (case-insensitive)."""
+        k = key(name)
+        return next((e for e in self.entries if key(e.name) == k), None)
+
     def canonical(self, name: str) -> str | None:
         """A platform's skill name as a whole: the canonical name, `NOT_SKILL` or None."""
         entry = self._plain.get(key(name))
@@ -163,14 +194,15 @@ class Registry:
         return list(out.values())
 
 
+_ENTRY_KEYS = ("name", "synonyms", "not_skill", "categories")
+
+
 def parse_entry(data: Any, where: str = "") -> SkillEntry:
     """One registry item from YAML/JSON; raises RegistryError."""
     prefix = f"{where}: " if where else ""
     if not isinstance(data, dict):
         raise RegistryError([f"{prefix}ожидается объект {{name, synonyms, not_skill}}"])
-    errors = [
-        f"{prefix}неизвестный ключ {k}" for k in data if k not in ("name", "synonyms", "not_skill")
-    ]
+    errors = [f"{prefix}неизвестный ключ {k}" for k in data if k not in _ENTRY_KEYS]
     name = data.get("name")
     if not isinstance(name, str) or not name.strip():
         errors.append(f"{prefix}пустое название")
@@ -182,6 +214,10 @@ def parse_entry(data: Any, where: str = "") -> SkillEntry:
     not_skill = data.get("not_skill", False)
     if not isinstance(not_skill, bool):
         errors.append(f"{prefix}not_skill: ожидается true/false")
+    categories = data.get("categories") or []
+    if not isinstance(categories, list) or not all(isinstance(c, str) for c in categories):
+        errors.append(f"{prefix}categories: ожидается список строк")
+        categories = []
     for synonym in synonyms:
         if not synonym.strip():
             errors.append(f"{prefix}пустой синоним")
@@ -193,7 +229,39 @@ def parse_entry(data: Any, where: str = "") -> SkillEntry:
     if errors:
         raise RegistryError(errors)
     cleaned = [s if is_regex(s) else " ".join(s.split()) for s in synonyms]
-    return SkillEntry(" ".join(name.split()), tuple(cleaned), not_skill is True)
+    own = dict.fromkeys(" ".join(c.split()) for c in categories if c.strip())
+    return SkillEntry(" ".join(name.split()), tuple(cleaned), not_skill is True, tuple(own))
+
+
+def parse_category(data: Any, where: str = "") -> Category:
+    prefix = f"{where}: " if where else ""
+    if not isinstance(data, dict):
+        raise RegistryError([f"{prefix}ожидается объект {{name, en}}"])
+    errors = [f"{prefix}неизвестный ключ {k}" for k in data if k not in ("name", "en")]
+    name, en = data.get("name"), data.get("en")
+    if not isinstance(name, str) or not name.strip():
+        errors.append(f"{prefix}пустое название категории")
+    if en is not None and not isinstance(en, str):
+        errors.append(f"{prefix}en: ожидается строка")
+    if errors:
+        raise RegistryError(errors)
+    return Category(" ".join(str(name).split()), " ".join(en.split()) if en else None)
+
+
+def check_categories(categories: list[Category], entries: list[SkillEntry]) -> list[str]:
+    """Category names are unique; skills refer to existing categories only."""
+    errors, known = [], set()
+    for category in categories:
+        if key(category.name) in known:
+            errors.append(f"категория «{category.name}» уже есть")
+        known.add(key(category.name))
+    for entry in entries:
+        errors += [
+            f"навык «{entry.name}»: неизвестная категория «{c}»"
+            for c in entry.categories
+            if key(c) not in known
+        ]
+    return errors
 
 
 def check_unique(entries: list[SkillEntry]) -> list[str]:
@@ -225,7 +293,14 @@ def parse_registry(data: Any) -> Registry:
         return Registry.empty()
     if not isinstance(data, dict) or not isinstance(data.get("skills", []), list):
         raise RegistryError(["ожидается skills: [список навыков]"])
-    entries, errors = [], []
+    if not isinstance(data.get("categories", []), list):
+        raise RegistryError(["ожидается categories: [список категорий]"])
+    entries, categories, errors = [], [], []
+    for i, item in enumerate(data.get("categories") or []):
+        try:
+            categories.append(parse_category(item, f"categories.{i}"))
+        except RegistryError as exc:
+            errors += exc.errors
     for i, item in enumerate(data.get("skills") or []):
         name = item.get("name") if isinstance(item, dict) else None
         try:
@@ -233,6 +308,7 @@ def parse_registry(data: Any) -> Registry:
         except RegistryError as exc:
             errors += exc.errors
     errors += check_unique(entries)
+    errors += check_categories(categories, entries)
     if errors:
         raise RegistryError(errors)
-    return Registry(entries)
+    return Registry(entries, categories)

@@ -22,6 +22,7 @@ from vacancy_aggregator.config.store import (
     write_atomic,
 )
 from vacancy_aggregator.skills.registry import (
+    Category,
     Registry,
     RegistryError,
     SkillEntry,
@@ -40,6 +41,10 @@ def _node(entry: SkillEntry) -> CommentedMap:
     node = CommentedMap(name=entry.name, synonyms=synonyms)
     if entry.not_skill:
         node["not_skill"] = True
+    if entry.categories:
+        categories = CommentedSeq(entry.categories)
+        categories.fa.set_flow_style()
+        node["categories"] = categories
     return node
 
 
@@ -99,14 +104,15 @@ class SkillStore:
         if expected is not None and expected != self.version():
             raise StaleConfigError(self.path)
 
-    def _edit(self, change: Any) -> Registry:
+    def _edit(self, change: Any, *, whole: bool = False) -> Registry:
+        """`change(skills_seq)`, or `change(doc)` with `whole`."""
         doc, _ = self._parse(self._read())  # the file's own errors refuse the edit
         if doc is None:
             doc = CommentedMap()
         seq = doc.get("skills")
         if not isinstance(seq, CommentedSeq):
             seq = doc["skills"] = CommentedSeq()
-        change(seq)
+        change(doc if whole else seq)
         registry = parse_registry(to_plain(doc))  # raises: the file stays as it was
         write_atomic(self.path, dump(doc))
         self._stamp, self._registry, self._errors = None, registry, []
@@ -127,6 +133,8 @@ class SkillStore:
             i = self._index(seq, name)
             if isinstance(seq[i], CommentedMap):
                 merge_into(seq[i], to_plain(_node(entry)))
+                if not isinstance(seq[i].get("categories", CommentedSeq()), CommentedSeq):
+                    seq[i]["categories"] = _node(entry)["categories"]  # a new key: flow style
             else:
                 seq[i] = _node(entry)
 
@@ -134,6 +142,33 @@ class SkillStore:
 
     def delete(self, name: str) -> Registry:
         return self._edit(lambda seq: seq.pop(self._index(seq, name)))
+
+    def set_categories(
+        self, categories: list[Category], renames: dict[str, str | None] | None = None
+    ) -> Registry:
+        """The whole category list (order, English names); `renames` {old: new | None} renames
+        or removes the category in the skills' `categories` (spec 007 §4)."""
+        renames = {key(old): new for old, new in (renames or {}).items()}
+
+        def change(doc: CommentedMap) -> None:
+            seq = CommentedSeq(CommentedMap(c.as_dict()) for c in categories)
+            if "categories" in doc:
+                doc["categories"] = seq
+            else:
+                doc.insert(0, "categories", seq)  # before the (long) skills list
+            for item in doc["skills"]:
+                own = item.get("categories") if isinstance(item, dict) else None
+                if not isinstance(own, list) or not any(key(str(c)) in renames for c in own):
+                    continue
+                new = [renames.get(key(str(c)), c) for c in own]
+                new = list(dict.fromkeys(c for c in new if c))
+                if new:
+                    item["categories"] = CommentedSeq(new)
+                    item["categories"].fa.set_flow_style()
+                else:
+                    del item["categories"]
+
+        return self._edit(change, whole=True)
 
 
 @lru_cache

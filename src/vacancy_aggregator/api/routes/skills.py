@@ -7,12 +7,20 @@ from sqlalchemy import case, column, func, literal_column, select
 from sqlalchemy.dialects.postgresql import JSONB
 
 from vacancy_aggregator.api.deps import SessionDep, SkillStoreDep
-from vacancy_aggregator.api.schemas import SkillIn, SkillOut, SkillsOut, SkillWrite, UnknownSkill
+from vacancy_aggregator.api.schemas import (
+    CategoriesWrite,
+    CategoryIn,
+    SkillIn,
+    SkillOut,
+    SkillsOut,
+    SkillWrite,
+    UnknownSkill,
+)
 from vacancy_aggregator.config.store import StaleConfigError
 from vacancy_aggregator.db.models import Vacancy
 from vacancy_aggregator.domain.vacancies import skills_stale
 from vacancy_aggregator.skills import Registry, RegistryError, SkillEntry, SkillStore
-from vacancy_aggregator.skills.registry import key, parse_entry
+from vacancy_aggregator.skills.registry import key, parse_category, parse_entry
 from vacancy_aggregator.skills.store import SkillNotFound
 
 router = APIRouter(tags=["skills"])
@@ -65,6 +73,7 @@ async def _out(session: SessionDep, store: SkillStore) -> SkillsOut:
         skills=[
             SkillOut(**e.as_dict(), vacancies=counts.get(key(e.name), 0)) for e in registry.entries
         ],
+        categories=[CategoryIn(**c.as_dict()) for c in registry.categories],
         version=store.version(),
         path=str(store.path),
         errors=store.errors,
@@ -103,6 +112,19 @@ async def update_skill(
 ) -> SkillsOut:
     entry = _entry(body.skill)
     return await _edit(session, store, body.version, lambda: store.update(name, entry))
+
+
+@router.put("/skill-categories", response_model=SkillsOut)
+async def set_categories(
+    session: SessionDep, store: SkillStoreDep, body: CategoriesWrite
+) -> SkillsOut:
+    try:
+        categories = [parse_category(c.model_dump()) for c in body.categories]
+    except RegistryError as exc:
+        raise _invalid(exc) from exc
+    return await _edit(
+        session, store, body.version, lambda: store.set_categories(categories, body.renames)
+    )
 
 
 @router.delete("/skills/{name}", response_model=SkillsOut)
