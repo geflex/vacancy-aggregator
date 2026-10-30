@@ -60,7 +60,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: var(--mantine-spacing-lg);
-  max-width: 1400px;
+  max-width: 1700px;
 }
 
 @media (min-width: 75em) {
@@ -161,4 +161,28 @@ body {
 
 .sortable-row:hover .sortable-handle {
   opacity: 1;
+}
+
+/* Property picker (spec 008): picking from the description, highlighted values. */
+.picking {
+  cursor: pointer;
+}
+
+::highlight(va-value) {
+  background-color: var(--mantine-color-yellow-3);
+  color: var(--mantine-color-black);
+}
+
+::highlight(va-picked) {
+  background-color: var(--mantine-color-blue-2);
+  color: var(--mantine-color-black);
+}
+
+::highlight(va-outside) {
+  background-color: var(--mantine-color-orange-3);
+  color: var(--mantine-color-black);
+}
+
+.metadata-value {
+  cursor: pointer;
 }

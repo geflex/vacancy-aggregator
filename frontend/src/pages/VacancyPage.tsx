@@ -22,6 +22,7 @@ import {
 import { useDisclosure } from '@mantine/hooks'
 import {
   IconArrowBackUp,
+  IconArrowForwardUp,
   IconArrowsDiff,
   IconCheck,
   IconChecks,
@@ -37,22 +38,25 @@ import {
   IconX,
 } from '@tabler/icons-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { api } from '../api/client'
 import { keys, useDeleteVacancy, useFields, useInvalidateVacancies, useSettings, useSimilar, useVacancy } from '../api/hooks'
-import type { VacancyDetail } from '../api/types'
+import type { FieldOut, VacancyDetail } from '../api/types'
 import { ApplicationBadges, ApplicationBlock, NotesEditor, PrioritySelect } from '../components/Application'
 import { confirmDeleteVacancy } from '../components/DeleteVacancy'
 import { HideModal } from '../components/HideModal'
 import { MetadataTable } from '../components/MetadataTable'
+import { PickableDescription, PickerProvider, usePicker } from '../components/Picker'
 import { confirmUnlink, offerApplyToPosition } from '../components/Positions'
 import { PageHeader } from '../components/PageHeader'
 import { RefreshButton } from '../components/RefreshButton'
 import { SplitView } from '../components/SplitView'
 import { MetaBadges } from '../components/VacancyCard'
 import { PLATFORM_LABELS, asList, formatDate, formatSalary } from '../lib/format'
+import type { FieldState, Step } from '../lib/history'
+import { fieldState, record, takeRedo, takeUndo, useHistory } from '../lib/history'
 
 function useVacancyMutation(id: number) {
   const qc = useQueryClient()
@@ -143,11 +147,13 @@ function DescriptionCard({ vacancy, onSave, onReset }: {
           </Tooltip>
         )}
       </Group>
-      {overridden && showOriginal ? (
-        <Description html={vacancy.platform_description_html} text={vacancy.platform_description_text} />
-      ) : (
-        <Description html={vacancy.description_html} text={vacancy.description_text} />
-      )}
+      <PickableDescription contentKey={`${vacancy.id}:${overridden && showOriginal}:${vacancy.description_text}`}>
+        {overridden && showOriginal ? (
+          <Description html={vacancy.platform_description_html} text={vacancy.platform_description_text} />
+        ) : (
+          <Description html={vacancy.description_html} text={vacancy.description_text} />
+        )}
+      </PickableDescription>
     </Card>
   )
 }
@@ -339,7 +345,65 @@ function GroupBlock({ vacancy, onUnlink, onCanonical, onConfirm, onReject, onCon
   )
 }
 
+/** Undo / redo of property edits (spec 008 §6): buttons by «Метаданные» and Ctrl+Z / Ctrl+Shift+Z. */
+function UndoButtons({ vacancyId, fields, onApply }: { vacancyId: number; fields: FieldOut[]; onApply: (field: string, state: FieldState) => Promise<unknown> }) {
+  const { undo, redo } = useHistory(vacancyId)
+  const editing = usePicker()?.editing
+  const [busy, setBusy] = useState(false)
+  const label = (field: string) =>
+    field === 'title' ? 'заголовок' : field === 'description_text' ? 'описание' : (fields.find((f) => f.name === field)?.label ?? field).toLowerCase()
+  const run = async (take: (id: number) => Step | null, which: 'before' | 'after') => {
+    if (busy || editing) return
+    const step = take(vacancyId)
+    if (!step) return
+    setBusy(true)
+    try {
+      await onApply(step.field, step[which])
+    } finally {
+      setBusy(false)
+    }
+  }
+  const undoLast = () => run(takeUndo, 'before')
+  const redoLast = () => run(takeRedo, 'after')
+  // By the key's position, not the layout: Ctrl+Z works with the Russian layout too.
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+    if ((e.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"]')) return
+    if (e.code === 'KeyZ' && !e.shiftKey) {
+      e.preventDefault()
+      undoLast()
+    } else if ((e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY') {
+      e.preventDefault()
+      redoLast()
+    }
+  })
+  useEffect(() => {
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  const last = undo.at(-1)
+  const next = redo.at(-1)
+  return (
+    <Group gap={2}>
+      <Tooltip label={last ? `Отменить: ${label(last.field)} (Ctrl+Z)` : 'Нечего отменять'}>
+        <ActionIcon size="sm" variant="subtle" disabled={!last || !!editing} loading={busy} onClick={undoLast}><IconArrowBackUp size={16} /></ActionIcon>
+      </Tooltip>
+      <Tooltip label={next ? `Повторить: ${label(next.field)} (Ctrl+Shift+Z)` : 'Нечего повторять'}>
+        <ActionIcon size="sm" variant="subtle" disabled={!next || !!editing} onClick={redoLast}><IconArrowForwardUp size={16} /></ActionIcon>
+      </Tooltip>
+    </Group>
+  )
+}
+
 export function VacancyPage() {
+  return (
+    <PickerProvider>
+      <VacancyCard />
+    </PickerProvider>
+  )
+}
+
+function VacancyCard() {
   const id = Number(useParams().id)
   const navigate = useNavigate()
   const vacancy = useVacancy(id)
@@ -356,10 +420,17 @@ export function VacancyPage() {
 
   // A linked vacancy's edit may be taken for the position (spec 006 §3.4).
   const offer = (name: string) => (detail: VacancyDetail) => offerApplyToPosition(detail, name, invalidate)
-  const setField = (name: string, value: unknown) =>
-    mutate.mutateAsync({ path: `/vacancies/${id}/metadata`, method: 'PATCH', json: { set: { [name]: value } } }).then(offer(name))
-  const resetField = (name: string) =>
-    mutate.mutateAsync({ path: `/vacancies/${id}/metadata`, method: 'PATCH', json: { reset: [name] } }).then(offer(name))
+  const apply = (name: string, state: FieldState) =>
+    mutate
+      .mutateAsync({ path: `/vacancies/${id}/metadata`, method: 'PATCH', json: state.manual ? { set: { [name]: state.value } } : { reset: [name] } })
+      .then(offer(name))
+  // Every edit goes to the undo history (spec 008 §6).
+  const edit = (name: string, after: FieldState) => {
+    const before = fieldState(v.manual_metadata, name)
+    return apply(name, after).then(() => record(id, { field: name, before, after }))
+  }
+  const setField = (name: string, value: unknown) => edit(name, { manual: true, value })
+  const resetField = (name: string) => edit(name, { manual: false })
   const groupAction = (path: string, method: string, json?: unknown) => mutate.mutate({ path, method, json })
 
   const confirmDelete = () =>
@@ -423,7 +494,10 @@ export function VacancyPage() {
           />
           <SimilarBlock vacancy={v} onLink={(otherId) => groupAction(`/vacancies/${id}/links`, 'POST', { other_id: otherId })} />
           <Card withBorder>
-            <Title order={5} mb="xs">Метаданные</Title>
+            <Group justify="space-between" mb="xs">
+              <Title order={5}>Метаданные</Title>
+              <UndoButtons vacancyId={id} fields={fields.data ?? []} onApply={apply} />
+            </Group>
             {fields.data && (
               <MetadataTable vacancy={v} fields={fields.data} saving={mutate.isPending} onSet={setField} onReset={resetField} />
             )}

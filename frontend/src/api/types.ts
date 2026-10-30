@@ -236,6 +236,19 @@ export interface UnknownSkill {
   vacancies: number
 }
 
+/** Where the extractor's value is mentioned in the text, UTF-16 positions (spec 008 §7). */
+export interface Mention {
+  field: string
+  value: string
+  start: number
+  end: number
+}
+
+export interface ExtractOut {
+  metadata: Metadata
+  mentions: Mention[]
+}
+
 export interface FieldOut {
   name: string
   type: FieldType
