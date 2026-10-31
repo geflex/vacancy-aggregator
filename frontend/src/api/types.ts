@@ -604,3 +604,110 @@ export interface DayStats {
   expired: number
 }
 
+
+// --- LLM cover letters (spec 015) ---
+
+export type LlmProtocol = 'anthropic' | 'openai'
+
+export interface LlmProvider {
+  id: string
+  name: string
+  protocol: LlmProtocol
+  base_url: string | null
+  api_key_env: string | null
+  pdf_input: boolean
+}
+
+export interface LlmPreset {
+  id: string
+  name: string
+  provider: string
+  model: string
+  /** Request-body fields as the provider's API names them; sent as is, null — not sent. */
+  params: Record<string, unknown>
+  system_prompt: string
+  /** null — the provider's flag. */
+  pdf_input: boolean | null
+}
+
+export interface LlmKeyStatus {
+  set: boolean
+  last4: string | null
+  source: 'settings' | 'env' | null
+}
+
+export interface LlmConfig {
+  providers: LlmProvider[]
+  presets: LlmPreset[]
+  default_preset: string | null
+  errors: string[]
+  version: string
+  keys: Record<string, LlmKeyStatus>
+  known_params: Record<LlmProtocol, string[]>
+  default_system_prompt: string
+}
+
+export type GenerationStatus = 'running' | 'done' | 'stopped' | 'error'
+
+export interface Generation {
+  id: number
+  created_at: string
+  vacancy_id: number | null
+  vacancy_title: string | null
+  cv_variant_id: number | null
+  resume_mode: 'variant' | 'text' | 'pdf'
+  resume_filename: string | null
+  preset_id: string | null
+  provider_id: string
+  protocol: LlmProtocol
+  model: string
+  params: Record<string, unknown>
+  lang: 'ru' | 'en'
+  output: string
+  status: GenerationStatus
+  error: string | null
+  input_tokens: number | null
+  output_tokens: number | null
+  duration_ms: number | null
+  rating: number | null
+  note: string
+  applied: boolean
+}
+
+export interface GenerationDetail extends Generation {
+  system_prompt: string
+  user_prompt: string
+  resume_sha256: string | null
+}
+
+export interface GenerationsPage {
+  items: Generation[]
+  total: number
+}
+
+export interface GenerationFilters {
+  vacancy_id?: number
+  preset_id?: string
+  provider_id?: string
+  model?: string
+  status?: string
+  min_rating?: number
+  applied?: boolean
+  sort?: 'date' | 'rating'
+  limit?: number
+  offset?: number
+}
+
+export interface GenerationSummaryRow {
+  preset_id: string | null
+  provider_id: string
+  model: string
+  count: number
+  rated: number
+  avg_rating: number | null
+  avg_input_tokens: number | null
+  avg_output_tokens: number | null
+  avg_duration_ms: number | null
+  applied: number
+  errors: number
+}

@@ -22,6 +22,7 @@ import { ComparePage } from './pages/ComparePage'
 import { FeedPage } from './pages/FeedPage'
 import { SourcesPage } from './pages/SourcesPage'
 import { StatsPage } from './pages/StatsPage'
+import { GenerationsPage } from './pages/GenerationsPage'
 import { VacancyPage } from './pages/VacancyPage'
 import { installDialogSubmit } from './lib/dialogs'
 
@@ -55,6 +56,7 @@ const router = createBrowserRouter([
       { path: '/compare', element: <ComparePage /> },
       { path: '/applications', element: <BoardPage /> },
       { path: '/stats', element: <StatsPage /> },
+      { path: '/generations', element: <GenerationsPage /> },
       { path: '/cv', element: <CvListPage /> },
       { path: '/cv/profile/:tab?', element: <CvProfilePage /> },
       { path: '/cv/templates/:id?', element: <CvTemplatesPage /> },

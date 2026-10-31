@@ -3,7 +3,7 @@ import type { DragEndEvent, DragOverEvent } from '@dnd-kit/core'
 import { AppShell, Badge, Box, Burger, Button, Group, NavLink, RingProgress, ScrollArea, Stack, Text, Title, Tooltip, UnstyledButton } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
-import { IconChartBar, IconFileCv, IconGripVertical, IconLayoutKanban, IconList, IconPlayerPlay, IconPlus, IconServer, IconSettings } from '@tabler/icons-react'
+import { IconChartBar, IconFileCv, IconGripVertical, IconLayoutKanban, IconList, IconPlayerPlay, IconPlus, IconServer, IconSettings, IconSparkles } from '@tabler/icons-react'
 import { type ReactNode, useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 
@@ -214,6 +214,14 @@ export function Layout() {
             label="Статистика"
             leftSection={<IconChartBar size={16} />}
             active={location.pathname === '/stats'}
+            onClick={close}
+          />
+          <NavLink
+            component={Link}
+            to="/generations"
+            label="Генерации писем"
+            leftSection={<IconSparkles size={16} />}
+            active={location.pathname === '/generations'}
             onClick={close}
           />
           <NavLink

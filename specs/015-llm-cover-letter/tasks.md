@@ -18,11 +18,11 @@
 
 ## Frontend
 
-- [ ] T12. Типы, `lib/llm.ts` (поток NDJSON).
-- [ ] T13. `ParamsEditor`, `PresetFields`.
-- [ ] T14. Вкладка настроек «LLM»: провайдеры, ключи, пресеты.
-- [ ] T15. `CoverLetterGenerator` в `ApplyModal`, `.md`, `generation_id`.
-- [ ] T16. Страница «Генерации»: таблица, фильтры, карточка с оценкой, сравнение, сводка.
+- [x] T12. Типы, `lib/llm.ts` (поток NDJSON).
+- [x] T13. `ParamsEditor`, `PresetFields`.
+- [x] T14. Вкладка настроек «LLM»: провайдеры, ключи, пресеты.
+- [x] T15. `CoverLetterGenerator` в `ApplyModal`, `.md`, `generation_id`.
+- [x] T16. Страница «Генерации»: таблица, фильтры, карточка с оценкой, сравнение, сводка.
 
 ## Проверка
 

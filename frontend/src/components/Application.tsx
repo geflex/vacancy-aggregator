@@ -27,6 +27,7 @@ import type { ApplicationEvent, VacancyDetail, VacancyItem } from '../api/types'
 import { OUTCOME_COLORS, STAGE_COLORS, priorityColor, useLabels } from '../lib/applications'
 import { formatDate } from '../lib/format'
 import { CreateVariantModal } from './cv/CreateVariantModal'
+import { CoverLetterGenerator } from './llm/CoverLetterGenerator'
 import { SubmitButton } from './SubmitButton'
 
 export function ApplicationBadges({ v }: { v: VacancyItem }) {
@@ -115,19 +116,24 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
   const [variant, setVariant] = useState<string | null>(null)
   const [resume, setResume] = useState<File | null>(null)
   const [letter, setLetter] = useState('')
+  const [generationId, setGenerationId] = useState<number | null>(null)
+  const [generating, setGenerating] = useState(false)
   const mutate = useApplicationMutation()
   const chosen = variant ?? (variantId ? String(variantId) : null)
   const useVariant = source === 'variant' && variants.length > 0
+  const chosenVariant = variants.find((v) => String(v.id) === chosen)
   const submit = () => {
     const body = new FormData()
     if (useVariant) body.append('cv_variant_id', chosen!)
     else body.append('resume', resume!)
     body.append('cover_letter', letter)
+    if (generationId !== null && letter.trim()) body.append('generation_id', String(generationId))
     mutate.mutate({ path: `/vacancies/${vacancyId}/application`, method: 'POST', body }, {
       onSuccess: () => {
         setResume(null)
         setVariant(null)
         setLetter('')
+        setGenerationId(null)
         onDone?.()
         onClose()
       },
@@ -149,13 +155,27 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
               disabled: v.errors > 0,
             }))} />
         ) : (
-          <FileInput label="Резюме" required clearable placeholder="PDF, DOC, DOCX, ODT, RTF, TXT — до 10 МБ"
-            accept=".pdf,.doc,.docx,.odt,.rtf,.txt" leftSection={<IconFileText size={16} />} value={resume} onChange={setResume} />
+          <FileInput label="Резюме" required clearable placeholder="PDF, DOC, DOCX, ODT, RTF, TXT, MD — до 10 МБ"
+            accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.md" leftSection={<IconFileText size={16} />} value={resume} onChange={setResume} />
         )}
-        <Textarea label="Сопроводительное письмо" autosize minRows={6} resize="vertical" value={letter} onChange={(e) => setLetter(e.currentTarget.value)} />
+        <Stack gap={4}>
+          <Text size="sm" fw={500}>Сопроводительное письмо</Text>
+          {opened && (
+            <CoverLetterGenerator vacancyId={vacancyId} letter={letter} setLetter={setLetter} onGeneration={setGenerationId} onBusy={setGenerating}
+              resume={{
+                mode: useVariant ? 'variant' : 'file',
+                variantId: useVariant ? chosen : null,
+                variantLang: useVariant && chosenVariant ? (chosenVariant.lang as 'ru' | 'en') : null,
+                variantErrors: !!chosenVariant && chosenVariant.errors > 0,
+                file: useVariant ? null : resume,
+              }} />
+          )}
+          <Textarea aria-label="Сопроводительное письмо" autosize minRows={6} resize="vertical" value={letter} readOnly={generating}
+            onChange={(e) => setLetter(e.currentTarget.value)} />
+        </Stack>
         <Group justify="flex-end">
           <Button variant="subtle" onClick={onClose}>Отмена</Button>
-          <SubmitButton disabled={useVariant ? !chosen : !resume} loading={mutate.isPending} onClick={submit}>Откликнуться</SubmitButton>
+          <SubmitButton disabled={(useVariant ? !chosen : !resume) || generating} loading={mutate.isPending} onClick={submit}>Откликнуться</SubmitButton>
         </Group>
       </Stack>
     </Modal>
