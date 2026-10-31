@@ -1,6 +1,7 @@
 import { ActionIcon, Tooltip } from '@mantine/core'
 import { IconCheck, IconX } from '@tabler/icons-react'
 import { useEffect, useEffectEvent, useRef } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 
 import { dialogOpen } from '../lib/dialogs'
 import type { Span } from '../lib/textmap'
@@ -38,6 +39,27 @@ export function useEditorKeys(save: () => void, cancel: () => void) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+}
+
+/**
+ * A select opened on entry highlights its current option, and Mantine's Enter would click it
+ * (in a Select — deselect). Enter saves instead unless an option was chosen with the arrows;
+ * after choosing, the next Enter saves (spec 008 §2). For `onKeyDownCapture` of a wrapper.
+ */
+export function useSelectEnter(save: () => void) {
+  const navigated = useRef(false)
+  return (e: ReactKeyboardEvent) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') navigated.current = true
+    else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+      if (navigated.current) {
+        navigated.current = false
+        return
+      }
+      e.preventDefault()
+      e.stopPropagation()
+      save()
+    }
+  }
 }
 
 /** Focuses the field with its text selected: typing replaces the value (spec 008 §2, B52). */
