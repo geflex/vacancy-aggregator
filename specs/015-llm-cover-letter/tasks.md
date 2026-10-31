@@ -10,10 +10,10 @@
 - [x] T4. `llm/prompt.py`: системный промпт по умолчанию, блоки вакансии и резюме без контактов; тесты.
 - [x] T5. `llm/resume.py`: TXT/MD/PDF (`pypdf`), неподдерживаемые форматы; тесты.
 - [x] T6. `llm/protocols.py` + `llm/client.py`: тела запросов anthropic/openai (в т.ч. PDF), разбор SSE, ошибки; тесты на MockTransport.
-- [ ] T7. Миграция `0015_llm_generations` + модель + `domain/generations.py`; тесты (db).
-- [ ] T8. `api/routes/llm.py`: конфиг, пресеты, ключи, история, сводка; тесты.
-- [ ] T9. `POST /vacancies/{id}/cover-letter` — поток NDJSON, запись истории, остановка; тесты.
-- [ ] T10. Отклик: `generation_id` → `applied`, формат MD; тесты.
+- [x] T7. Миграция `0015_llm_generations` + модель + `domain/generations.py`; тесты (db).
+- [x] T8. `api/routes/llm.py`: конфиг, пресеты, ключи, история, сводка; тесты.
+- [x] T9. `POST /vacancies/{id}/cover-letter` — поток NDJSON, запись истории, остановка; тесты.
+- [x] T10. Отклик: `generation_id` → `applied`, формат MD; тесты.
 - [x] T11. Начальный `config/llm.yaml`.
 
 ## Frontend

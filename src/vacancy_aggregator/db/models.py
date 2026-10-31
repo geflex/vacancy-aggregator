@@ -448,3 +448,41 @@ class CvVariant(Base):
     overrides: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
+
+
+class LlmGeneration(Base):
+    """One cover-letter generation with its whole input and parameters (spec 015 §5.1)."""
+
+    __tablename__ = "llm_generations"
+    __table_args__ = (
+        CheckConstraint("rating BETWEEN 1 AND 5", name="llm_generations_rating"),
+        Index("ix_llm_generations_created_at", text("created_at DESC")),
+        Index("ix_llm_generations_vacancy", "vacancy_id", text("created_at DESC")),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    created_at: Mapped[datetime] = _now()
+    vacancy_id: Mapped[int | None] = mapped_column(ForeignKey("vacancies.id", ondelete="SET NULL"))
+    cv_variant_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cv_variants.id", ondelete="SET NULL")
+    )
+    resume_mode: Mapped[str] = mapped_column(Text)  # variant | text | pdf
+    resume_filename: Mapped[str | None] = mapped_column(Text)
+    resume_sha256: Mapped[str | None] = mapped_column(Text)
+    preset_id: Mapped[str | None] = mapped_column(Text)
+    provider_id: Mapped[str] = mapped_column(Text)
+    protocol: Mapped[str] = mapped_column(Text)
+    model: Mapped[str] = mapped_column(Text)
+    params: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    system_prompt: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    user_prompt: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    lang: Mapped[str] = mapped_column(Text)
+    output: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    status: Mapped[str] = mapped_column(Text)  # running | done | stopped | error
+    error: Mapped[str | None] = mapped_column(Text)
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    rating: Mapped[int | None] = mapped_column(SmallInteger)
+    note: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    applied: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
