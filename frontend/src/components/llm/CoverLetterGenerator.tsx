@@ -120,6 +120,8 @@ function Generator({ vacancyId, resume, letter, setLetter, onGeneration, onBusy,
       abort.current = null
       setBusy(false)
       history.refetch()
+      // A stopped stream is saved by the server a moment after the client goes away.
+      window.setTimeout(() => history.refetch(), 1500)
     }
     if (failed) {
       setLetter(previous) // spec §4.2 p.6
