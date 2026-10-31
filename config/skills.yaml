@@ -9,6 +9,21 @@
 # - not_skill: true — «не навык»: такие названия с площадок выкидываются, в тексте не ищутся.
 #
 # Правится здесь или в UI: Настройки → Навыки.
+categories:
+  - name: Фреймворки/Библиотеки
+    en: Frameworks/Libraries
+  - name: API
+    en: API
+  - name: СУБД
+    en: Databases
+  - name: Брокеры
+    en: Brokers
+  - name: Мониторинг
+    en: Monitoring
+  - name: CI/CD
+    en: CI/CD
+  - name: Инфраструктура
+    en: Infrastructure
 skills:
   # --- языки --------------------------------------------------------------------------------
   - name: Python
@@ -54,22 +69,31 @@ skills:
   # --- backend --------------------------------------------------------------------------------
   - name: Django
     synonyms: [django framework]
+    categories: [Фреймворки/Библиотеки]
   - name: Django REST Framework
     synonyms: [drf]
+    categories: [Фреймворки/Библиотеки]
   - name: FastAPI
     synonyms: [fast api]
+    categories: [Фреймворки/Библиотеки]
   - name: Flask
     synonyms: []
+    categories: [Фреймворки/Библиотеки]
   - name: SQLAlchemy
     synonyms: []
+    categories: [Фреймворки/Библиотеки]
   - name: Pydantic
     synonyms: []
+    categories: [Фреймворки/Библиотеки]
   - name: asyncio
     synonyms: []
+    categories: [Фреймворки/Библиотеки]
   - name: Celery
     synonyms: []
+    categories: [Фреймворки/Библиотеки]
   - name: aiogram
     synonyms: []
+    categories: [Фреймворки/Библиотеки]
   - name: Spring
     synonyms: [spring boot, springboot, spring framework]
   - name: Laravel
@@ -82,10 +106,13 @@ skills:
     synonyms: [express.js, expressjs, '/(?i)^express(?: \(ssr\))?$/']
   - name: REST API
     synonyms: [rest api, restapi, rest-api, restful api, '/\bREST(?:ful)?\b/', '/(?i)^rest$/']
+    categories: [API]
   - name: GraphQL
     synonyms: []
+    categories: [API]
   - name: gRPC
     synonyms: []
+    categories: [API]
   - name: Microservices
     synonyms: [microservice, микросервисы, микросервисная архитектура]
   - name: Highload
@@ -94,6 +121,7 @@ skills:
   # --- frontend и мобильная разработка --------------------------------------------------------
   - name: React
     synonyms: [react.js, reactjs]
+    categories: [Фреймворки/Библиотеки]
   - name: Next.js
     synonyms: [nextjs]
   - name: Vue
@@ -114,6 +142,7 @@ skills:
   # --- базы и хранилища -----------------------------------------------------------------------
   - name: PostgreSQL
     synonyms: [postgres, постгрес, psql]
+    categories: [СУБД]
   - name: MySQL
     synonyms: []
   - name: MS SQL
@@ -123,10 +152,13 @@ skills:
     synonyms: []
   - name: MongoDB
     synonyms: [mongo]
+    categories: [СУБД]
   - name: Redis
     synonyms: []
+    categories: [СУБД, Брокеры]
   - name: ClickHouse
     synonyms: []
+    categories: [СУБД]
   - name: Elasticsearch
     synonyms: [elastic search]
   - name: Greenplum
@@ -139,12 +171,16 @@ skills:
       - MinIO
 
   # --- данные ---------------------------------------------------------------------------------
+    categories: [СУБД]
   - name: Kafka
     synonyms: [apache kafka]
+    categories: [Брокеры]
   - name: RabbitMQ
     synonyms: [rabbit mq]
+    categories: [Брокеры]
   - name: Airflow
     synonyms: [apache airflow]
+    categories: [Инфраструктура]
   - name: Spark
     synonyms: [apache spark]
   - name: PySpark
@@ -260,26 +296,34 @@ skills:
     synonyms: []
   - name: Docker
     synonyms: [docker compose, docker-compose]
+    categories: [Инфраструктура]
   - name: Kubernetes
     synonyms: [k8s, кубернетес]
+    categories: [Инфраструктура]
   - name: OpenShift
     synonyms: []
   - name: Helm
     synonyms: []
+    categories: [Инфраструктура]
   - name: Terraform
     synonyms: []
+    categories: [Инфраструктура]
   - name: Ansible
     synonyms: []
+    categories: [Инфраструктура]
   - name: CI/CD
     synonyms: [ci cd, ci-cd, cicd]
   - name: Jenkins
     synonyms: []
+    categories: [CI/CD]
   - name: GitLab CI
     synonyms: [gitlab ci/cd, gitlab-ci]
+    categories: [CI/CD]
   - name: Git
     synonyms: []
   - name: GitHub Actions
     synonyms: []
+    categories: [CI/CD]
   - name: GitLab
     synonyms: []
   - name: DevOps
@@ -290,6 +334,7 @@ skills:
     synonyms: []
   - name: AWS
     synonyms: [amazon web services]
+    categories: [Инфраструктура]
   - name: GCP
     synonyms: [google cloud, google cloud platform]
   - name: Azure
@@ -298,17 +343,22 @@ skills:
     synonyms: [azure_devops]
   - name: Prometheus
     synonyms: []
+    categories: [Мониторинг]
   - name: Grafana
     synonyms: []
+    categories: [Мониторинг]
   - name: Zabbix
     synonyms: []
   - name: ELK
     synonyms:
       - ELK stack
+    categories: [Мониторинг]
   - name: Sentry
     synonyms: []
+    categories: [Мониторинг]
   - name: Nginx
     synonyms: []
+    categories: [Инфраструктура]
   - name: VMware
     synonyms: []
   - name: Proxmox
@@ -351,9 +401,10 @@ skills:
   - name: API Testing
     synonyms: [тестирование api]
   - name: Нагрузочное тестирование
-    synonyms: [load testing, performance testing]
+    synonyms: [load testing, performance testing, '/(?i)\bнагрузоч[а-я]+\s*тест[а-я]+/']
   - name: pytest
     synonyms: []
+    categories: [Фреймворки/Библиотеки]
   - name: Playwright
     synonyms: []
   - name: Selenium
@@ -444,12 +495,14 @@ skills:
     synonyms: []
   - name: Alembic
     synonyms: []
+    categories: [Фреймворки/Библиотеки]
   - name: Cassandra
     synonyms: []
   - name: Nexus
     synonyms: []
   - name: ArgoCD
     synonyms: []
+    categories: [Инфраструктура]
   - name: VK Cloud
     synonyms: []
   - name: OpenStack
@@ -481,4 +534,61 @@ skills:
   - name: AWS KMS
     synonyms: [KMS]
   - name: Финтех
-    synonyms: [/(?i)финтехе?/]
+    synonyms: [/(?i)финтехе?/, fintech]
+  - name: JWT
+    synonyms: []
+  - name: OAuth
+    synonyms: []
+  - name: RBAC
+    synonyms: []
+  - name: Open Metadata
+    synonyms: []
+  - name: Data Governance
+    synonyms: []
+  - name: s2t
+    synonyms: []
+  - name: aiohttp
+    synonyms: []
+    categories: [Фреймворки/Библиотеки]
+  - name: Django Channels
+    synonyms: []
+    categories: [Фреймворки/Библиотеки]
+  - name: Kombu
+    synonyms: []
+    categories: [Фреймворки/Библиотеки]
+  - name: APScheduler
+    synonyms: []
+    categories: [Фреймворки/Библиотеки]
+  - name: WebSocket
+    synonyms: []
+    categories: [API]
+  - name: ZeroMQ
+    synonyms: []
+    categories: [Брокеры]
+  - name: MongoDB Atlas
+    synonyms: []
+    categories: [СУБД]
+  - name: Milvus
+    synonyms: []
+    categories: [СУБД]
+  - name: OpenSearch
+    synonyms: []
+    categories: [СУБД]
+  - name: Bitbucket
+    synonyms: []
+  - name: Swagger
+    synonyms: []
+  - name: Locust
+    synonyms: []
+  - name: Great Expectations
+    synonyms: []
+  - name: Presto
+    synonyms: []
+  - name: Hive
+    synonyms: []
+  - name: TaskIO
+    synonyms: []
+  - name: etcd
+    synonyms: []
+  - name: Telegram Mini Apps
+    synonyms: []

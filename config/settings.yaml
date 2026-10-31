@@ -112,6 +112,8 @@ sources:
     platform: telegram
     url: '@pythonrabota'
     name: 'Python работа'
+    follow_links:
+      - talanto
   - id: tg-forpython
     platform: telegram
     url: '@forpython'
