@@ -600,6 +600,7 @@ export interface DayStats {
   new: number
   applications: number
   goal: number | null
+  hidden: number
   expired: number
 }
 

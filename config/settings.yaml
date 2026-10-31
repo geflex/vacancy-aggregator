@@ -37,11 +37,11 @@ timezone: Europe/Minsk
 
 applications:
   # Откликнуться в течение N дней после публикации; он же период ленты по умолчанию.
-  deadline_days: 5
+  deadline_days: 7
   # Подсвечивать в ленте, когда до последнего дня осталось N дней или меньше.
   deadline_warn_days: 1
   # Цель: откликов в день; 0 — без цели.
-  daily_goal: 5
+  daily_goal: 7
 
 sources:
   - id: hh

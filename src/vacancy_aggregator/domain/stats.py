@@ -155,6 +155,7 @@ class DayStats:
     new: int
     applications: int
     goal: int | None
+    hidden: int
     expired: int
 
 
@@ -176,7 +177,7 @@ async def daily_stats(
     session: AsyncSession, settings: Settings, start: date, end: date
 ) -> list[DayStats]:
     """Rows from `end` back to `start` (§5): new positions, applications, the goal of the day,
-    positions expired without an application."""
+    positions hidden that day, positions expired without an application."""
     history = await record_history(session, settings)
     # A position is new on the day its first vacancy was collected.
     firsts = (
@@ -187,6 +188,10 @@ async def daily_stats(
     new = await _count_by_day(session, settings, firsts.c.first_seen_at, start, end, firsts)
     applications = await _count_by_day(
         session, settings, Application.applied_at, start, end, Application
+    )
+    # Still hidden positions by the day they were hidden; unhiding drops them (§5).
+    hidden = await _count_by_day(
+        session, settings, VacancyGroup.hidden_at, start, end, VacancyGroup
     )
     expired = await expired_positions(session, settings, start, end, history[DEADLINE])
     days = []
@@ -199,6 +204,7 @@ async def daily_stats(
                 new=new.get(day, 0),
                 applications=applications.get(day, 0),
                 goal=goal or None,
+                hidden=hidden.get(day, 0),
                 expired=len(expired.get(day, ())),
             )
         )

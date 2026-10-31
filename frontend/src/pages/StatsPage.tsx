@@ -23,7 +23,7 @@ function Applications({ row }: { row: DayStats }) {
   )
 }
 
-/** Stats by day (spec 014 §5): new positions, applications against the goal, expired ones. */
+/** Stats by day (spec 014 §5): applications against the goal, new, hidden and expired positions. */
 export function StatsPage() {
   const [days, setDays] = useState('30')
   const today = useToday()
@@ -31,7 +31,7 @@ export function StatsPage() {
   const start = end ? dayjs(end).subtract(Number(days) - 1, 'day').format('YYYY-MM-DD') : undefined
   const stats = useDailyStats(start, end)
   const rows = stats.data ?? []
-  const total = (key: 'new' | 'applications' | 'expired') => rows.reduce((sum, r) => sum + r[key], 0)
+  const total = (key: 'new' | 'applications' | 'hidden' | 'expired') => rows.reduce((sum, r) => sum + r[key], 0)
   const goalDays = rows.filter((r) => r.goal !== null && r.applications >= r.goal).length
   const withGoal = rows.filter((r) => r.goal !== null).length
 
@@ -45,11 +45,14 @@ export function StatsPage() {
           <Table.Thead>
             <Table.Tr>
               <Table.Th>День</Table.Th>
+              <Table.Th>Откликов</Table.Th>
+              <Table.Th ta="right">Цель</Table.Th>
               <Table.Th ta="right">
                 <Tooltip label="Позиций, впервые собранных в этот день"><span>Новых</span></Tooltip>
               </Table.Th>
-              <Table.Th>Откликов</Table.Th>
-              <Table.Th ta="right">Цель</Table.Th>
+              <Table.Th ta="right">
+                <Tooltip label="Позиций, скрытых в этот день (и всё ещё скрытых)"><span>Скрыто</span></Tooltip>
+              </Table.Th>
               <Table.Th ta="right">
                 <Tooltip label="Позиций, у которых это был последний день, без отклика к его концу"><span>Истекло без отклика</span></Tooltip>
               </Table.Th>
@@ -65,9 +68,10 @@ export function StatsPage() {
                       {dayjs(r.day).format('dd, D MMM')}{isToday && ' (сегодня)'}
                     </Text>
                   </Table.Td>
-                  <Table.Td ta="right">{r.new}</Table.Td>
                   <Table.Td><Applications row={r} /></Table.Td>
                   <Table.Td ta="right" c="dimmed">{r.goal ?? '—'}</Table.Td>
+                  <Table.Td ta="right">{r.new}</Table.Td>
+                  <Table.Td ta="right" c={r.hidden ? undefined : 'dimmed'}>{r.hidden}</Table.Td>
                   <Table.Td ta="right">
                     {r.expired ? (
                       <Anchor component={Link} to={`/?expired_on=${r.day}&published_from=all`} size="sm">
@@ -82,12 +86,13 @@ export function StatsPage() {
           <Table.Tfoot>
             <Table.Tr>
               <Table.Th>Итого</Table.Th>
-              <Table.Th ta="right">{total('new')}</Table.Th>
               <Table.Th>
                 {total('applications')}
                 {withGoal > 0 && <Text span size="sm" c="dimmed" fw={400}> · цель выполнена {goalDays} из {withGoal} дн.</Text>}
               </Table.Th>
               <Table.Th />
+              <Table.Th ta="right">{total('new')}</Table.Th>
+              <Table.Th ta="right">{total('hidden')}</Table.Th>
               <Table.Th ta="right">{total('expired')}</Table.Th>
             </Table.Tr>
           </Table.Tfoot>

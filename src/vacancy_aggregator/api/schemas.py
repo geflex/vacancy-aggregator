@@ -633,4 +633,5 @@ class DayStatsOut(BaseModel):
     new: int
     applications: int
     goal: int | None
+    hidden: int
     expired: int
