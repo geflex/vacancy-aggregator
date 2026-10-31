@@ -1,4 +1,3 @@
-import dayjs from 'dayjs'
 import { useCallback, useMemo } from 'react'
 import { useSearchParams } from 'react-router'
 
@@ -8,22 +7,14 @@ const LIST_KEYS = ['company', 'location', 'work_format', 'employment', 'seniorit
 const NUMBER_LIST_KEYS = ['priority'] as const
 const NUMBER_KEYS = ['salary_min', 'salary_max', 'experience_min', 'experience_max', 'rank_by'] as const
 const BOOL_KEYS = ['has_contacts', 'has_application', 'only_overrides', 'show_hidden', 'show_archived', 'dedup'] as const
-const STRING_KEYS = ['q', 'currency', 'english_min', 'published_to', 'sort'] as const
+const STRING_KEYS = ['q', 'currency', 'english_min', 'published_to', 'sort', 'expired_on'] as const
 // «Опубликовано с» cleared on purpose: no limit instead of the default period (spec 011 §6.5).
 const ANY_TIME = 'all'
 
-const UNITS: Record<string, dayjs.ManipulateType> = { s: 'second', m: 'minute', h: 'hour', d: 'day', w: 'week' }
-
-/** The start of the collection period `max_age` (`7d`, `2w`, …) back from today. */
-export function periodStart(maxAge: string | undefined): string | undefined {
-  const match = maxAge?.trim().match(/^(\d+)\s*([smhdw])$/)
-  if (!match) return undefined
-  return dayjs().subtract(Number(match[1]), UNITS[match[2]]).startOf('day').toISOString()
-}
 
 /**
  * Feed filters live in the URL, so a filtered feed can be bookmarked (spec §8.2).
- * `defaultFrom` — «Опубликовано с» when the URL has none (spec 011 §6.5); clearing the field
+ * `defaultFrom` — «Опубликовано с» when the URL has none (spec 011 §6.5, 014 §3.2); clearing the field
  * keeps it cleared.
  */
 export function useFeedFilters(defaultFrom?: string): [FeedFilters, (next: FeedFilters) => void, number] {

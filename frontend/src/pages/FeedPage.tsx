@@ -8,13 +8,14 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 
 import { api } from '../api/client'
-import { useDedupStatus, useFeed, useInvalidateVacancies, useMarkSeen, useRunSources, useSettings, useSources } from '../api/hooks'
+import { useDedupStatus, useFeed, useInvalidateVacancies, useMarkSeen, useRunSources, useSources, useToday } from '../api/hooks'
 import type { FeedFilters } from '../api/types'
 import { DontExclude } from '../components/DontExclude'
 import { FiltersPanel } from '../components/FiltersPanel'
 import { PageHeader } from '../components/PageHeader'
 import { VacancyCard } from '../components/VacancyCard'
-import { periodStart, useFeedFilters } from '../lib/filters'
+import { deadlinePeriodStart } from '../lib/deadline'
+import { useFeedFilters } from '../lib/filters'
 import { fromNow, RUN_STATUS } from '../lib/format'
 
 type DeleteCount = { count: number; applications: number }
@@ -111,13 +112,11 @@ function useBulkDelete(filters: FeedFilters) {
 
 export function FeedPage() {
   const { sourceId } = useParams()
-  const settings = useSettings()
-  // «Опубликовано с» by default — the collection period: the source's or the common one (spec 011 §6.5).
-  const effective = settings.data?.effective
-  const maxAge = effective?.sources?.find((s: { id: string }) => s.id === sourceId)?.max_age ?? effective?.max_age
-  const [urlFilters, setFilters, activeCount] = useFeedFilters(periodStart(maxAge))
+  const today = useToday()
+  // «Опубликовано с» by default — the apply deadline back from today (spec 014 §3.2).
+  const [urlFilters, setFilters, activeCount] = useFeedFilters(deadlinePeriodStart(today.data))
   const filters: FeedFilters = { ...urlFilters, source_id: sourceId }
-  const feed = useFeed(filters, !settings.isPending)
+  const feed = useFeed(filters, !today.isPending)
   const sources = useSources()
   const run = useRunSources()
   const markSeen = useMarkSeen()

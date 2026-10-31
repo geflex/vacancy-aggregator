@@ -353,6 +353,8 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
               { value: 'pending', label: 'Подтвердить' },
             ]}
           />
+          <DateInput label="Истекли в день" description="Без отклика к концу последнего дня" clearable valueFormat="DD.MM.YYYY"
+            value={filters.expired_on ?? null} onChange={(v) => set({ expired_on: v ?? undefined })} />
           <MultiSelect label="Этап" data={catalog?.stages ?? []} value={filters.stage ?? []} onChange={(v) => set({ stage: v })} />
           <MultiSelect label="Итог" data={[...(catalog?.outcomes ?? []), { value: 'none', label: 'итога нет' }]}
             value={filters.outcome ?? []} onChange={(v) => set({ outcome: v })} />

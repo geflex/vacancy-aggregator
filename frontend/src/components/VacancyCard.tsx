@@ -4,11 +4,12 @@ import { IconArrowForwardUp, IconCopy, IconEdit, IconLinkPlus, IconExternalLink,
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
-import { useDeleteVacancy, useSetHidden } from '../api/hooks'
+import { useDeleteVacancy, useSetHidden, useToday } from '../api/hooks'
 import { confirmDeleteVacancy } from './DeleteVacancy'
 import { ApplicationBadges, NotesPopover } from './Application'
 import { HideModal } from './HideModal'
 import type { VacancyItem } from '../api/types'
+import { DEADLINE_COLORS, deadlineBadge, deadlineOf, deadlineText } from '../lib/deadline'
 import { PLATFORM_LABELS, asList, experienceLabel, formatSalary, fromNow, valueLabel } from '../lib/format'
 
 export function MetaBadges({ md }: { md: VacancyItem['metadata'] }) {
@@ -21,6 +22,28 @@ export function MetaBadges({ md }: { md: VacancyItem['metadata'] }) {
   if (experience) badges.push(<Badge key="exp" variant="light" color="gray" tt="none">{experience}</Badge>)
   if (md.english_level) badges.push(<Badge key="en" variant="light" color="blue">EN {String(md.english_level)}</Badge>)
   return <>{badges}</>
+}
+
+type DeadlineSource = Pick<VacancyItem, 'published_at' | 'first_seen_at' | 'hidden' | 'stage'>
+
+/** The apply deadline when it is close or past (spec 014 §3.1). */
+export function DeadlineBadge({ v }: { v: DeadlineSource }) {
+  const deadline = deadlineOf(v, useToday().data)
+  const label = deadline && deadlineBadge(deadline)
+  if (!deadline || !label) return null
+  return (
+    <Tooltip label={`Откликнуться до: ${deadlineText(deadline)}`}>
+      <Badge size="sm" variant="light" color={DEADLINE_COLORS[deadline.status]} tt="none">{label}</Badge>
+    </Tooltip>
+  )
+}
+
+/** «Откликнуться до: 6 нояб (ещё 2 дня)» for the vacancy's card. */
+export function DeadlineText({ v }: { v: DeadlineSource }) {
+  const deadline = deadlineOf(v, useToday().data)
+  if (!deadline) return null
+  const color = deadline.status === 'ok' ? 'dimmed' : `${DEADLINE_COLORS[deadline.status]}.7`
+  return <Text size="sm" c={color}>Откликнуться до: {deadlineText(deadline)}</Text>
 }
 
 /** The skill match (spec 011 §6.3): the score, what is missing and where years fall short. */
@@ -119,6 +142,7 @@ export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode })
           {v.is_archived && <Badge size="sm" color="gray">архив</Badge>}
           <MetaBadges md={v.metadata} />
           <ApplicationBadges v={v} />
+          <DeadlineBadge v={v} />
           <Text size="xs" c="dimmed" ml="auto">{fromNow(v.published_at ?? v.first_seen_at)}</Text>
         </Group>
         {v.snippet && (

@@ -1,0 +1,98 @@
+import { Anchor, Group, Loader, Progress, SegmentedControl, Stack, Table, Text, Tooltip } from '@mantine/core'
+import { IconCheck } from '@tabler/icons-react'
+import dayjs from 'dayjs'
+import { useState } from 'react'
+import { Link } from 'react-router'
+
+import { useDailyStats, useToday } from '../api/hooks'
+import type { DayStats } from '../api/types'
+import { PageHeader } from '../components/PageHeader'
+
+const PERIODS = ['7', '30', '90', '365']
+
+function Applications({ row }: { row: DayStats }) {
+  const done = row.goal !== null && row.applications >= row.goal
+  return (
+    <Group gap="xs" wrap="nowrap">
+      <Text size="sm" w={28} ta="right" fw={done ? 600 : undefined} c={done ? 'green' : undefined}>{row.applications}</Text>
+      {row.goal !== null && (
+        <Progress w={90} size="sm" color={done ? 'green' : 'indigo'} value={Math.min(100, (row.applications / row.goal) * 100)} />
+      )}
+      {done && <IconCheck size={14} color="var(--mantine-color-green-6)" />}
+    </Group>
+  )
+}
+
+/** Stats by day (spec 014 §5): new positions, applications against the goal, expired ones. */
+export function StatsPage() {
+  const [days, setDays] = useState('30')
+  const today = useToday()
+  const end = today.data?.day
+  const start = end ? dayjs(end).subtract(Number(days) - 1, 'day').format('YYYY-MM-DD') : undefined
+  const stats = useDailyStats(start, end)
+  const rows = stats.data ?? []
+  const total = (key: 'new' | 'applications' | 'expired') => rows.reduce((sum, r) => sum + r[key], 0)
+  const goalDays = rows.filter((r) => r.goal !== null && r.applications >= r.goal).length
+  const withGoal = rows.filter((r) => r.goal !== null).length
+
+  return (
+    <Stack maw={760}>
+      <PageHeader>Статистика</PageHeader>
+      <SegmentedControl w="fit-content" value={days} onChange={setDays}
+        data={PERIODS.map((p) => ({ value: p, label: `${p} дней` }))} />
+      {stats.isPending ? <Loader /> : (
+        <Table verticalSpacing={6} highlightOnHover>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>День</Table.Th>
+              <Table.Th ta="right">
+                <Tooltip label="Позиций, впервые собранных в этот день"><span>Новых</span></Tooltip>
+              </Table.Th>
+              <Table.Th>Откликов</Table.Th>
+              <Table.Th ta="right">Цель</Table.Th>
+              <Table.Th ta="right">
+                <Tooltip label="Позиций, у которых это был последний день, без отклика к его концу"><span>Истекло без отклика</span></Tooltip>
+              </Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {rows.map((r) => {
+              const isToday = r.day === end
+              return (
+                <Table.Tr key={r.day}>
+                  <Table.Td>
+                    <Text size="sm" fw={isToday ? 600 : undefined} tt="none">
+                      {dayjs(r.day).format('dd, D MMM')}{isToday && ' (сегодня)'}
+                    </Text>
+                  </Table.Td>
+                  <Table.Td ta="right">{r.new}</Table.Td>
+                  <Table.Td><Applications row={r} /></Table.Td>
+                  <Table.Td ta="right" c="dimmed">{r.goal ?? '—'}</Table.Td>
+                  <Table.Td ta="right">
+                    {r.expired ? (
+                      <Anchor component={Link} to={`/?expired_on=${r.day}&published_from=all`} size="sm">
+                        {r.expired}{isToday && ' (истекает сегодня)'}
+                      </Anchor>
+                    ) : <Text size="sm" c="dimmed" span>0</Text>}
+                  </Table.Td>
+                </Table.Tr>
+              )
+            })}
+          </Table.Tbody>
+          <Table.Tfoot>
+            <Table.Tr>
+              <Table.Th>Итого</Table.Th>
+              <Table.Th ta="right">{total('new')}</Table.Th>
+              <Table.Th>
+                {total('applications')}
+                {withGoal > 0 && <Text span size="sm" c="dimmed" fw={400}> · цель выполнена {goalDays} из {withGoal} дн.</Text>}
+              </Table.Th>
+              <Table.Th />
+              <Table.Th ta="right">{total('expired')}</Table.Th>
+            </Table.Tr>
+          </Table.Tfoot>
+        </Table>
+      )}
+    </Stack>
+  )
+}
