@@ -1,0 +1,158 @@
+"""`llm.yaml`: providers and presets (spec 015 §2).
+
+A provider differs from another only by its protocol: `anthropic` (Messages API) or `openai`
+(Chat Completions at `base_url`). A preset's `params` are request-body fields named the way the
+provider's API names them; they are sent as is (§2.3).
+"""
+
+import re
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+type Protocol = Literal["anthropic", "openai"]
+
+PROTOCOLS: tuple[Protocol, ...] = ("anthropic", "openai")
+# Set by the app itself (spec §2.3 p.2).
+RESERVED_PARAMS = frozenset({"model", "messages", "system", "stream"})
+# Hints for the UI (spec §2.3 p.5); any other key is allowed too.
+KNOWN_PARAMS: dict[Protocol, list[str]] = {
+    "anthropic": [
+        "max_tokens",
+        "temperature",
+        "top_p",
+        "top_k",
+        "thinking",
+        "output_config",
+        "stop_sequences",
+        "metadata",
+    ],
+    "openai": [
+        "max_tokens",
+        "max_completion_tokens",
+        "temperature",
+        "top_p",
+        "reasoning_effort",
+        "frequency_penalty",
+        "presence_penalty",
+        "seed",
+        "stop",
+        "stream_options",
+        "verbosity",
+        "response_format",
+    ],
+}
+
+_ID = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
+
+
+class LlmConfigError(Exception):
+    def __init__(self, errors: list[str]) -> None:
+        self.errors = errors
+        super().__init__("; ".join(errors))
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+def _check_id(value: str) -> str:
+    if not _ID.match(value):
+        raise ValueError("id: строчные латинские буквы, цифры, «-», «_», «.»")
+    return value
+
+
+class Provider(_Model):
+    id: str
+    name: str = ""
+    protocol: Protocol
+    base_url: str | None = None
+    api_key_env: str | None = None
+    pdf_input: bool = False
+
+    _id = field_validator("id")(_check_id)
+
+    @property
+    def title(self) -> str:
+        return self.name or self.id
+
+
+class Preset(_Model):
+    id: str
+    name: str = ""
+    provider: str
+    model: str = Field(min_length=1)
+    params: dict[str, Any] = Field(default_factory=dict)
+    system_prompt: str = ""
+    pdf_input: bool | None = None  # None — the provider's flag
+
+    _id = field_validator("id")(_check_id)
+
+    @field_validator("params")
+    @classmethod
+    def _params(cls, value: dict[str, Any]) -> dict[str, Any]:
+        reserved = sorted(RESERVED_PARAMS & value.keys())
+        if reserved:
+            raise ValueError(f"задаются приложением, не в params: {', '.join(reserved)}")
+        return value
+
+    @property
+    def title(self) -> str:
+        return self.name or self.id
+
+
+class LlmConfig(_Model):
+    providers: list[Provider] = Field(default_factory=list)
+    presets: list[Preset] = Field(default_factory=list)
+    default_preset: str | None = None
+
+    def provider(self, provider_id: str) -> Provider | None:
+        return next((p for p in self.providers if p.id == provider_id), None)
+
+    def preset(self, preset_id: str) -> Preset | None:
+        return next((p for p in self.presets if p.id == preset_id), None)
+
+    def pdf_input(self, preset: Preset) -> bool:
+        if preset.pdf_input is not None:
+            return preset.pdf_input
+        provider = self.provider(preset.provider)
+        return bool(provider and provider.pdf_input)
+
+
+def _format(exc: ValidationError) -> list[str]:
+    out = []
+    for err in exc.errors():
+        loc = ".".join(str(p) for p in err["loc"])
+        msg = err["msg"].removeprefix("Value error, ")
+        out.append(f"{loc}: {msg}" if loc else msg)
+    return out
+
+
+def parse_config(data: Any) -> LlmConfig:
+    """The plain document as a config; raises LlmConfigError with every problem found."""
+    if data is None:
+        return LlmConfig()
+    if not isinstance(data, dict):
+        raise LlmConfigError(["ожидается словарь с providers и presets"])
+    try:
+        config = LlmConfig.model_validate(data)
+    except ValidationError as exc:
+        raise LlmConfigError(_format(exc)) from exc
+    errors: list[str] = []
+    for kind, items in (("providers", config.providers), ("presets", config.presets)):
+        seen: set[str] = set()
+        for item in items:
+            if item.id in seen:
+                errors.append(f"{kind}: повторяется id {item.id!r}")
+            seen.add(item.id)
+    for p in config.providers:
+        if p.protocol == "openai" and not p.base_url:
+            errors.append(f"providers.{p.id}: для протокола openai нужен base_url")
+    for preset in config.presets:
+        if config.provider(preset.provider) is None:
+            errors.append(f"presets.{preset.id}: нет провайдера {preset.provider!r}")
+    if config.default_preset and config.preset(config.default_preset) is None:
+        errors.append(f"default_preset: нет пресета {config.default_preset!r}")
+    if errors:
+        raise LlmConfigError(errors)
+    return config

@@ -4,17 +4,17 @@
 
 ## Backend
 
-- [ ] T1. `llm/config.py`: модели, `parse_config`, проверки, известные параметры; тесты.
-- [ ] T2. `llm/store.py` (`config/llm.yaml`, mtime, правки с комментариями) + `VA_LLM_PATH`; тесты.
-- [ ] T3. `llm/secrets.py` (`data/secrets.yaml`, `0600`, окружение как запас); тесты.
-- [ ] T4. `llm/prompt.py`: системный промпт по умолчанию, блоки вакансии и резюме без контактов; тесты.
-- [ ] T5. `llm/resume.py`: TXT/MD/PDF (`pypdf`), неподдерживаемые форматы; тесты.
-- [ ] T6. `llm/protocols.py` + `llm/client.py`: тела запросов anthropic/openai (в т.ч. PDF), разбор SSE, ошибки; тесты на MockTransport.
+- [x] T1. `llm/config.py`: модели, `parse_config`, проверки, известные параметры; тесты.
+- [x] T2. `llm/store.py` (`config/llm.yaml`, mtime, правки с комментариями) + `VA_LLM_PATH`; тесты.
+- [x] T3. `llm/secrets.py` (`data/secrets.yaml`, `0600`, окружение как запас); тесты.
+- [x] T4. `llm/prompt.py`: системный промпт по умолчанию, блоки вакансии и резюме без контактов; тесты.
+- [x] T5. `llm/resume.py`: TXT/MD/PDF (`pypdf`), неподдерживаемые форматы; тесты.
+- [x] T6. `llm/protocols.py` + `llm/client.py`: тела запросов anthropic/openai (в т.ч. PDF), разбор SSE, ошибки; тесты на MockTransport.
 - [ ] T7. Миграция `0015_llm_generations` + модель + `domain/generations.py`; тесты (db).
 - [ ] T8. `api/routes/llm.py`: конфиг, пресеты, ключи, история, сводка; тесты.
 - [ ] T9. `POST /vacancies/{id}/cover-letter` — поток NDJSON, запись истории, остановка; тесты.
 - [ ] T10. Отклик: `generation_id` → `applied`, формат MD; тесты.
-- [ ] T11. Начальный `config/llm.yaml`.
+- [x] T11. Начальный `config/llm.yaml`.
 
 ## Frontend
 
