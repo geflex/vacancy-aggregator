@@ -227,7 +227,7 @@ class HabrConnector(Connector):
                             continue
                         seen.add(vid)
                         fresh += 1
-                        vacancy = await self._open(page, card, ctx, recorder)
+                        vacancy = await self._open(page, card, cards, page_no, ctx, recorder)
                         if vacancy is None:
                             continue
                         if vacancy.published_at and vacancy.published_at < ctx.since:
@@ -252,7 +252,13 @@ class HabrConnector(Connector):
         return to_vacancy(vacancy.external_id, detail) if detail else None
 
     async def _open(
-        self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
+        self,
+        page: Page,
+        card: Card,
+        cards: list[Card],
+        page_no: int,
+        ctx: RunContext,
+        recorder: Recorder,
     ) -> NormalizedVacancy | None:
         """Click the title (the vacancy opens in the same tab), read it, go back to the list."""
         await pause()
@@ -273,9 +279,23 @@ class HabrConnector(Connector):
             ctx.log.warning("habr: no details on %s", page.url)
         else:
             await read_pause(len(vacancy.description_text or ""))
-        await page.go_back(wait_until="domcontentloaded")  # the browser's Back
+        # The browser's Back; the list may come from the back-forward cache without load events.
+        await page.go_back(wait_until="commit")
         await page.locator(CARD).first.wait_for(timeout=20_000)
+        await self._back_to_page(page, cards, page_no)
         return vacancy
+
+    async def _back_to_page(self, page: Page, cards: list[Card], page_no: int) -> None:
+        """Back from a vacancy leads to the first page of the feed: page on to where we were."""
+        for _ in range(page_no):
+            shown = parse_cards(await page.content())
+            if shown and shown[0].external_id == cards[0].external_id:
+                return
+            if not await self._next_page(page, shown):
+                break
+        shown = parse_cards(await page.content())
+        if page_no and (not shown or shown[0].external_id != cards[0].external_id):
+            raise ConnectorError("habr: не удалось вернуться на страницу выдачи")
 
     async def _next_page(self, page: Page, cards: list[Card]) -> bool:
         link = page.locator(NEXT_PAGE)
