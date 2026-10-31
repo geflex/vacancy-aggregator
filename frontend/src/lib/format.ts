@@ -15,6 +15,7 @@ export const PLATFORM_LABELS: Record<string, string> = {
   habr: 'Хабр Карьера',
   geekjob: 'GeekJob',
   getmatch: 'getmatch',
+  telegraph: 'telegra.ph', // spec 005 §3.1: articles a post links to, not a source platform
   telegram: 'Telegram',
   manual: 'Вручную',
 }

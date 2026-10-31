@@ -125,6 +125,7 @@ sources:
     name: 'Python работа'
     follow_links:
       - talanto
+      - telegraph
   - id: tg-forpython
     platform: telegram
     url: '@forpython'

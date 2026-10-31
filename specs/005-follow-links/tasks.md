@@ -9,3 +9,6 @@
 - [x] T5 API и фронт: бейдж, «данные с …», «Показать пост», настройка источника (P4)
 - [x] T6 Приёмка §5 (тесты; живой прогон @pythonrabota → talanto и @hirifyme_bot → hirify во временной базе)
 - [x] T7 Раскрытие редиректов rvc `r/out` (§3, критерий 7; правка 2026-10-31)
+- [x] T8 Статьи telegra.ph (§3.1, B36): `connectors/telegraph.py` (`vacancy_ref`, узлы → html,
+  `fetch_one` через API), приоритет площадки в `find_target`, контекст перехода, фронт
+  (бейдж, мультиселект), фикстура `tests/fixtures/telegraph/`; `tg-pythonrabota` в `settings.yaml`

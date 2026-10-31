@@ -311,7 +311,7 @@ export function SourceForm({ source, onChange, onRemove }: { source: SourceDocum
         {tg && <TextInput label="Окно правок" placeholder="3d" value={(source.edit_window as string) ?? ''} onChange={(e) => set('edit_window', e.currentTarget.value)} />}
         {tg && (
           <MultiSelect label="Данные по ссылкам на" description="пост со ссылкой на одну вакансию площадки берёт её данные"
-            placeholder="не переходить" data={(['hh', 'talanto', 'hirify', 'rvc', 'habr', 'geekjob', 'getmatch'] as const).map((p) => ({ value: p, label: PLATFORM_LABELS[p] }))}
+            placeholder="не переходить" data={(['hh', 'talanto', 'hirify', 'rvc', 'habr', 'geekjob', 'getmatch', 'telegraph'] as const).map((p) => ({ value: p, label: PLATFORM_LABELS[p] }))}
             value={(source.follow_links as string[]) ?? []} onChange={(v) => set('follow_links', v.length ? v : undefined)} />
         )}
         <TagsInput label="Свои ключевые слова" description="вместо общих; пусто — общие" value={(source.keywords as string[]) ?? []}

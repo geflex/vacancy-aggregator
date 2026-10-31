@@ -232,7 +232,7 @@ async def _run_locked(
 
     platforms = list(getattr(source, "follow_links", []))
     follower = (
-        Follower(settings, env, sessionmaker, connector_factory, log, options)
+        Follower(settings, env, sessionmaker, connector_factory, log, options, source=source)
         if platforms
         else None
     )

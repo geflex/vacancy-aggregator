@@ -1,5 +1,6 @@
-"""Data of a vacancy from the platform page its post links to (spec 005)."""
+"""Data of a vacancy from the platform page (or telegra.ph article) its post links to (spec 005)."""
 
+import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -14,8 +15,10 @@ from vacancy_aggregator.connectors.base import (
     ConnectorError,
     NormalizedVacancy,
     RunContext,
+    StoredVacancy,
 )
-from vacancy_aggregator.connectors.registry import is_redirect, vacancy_ref
+from vacancy_aggregator.connectors.registry import is_redirect, platform_of, vacancy_ref
+from vacancy_aggregator.connectors.telegraph import TelegraphConnector, nodes_to_html, parse_page
 from vacancy_aggregator.db.models import Run, Vacancy
 from vacancy_aggregator.runs import follow
 from vacancy_aggregator.runs.follow import FOLLOW_ATTEMPTS, find_target, location
@@ -25,6 +28,9 @@ from vacancy_aggregator.runs.refresh import enqueue_refresh, refresh_vacancy
 HH = "https://hh.ru/vacancy/123"
 OUT = "https://api.rvc.global/r/out/448aaace-a470-45d7-a124-2b9cb95b2574"
 RVC = "https://app.rvc.global/vacancy/view/torrero-python-614446"
+FIXTURE = Path(__file__).parent / "fixtures" / "telegraph" / "getpage.json"
+PATH = "AI-Engineer-Python-Developer-10-26"
+ARTICLE = f"https://telegra.ph/{PATH}"
 
 
 @pytest.mark.parametrize(
@@ -282,3 +288,156 @@ async def test_failed_redirect_is_expanded_on_the_next_read(db, monkeypatch) -> 
     monkeypatch.setattr(follow, "location", up)
     assert (await run(db, tg, hh)).status == "success"
     assert (await stored(db))["1"].followed_url == HH
+
+
+# --- telegra.ph articles (§3.1, B36) ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("url", "ref"),
+    [
+        (ARTICLE, (PATH, ARTICLE)),
+        (f"https://graph.org/{PATH}/?utm=tg#top", (PATH, ARTICLE)),
+        ("http://www.telegra.ph/Senior-Python-Developer-10-23-4",
+         ("Senior-Python-Developer-10-23-4", "https://telegra.ph/Senior-Python-Developer-10-23-4")),
+        ("https://telegra.ph/", None),
+        ("https://telegra.ph/api", None),
+        ("https://telegra.ph/file/6a5b15e7.jpg", None),
+        (f"https://api.telegra.ph/getPage/{PATH}", None),
+        (f"https://nottelegra.ph/{PATH}", None),
+    ],
+)  # fmt: skip
+def test_telegraph_ref(url: str, ref: tuple[str, str] | None) -> None:
+    assert vacancy_ref("telegraph", url) == ref
+
+
+def test_platform_of() -> None:
+    assert platform_of(ARTICLE) == "telegraph"  # the badge and «данные с telegra.ph»
+
+
+def test_find_target_prefers_a_platform_vacancy() -> None:
+    both = ["hh", "telegraph"]
+    target = find_target(post("", [ARTICLE]), both)
+    assert target is not None and (target.key, target.url) == (f"telegraph:{PATH}", ARTICLE)
+    # The same article on the other domain is one article.
+    assert find_target(post(f"https://graph.org/{PATH}", [ARTICLE]), both) is not None
+    assert find_target(post("", [ARTICLE, HH]), both).key == "hh:123"  # type: ignore[union-attr]
+    two = post("https://telegra.ph/Other-10-27", [ARTICLE])
+    assert find_target(two, both) is None  # two different articles
+    # Two different platform vacancies: the post's data, not the article.
+    assert find_target(post(f"{HH} https://hh.ru/vacancy/9", [ARTICLE]), both) is None
+    assert find_target(post("", [ARTICLE]), ["hh"]) is None  # telegraph not followed
+
+
+def test_nodes_to_html() -> None:
+    nodes = [
+        {"tag": "h3", "attrs": {"id": "x"}, "children": ["Задачи <важно>"]},
+        {"tag": "p", "children": [{"tag": "a", "attrs": {"href": "/file/a.pdf"}, "children": ["a"]},
+                                  {"tag": "br"}, {"tag": "a", "attrs": {"href": "javascript:x"},
+                                                  "children": ["b"]}]},
+        {"tag": "figure", "children": [{"tag": "img", "attrs": {"src": "/file/1.jpg"}},
+                                       {"tag": "figcaption", "children": ["подпись"]}]},
+        {"tag": "iframe", "attrs": {"src": "https://youtube.com"}},
+    ]  # fmt: skip
+    assert nodes_to_html(nodes) == (
+        "<h3>Задачи &lt;важно&gt;</h3>"
+        '<p><a href="https://telegra.ph/file/a.pdf">a</a><br><a>b</a></p>'
+    )
+
+
+def test_parse_page() -> None:
+    data = parse_page(PATH, json.loads(FIXTURE.read_text()))
+    assert data is not None
+    assert (data.external_id, data.url) == (PATH, ARTICLE)
+    assert data.title == "AI Engineer Python Developer"
+    assert "<h3" in (data.description_html or "") and "<li>" in (data.description_html or "")
+    text = data.description_text or ""
+    assert "Компания: DeFacto Group" in text and "FastAPI" in text
+    assert "@mariadomanskaya" in text
+    assert parse_page(PATH, {"ok": False, "error": "PAGE_NOT_FOUND"}) is None
+    with pytest.raises(ConnectorError, match="ACCESS_DENIED"):
+        parse_page(PATH, {"ok": False, "error": "ACCESS_DENIED"})
+
+
+def api(status: int = 200, body: dict | None = None, asked: list[str] | None = None):
+    def respond(request: httpx.Request) -> httpx.Response:
+        if asked is not None:
+            asked.append(str(request.url))
+        if body is None:
+            return httpx.Response(status, content=FIXTURE.read_bytes())
+        return httpx.Response(status, json=body)
+
+    return httpx.MockTransport(respond)
+
+
+async def test_fetch_one() -> None:
+    asked: list[str] = []
+    stored = StoredVacancy(PATH, ARTICLE, "Пост", None)
+    data = await TelegraphConnector(api(asked=asked)).fetch_one(None, stored)  # type: ignore[arg-type]
+    assert data is not None and data.title == "AI Engineer Python Developer"
+    assert asked == [f"https://api.telegra.ph/getPage/{PATH}?return_content=true"]
+    gone = TelegraphConnector(api(body={"ok": False, "error": "PAGE_NOT_FOUND"}))
+    assert await gone.fetch_one(None, stored) is None  # type: ignore[arg-type]
+    with pytest.raises(ConnectorError, match=r"telegra\.ph"):
+        await TelegraphConnector(api(502, {})).fetch_one(None, stored)  # type: ignore[arg-type]
+
+
+# --- telegra.ph runs ------------------------------------------------------------------------
+
+TG_SETTINGS = parse_config(
+    """
+keywords: [python]
+sources:
+  - {id: tg, platform: telegram, url: "@jobs", follow_links: [hh, telegraph]}
+""",
+    Path("settings.yaml"),
+).settings
+
+ANNOUNCEMENT = "AI Engineer Python Developer | Смотреть вакансию\n\nЗП: от 350 до 500 тыс руб"
+
+
+async def run_tg(db, tg: FakeTelegram, telegraph: TelegraphConnector, hh: FakeHh | None = None):
+    factory = {"telegram": tg, "telegraph": telegraph, "hh": hh or FakeHh()}.__getitem__
+    return await run_source("tg", TG_SETTINGS, env=EnvSettings(), sessionmaker=db,
+                            connector_factory=factory)  # fmt: skip
+
+
+@pytest.mark.db
+async def test_post_takes_the_article(db) -> None:
+    asked: list[str] = []
+    tg = FakeTelegram([post(ANNOUNCEMENT, [ARTICLE])])
+    result = await run_tg(db, tg, TelegraphConnector(api(asked=asked)))
+    assert result.status == "success" and result.created == 1
+    v = (await stored(db))["1"]
+    assert v.title == "AI Engineer Python Developer"
+    assert "Основные задачи" in (v.description_text or "")
+    assert "Смотреть вакансию" not in (v.description_text or "")  # only the article (§4)
+    assert v.url == "https://t.me/jobs/1" and v.followed_url == ARTICLE
+    assert v.raw["post"]["description_text"] == ANNOUNCEMENT
+    meta = v.source_metadata
+    assert meta["tg.channel"] == "jobs" and meta["company"] == "DeFacto Group"  # not the post's
+    assert meta.get("salary_from") == 350000  # extracted from the article's text
+    assert "@mariadomanskaya" in meta.get("contacts", [])
+
+    await run_tg(db, tg, TelegraphConnector(api(asked=asked)))  # not loaded again
+    assert len(asked) == 1
+
+
+@pytest.mark.db
+async def test_platform_vacancy_wins_and_failures_are_retried(db) -> None:
+    hh = FakeHh()
+    asked: list[str] = []
+    await run_tg(
+        db, FakeTelegram([post("python", [ARTICLE, HH])]), TelegraphConnector(api(asked=asked)), hh
+    )
+    assert (await stored(db))["1"].followed_url == HH and hh.asked == [HH] and asked == []
+
+    tg = FakeTelegram([post("python", [ARTICLE], "2")])
+    result = await run_tg(db, tg, TelegraphConnector(api(502, {})))
+    assert result.status == "partial" and "telegra.ph" in (result.error or "")
+    v = (await stored(db))["2"]
+    assert v.title == "Пост" and v.followed_url is None and v.raw["follow"]["attempts"] == 1
+
+    tg.items = []  # retried from the stored post
+    assert (await run_tg(db, tg, TelegraphConnector(api()))).status == "success"
+    assert (await stored(db))["2"].followed_url == ARTICLE
