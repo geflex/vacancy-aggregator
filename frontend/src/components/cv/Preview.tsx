@@ -1,15 +1,21 @@
-import { Alert, Code, Group, Loader, Text } from '@mantine/core'
+import { Alert, Button, Code, Group, Loader, Text } from '@mantine/core'
 import { useElementSize } from '@mantine/hooks'
+import { notifications } from '@mantine/notifications'
+import { IconCopy } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 
 /** The A4 page is wider than the column: the HTML frame is scaled to fit its width. */
 const PAGE_WIDTH = 830 // 210mm + margins of the screen view
 
-type Shown = { url: string; pdf: boolean } | { error: string; details: string[] }
+const TEXT_TYPES = ['text/markdown', 'text/plain']
 
-/** A resume's preview: HTML as is, LaTeX as its PDF; a build error with LuaLaTeX's log instead
- * (spec 010 §2, §3.3). `body` — POST it (an unsaved template); `version` — refetch on change. */
-export function CvPreview({ url, body, version }: { url: string; body?: unknown; version: string }) {
+type Shown = { url: string; pdf: boolean } | { text: string } | { error: string; details: string[] }
+
+/** A resume's preview: HTML as is, LaTeX as its PDF, Markdown/TXT as text with «Копировать»;
+ * a build error with LuaLaTeX's log instead (spec 010 §2, §3.3, §4.1). `body` — POST it (an
+ * unsaved template); `version` — refetch on change; `text` — a text is expected (an HTML page
+ * instead means the API is older than the frontend). */
+export function CvPreview({ url, body, version, text = false }: { url: string; body?: unknown; version: string; text?: boolean }) {
   const { ref, width, height } = useElementSize()
   const [shown, setShown] = useState<Shown | null>(null)
   const [loading, setLoading] = useState(true)
@@ -27,6 +33,7 @@ export function CvPreview({ url, body, version }: { url: string; body?: unknown;
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         })
+        const type = response.headers.get('content-type') ?? ''
         if (!response.ok) {
           const data = await response.json().catch(() => null)
           const detail = data?.detail
@@ -34,6 +41,10 @@ export function CvPreview({ url, body, version }: { url: string; body?: unknown;
             error: typeof detail === 'string' ? detail : detail?.message ?? `HTTP ${response.status}`,
             details: Array.isArray(detail?.errors) ? detail.errors : [],
           })
+        } else if (TEXT_TYPES.some((t) => type.startsWith(t))) {
+          setShown({ text: await response.text() })
+        } else if (text) {
+          setShown({ error: 'Сервер не отдаёт текст — API старее фронтенда?', details: [] })
         } else {
           const blob = await response.blob()
           objectUrl = URL.createObjectURL(blob)
@@ -55,7 +66,7 @@ export function CvPreview({ url, body, version }: { url: string; body?: unknown;
 
   const scale = width ? Math.min(1, width / PAGE_WIDTH) : 1
   return (
-    <div ref={ref} className="vacancy-split-side" style={{ flex: 6, overflow: 'hidden', minHeight: 600, position: 'relative' }}>
+    <div ref={ref} className="vacancy-split-side" style={{ flex: 6, overflow: shown && 'text' in shown ? 'auto' : 'hidden', minHeight: 600, position: 'relative' }}>
       {loading && (
         <Group gap={6} style={{ position: 'absolute', top: 8, right: 12, zIndex: 1 }}>
           <Loader size="xs" /><Text size="xs" c="dimmed">собирается…</Text>
@@ -66,6 +77,7 @@ export function CvPreview({ url, body, version }: { url: string; body?: unknown;
           {shown.details.map((d, i) => <Code key={i} block mt={4}>{d}</Code>)}
         </Alert>
       )}
+      {shown && 'text' in shown && <TextOutput text={shown.text} />}
       {shown && 'url' in shown && (shown.pdf ? (
         <iframe title="Предпросмотр" src={`${shown.url}#navpanes=0&view=FitH`}
           style={{ width: '100%', height: Math.max(height, 600), border: 0, borderRadius: 8 }} />
@@ -74,5 +86,22 @@ export function CvPreview({ url, body, version }: { url: string; body?: unknown;
           style={{ width: PAGE_WIDTH, height: Math.max(height, 600) / scale, border: 0, borderRadius: 8, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
       ))}
     </div>
+  )
+}
+
+function TextOutput({ text }: { text: string }) {
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text)
+      notifications.show({ message: 'Скопировано в буфер обмена' })
+    } catch {
+      notifications.show({ color: 'red', message: 'Не удалось скопировать в буфер обмена' })
+    }
+  }
+  return (
+    <>
+      <Button size="xs" mb="xs" leftSection={<IconCopy size={14} />} onClick={copy}>Копировать</Button>
+      <Code block style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{text}</Code>
+    </>
   )
 }

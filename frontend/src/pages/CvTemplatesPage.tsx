@@ -12,7 +12,8 @@ import { CvPreview } from '../components/cv/Preview'
 import { PageHeader } from '../components/PageHeader'
 import { SplitView } from '../components/SplitView'
 
-const ENGINE = { latex: 'LaTeX', html: 'HTML' } as const
+const ENGINE = { latex: 'LaTeX', html: 'HTML', markdown: 'Markdown', text: 'TXT' } as const
+const ENGINE_COLOR = { latex: 'teal', html: 'blue', markdown: 'grape', text: 'gray' } as const
 
 /** Resume templates: built-in ones to read and copy, own ones to edit (spec 010 §3). */
 export function CvTemplatesPage() {
@@ -32,7 +33,7 @@ export function CvTemplatesPage() {
         <Card withBorder padding={4} w={240} style={{ flexShrink: 0 }}>
           {list.map((t) => (
             <NavLink key={t.id} active={t.id === current?.id} onClick={() => navigate(`/cv/templates/${t.id}`)}
-              label={t.name} rightSection={<Badge size="xs" variant="light" color={t.engine === 'latex' ? 'teal' : 'blue'}>{ENGINE[t.engine]}</Badge>}
+              label={t.name} rightSection={<Badge size="xs" variant="light" color={ENGINE_COLOR[t.engine]}>{ENGINE[t.engine]}</Badge>}
               description={t.builtin ? 'встроенный' : undefined} />
           ))}
         </Card>
@@ -80,7 +81,7 @@ function TemplateEditor({ template, onCopy }: { template: CvTemplate; onCopy: ()
           <Group gap="xs" align="flex-end">
             <TextInput label="Название" value={name} readOnly={template.builtin} style={{ flex: 1 }}
               onChange={(e) => setName(e.currentTarget.value)} />
-            <Badge variant="light" size="lg" color={template.engine === 'latex' ? 'teal' : 'blue'}>{ENGINE[template.engine]}</Badge>
+            <Badge variant="light" size="lg" color={ENGINE_COLOR[template.engine]}>{ENGINE[template.engine]}</Badge>
             <Button variant="default" leftSection={<IconCopy size={16} />} onClick={onCopy}>Копировать</Button>
             {!template.builtin && (
               <>
@@ -108,7 +109,8 @@ function TemplateEditor({ template, onCopy }: { template: CvTemplate; onCopy: ()
         </Stack>
       </div>
       {variant ? (
-        <CvPreview url={`/api/cv/templates/${template.id}/check`} body={{ body: checked, variant_id: Number(variant) }} version="" />
+        <CvPreview url={`/api/cv/templates/${template.id}/check`} body={{ body: checked, variant_id: Number(variant) }} version=""
+          text={template.engine === 'markdown' || template.engine === 'text'} />
       ) : (
         <Text c="dimmed" style={{ flex: 6 }}>Нет вариантов для предпросмотра.</Text>
       )}
@@ -143,7 +145,7 @@ const CONTEXT: [string, string][] = [
   ['cv.lang, cv.level, cv.grade', 'язык (ru/en), уровень (junior…lead), грейд (Senior)'],
   ['cv.name, cv.title, cv.location, cv.about', 'шапка и «О себе» — уже на языке варианта'],
   ['cv.contacts[]', 'id, kind (telegram, email, phone, linkedin, github, site, other), label, url'],
-  ['icons[kind], icons.location', 'иконка контакта под движок: <svg> или \\cvicon{…} (TikZ)'],
+  ['icons[kind], icons.location', 'иконка контакта под движок: <svg> или \\cvicon{…} (TikZ); в Markdown и TXT — пустая строка'],
   ['cv.companies[]', 'id, name, location, position, dates, stack[], page_break'],
   ['company.projects[], company.achievements[]', 'плоские списки: id, text (у достижения — project)'],
   ['company.groups[], company.ungrouped[]', 'по проектам: {project, achievements[]}; достижения без показанного проекта'],
@@ -151,7 +153,7 @@ const CONTEXT: [string, string][] = [
   ['cv.skills[]', 'группы навыков: name, skills[]'],
   ['cv.languages[]', 'name, level'],
   ['cv.labels.*', 'подписи разделов: experience, education, skills, languages, project, projects, achievements, stack, present'],
-  ['cv.layout.*', 'justify, date_format, section_breaks{experience…}, filename'],
+  ['cv.layout.*', 'justify, date_format, section_breaks{experience…}, filename, group_by_project (группировать по проектам)'],
   ['cv.core_skills[], cv.extra_skills[]', 'основные навыки варианта; навыки без опыта'],
 ]
 
@@ -169,10 +171,22 @@ function ContextHelp({ engine }: { engine: CvTemplate['engine'] }) {
                 без экранирования — <Code>{'| raw'}</Code>, ссылка для <Code>\href</Code> — <Code>{'| texurl'}</Code>.
                 Шрифты — Tinos и стандартные TeX Live; свои файлы не подключаются.
               </Text>
-            ) : (
+            ) : engine === 'html' ? (
               <Text size="sm">
                 Jinja: <Code>{'{{ выражение }}'}</Code>, <Code>{'{% блок %}'}</Code>; выражения экранируются как HTML,
                 без экранирования — <Code>{'| raw'}</Code>. Страница — A4; внешние ресурсы не подключайте.
+              </Text>
+            ) : engine === 'markdown' ? (
+              <Text size="sm">
+                Jinja: <Code>{'{{ выражение }}'}</Code>, <Code>{'{% блок %}'}</Code>; выражения экранируются под Markdown
+                (<Code>{'* _ [ ] < >'}</Code>, <Code>#</Code> и <Code>-</Code> в начале строки), без экранирования —{' '}
+                <Code>{'| raw'}</Code> (и для вывода макроса), ссылка — <Code>{'| mdurl'}</Code>. Пробелы в конце строк
+                убираются, подряд идущие пустые строки схлопываются в одну.
+              </Text>
+            ) : (
+              <Text size="sm">
+                Jinja: <Code>{'{{ выражение }}'}</Code>, <Code>{'{% блок %}'}</Code>; простой текст, без экранирования.
+                Пробелы в конце строк убираются, подряд идущие пустые строки схлопываются в одну.
               </Text>
             )}
             <Text size="sm">Шаблон работает в песочнице: доступен только контекст ниже.</Text>
