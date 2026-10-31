@@ -18,11 +18,13 @@ from vacancy_aggregator.api.routes import (
     skills,
     sources,
     specializations,
+    stats,
     vacancies,
 )
 from vacancy_aggregator.cv.pdf import get_renderer
 from vacancy_aggregator.db.session import get_sessionmaker
 from vacancy_aggregator.domain.sources import sync_sources
+from vacancy_aggregator.domain.stats import record_history
 
 FRONTEND_DIST = Path(__file__).parents[3] / "frontend" / "dist"
 
@@ -30,7 +32,9 @@ FRONTEND_DIST = Path(__file__).parents[3] / "frontend" / "dist"
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     async with get_sessionmaker().begin() as session:
-        await sync_sources(session, get_store().settings)
+        settings = get_store().settings
+        await sync_sources(session, settings)
+        await record_history(session, settings)  # spec 014 §2.1
     yield
     await get_renderer().close()
 
@@ -39,7 +43,17 @@ def create_app(
     *, frontend_dist: Path | None = FRONTEND_DIST, sync_on_start: bool = True
 ) -> FastAPI:
     app = FastAPI(title="Vacancy aggregator", lifespan=lifespan if sync_on_start else None)
-    routes = (vacancies, positions, applications, cv, sources, settings, skills, specializations)
+    routes = (
+        vacancies,
+        positions,
+        applications,
+        cv,
+        sources,
+        settings,
+        skills,
+        specializations,
+        stats,
+    )
     for module in (*routes, meta):
         app.include_router(module.router, prefix="/api")
 

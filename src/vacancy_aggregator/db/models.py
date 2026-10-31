@@ -5,7 +5,7 @@ another generated column, so effective-value expressions are repeated in each of
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
@@ -13,6 +13,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Computed,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -287,6 +288,17 @@ class DedupState(Base):
     auto_link_threshold: Mapped[float | None] = mapped_column(REAL)
     same_company_only: Mapped[bool] = mapped_column(Boolean)
     applied_at: Mapped[datetime] = _now()
+
+
+class SettingHistory(Base):
+    """Values of a setting by day (spec 014 §2.1): the value on day D is the row with the latest
+    `day <= D`; the first row has `date.min`."""
+
+    __tablename__ = "setting_history"
+
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    value: Mapped[int] = mapped_column(Integer)
 
 
 class Application(Base):
