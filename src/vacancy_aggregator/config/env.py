@@ -17,7 +17,7 @@ class EnvSettings(BaseSettings):
     data_dir: Path = Field(Path("data"), validation_alias="VA_DATA_DIR")
     # The skills registry (spec 007 §2); default: skills.yaml next to settings.yaml.
     skills_path_override: Path | None = Field(None, validation_alias="VA_SKILLS_PATH")
-    # The specializations registry (spec 012 §2); default: next to settings.yaml.
+    # The specializations registry (spec 013 §2); default: next to settings.yaml.
     specializations_path_override: Path | None = Field(
         None, validation_alias="VA_SPECIALIZATIONS_PATH"
     )

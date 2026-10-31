@@ -164,7 +164,7 @@ class Vacancy(Base):
     raw: Mapped[dict[str, Any] | None]
     # Spec 007: the platform's own skill names (before normalization; null: none) and the
     # version of the dictionaries the metadata was extracted with — skills and specializations
-    # registries, spec 012 (null: to re-extract).
+    # registries, spec 013 (null: to re-extract).
     platform_skills: Mapped[list[str] | None] = mapped_column(JSONB)
     skills_version: Mapped[str | None] = mapped_column(Text)
 

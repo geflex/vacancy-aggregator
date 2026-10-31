@@ -30,7 +30,7 @@ def extract_metadata(
     specializations: SpecializationRegistry | None = None,
 ) -> dict[str, Any]:
     """`skills` are canonical names from the registry (spec 007 §3.1); default: `skills.yaml`.
-    `specialization` — from the title only (spec 012 §3); default: `specializations.yaml`."""
+    `specialization` — from the title only (spec 013 §3); default: `specializations.yaml`."""
     registry = registry if registry is not None else current_registry()
     if specializations is None:
         specializations = current_specializations()

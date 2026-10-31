@@ -1,4 +1,4 @@
-"""The specializations registry from the UI (spec 012 §4.2, §5)."""
+"""The specializations registry from the UI (spec 013 §4.2, §5)."""
 
 from collections import Counter, defaultdict
 
@@ -153,7 +153,7 @@ async def delete_specialization(
 
 
 def unmatched_titles(titles: list[str]) -> list[UnmatchedTitle]:
-    """Titles grouped case-insensitively, by the number of vacancies (spec 012 §4.2); the most
+    """Titles grouped case-insensitively, by the number of vacancies (spec 013 §4.2); the most
     frequent spelling is shown."""
     vacancies: Counter[str] = Counter()
     spellings: dict[str, Counter[str]] = defaultdict(Counter)

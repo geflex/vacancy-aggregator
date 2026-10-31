@@ -35,7 +35,7 @@ _CACHE_TTL_S = 60
 
 @router.get("/metadata/fields", response_model=list[FieldOut])
 async def fields(specializations: SpecializationStoreDep) -> list[FieldOut]:
-    suggestions = {"specialization": specializations.load().names}  # spec 012 §4.3
+    suggestions = {"specialization": specializations.load().names}  # spec 013 §4.3
     return [
         FieldOut(
             name=f.name, type=f.type, label=f.label, values=suggestions.get(f.name, list(f.values))

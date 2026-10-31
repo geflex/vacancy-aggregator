@@ -177,7 +177,7 @@ class UnknownSkill(BaseModel):
 
 
 class SpecializationIn(BaseModel):
-    """A specializations registry item (spec 012 §2)."""
+    """A specializations registry item (spec 013 §2)."""
 
     name: str
     synonyms: list[str] = []
@@ -203,7 +203,7 @@ class SpecializationWrite(BaseModel):
 
 
 class UnmatchedTitle(BaseModel):
-    """Vacancy titles without a specialization (spec 012 §4.2), the most frequent spelling."""
+    """Vacancy titles without a specialization (spec 013 §4.2), the most frequent spelling."""
 
     title: str
     vacancies: int

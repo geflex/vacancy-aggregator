@@ -322,7 +322,7 @@ export function useEditSkill() {
   })
 }
 
-/** The specializations registry (spec 012); polled while vacancies are being re-extracted. */
+/** The specializations registry (spec 013); polled while vacancies are being re-extracted. */
 export function useSpecializations() {
   return useQuery({
     queryKey: keys.specializations,

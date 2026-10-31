@@ -195,7 +195,7 @@ async def is_known(session: AsyncSession, source_id: str, external_id: str) -> b
 
 def extraction_version(registry: Registry, specializations: SpecializationRegistry) -> str:
     """Of the dictionaries the metadata is extracted with: skills (spec 007 §3.3) and
-    specializations (spec 012 §3); stored in `vacancies.skills_version`."""
+    specializations (spec 013 §3); stored in `vacancies.skills_version`."""
     data = f"{registry.version}:{specializations.version}"
     return hashlib.sha256(data.encode()).hexdigest()[:16]
 
@@ -243,7 +243,7 @@ REEXTRACT_BATCH = 200
 
 
 def skills_stale(version: str) -> ColumnElement[bool]:
-    """Extracted with another `extraction_version` (spec 007 §3.3, 012 §3)."""
+    """Extracted with another `extraction_version` (spec 007 §3.3, 013 §3)."""
     return Vacancy.skills_version.is_distinct_from(version)
 
 

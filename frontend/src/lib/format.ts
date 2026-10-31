@@ -48,7 +48,7 @@ export function plural(n: number, one: string, few: string, many: string): strin
   return `${n.toLocaleString('ru-RU')} ${form}`
 }
 
-/** The minimal experience badge (spec 012 §4.1.1): «от 1 года», «от 3 лет»; null — none. */
+/** The minimal experience badge (spec 013 §4.1.1): «от 1 года», «от 3 лет»; null — none. */
 export function experienceLabel(years: unknown): string | null {
   const n = Number(years)
   if (!years || !Number.isFinite(n) || n <= 0) return null

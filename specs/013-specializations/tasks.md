@@ -1,4 +1,4 @@
-# 012 — Задачи
+# 013 — Задачи
 
 - [x] T1. `skills/registry.py`: `search_names`, `check_unique(noun)`; база `RegistryStore` в `skills/store.py`
 - [x] T2. Пакет `specializations/` (registry, store), `env.specializations_path`, тесты

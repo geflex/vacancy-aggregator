@@ -256,7 +256,7 @@ class Worker:
             self._skills_wakeup.set()
 
     async def _skills_loop(self) -> None:
-        """Metadata follows the skills and specializations registries (spec 007 §3.3, 012 §3):
+        """Metadata follows the skills and specializations registries (spec 007 §3.3, 013 §3):
         at start, on file changes and periodically; a file with errors keeps the previous one."""
         stores = (get_skill_store(), get_specialization_store())
         reported: dict[object, list[str]] = {}

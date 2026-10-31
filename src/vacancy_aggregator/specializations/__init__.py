@@ -1,4 +1,4 @@
-"""The specializations registry (spec 012): `specializations.yaml`, matching vacancy titles."""
+"""The specializations registry (spec 013): `specializations.yaml`, matching vacancy titles."""
 
 from vacancy_aggregator.specializations.registry import (
     SpecializationEntry,

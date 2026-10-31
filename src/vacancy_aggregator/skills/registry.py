@@ -82,7 +82,7 @@ def _plain_pattern(synonym: str) -> str:
 class Registry:
     entries: list[SkillEntry]
     categories: list[Category] = field(default_factory=list)
-    # False: names are not searched in text, only synonyms (spec 012 `fallback`).
+    # False: names are not searched in text, only synonyms (spec 013 `fallback`).
     search_names: bool = True
     _plain: dict[str, SkillEntry] = field(init=False, repr=False, compare=False)
     _regexes: list[tuple[re.Pattern[str], SkillEntry]] = field(

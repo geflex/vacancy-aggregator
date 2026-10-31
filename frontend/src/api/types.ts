@@ -257,7 +257,7 @@ export interface UnknownSkill {
   vacancies: number
 }
 
-/** An item of the specializations registry (spec 012 §2). */
+/** An item of the specializations registry (spec 013 §2). */
 export interface SpecializationEntry {
   name: string
   synonyms: string[]
@@ -276,7 +276,7 @@ export interface SpecializationsOut {
   total: number
 }
 
-/** Vacancy titles without a specialization (spec 012 §4.2). */
+/** Vacancy titles without a specialization (spec 013 §4.2). */
 export interface UnmatchedTitle {
   title: string
   vacancies: number

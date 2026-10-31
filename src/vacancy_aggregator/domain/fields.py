@@ -44,7 +44,7 @@ FIELDS: dict[str, FieldSpec] = {
         FieldSpec("salary_gross", "bool", "До вычета налогов"),
         FieldSpec("seniority", "enum", "Грейд", SENIORITY),
         FieldSpec("english_level", "enum", "Английский", ENGLISH_LEVELS),
-        # Suggestions — the specializations registry (spec 012), see `/metadata/fields`.
+        # Suggestions — the specializations registry (spec 013), see `/metadata/fields`.
         FieldSpec("specialization", "string_list", "Специализация"),
         FieldSpec("skills", "skill_list", "Навыки"),
         FieldSpec("tags", "string_list", "Теги"),

@@ -22,7 +22,7 @@ function useReload(edit: ReturnType<typeof useEditSpecialization>) {
   }
 }
 
-/** Settings → «Специализации»: the registry and titles without a specialization (spec 012 §4.2). */
+/** Settings → «Специализации»: the registry and titles without a specialization (spec 013 §4.2). */
 export function SpecializationsTab() {
   const specializations = useSpecializations()
   const unmatched = useUnmatchedTitles()

@@ -1,4 +1,4 @@
-"""The specializations registry on stored vacancies and in the API (spec 012 §3, §5)."""
+"""The specializations registry on stored vacancies and in the API (spec 013 §3, §5)."""
 
 from pathlib import Path
 

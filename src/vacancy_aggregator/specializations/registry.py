@@ -1,4 +1,4 @@
-"""The specializations registry (spec 012 §2, §3): canonical names, synonyms and `fallback`.
+"""The specializations registry (spec 013 §2, §3): canonical names, synonyms and `fallback`.
 
 Pure. Synonyms follow the skills registry's rules and use its matcher; `fallback` synonyms are
 searched only when the ordinary ones found nothing in the title.

@@ -12,7 +12,7 @@ import type { VacancyItem } from '../api/types'
 import { PLATFORM_LABELS, asList, experienceLabel, formatSalary, fromNow, valueLabel } from '../lib/format'
 
 export function MetaBadges({ md }: { md: VacancyItem['metadata'] }) {
-  // Spec 012 §4.1: specializations first; no employment, the minimal experience instead.
+  // Spec 013 §4.1: specializations first; no employment, the minimal experience instead.
   const badges: ReactNode[] = []
   for (const s of asList(md.specialization)) badges.push(<Badge key={`sp-${s}`} variant="light" color="indigo" tt="none">{s}</Badge>)
   for (const f of asList(md.work_format)) badges.push(<Badge key={`wf-${f}`} variant="light" color="teal">{valueLabel('work_format', f)}</Badge>)

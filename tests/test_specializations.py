@@ -1,4 +1,4 @@
-"""The specializations registry (spec 012): matching titles, validation, the file."""
+"""The specializations registry (spec 013): matching titles, validation, the file."""
 
 from pathlib import Path
 
@@ -56,7 +56,7 @@ def test_seed_titles(seed, title: str, expected: list[str]) -> None:
 
 
 def test_title_only() -> None:
-    """The description does not give a specialization (spec 012 §3, acceptance 2)."""
+    """The description does not give a specialization (spec 013 §3, acceptance 2)."""
     registry = parse_specializations(
         {"specializations": [{"name": "Data Analyst", "synonyms": ["аналитик"]}]}
     )

@@ -1,4 +1,4 @@
-"""`specializations.yaml`: loading by mtime and edits from the UI (spec 012 §2, §4.2)."""
+"""`specializations.yaml`: loading by mtime and edits from the UI (spec 013 §2, §4.2)."""
 
 from functools import lru_cache
 from typing import Any
