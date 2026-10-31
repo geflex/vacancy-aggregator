@@ -17,7 +17,10 @@ _CONNECTORS = {
     "habr": "vacancy_aggregator.connectors.habr:HabrConnector",
     "geekjob": "vacancy_aggregator.connectors.geekjob:GeekjobConnector",
     "getmatch": "vacancy_aggregator.connectors.getmatch:GetmatchConnector",
+    # Spec 005 §3.1: articles a post links to, not a source of its own.
+    "telegraph": "vacancy_aggregator.connectors.telegraph:TelegraphConnector",
 }
+_NOT_WEB = ("telegram", "telegraph")  # no search pages
 
 
 def get_connector(platform: str) -> Connector:
@@ -60,7 +63,7 @@ def parse_search_url(platform: str, url: str) -> dict[str, Any]:
     """Search params of a pasted search page URL (spec 001 §8.5): a repeated key gives a list,
     values are decoded; params the collector sets itself are dropped, site names of params are
     mapped back to config names (hh `search_period` -> `period`)."""
-    if platform not in _CONNECTORS or platform == "telegram":
+    if platform not in _CONNECTORS or platform in _NOT_WEB:
         raise ValueError(f"у платформы {platform!r} нет параметров поиска")
     module = importlib.import_module(_CONNECTORS[platform].split(":")[0])
     # hh: regional subdomains (spb.hh.ru); rvc: the site and its app.

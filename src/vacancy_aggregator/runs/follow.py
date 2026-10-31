@@ -5,7 +5,8 @@ description and metadata of that vacancy, opened by the platform's connector lik
 vacancy. The post stays in `raw.post`, the platform data and the attempts in `raw.follow`, so a
 re-read post gets the stored data back without opening the page again, and a failed attempt is
 retried from `raw.post` on later runs. Redirect links of the platforms are expanded first (the
-`Location` they lead to, kept in `raw.follow.redirects`).
+`Location` they lead to, kept in `raw.follow.redirects`). A telegra.ph article (`telegraph`,
+§3.1) is followed the same way, when the post links to no platform vacancy.
 """
 
 import dataclasses
@@ -22,7 +23,7 @@ from pydantic import TypeAdapter
 from sqlalchemy import Integer, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from vacancy_aggregator.config import EnvSettings, Settings, SourceConfig
+from vacancy_aggregator.config import PLATFORMS, EnvSettings, Settings, SourceConfig
 from vacancy_aggregator.connectors.base import (
     DEFAULT_OPTIONS,
     ConnectorError,
@@ -38,6 +39,7 @@ from vacancy_aggregator.domain.vacancies import excluded_ids
 FOLLOW_ATTEMPTS = 3  # failed openings of one link before giving up
 RETRIES_PER_RUN = 10
 REDIRECT_TIMEOUT = 15.0
+ARTICLES = "telegraph"  # telegra.ph articles: followed only without a platform vacancy (§3.1)
 
 _URL_RE = re.compile(r"https?://[^\s<>\"'`)\]]+")
 
@@ -67,15 +69,19 @@ def find_target(
     redirects: Mapping[str, str | None] | None = None,
 ) -> Target | None:
     """The one platform vacancy the post links to; none or several different -> None (§3).
+    Without platform vacancies — the one telegra.ph article (§3.1).
     `redirects`: where the post's redirect links lead, used in their place."""
     redirects = redirects or {}
-    found: dict[tuple[str, str], str] = {}
+    vacancies: dict[tuple[str, str], str] = {}
+    articles: dict[tuple[str, str], str] = {}
     for link in links_of(item):
         url = redirects.get(link) or link
         for platform in platforms:
             if ref := vacancy_ref(platform, url):
-                found.setdefault((platform, ref[0]), ref[1])
+                found_in = articles if platform == ARTICLES else vacancies
+                found_in.setdefault((platform, ref[0]), ref[1])
                 break
+    found = vacancies or articles
     if len(found) != 1:
         return None
     ((platform, external_id), url), *_ = found.items()
@@ -130,7 +136,7 @@ def apply_followed(
     follow = _follow(target, 0, None)
     return dataclasses.replace(
         post,
-        title=data.title,
+        title=data.title or post.title,  # an article may have no title (§4)
         description_text=data.description_text,
         description_html=data.description_html,
         metadata={**data.metadata, **own},
@@ -170,6 +176,8 @@ class Follower:
     log: logging.Logger
     options: FetchOptions = DEFAULT_OPTIONS
     errors: list[str] = dataclasses.field(default_factory=list)
+    # The source following the links: the context for targets that are no source's (telegraph).
+    source: SourceConfig | None = None
 
     async def follow_batch(
         self,
@@ -250,7 +258,7 @@ class Follower:
             if connector is not None:
                 await connector.close()
         if data is None:
-            error = "вакансии нет на площадке"
+            error = "статьи нет" if target.platform == ARTICLES else "вакансии нет на площадке"
             self.errors.append(f"{target.url}: {error}")
             return not_followed(post, target, FOLLOW_ATTEMPTS, error)  # no point in retrying
         data.external_id = target.external_id
@@ -285,8 +293,11 @@ class Follower:
         return result
 
     def _context(self, platform: str) -> RunContext:
-        """The platform's source from settings (profile, proxy, pace), or one with defaults."""
+        """The platform's source from settings (profile, proxy, pace), or one with defaults;
+        for telegra.ph — the source following the link (no profile or pace of its own)."""
         source = next((s for s in self.settings.sources if s.platform == platform), None)
+        if source is None and platform not in PLATFORMS and self.source is not None:
+            source = self.source
         if source is None:
             source = TypeAdapter(SourceConfig).validate_python(
                 {"id": platform, "platform": platform}

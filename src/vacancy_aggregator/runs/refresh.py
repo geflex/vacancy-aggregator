@@ -96,7 +96,9 @@ async def refresh_vacancy(
         # Spec 005: the post and the platform page it links to, opened again.
         platforms = list(getattr(source, "follow_links", []))
         if item is not None and platforms:
-            follower = Follower(settings, env, sessionmaker, connector_factory, log, options)
+            follower = Follower(
+                settings, env, sessionmaker, connector_factory, log, options, source=source
+            )
             target, redirects = await follower.find(item, platforms)
             if target is not None:
                 item = await follower.follow(item, target, 0)

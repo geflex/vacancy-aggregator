@@ -152,7 +152,7 @@ function AddSource({ settings }: { settings: ReturnType<typeof useSettings> }) {
       <Modal opened={opened} onClose={close} title="Новый источник">
         <Stack>
           <Select label="Платформа" value={platform} onChange={setPlatform} allowDeselect={false}
-            data={Object.entries(PLATFORM_LABELS).filter(([v]) => v !== 'manual').map(([value, label]) => ({ value, label }))} />
+            data={Object.entries(PLATFORM_LABELS).filter(([v]) => v !== 'manual' && v !== 'telegraph').map(([value, label]) => ({ value, label }))} />
           <TextInput label="ID" description="латиница, цифры, - и _" placeholder={tg ? 'tg-python-jobs' : `${platform}-2`}
             value={id} onChange={(e) => setId(e.currentTarget.value.trim())} data-autofocus />
           <TextInput label="Название" description="в сайдбаре и списке; по умолчанию — id" placeholder="Python Jobs"

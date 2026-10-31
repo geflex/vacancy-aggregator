@@ -214,7 +214,10 @@ class GetmatchSource(WebSource):
     platform: Literal["getmatch"]
 
 
-FollowPlatform = Literal["hh", "talanto", "hirify", "rvc", "habr", "geekjob", "getmatch"]
+# `telegraph`: telegra.ph articles (spec 005 §3.1), not a platform of a source.
+FollowPlatform = Literal[
+    "hh", "talanto", "hirify", "rvc", "habr", "geekjob", "getmatch", "telegraph"
+]
 
 
 class TelegramSource(SourceBase):
@@ -222,7 +225,8 @@ class TelegramSource(SourceBase):
     url: str
     # Recent posts are re-read every run to pick up edits (plan §4.5).
     edit_window: Duration = "3d"
-    # Spec 005: a post linking to one vacancy of these platforms takes its data from there.
+    # Spec 005: a post linking to one vacancy of these platforms (or to one telegra.ph article)
+    # takes its data from there.
     follow_links: list[FollowPlatform] = []
 
     @field_validator("url")
