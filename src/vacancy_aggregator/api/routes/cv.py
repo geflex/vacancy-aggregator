@@ -23,6 +23,7 @@ from vacancy_aggregator.api.schemas import (
     CvVariantOut,
     CvVariantPatch,
 )
+from vacancy_aggregator.cv.markdown import render_markdown
 from vacancy_aggregator.cv.model import Profile
 from vacancy_aggregator.cv.render import Template
 from vacancy_aggregator.cv.resolve import Resolution
@@ -252,6 +253,14 @@ async def source(session: SessionDep, store: SkillStoreDep, variant_id: int) -> 
     variant = await _variant(session, variant_id)
     built = await _build(session, variant, store.load(), pdf=False)
     return _file(built.source, built.source_type, built.source_name, download=True)
+
+
+@router.get("/variants/{variant_id}/markdown")
+async def markdown(session: SessionDep, store: SkillStoreDep, variant_id: int) -> Response:
+    """The resume as Markdown (spec 010 §4.1); like the preview, shown even with errors."""
+    variant = await _variant(session, variant_id)
+    _, _, resolution = await domain.resolve_variant(session, variant, store.load())
+    return Response(render_markdown(resolution.cv), media_type="text/markdown; charset=utf-8")
 
 
 # --- templates (spec 010 §3) ---------------------------------------------------------------------

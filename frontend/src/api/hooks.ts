@@ -1,7 +1,7 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { notifications } from '@mantine/notifications'
 
-import { api, toQuery } from './client'
+import { ApiError, api, toQuery } from './client'
 import type {
   ApplicationCatalog,
   Area,
@@ -413,6 +413,20 @@ export function useCvVariants() {
 
 export function useCvVariant(id: number) {
   return useQuery({ queryKey: cvKeys.variant(id), queryFn: () => api<CvVariantDetail>(`/cv/variants/${id}`) })
+}
+
+/** The variant as Markdown (spec 010 §4.1); `version` changes with the variant or the profile. */
+export function useCvMarkdown(id: number, version: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...cvKeys.variant(id), 'markdown', version],
+    queryFn: async () => {
+      const response = await fetch(`/api/cv/variants/${id}/markdown`)
+      if (!response.ok) throw new ApiError(response.status, `HTTP ${response.status}`)
+      return response.text()
+    },
+    enabled,
+    placeholderData: keepPreviousData,
+  })
 }
 
 export function useCvVacancySkills(id: number, enabled: boolean) {

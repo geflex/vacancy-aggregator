@@ -1,10 +1,11 @@
-import { Accordion, ActionIcon, Alert, Anchor, Badge, Button, Card, Center, Checkbox, Group, Loader, MultiSelect, NumberInput, Pill, SegmentedControl, Select, Stack, Switch, Text, TextInput, Tooltip } from '@mantine/core'
+import { Accordion, ActionIcon, Alert, Anchor, Badge, Button, Card, Center, Checkbox, Code, Group, Loader, MultiSelect, NumberInput, Pill, SegmentedControl, Select, Stack, Switch, Text, TextInput, Tooltip } from '@mantine/core'
 import { modals } from '@mantine/modals'
-import { IconArrowBackUp, IconChevronDown, IconChevronRight, IconCode, IconDownload, IconExternalLink, IconLinkOff, IconPencil } from '@tabler/icons-react'
+import { notifications } from '@mantine/notifications'
+import { IconArrowBackUp, IconChevronDown, IconChevronRight, IconCode, IconCopy, IconDownload, IconExternalLink, IconLinkOff, IconPencil } from '@tabler/icons-react'
 import { type ReactNode, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
-import { useCvProfile, useCvTemplates, useCvVacancySkills, useCvVariant, useCvVariants, usePatchCvVariant, useSkills } from '../api/hooks'
+import { useCvMarkdown, useCvProfile, useCvTemplates, useCvVacancySkills, useCvVariant, useCvVariants, usePatchCvVariant, useSkills } from '../api/hooks'
 import type { CvCompany, CvOverrides, CvProfileDocument, CvText, CvVacancySkill, CvVariantDetail } from '../api/types'
 import { BiText, FilenameHint, ItemActions, SubstitutionsHint } from '../components/cv/fields'
 import { CvPreview } from '../components/cv/Preview'
@@ -62,9 +63,67 @@ export function CvVariantPage() {
           </Accordion>
         </Stack>
         </div>
-        <CvPreview url={`/api/cv/variants/${id}/preview`} version={`${variant.dataUpdatedAt}-${profile.dataUpdatedAt}`} />
+        <VariantPreview id={id} version={`${variant.dataUpdatedAt}-${profile.dataUpdatedAt}`} />
       </SplitView>
     </>
+  )
+}
+
+type PreviewMode = 'pdf' | 'markdown'
+const PREVIEW_MODE = 'cv-preview-mode'
+
+/** The preview or the resume as Markdown, by the «PDF / Markdown» switch (spec 010 §4.1). */
+function VariantPreview({ id, version }: { id: number; version: string }) {
+  const [mode, setMode] = useState<PreviewMode>(() => {
+    try {
+      return localStorage.getItem(PREVIEW_MODE) === 'markdown' ? 'markdown' : 'pdf'
+    } catch {
+      return 'pdf'
+    }
+  })
+  const choose = (value: string) => {
+    const next = value as PreviewMode
+    setMode(next)
+    try {
+      localStorage.setItem(PREVIEW_MODE, next)
+    } catch {
+      /* storage blocked: the choice lasts until reload */
+    }
+  }
+  return (
+    <div className="vacancy-split-side" style={{ flex: 6, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <SegmentedControl size="xs" value={mode} onChange={choose} style={{ alignSelf: 'flex-start' }}
+        data={[{ value: 'pdf', label: 'PDF' }, { value: 'markdown', label: 'Markdown' }]} />
+      {mode === 'pdf'
+        ? <CvPreview url={`/api/cv/variants/${id}/preview`} version={version} />
+        : <MarkdownView id={id} version={version} />}
+    </div>
+  )
+}
+
+function MarkdownView({ id, version }: { id: number; version: string }) {
+  const markdown = useCvMarkdown(id, version, true)
+  const copy = async () => {
+    if (markdown.data === undefined) return
+    try {
+      await navigator.clipboard.writeText(markdown.data)
+      notifications.show({ message: 'Markdown скопирован' })
+    } catch {
+      notifications.show({ color: 'red', message: 'Не удалось скопировать в буфер обмена' })
+    }
+  }
+  if (markdown.isPending) return <Center py="xl"><Loader /></Center>
+  if (markdown.isError) return <Alert color="red">{markdown.error.message}</Alert>
+  return (
+    <Stack gap="xs" style={{ flex: 6, minHeight: 0 }}>
+      <Group gap="xs">
+        <Button size="xs" leftSection={<IconCopy size={14} />} onClick={copy}>Копировать</Button>
+        {markdown.isFetching && <Loader size="xs" />}
+      </Group>
+      <Code block style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', flex: 1, overflowY: 'auto' }}>
+        {markdown.data}
+      </Code>
+    </Stack>
   )
 }
 

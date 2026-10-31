@@ -124,6 +124,10 @@ async def test_profile_and_variants(client) -> None:
     assert source.headers["content-type"].startswith("application/x-tex")
     assert "Иван Петров" in source.text and "Разработчик" in source.text
     assert "Ivan_Petrov_Middle_Python.tex" in source.headers["content-disposition"]
+    md = await client.get(f"/api/cv/variants/{child['id']}/markdown")
+    assert md.status_code == 200 and md.headers["content-type"].startswith("text/markdown")
+    assert md.text.startswith("# Иван Петров\n") and "content-disposition" not in md.headers
+    assert (await client.get("/api/cv/variants/9999/markdown")).status_code == 404
 
     listed = (await client.get("/api/cv/variants")).json()
     assert [(v["name"], v["level"], v["errors"]) for v in listed] == [
