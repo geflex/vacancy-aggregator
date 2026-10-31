@@ -12,6 +12,7 @@ from vacancy_aggregator.config.store import ConfigStore
 from vacancy_aggregator.db.session import get_sessionmaker
 from vacancy_aggregator.domain.applications import ResumeStore
 from vacancy_aggregator.skills import SkillStore, get_skill_store
+from vacancy_aggregator.specializations import SpecializationStore, get_specialization_store
 
 
 @lru_cache
@@ -38,3 +39,4 @@ StoreDep = Annotated[ConfigStore, Depends(get_store)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 ResumesDep = Annotated[ResumeStore, Depends(get_resumes)]
 SkillStoreDep = Annotated[SkillStore, Depends(get_skill_store)]
+SpecializationStoreDep = Annotated[SpecializationStore, Depends(get_specialization_store)]

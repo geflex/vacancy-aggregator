@@ -176,6 +176,39 @@ class UnknownSkill(BaseModel):
     vacancies: int
 
 
+class SpecializationIn(BaseModel):
+    """A specializations registry item (spec 013 §2)."""
+
+    name: str
+    synonyms: list[str] = []
+    fallback: list[str] = []
+
+
+class SpecializationOut(SpecializationIn):
+    vacancies: int  # with the specialization in the effective metadata
+
+
+class SpecializationsOut(BaseModel):
+    specializations: list[SpecializationOut]
+    version: str  # of the file: edits with another one get 409
+    path: str
+    errors: list[str]  # of the file on disk; the previous registry stays in use
+    stale: int  # vacancies to re-extract with the current registries
+    total: int
+
+
+class SpecializationWrite(BaseModel):
+    specialization: SpecializationIn
+    version: str | None = None
+
+
+class UnmatchedTitle(BaseModel):
+    """Vacancy titles without a specialization (spec 013 §4.2), the most frequent spelling."""
+
+    title: str
+    vacancies: int
+
+
 class DedupPreview(BaseModel):
     vacancies: int
 

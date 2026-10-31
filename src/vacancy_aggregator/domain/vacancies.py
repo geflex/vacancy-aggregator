@@ -1,5 +1,6 @@
 """Storing collected vacancies by the merge rules of spec §5.3."""
 
+import hashlib
 import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.similarity.search import index_vacancy, store_similar
 from vacancy_aggregator.skills import Registry, current_registry
 from vacancy_aggregator.skills.registry import key
+from vacancy_aggregator.specializations import SpecializationRegistry, current_specializations
 
 log = logging.getLogger(__name__)
 
@@ -97,6 +99,7 @@ async def upsert_vacancy(
     auto-linked (spec 004 §2, §3.2).
     """
     registry = current_registry()
+    version = extraction_version(registry, current_specializations())
     metadata, origin = build_source_metadata(item.metadata, extracted or {}, registry)
     now = datetime.now(UTC)
     new_values: dict[str, Any] = {
@@ -125,7 +128,7 @@ async def upsert_vacancy(
             first_seen_at=now,
             last_seen_at=now,
             updated_at=now,
-            skills_version=registry.version,
+            skills_version=version,
             **new_values,
         )
         session.add(vacancy)
@@ -144,7 +147,7 @@ async def upsert_vacancy(
     )
     existing.last_seen_at = now
     existing.raw = item.raw
-    existing.skills_version = registry.version
+    existing.skills_version = version
     if changed:
         for key, value in new_values.items():
             setattr(existing, key, value)
@@ -190,7 +193,16 @@ async def is_known(session: AsyncSession, source_id: str, external_id: str) -> b
     return bool(await session.scalar(stmt))
 
 
-def reextract_one(vacancy: Vacancy, registry: Registry) -> bool:
+def extraction_version(registry: Registry, specializations: SpecializationRegistry) -> str:
+    """Of the dictionaries the metadata is extracted with: skills (spec 007 §3.3) and
+    specializations (spec 013 §3); stored in `vacancies.skills_version`."""
+    data = f"{registry.version}:{specializations.version}"
+    return hashlib.sha256(data.encode()).hexdigest()[:16]
+
+
+def reextract_one(
+    vacancy: Vacancy, registry: Registry, specializations: SpecializationRegistry | None = None
+) -> bool:
     """Re-run the extractor over a stored vacancy, keeping platform-provided fields as is;
     skills — from the platform's own names (spec 007 §3.3). True if the metadata changed."""
     platform = {
@@ -202,10 +214,12 @@ def reextract_one(vacancy: Vacancy, registry: Registry) -> bool:
         platform["skills"] = [{"name": n} for n in vacancy.platform_skills]
     own = [u for u in [platform.get("tg.channel")] if u]
     text = f"{vacancy.title}\n{vacancy.description_text or ''}"
-    metadata, origin = build_source_metadata(
-        platform, extract_metadata(text, ignore_usernames=own, registry=registry), registry
+    specializations = specializations or current_specializations()
+    extracted = extract_metadata(
+        text, ignore_usernames=own, registry=registry, specializations=specializations
     )
-    vacancy.skills_version = registry.version
+    metadata, origin = build_source_metadata(platform, extracted, registry)
+    vacancy.skills_version = extraction_version(registry, specializations)
     if metadata != vacancy.source_metadata or origin != vacancy.metadata_origin:
         vacancy.source_metadata, vacancy.metadata_origin = metadata, origin
         return True
@@ -214,11 +228,13 @@ def reextract_one(vacancy: Vacancy, registry: Registry) -> bool:
 
 async def reextract(session: AsyncSession, source_id: str | None = None) -> int:
     """`va extract`: re-extract stored vacancies with the current registry."""
-    registry = current_registry()
+    registry, specializations = current_registry(), current_specializations()
     stmt = select(Vacancy)
     if source_id is not None:
         stmt = stmt.where(Vacancy.source_id == source_id)
-    changed = sum([reextract_one(v, registry) for v in await session.scalars(stmt)])
+    changed = sum(
+        [reextract_one(v, registry, specializations) for v in await session.scalars(stmt)]
+    )
     await session.flush()
     return changed
 
@@ -227,18 +243,20 @@ REEXTRACT_BATCH = 200
 
 
 def skills_stale(version: str) -> ColumnElement[bool]:
-    """Extracted with another version of the skills registry (spec 007 §3.3)."""
+    """Extracted with another `extraction_version` (spec 007 §3.3, 013 §3)."""
     return Vacancy.skills_version.is_distinct_from(version)
 
 
 async def reextract_stale(
-    sessionmaker: async_sessionmaker[AsyncSession], registry: Callable[[], Registry]
+    sessionmaker: async_sessionmaker[AsyncSession],
+    registry: Callable[[], Registry],
+    specializations: Callable[[], SpecializationRegistry] = current_specializations,
 ) -> tuple[int, int]:
-    """Re-extract vacancies stale against the registry, in batches of their own transactions.
+    """Re-extract vacancies stale against the registries, in batches of their own transactions.
 
-    `registry` is a getter: a new version applies from the next batch, and the vacancies done
-    with the old one become stale again. Returns (processed, changed); does nothing while
-    another process holds the `skills` lock.
+    `registry`, `specializations` are getters: a new version applies from the next batch, and
+    the vacancies done with the old one become stale again. Returns (processed, changed); does
+    nothing while another process holds the `skills` lock.
     """
     lock_key = func.hashtext("skills")
     processed = changed = 0
@@ -248,12 +266,12 @@ async def reextract_stale(
             return 0, 0
         try:
             while True:
-                current = registry()
+                current, specs = registry(), specializations()
                 async with sessionmaker.begin() as session:
                     batch = list(
                         await session.scalars(
                             select(Vacancy)
-                            .where(skills_stale(current.version))
+                            .where(skills_stale(extraction_version(current, specs)))
                             .order_by(Vacancy.id)
                             .limit(REEXTRACT_BATCH)
                             .with_for_update(skip_locked=True)  # being collected right now
@@ -261,7 +279,7 @@ async def reextract_stale(
                     )
                     if not batch:
                         return processed, changed
-                    changed += sum([reextract_one(v, current) for v in batch])
+                    changed += sum([reextract_one(v, current, specs) for v in batch])
                     processed += len(batch)
         finally:
             await conn.scalar(select(func.pg_advisory_unlock(lock_key)))

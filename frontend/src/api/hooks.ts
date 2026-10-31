@@ -29,7 +29,10 @@ import type {
   SkillEntry,
   SkillsOut,
   SourceOut,
+  SpecializationEntry,
+  SpecializationsOut,
   UnknownSkill,
+  UnmatchedTitle,
   VacancyCreate,
   VacancyDetail,
   VacancyItem,
@@ -52,6 +55,8 @@ export const keys = {
   compare: (ids: number[]) => ['compare', ...ids] as const,
   skills: ['skills'] as const,
   unknownSkills: ['skills', 'unknown'] as const,
+  specializations: ['specializations'] as const,
+  unmatchedTitles: ['specializations', 'unmatched'] as const,
 }
 
 export function useFeed(filters: FeedFilters, enabled = true) {
@@ -313,6 +318,48 @@ export function useEditSkill() {
     onSuccess: (data) => {
       qc.setQueryData(keys.skills, data)
       qc.invalidateQueries({ queryKey: keys.unknownSkills })
+    },
+  })
+}
+
+/** The specializations registry (spec 013); polled while vacancies are being re-extracted. */
+export function useSpecializations() {
+  return useQuery({
+    queryKey: keys.specializations,
+    queryFn: () => api<SpecializationsOut>('/specializations'),
+    refetchInterval: (q) => ((q.state.data?.stale ?? 0) > 0 ? 3000 : false),
+  })
+}
+
+export function useUnmatchedTitles() {
+  return useQuery({ queryKey: keys.unmatchedTitles, queryFn: () => api<UnmatchedTitle[]>('/specializations/unmatched') })
+}
+
+export type SpecializationEdit =
+  | { op: 'add'; specialization: SpecializationEntry }
+  | { op: 'update'; name: string; specialization: SpecializationEntry }
+  | { op: 'delete'; name: string }
+
+/** Every edit is saved to specializations.yaml at once; vacancies are re-extracted in the background. */
+export function useEditSpecialization() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (edit: SpecializationEdit) => {
+      const version = qc.getQueryData<SpecializationsOut>(keys.specializations)?.version
+      const path = (name: string) => `/specializations/${encodeURIComponent(name)}`
+      switch (edit.op) {
+        case 'add':
+          return api<SpecializationsOut>('/specializations', { method: 'POST', json: { specialization: edit.specialization, version } })
+        case 'update':
+          return api<SpecializationsOut>(path(edit.name), { method: 'PUT', json: { specialization: edit.specialization, version } })
+        case 'delete':
+          return api<SpecializationsOut>(`${path(edit.name)}${toQuery({ version })}`, { method: 'DELETE' })
+      }
+    },
+    onSuccess: (data) => {
+      qc.setQueryData(keys.specializations, data)
+      qc.invalidateQueries({ queryKey: keys.unmatchedTitles })
+      qc.invalidateQueries({ queryKey: keys.fields }) // the field's suggestions
     },
   })
 }

@@ -11,6 +11,7 @@ from vacancy_aggregator.db.models import Vacancy
 from vacancy_aggregator.domain import vacancies
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.skills.registry import parse_registry
+from vacancy_aggregator.specializations import current_specializations
 
 pytestmark = pytest.mark.db
 
@@ -52,7 +53,7 @@ async def test_reextract_follows_the_registry(db, monkeypatch) -> None:
             {"name": "PostgreSQL"},
             {"name": "Kafka", "extracted": True},
         ]
-        assert v.skills_version == OLD.version
+        assert v.skills_version == vacancies.extraction_version(OLD, current_specializations())
 
     assert await vacancies.reextract_stale(db, lambda: OLD) == (0, 0)
     # "postgres" is no longer a synonym: the platform's name comes back; Redis is found now.
@@ -66,7 +67,7 @@ async def test_reextract_follows_the_registry(db, monkeypatch) -> None:
             {"name": "Redis", "extracted": True},
         ]
         assert v.manual_metadata == {"skills": [{"name": "postgres"}]}
-        assert v.skills_version == NEW.version
+        assert v.skills_version == vacancies.extraction_version(NEW, current_specializations())
     assert await vacancies.reextract_stale(db, lambda: NEW) == (0, 0)
 
 

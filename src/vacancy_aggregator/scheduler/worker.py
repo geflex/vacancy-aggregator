@@ -37,6 +37,7 @@ from vacancy_aggregator.runs.queue import (
 )
 from vacancy_aggregator.runs.refresh import refresh_vacancy
 from vacancy_aggregator.skills import get_skill_store
+from vacancy_aggregator.specializations import get_specialization_store
 
 log = logging.getLogger(__name__)
 
@@ -245,27 +246,32 @@ class Worker:
             await self.apply_schedules()
             self._dedup_wakeup.set()
 
-    # --- skills registry ----------------------------------------------------------------------
+    # --- skills and specializations registries -----------------------------------------------
 
     async def _watch_skills(self) -> None:
-        path = self.env.skills_path.resolve()
-        async for _ in awatch(path.parent, watch_filter=lambda _, p: p == str(path)):
+        paths = {str(p.resolve()) for p in (self.env.skills_path, self.env.specializations_path)}
+        dirs = {str(self.env.skills_path.resolve().parent)}
+        dirs.add(str(self.env.specializations_path.resolve().parent))
+        async for _ in awatch(*dirs, watch_filter=lambda _, p: p in paths):
             self._skills_wakeup.set()
 
     async def _skills_loop(self) -> None:
-        """Metadata follows the skills registry (spec 007 §3.3): at start, on file changes and
-        periodically; a file with errors keeps the previous registry."""
-        store = get_skill_store()
-        reported: list[str] = []
+        """Metadata follows the skills and specializations registries (spec 007 §3.3, 013 §3):
+        at start, on file changes and periodically; a file with errors keeps the previous one."""
+        stores = (get_skill_store(), get_specialization_store())
+        reported: dict[object, list[str]] = {}
         while True:
             self._skills_wakeup.clear()
             try:
-                store.load()
-                if store.errors != reported:
-                    reported = store.errors
-                    for error in reported:
-                        log.error("%s: %s (the previous registry stays)", store.path, error)
-                processed, changed = await reextract_stale(self.sessionmaker, store.load)
+                for store in stores:
+                    store.load()
+                    if store.errors != reported.get(store, []):
+                        reported[store] = store.errors
+                        for error in store.errors:
+                            log.error("%s: %s (the previous registry stays)", store.path, error)
+                processed, changed = await reextract_stale(
+                    self.sessionmaker, stores[0].load, stores[1].load
+                )
                 if processed:
                     log.info("skills: %d vacancies re-extracted, %d changed", processed, changed)
             except Exception:

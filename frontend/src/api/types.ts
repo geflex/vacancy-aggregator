@@ -257,6 +257,31 @@ export interface UnknownSkill {
   vacancies: number
 }
 
+/** An item of the specializations registry (spec 013 §2). */
+export interface SpecializationEntry {
+  name: string
+  synonyms: string[]
+  /** Searched only if no other specialization is found in the title. */
+  fallback: string[]
+}
+
+export interface SpecializationsOut {
+  specializations: (SpecializationEntry & { vacancies: number })[]
+  version: string
+  path: string
+  /** Of specializations.yaml on disk; the previous registry stays in use. */
+  errors: string[]
+  /** Vacancies to re-extract with the current registries. */
+  stale: number
+  total: number
+}
+
+/** Vacancy titles without a specialization (spec 013 §4.2). */
+export interface UnmatchedTitle {
+  title: string
+  vacancies: number
+}
+
 /** Where the extractor's value is mentioned in the text, UTF-16 positions (spec 008 §7). */
 export interface Mention {
   field: string

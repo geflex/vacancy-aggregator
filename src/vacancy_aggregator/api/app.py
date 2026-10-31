@@ -17,6 +17,7 @@ from vacancy_aggregator.api.routes import (
     settings,
     skills,
     sources,
+    specializations,
     vacancies,
 )
 from vacancy_aggregator.cv.pdf import get_renderer
@@ -38,7 +39,8 @@ def create_app(
     *, frontend_dist: Path | None = FRONTEND_DIST, sync_on_start: bool = True
 ) -> FastAPI:
     app = FastAPI(title="Vacancy aggregator", lifespan=lifespan if sync_on_start else None)
-    for module in (vacancies, positions, applications, cv, sources, settings, skills, meta):
+    routes = (vacancies, positions, applications, cv, sources, settings, skills, specializations)
+    for module in (*routes, meta):
         app.include_router(module.router, prefix="/api")
 
     @app.get("/api/health")

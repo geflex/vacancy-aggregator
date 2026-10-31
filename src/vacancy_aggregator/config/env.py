@@ -17,6 +17,10 @@ class EnvSettings(BaseSettings):
     data_dir: Path = Field(Path("data"), validation_alias="VA_DATA_DIR")
     # The skills registry (spec 007 §2); default: skills.yaml next to settings.yaml.
     skills_path_override: Path | None = Field(None, validation_alias="VA_SKILLS_PATH")
+    # The specializations registry (spec 013 §2); default: next to settings.yaml.
+    specializations_path_override: Path | None = Field(
+        None, validation_alias="VA_SPECIALIZATIONS_PATH"
+    )
 
     telegram_api_id: int | None = None
     telegram_api_hash: SecretStr | None = None
@@ -28,6 +32,12 @@ class EnvSettings(BaseSettings):
     @property
     def skills_path(self) -> Path:
         return self.skills_path_override or self.config_path.parent / "skills.yaml"
+
+    @property
+    def specializations_path(self) -> Path:
+        return (
+            self.specializations_path_override or self.config_path.parent / "specializations.yaml"
+        )
 
 
 @lru_cache

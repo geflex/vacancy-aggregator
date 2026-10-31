@@ -38,6 +38,24 @@ export function valueLabel(field: string, value: string): string {
   return VALUE_LABELS[field]?.[value] ?? value
 }
 
+/** «1 проект», «3 проекта», «5 проектов»; a fraction takes the «few» form («1,5 года»). */
+export function plural(n: number, one: string, few: string, many: string): string {
+  const m10 = n % 10, m100 = n % 100
+  const form = !Number.isInteger(n) ? few
+    : m10 === 1 && m100 !== 11 ? one
+    : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few
+    : many
+  return `${n.toLocaleString('ru-RU')} ${form}`
+}
+
+/** The minimal experience badge (spec 013 §4.1.1): «от 1 года», «от 3 лет»; null — none. */
+export function experienceLabel(years: unknown): string | null {
+  const n = Number(years)
+  if (!years || !Number.isFinite(n) || n <= 0) return null
+  // «от» takes the genitive: «от 1 года», «от 2 лет», «от 21 года», «от 1,5 года».
+  return `от ${Number.isInteger(n) ? plural(n, 'года', 'лет', 'лет') : `${n.toLocaleString('ru-RU')} года`}`
+}
+
 const nf = new Intl.NumberFormat('ru-RU')
 
 export function formatSalary(md: Metadata): string | null {

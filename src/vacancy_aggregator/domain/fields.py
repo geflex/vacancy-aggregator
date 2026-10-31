@@ -26,7 +26,6 @@ EMPLOYMENT = ("full", "part", "project", "internship")
 SENIORITY = ("intern", "junior", "middle", "senior", "lead")
 ENGLISH_LEVELS = ("A1", "A2", "B1", "B2", "C1", "C2", "native")
 SALARY_PERIODS = ("month", "year", "hour", "unit")  # unit: per task / piece (spec §5.2)
-SPECIALIZATIONS = ("QA", "Data Engineer", "Backend", "Frontend", "Fullstack", "AI/ML")
 SKILL_KEYS = {"name", "min_years", "optional"}
 
 FIELDS: dict[str, FieldSpec] = {
@@ -45,7 +44,8 @@ FIELDS: dict[str, FieldSpec] = {
         FieldSpec("salary_gross", "bool", "До вычета налогов"),
         FieldSpec("seniority", "enum", "Грейд", SENIORITY),
         FieldSpec("english_level", "enum", "Английский", ENGLISH_LEVELS),
-        FieldSpec("specialization", "string_list", "Специализация", SPECIALIZATIONS),
+        # Suggestions — the specializations registry (spec 013), see `/metadata/fields`.
+        FieldSpec("specialization", "string_list", "Специализация"),
         FieldSpec("skills", "skill_list", "Навыки"),
         FieldSpec("tags", "string_list", "Теги"),
         FieldSpec("contacts", "string_list", "Контакты"),

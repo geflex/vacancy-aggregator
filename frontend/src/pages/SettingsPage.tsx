@@ -38,6 +38,7 @@ import type { SettingsDocument } from '../api/types'
 import { PageHeader } from '../components/PageHeader'
 import { DelayInput, SaveButtons, SaveErrors, Sticky, SwitchField } from '../components/SettingsForm'
 import { SkillsTab } from '../components/SkillsTab'
+import { SpecializationsTab } from '../components/SpecializationsTab'
 import { formatDate } from '../lib/format'
 import { type Doc, setPath } from '../lib/settings'
 
@@ -246,7 +247,7 @@ function ExclusionsTab() {
   )
 }
 
-const TABS = ['general', 'yaml', 'skills', 'exclusions']
+const TABS = ['general', 'yaml', 'skills', 'specializations', 'exclusions']
 
 export function SettingsPage() {
   const { tab: tabParam } = useParams()
@@ -292,6 +293,7 @@ export function SettingsPage() {
             <Tabs.Tab value="general">Основное</Tabs.Tab>
             <Tabs.Tab value="yaml">YAML</Tabs.Tab>
             <Tabs.Tab value="skills">Навыки</Tabs.Tab>
+            <Tabs.Tab value="specializations">Специализации</Tabs.Tab>
             <Tabs.Tab value="exclusions">Исключённые вакансии</Tabs.Tab>
             {editable && (
               <Box ms="auto" pb={6}>
@@ -318,6 +320,7 @@ export function SettingsPage() {
         </Tabs.Panel>
         <Tabs.Panel value="yaml"><YamlTab text={text} setText={setText} path={data.path} /></Tabs.Panel>
         <Tabs.Panel value="skills">{tab === 'skills' && <SkillsTab />}</Tabs.Panel>
+        <Tabs.Panel value="specializations">{tab === 'specializations' && <SpecializationsTab />}</Tabs.Panel>
         <Tabs.Panel value="exclusions"><ExclusionsTab /></Tabs.Panel>
       </Tabs>
     </Stack>
