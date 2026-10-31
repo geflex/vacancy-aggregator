@@ -592,3 +592,15 @@ skills:
     synonyms: []
   - name: Telegram Mini Apps
     synonyms: []
+  - name: System Design
+    synonyms:
+      - Умение обосновывать границы сервиса
+  - name: Сети
+    synonyms:
+      - сетей
+  - name: Window functions
+    synonyms:
+      - оконных функций
+  - name: Materialized views
+    synonyms:
+      - материализованных представлений
