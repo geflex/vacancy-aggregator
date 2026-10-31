@@ -15,7 +15,7 @@ from vacancy_aggregator.api.deps import get_session, get_store
 from vacancy_aggregator.config import Settings
 from vacancy_aggregator.config.store import ConfigStore
 from vacancy_aggregator.db.models import Application, SettingHistory, Source, Vacancy
-from vacancy_aggregator.domain import stats
+from vacancy_aggregator.domain import groups, stats
 from vacancy_aggregator.domain.sources import sync_sources
 
 MINSK = ZoneInfo("Europe/Minsk")
@@ -144,6 +144,7 @@ async def _vacancies(session: AsyncSession) -> dict[str, Vacancy]:
     add("unpublished", None, first_seen_at=at(2))  # by first_seen_at: the 7th
     await session.flush()
     made["hidden"].group.hidden = True
+    made["hidden"].group.hidden_at = at(4, 0, 30)  # the 3rd in UTC
     # A later publication of the same position keeps it open until the 8th.
     add("second", at(3), group_id=made["first"].group_id)
     await session.flush()
@@ -180,6 +181,27 @@ async def test_daily_stats(clean: AsyncSession) -> None:
     assert (rows[d(6)].applications, rows[d(7)].applications) == (1, 1)  # days in Minsk
     assert (rows[d(6)].goal, rows[d(7)].goal) == (3, 5)
     assert [rows[d(i)].expired for i in (5, 6, 7, 8)] == [0, 2, 1, 1]
+    assert [rows[d(i)].hidden for i in (3, 4, 5)] == [0, 1, 0]  # days in Minsk
+
+
+@pytest.mark.db
+async def test_hidden_at(clean: AsyncSession) -> None:
+    session = clean
+    v = await _vacancies(session)
+    plain, first = v["plain"], v["first"]
+    await groups.share(session, plain, hidden=True)
+    hidden_at = plain.group.hidden_at
+    assert hidden_at is not None
+    await groups.share(session, plain, hidden=True)  # hiding again keeps the moment
+    assert plain.group.hidden_at == hidden_at
+    # Linking keeps the moment of the hidden side; unlinking copies it.
+    group = await groups.link(session, first.id, plain.id)
+    assert (group.hidden, group.hidden_at) == (True, hidden_at)
+    await groups.unlink(session, plain.id)
+    await session.refresh(plain, ["group"])
+    assert (plain.group.hidden, plain.group.hidden_at) == (True, hidden_at)
+    await groups.share(session, plain, hidden=False)
+    assert plain.group.hidden_at is None
 
 
 @pytest.mark.db
@@ -259,7 +281,7 @@ async def test_api_today_and_daily(client: httpx.AsyncClient, db) -> None:
     }
     rows = (await client.get("/api/stats/daily")).json()
     assert len(rows) == 30 and rows[0]["day"] == today.isoformat()
-    assert rows[0]["new"] == 2
+    assert (rows[0]["new"], rows[0]["hidden"]) == (2, 0)
 
     feed = (await client.get("/api/vacancies", params={"expired_on": today.isoformat()})).json()
     assert [i["id"] for i in feed["items"]] == [old.id]
@@ -267,6 +289,14 @@ async def test_api_today_and_daily(client: httpx.AsyncClient, db) -> None:
     assert (await client.get("/api/vacancies", params={"expired_on": yesterday})).json()[
         "items"
     ] == []
+
+    # Hidden today: in «Скрыто», not in «Истекло без отклика»; unhiding takes it back.
+    assert (await client.patch(f"/api/vacancies/{old.id}", json={"hidden": True})).is_success
+    (row,) = (await client.get("/api/stats/daily", params={"start": today.isoformat()})).json()
+    assert (row["hidden"], row["expired"]) == (1, 0)
+    assert (await client.patch(f"/api/vacancies/{old.id}", json={"hidden": False})).is_success
+    (row,) = (await client.get("/api/stats/daily", params={"start": today.isoformat()})).json()
+    assert (row["hidden"], row["expired"]) == (0, 1)
 
 
 @pytest.mark.db

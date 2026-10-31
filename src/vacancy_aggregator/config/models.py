@@ -109,7 +109,7 @@ class ApplicationSettings(_Model):
     # Highlight in the feed when this many days or fewer are left.
     deadline_warn_days: int = Field(1, ge=0, le=365)
     # Applications a day; 0: no goal.
-    daily_goal: int = Field(0, ge=0, le=1000)
+    daily_goal: int = Field(7, ge=0, le=1000)
 
 
 def _validate_timezone(value: str) -> str:

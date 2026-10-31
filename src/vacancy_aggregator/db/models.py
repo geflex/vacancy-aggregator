@@ -95,6 +95,8 @@ class VacancyGroup(Base):
     priority: Mapped[int | None] = mapped_column(SmallInteger)  # 1..5, higher is more important
     notes: Mapped[str] = mapped_column(Text, server_default=text("''"))
     hidden: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # When it was hidden; None while not hidden (spec 014 §5, «Скрыто»).
+    hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Spec 006 §3: {field: {"from": vacancy_id} | {"value": ...}} and the merged metadata.
     resolutions: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     # `metadata` is reserved by the declarative base: the attribute is `merged`.

@@ -3,6 +3,7 @@ vacancy out into a new one. The user's shared data (spec 002 §3 p.8) and the me
 (006 §3) live on the position; confirmation of auto links and remembered rejections — spec 004
 §3.3, §3.4."""
 
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import delete, func, or_, select, update
@@ -38,11 +39,23 @@ async def position(session: AsyncSession, vacancy: Vacancy) -> VacancyGroup:
     return await session.get_one(VacancyGroup, vacancy.group_id)
 
 
+def set_hidden(group: VacancyGroup, hidden: bool) -> None:
+    """`hidden_at` is the moment it got hidden (spec 014 §5): kept while it stays hidden."""
+    if not hidden:
+        group.hidden_at = None
+    elif not group.hidden or group.hidden_at is None:
+        group.hidden_at = datetime.now(UTC)
+    group.hidden = hidden
+
+
 async def share(session: AsyncSession, vacancy: Vacancy, **values: Any) -> None:
     """Set the shared fields on the vacancy's position."""
     group = await position(session, vacancy)
     for name, value in values.items():
-        setattr(group, name, value)
+        if name == "hidden":
+            set_hidden(group, value)
+        else:
+            setattr(group, name, value)
     await session.flush()
 
 
@@ -206,7 +219,11 @@ async def link(
     group.priority = max(
         (p for p in (group.priority, absorbed.priority) if p is not None), default=None
     )
+    hidden_at = min(
+        (g.hidden_at for g in (group, absorbed) if g.hidden and g.hidden_at), default=None
+    )
     group.hidden = group.hidden or absorbed.hidden
+    group.hidden_at = hidden_at if group.hidden else None
     group.notes = merge_notes(group.notes, absorbed.notes)
     group.resolutions = merge_resolutions(group.resolutions or {}, absorbed.resolutions or {})
     await session.execute(
@@ -238,7 +255,10 @@ async def _repair(session: AsyncSession, group_id: int) -> None:
     if len(vacancies) == 1:
         (alone,) = vacancies
         for name, value in (alone.pre_link or {}).items():
-            setattr(group, name, value)
+            if name == "hidden":
+                set_hidden(group, value)
+            else:
+                setattr(group, name, value)
         _confirm(alone)
         group.resolutions = {}
     elif not any(m.link_pending for m in vacancies):
@@ -286,7 +306,9 @@ async def unlink(
                 manual[key] = value
         vacancy.manual_metadata = manual
     _confirm(vacancy)
-    new = VacancyGroup(canonical=vacancy, **shared)
+    hidden = shared.pop("hidden", False)
+    new = VacancyGroup(canonical=vacancy, hidden=old.hidden, hidden_at=old.hidden_at, **shared)
+    set_hidden(new, hidden)
     session.add(new)
     vacancy.group = new
     await session.flush()
