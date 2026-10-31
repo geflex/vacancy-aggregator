@@ -422,6 +422,9 @@ export function useCvMarkdown(id: number, version: string, enabled: boolean) {
     queryFn: async () => {
       const response = await fetch(`/api/cv/variants/${id}/markdown`)
       if (!response.ok) throw new ApiError(response.status, `HTTP ${response.status}`)
+      if (!response.headers.get('content-type')?.startsWith('text/markdown')) {
+        throw new ApiError(response.status, 'Сервер не отдаёт Markdown — API старее фронтенда?')
+      }
       return response.text()
     },
     enabled,
