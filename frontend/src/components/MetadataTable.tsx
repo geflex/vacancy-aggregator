@@ -125,7 +125,7 @@ export function Editor({ type, values, field, initial, onSave, onCancel }: {
       case 'enum_list':
         return <MultiSelect size="xs" data={options} value={(value as string[]) ?? []} onChange={setValue} />
       case 'string_list':
-        return <TagsInput size="xs" data={values} value={(value as string[]) ?? []} onChange={setValue} placeholder="через запятую" autoFocus />
+        return <TagsInput size="xs" data={values} value={(value as string[]) ?? []} onChange={setValue} placeholder="Enter — добавить" autoFocus />
       case 'skill_list':
         return <SkillsEditor value={(value as Skill[]) ?? []} onChange={setValue} suggestions={values} />
       default:

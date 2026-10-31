@@ -16,10 +16,10 @@ const FIELD = `${OWN_ENTER}, input, select, [contenteditable="true"], [role="but
 
 /**
  * Enter (and Ctrl+Enter) saves, Esc cancels at once — also in lists, with a dropdown open,
- * and with the focus in the description (spec 008 §2).
+ * and with the focus in the description (spec 008 §2). An Enter the field takes itself (a
+ * value added to a list, a suggestion chosen) does not save: the next one does.
  */
 export function useEditorKeys(save: () => void, cancel: () => void) {
-  const saveLatest = useEffectEvent(save)
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     // A dialog over the card («Добавить в реестр») has its own keys (spec 001 §8).
     if (dialogOpen() || e.isComposing) return
@@ -28,15 +28,11 @@ export function useEditorKeys(save: () => void, cancel: () => void) {
       cancel()
       return
     }
-    if (e.key !== 'Enter' || e.shiftKey || e.altKey) return
+    if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.defaultPrevented) return
     const target = e.target instanceof Element ? e.target : null
     if (!(e.ctrlKey || e.metaKey) && target?.closest(target.closest('[data-va-editor]') ? OWN_ENTER : FIELD)) return
-    // The field took the Enter first (a tag added, a suggestion chosen): save once it has rendered.
-    if (e.defaultPrevented) setTimeout(() => saveLatest())
-    else {
-      e.preventDefault()
-      save()
-    }
+    e.preventDefault()
+    save()
   })
   useEffect(() => {
     window.addEventListener('keydown', onKey)
