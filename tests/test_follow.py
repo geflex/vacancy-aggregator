@@ -44,6 +44,12 @@ RVC = "https://app.rvc.global/vacancy/view/torrero-python-614446"
         ("rvc", "https://app.rvc.global/jobs?job=novakid-python-600229",
          ("600229", "https://app.rvc.global/vacancy/view/novakid-python-600229")),
         ("rvc", "https://api.rvc.global/r/out/0d373aff-c9be-44d8-8362-9f9ad3018b48", None),
+        ("habr", "https://career.habr.com/vacancies/1000169604?utm_source=tg",
+         ("1000169604", "https://career.habr.com/vacancies/1000169604")),
+        ("geekjob", "https://geekjob.ru/vacancy/6ae4becc6c112782e605c522",
+         ("6ae4becc6c112782e605c522", "https://geekjob.ru/vacancy/6ae4becc6c112782e605c522")),
+        ("getmatch", "https://getmatch.ru/vacancies/34287-senior-net-c?s=offers",
+         ("34287", "https://getmatch.ru/vacancies/34287")),
     ],
 )  # fmt: skip
 def test_vacancy_ref(platform: str, url: str, ref: tuple[str, str] | None) -> None:

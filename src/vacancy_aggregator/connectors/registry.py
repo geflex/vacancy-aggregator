@@ -14,6 +14,9 @@ _CONNECTORS = {
     "hirify": "vacancy_aggregator.connectors.hirify:HirifyConnector",
     "rvc": "vacancy_aggregator.connectors.rvc:RvcConnector",
     "hh": "vacancy_aggregator.connectors.hh:HhConnector",
+    "habr": "vacancy_aggregator.connectors.habr:HabrConnector",
+    "geekjob": "vacancy_aggregator.connectors.geekjob:GeekjobConnector",
+    "getmatch": "vacancy_aggregator.connectors.getmatch:GetmatchConnector",
 }
 
 

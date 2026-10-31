@@ -12,6 +12,9 @@ export const PLATFORM_LABELS: Record<string, string> = {
   talanto: 'Talanto',
   hirify: 'Hirify',
   rvc: 'RVC',
+  habr: 'Хабр Карьера',
+  geekjob: 'GeekJob',
+  getmatch: 'getmatch',
   telegram: 'Telegram',
   manual: 'Вручную',
 }
