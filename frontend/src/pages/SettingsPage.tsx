@@ -74,6 +74,8 @@ function AutoLinkSettings({ dedup, set }: { dedup: Doc; set: (path: string, valu
   )
 }
 
+const TIME_ZONES = Intl.supportedValuesOf('timeZone')
+
 function GeneralTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
   const set = (path: string, value: unknown, keepNull = false) => setDoc(setPath(doc, path.split('.'), value, keepNull))
   const n = doc.notifications ?? {}
@@ -95,12 +97,25 @@ function GeneralTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
             value={doc.default_schedule ?? ''} onChange={(e) => set('default_schedule', e.currentTarget.value)} />
           <TextInput label="Разброс запуска" description="± случайно к каждому запуску: 20m" placeholder="нет"
             value={doc.schedule_jitter ?? ''} onChange={(e) => set('schedule_jitter', e.currentTarget.value)} />
-          <TextInput label="Не собирать вакансии старше" description="на всех прогонах: 7d, 30d" placeholder="30d"
+          <TextInput label="Не собирать вакансии старше" description="на всех прогонах: 7d, 30d; период ленты — срок отклика" placeholder="30d"
             value={doc.max_age ?? ''} onChange={(e) => set('max_age', e.currentTarget.value)} />
           <NumberInput label="Макс. вакансий в первом прогоне" placeholder="500" min={1} value={doc.initial_max_items ?? ''}
             onChange={(v) => set('initial_max_items', v === '' ? undefined : Number(v))} />
           <NumberInput label="Параллельных источников" placeholder="2" min={1} max={8} value={doc.worker?.concurrency ?? ''}
             onChange={(v) => set('worker.concurrency', v === '' ? undefined : Number(v))} />
+        </SimpleGrid>
+      </Card>
+      <Card withBorder>
+        <Title order={5} mb="sm">Отклики</Title>
+        <SimpleGrid cols={{ base: 1, md: 4 }}>
+          <NumberInput label="Срок отклика, дней" description="после публикации; он же период ленты по умолчанию" placeholder="7" min={1} max={365}
+            value={doc.applications?.deadline_days ?? ''} onChange={(v) => set('applications.deadline_days', v === '' ? undefined : Number(v))} />
+          <NumberInput label="Подсвечивать за, дней" description="до последнего дня; 0 — только в последний день" placeholder="1" min={0} max={365}
+            value={doc.applications?.deadline_warn_days ?? ''} onChange={(v) => set('applications.deadline_warn_days', v === '' ? undefined : Number(v))} />
+          <NumberInput label="Цель: откликов в день" description="0 — без цели" placeholder="0" min={0} max={1000}
+            value={doc.applications?.daily_goal ?? ''} onChange={(v) => set('applications.daily_goal', v === '' ? undefined : Number(v))} />
+          <Select label="Часовой пояс" description="для дней срока, цели и статистики" placeholder="Europe/Moscow" searchable clearable
+            data={TIME_ZONES} value={doc.timezone ?? null} onChange={(v) => set('timezone', v ?? undefined)} />
         </SimpleGrid>
       </Card>
       <Card withBorder>

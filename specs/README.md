@@ -44,3 +44,4 @@ specs/
 | 011 | [Кэш PDF резюме, удобство редактора, ранжирование по навыкам](011-cv-polish-ranking/spec.md) | Implemented |
 | 012 | [Новые площадки: Хабр Карьера, GeekJob, getmatch](012-new-connectors/spec.md) | Implemented |
 | 013 | [Специализация из названия вакансии](013-specializations/spec.md) | Implemented |
+| 014 | [Срок отклика, дневная цель, статистика по дням](014-deadlines-goals/spec.md) | Implemented |

@@ -1,15 +1,15 @@
 import { DndContext, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core'
 import type { DragEndEvent, DragOverEvent } from '@dnd-kit/core'
-import { AppShell, Badge, Box, Burger, Button, Group, NavLink, ScrollArea, Stack, Text, Title, Tooltip } from '@mantine/core'
+import { AppShell, Badge, Box, Burger, Button, Group, NavLink, RingProgress, ScrollArea, Stack, Text, Title, Tooltip, UnstyledButton } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
-import { IconFileCv, IconGripVertical, IconLayoutKanban, IconList, IconPlayerPlay, IconPlus, IconServer, IconSettings } from '@tabler/icons-react'
+import { IconChartBar, IconFileCv, IconGripVertical, IconLayoutKanban, IconList, IconPlayerPlay, IconPlus, IconServer, IconSettings } from '@tabler/icons-react'
 import { type ReactNode, useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 
-import { useReorderSources, useRunSources, useSources } from '../api/hooks'
+import { useReorderSources, useRunSources, useSources, useToday } from '../api/hooks'
 import type { SourceOut } from '../api/types'
-import { PLATFORM_LABELS, RUN_STATUS } from '../lib/format'
+import { PLATFORM_LABELS, RUN_STATUS, plural } from '../lib/format'
 import { HeaderSlot } from '../lib/headerSlot'
 import { CreateVacancyModal } from './CreateVacancyModal'
 
@@ -22,6 +22,34 @@ function StatusDot({ source }: { source: SourceOut }) {
       <Badge size="xs" circle color={info.color} variant="filled" style={{ flexShrink: 0 }}>
         {' '}
       </Badge>
+    </Tooltip>
+  )
+}
+
+/** Applications today against the daily goal (spec 014 §4); a link to the stats. */
+function DailyProgress() {
+  const today = useToday()
+  const t = today.data
+  if (!t) return null
+  const done = t.goal !== null && t.applications >= t.goal
+  const color = done ? 'green' : 'indigo'
+  const hint = [
+    `Откликов сегодня: ${t.applications}${t.goal !== null ? ` из ${t.goal}` : ''}`,
+    t.expiring ? `Истекает сегодня: ${plural(t.expiring, 'вакансия', 'вакансии', 'вакансий')}` : null,
+  ].filter(Boolean).join('\n')
+  return (
+    <Tooltip label={hint} multiline style={{ whiteSpace: 'pre-line' }}>
+      <UnstyledButton component={Link} to="/stats">
+        <Group gap={6} wrap="nowrap">
+          {t.goal !== null && (
+            <RingProgress size={28} thickness={4} roundCaps
+              sections={[{ value: Math.min(100, (t.applications / t.goal) * 100), color }]} />
+          )}
+          <Text size="sm" fw={600} c={done ? 'green' : undefined} style={{ whiteSpace: 'nowrap' }}>
+            {t.goal !== null ? `${t.applications} / ${t.goal}` : `Сегодня: ${t.applications}`}
+          </Text>
+        </Group>
+      </UnstyledButton>
     </Tooltip>
   )
 }
@@ -148,7 +176,8 @@ export function Layout() {
           </Group>
           <Group h="100%" px="md" gap="sm" wrap="nowrap" justify="space-between" style={{ flex: 1, minWidth: 0 }}>
             <Box ref={setSlot} style={{ flex: 1, minWidth: 0 }} />
-            <Group gap="xs" wrap="nowrap">
+            <Group gap="sm" wrap="nowrap">
+              <DailyProgress />
               <Button size="xs" variant="default" leftSection={<IconPlus size={14} />} onClick={creatingHandlers.open}>
                 Создать вакансию
               </Button>
@@ -177,6 +206,14 @@ export function Layout() {
             label="Отклики"
             leftSection={<IconLayoutKanban size={16} />}
             active={location.pathname === '/applications'}
+            onClick={close}
+          />
+          <NavLink
+            component={Link}
+            to="/stats"
+            label="Статистика"
+            leftSection={<IconChartBar size={16} />}
+            active={location.pathname === '/stats'}
             onClick={close}
           />
           <NavLink

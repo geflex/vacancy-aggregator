@@ -20,6 +20,7 @@ from vacancy_aggregator.api.schemas import (
     DedupStatus,
     FeedPage,
     FeedPageQuery,
+    FeedQuery,
     GroupMember,
     LinkRequest,
     MetadataPatch,
@@ -30,7 +31,7 @@ from vacancy_aggregator.api.schemas import (
     VacancyItem,
     VacancyPatch,
 )
-from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
+from vacancy_aggregator.config.models import MANUAL_SOURCE_ID, Settings
 from vacancy_aggregator.connectors.base import NormalizedVacancy
 from vacancy_aggregator.connectors.registry import platform_of
 from vacancy_aggregator.cv.match import Experience, Match, match
@@ -43,7 +44,7 @@ from vacancy_aggregator.db.models import (
     Vacancy,
     VacancyGroup,
 )
-from vacancy_aggregator.domain import autolink, groups
+from vacancy_aggregator.domain import autolink, groups, stats
 from vacancy_aggregator.domain.applications import ResumeStore
 from vacancy_aggregator.domain.cv import ranking_experience
 from vacancy_aggregator.domain.deletion import delete_vacancies, resume_paths
@@ -187,15 +188,27 @@ def _delete_files(resumes: ResumeStore, paths: list[str]) -> None:
         resumes.delete(path)
 
 
+async def _filters(session: AsyncSession, settings: Settings, query: FeedQuery) -> FeedFilters:
+    filters = query.to_filters()
+    if query.expired_on is not None:  # spec 014 §5.2
+        day = query.expired_on
+        expired = await stats.expired_positions(session, settings, day, day)
+        filters.group_ids = sorted(expired.get(day, ()))
+    return filters
+
+
 def _feed_key(source_id: str | None) -> str:
     return f"source:{source_id}" if source_id else "all"
 
 
 @router.get("/vacancies", response_model=FeedPage)
 async def feed(
-    session: SessionDep, store: SkillStoreDep, query: Annotated[FeedPageQuery, Query()]
+    session: SessionDep,
+    store: SkillStoreDep,
+    settings: SettingsDep,
+    query: Annotated[FeedPageQuery, Query()],
 ) -> FeedPage:
-    filters = query.to_filters()
+    filters = await _filters(session, settings, query)
     registry = store.load()
     mine = await ranking_experience(session, registry, query.rank_by)
     sort = query.sort
@@ -453,10 +466,14 @@ async def delete_vacancy(
 
 @router.post("/vacancies/delete", response_model=CountResult)
 async def bulk_delete(
-    session: SessionDep, resumes: ResumesDep, tasks: BackgroundTasks, body: BulkDeleteRequest
+    session: SessionDep,
+    settings: SettingsDep,
+    resumes: ResumesDep,
+    tasks: BackgroundTasks,
+    body: BulkDeleteRequest,
 ) -> CountResult:
     """Delete everything matching the filters; `dry_run` only counts (for the confirmation)."""
-    filters = body.filters.to_filters()
+    filters = await _filters(session, settings, body.filters)
     try:
         matched = base_select(filters, Vacancy.id)
         if body.whole_groups and filters.deduplicated:

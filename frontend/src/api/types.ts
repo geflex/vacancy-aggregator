@@ -350,6 +350,7 @@ export interface FeedFilters {
   dedup?: boolean
   sort?: 'match' | 'published' | 'first_seen' | 'relevance' | 'priority'
   rank_by?: number // a resume variant to rank by; none — the profile (spec 011 §6.3)
+  expired_on?: string // positions expired that day without an application (spec 014 §5.2)
 }
 
 // --- spec 006: positions, comparison ---------------------------------------------------------
@@ -581,3 +582,24 @@ export interface CvVacancySkill {
   status: CvVacancySkillStatus
   reasons: ('excluded' | 'hidden' | 'no_category' | 'removed')[]
 }
+
+// --- spec 014: apply deadline, daily goal, stats ---------------------------------------------
+
+export interface TodayStats {
+  day: string
+  applications: number
+  goal: number | null // null: no goal
+  expiring: number // positions whose last day is today, without an application yet
+  deadline_days: number
+  deadline_warn_days: number
+  timezone: string
+}
+
+export interface DayStats {
+  day: string
+  new: number
+  applications: number
+  goal: number | null
+  expired: number
+}
+

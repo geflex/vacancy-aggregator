@@ -3,6 +3,7 @@
 import re
 from datetime import timedelta
 from typing import Annotated, Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from apscheduler.triggers.cron import CronTrigger
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -98,6 +99,29 @@ class NotificationSettings(_Model):
 
 class WorkerSettings(_Model):
     concurrency: int = Field(2, ge=1, le=8)
+
+
+class ApplicationSettings(_Model):
+    """Apply deadline and the daily goal (spec 014 §2)."""
+
+    # Apply within N days after publication; also the feed's default period (spec 014 §3).
+    deadline_days: int = Field(7, ge=1, le=365)
+    # Highlight in the feed when this many days or fewer are left.
+    deadline_warn_days: int = Field(1, ge=0, le=365)
+    # Applications a day; 0: no goal.
+    daily_goal: int = Field(0, ge=0, le=1000)
+
+
+def _validate_timezone(value: str) -> str:
+    try:
+        ZoneInfo(value)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError(f"unknown time zone {value!r}, expected e.g. 'Europe/Minsk'") from exc
+    return value
+
+
+TimeZone = Annotated[str, AfterValidator(_validate_timezone)]
+"""An IANA time zone name: `Europe/Minsk`."""
 
 
 class SourceBase(_Model):
@@ -242,6 +266,9 @@ class Settings(_Model):
     dedup: DedupSettings = DedupSettings()
     notifications: NotificationSettings = NotificationSettings()
     worker: WorkerSettings = WorkerSettings()
+    # Days of the apply deadline, the goal and the stats are calendar days here (spec 014 §2).
+    timezone: TimeZone = "Europe/Moscow"
+    applications: ApplicationSettings = ApplicationSettings()
     sources: list[SourceConfig] = []
 
     @field_validator("keywords", "exclude_keywords")
@@ -272,6 +299,10 @@ class Settings(_Model):
                 raise ValueError(f"duplicate source id {source.id!r}")
             seen.add(source.id)
         return self
+
+    @property
+    def zone(self) -> ZoneInfo:
+        return ZoneInfo(self.timezone)
 
     def source(self, source_id: str) -> SourceConfig:
         for source in self.sources:

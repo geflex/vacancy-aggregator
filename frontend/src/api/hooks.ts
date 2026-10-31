@@ -14,6 +14,7 @@ import type {
   CvVacancySkill,
   CvVariantDetail,
   CvVariantOut,
+  DayStats,
   DedupStatus,
   EnqueueResult,
   ExclusionPage,
@@ -31,6 +32,7 @@ import type {
   SourceOut,
   SpecializationEntry,
   SpecializationsOut,
+  TodayStats,
   UnknownSkill,
   UnmatchedTitle,
   VacancyCreate,
@@ -57,6 +59,8 @@ export const keys = {
   unknownSkills: ['skills', 'unknown'] as const,
   specializations: ['specializations'] as const,
   unmatchedTitles: ['specializations', 'unmatched'] as const,
+  today: ['stats', 'today'] as const,
+  daily: (start?: string, end?: string) => ['stats', 'daily', start, end] as const,
 }
 
 export function useFeed(filters: FeedFilters, enabled = true) {
@@ -157,7 +161,17 @@ export function useInvalidateVacancies() {
       qc.invalidateQueries({ queryKey: ['exclusions'] }),
       qc.invalidateQueries({ queryKey: ['dedup-status'] }),
       qc.invalidateQueries({ queryKey: ['compare'] }),
+      qc.invalidateQueries({ queryKey: ['stats'] }),
     ])
+}
+
+/** Today's progress and the deadline policy (spec 014 §4); polled so the day rolls over. */
+export function useToday() {
+  return useQuery({ queryKey: keys.today, queryFn: () => api<TodayStats>('/stats/today'), refetchInterval: 60_000 })
+}
+
+export function useDailyStats(start?: string, end?: string) {
+  return useQuery({ queryKey: keys.daily(start, end), queryFn: () => api<DayStats[]>(`/stats/daily${toQuery({ start, end })}`) })
 }
 
 export function useCatalog() {
@@ -258,6 +272,7 @@ export function useSaveSettings() {
     onSuccess: (data) => {
       qc.setQueryData(keys.settings, data)
       qc.invalidateQueries({ queryKey: keys.sources })
+      qc.invalidateQueries({ queryKey: ['stats'] })
     },
   })
 }

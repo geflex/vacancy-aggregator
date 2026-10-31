@@ -32,6 +32,17 @@ notifications:
 worker:
   concurrency: 2
 
+# Часовой пояс для «дней»: срок отклика, цель, статистика (spec 014).
+timezone: Europe/Minsk
+
+applications:
+  # Откликнуться в течение N дней после публикации; он же период ленты по умолчанию.
+  deadline_days: 5
+  # Подсвечивать в ленте, когда до последнего дня осталось N дней или меньше.
+  deadline_warn_days: 1
+  # Цель: откликов в день; 0 — без цели.
+  daily_goal: 5
+
 sources:
   - id: hh
     enabled: true

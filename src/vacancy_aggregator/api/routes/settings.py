@@ -22,6 +22,7 @@ from vacancy_aggregator.config.store import ConfigStore, StaleConfigError, to_pl
 from vacancy_aggregator.db.models import Exclusion
 from vacancy_aggregator.domain.deletion import remove_exclusions
 from vacancy_aggregator.domain.sources import sync_sources
+from vacancy_aggregator.domain.stats import record_history
 
 router = APIRouter(tags=["settings"])
 
@@ -71,6 +72,7 @@ async def put_settings(store: StoreDep, session: SessionDep, body: SettingsDocum
     except ConfigError as exc:
         raise _config_error(exc) from exc
     await sync_sources(session, loaded.settings)
+    await record_history(session, loaded.settings)  # spec 014 §2.1
     return _out(store)
 
 
@@ -84,6 +86,7 @@ async def put_settings_raw(store: StoreDep, session: SessionDep, body: SettingsR
     except ConfigError as exc:
         raise _config_error(exc) from exc
     await sync_sources(session, loaded.settings)
+    await record_history(session, loaded.settings)  # spec 014 §2.1
     return _out(store)
 
 

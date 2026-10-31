@@ -1,7 +1,7 @@
 """API request/response models."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -53,9 +53,11 @@ class FeedQuery(BaseModel):
     show_hidden: bool = False
     show_archived: bool = True
     extra: list[str] = []
+    expired_on: date | None = None  # positions expired that day (spec 014 §5.2)
 
     def to_filters(self) -> FeedFilters:
-        data = self.model_dump(include=set(FeedQuery.model_fields) - {"extra"})
+        """`expired_on` is resolved to positions by the route (it needs the settings)."""
+        data = self.model_dump(include=set(FeedQuery.model_fields) - {"extra", "expired_on"})
         extra = dict(item.split(":", 1) for item in self.extra if ":" in item)
         return FeedFilters(**data, extra=extra)
 
@@ -612,3 +614,23 @@ class CvTemplateCheck(BaseModel):
 # Forward references to models defined below the ones using them.
 ApplicationOut.model_rebuild()
 VacancyDetail.model_rebuild()
+
+
+class TodayStats(BaseModel):
+    """The header's progress and the deadline policy for the feed and the card (spec 014 §6)."""
+
+    day: date
+    applications: int
+    goal: int | None  # None: no goal
+    expiring: int  # positions whose last day is today, without an application yet
+    deadline_days: int
+    deadline_warn_days: int
+    timezone: str
+
+
+class DayStatsOut(BaseModel):
+    day: date
+    new: int
+    applications: int
+    goal: int | None
+    expired: int

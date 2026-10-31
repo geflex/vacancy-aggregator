@@ -53,7 +53,7 @@ import { SALARY_KEYS, confirmUnlink, offerApplyToPosition } from '../components/
 import { PageHeader } from '../components/PageHeader'
 import { RefreshButton } from '../components/RefreshButton'
 import { SplitView } from '../components/SplitView'
-import { MetaBadges } from '../components/VacancyCard'
+import { DeadlineText, MetaBadges } from '../components/VacancyCard'
 import { PLATFORM_LABELS, asList, formatDate, formatSalary } from '../lib/format'
 import type { FieldState, FieldStates, Step } from '../lib/history'
 import { dialogOpen } from '../lib/dialogs'
@@ -474,6 +474,7 @@ function VacancyCard() {
           <PrioritySelect vacancy={v} />
           <Group gap="md">
             <Text size="sm" c="dimmed">{v.source_name} · опубликовано {formatDate(v.published_at)} · найдено {formatDate(v.first_seen_at)}</Text>
+            <DeadlineText v={v} />
             {v.url && (
               <Anchor href={v.url} target="_blank" rel="noopener noreferrer" size="sm">
                 <Group gap={4}>Открыть оригинал <IconExternalLink size={14} /></Group>
