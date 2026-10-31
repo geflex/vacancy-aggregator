@@ -43,3 +43,4 @@ specs/
 | 010 | [Редактор резюме v2: LaTeX, шаблоны, основные навыки](010-cv-editor-v2/spec.md) | Implemented |
 | 011 | [Кэш PDF резюме, удобство редактора, ранжирование по навыкам](011-cv-polish-ranking/spec.md) | Implemented |
 | 012 | [Новые площадки: Хабр Карьера, GeekJob, getmatch](012-new-connectors/spec.md) | Implemented |
+| 012 | [Специализация из названия вакансии](012-specializations/spec.md) | Approved |
