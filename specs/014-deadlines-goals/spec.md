@@ -150,15 +150,15 @@ applications:
 
 | Метод | Путь | Описание |
 |---|---|---|
-| GET | `/api/stats/today` | `{day, applications, goal, expiring}` — для шапки |
+| GET | `/api/stats/today` | `{day, applications, goal, expiring, deadline_days, deadline_warn_days, timezone}` — для шапки, ленты и карточки |
 | GET | `/api/stats/daily?from=&to=` | `[{day, new, applications, goal, expired}]` по дням (включительно), новые сверху |
 | GET | `/api/vacancies?expired_on=` | Фильтр §5.2 |
 | GET/PUT | `/api/settings` | Новые поля `timezone`, `applications.deadline_days`, `applications.deadline_warn_days`, `applications.daily_goal`; PUT пишет историю (§2.1) |
 
-- У вакансии в ленте и карточке — `deadline: date | null` (последний день по §3; `null` при
-  отклике или скрытой). Цвет и «ещё N дней» считает фронт от сегодняшнего дня в `timezone`.
-- Период по умолчанию (§3.2) по-прежнему подставляет фронтенд; `deadline_days` и `timezone` он
-  берёт из настроек.
+- Срок вакансии (§3) считает фронт из `published_at` / `first_seen_at`, `hidden` и `stage`
+  (отклик позиции) — всё это уже есть в ответе ленты и карточки; дни — в `timezone`.
+- `/api/stats/today` отдаёт и политику срока (`deadline_days`, `deadline_warn_days`, `timezone`):
+  ею пользуются шапка, лента и карточка. Период по умолчанию (§3.2) подставляет фронтенд.
 
 ## 7. Критерии приёмки
 
@@ -191,3 +191,5 @@ applications:
 - 2026-10-31 — ответы: недельной цели нет; колонка «Новых» в статистике; клик по «истекло» —
   лента с фильтром `expired_on` (§5.2); порог подсветки — настройка `deadline_warn_days`.
 - 2026-10-31 — спека утверждена.
+- 2026-10-31 — план: срок вакансии считает фронт (в API не добавляется), политика срока — в
+  `/api/stats/today` (§6).
