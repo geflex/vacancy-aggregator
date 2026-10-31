@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import case, column, func, literal_column, select
 from sqlalchemy.dialects.postgresql import JSONB
 
-from vacancy_aggregator.api.deps import SessionDep, SkillStoreDep
+from vacancy_aggregator.api.deps import SessionDep, SkillStoreDep, SpecializationStoreDep
 from vacancy_aggregator.api.schemas import (
     CategoriesWrite,
     CategoryIn,
@@ -19,10 +19,11 @@ from vacancy_aggregator.api.schemas import (
 from vacancy_aggregator.config.store import StaleConfigError
 from vacancy_aggregator.db.models import Vacancy
 from vacancy_aggregator.domain.cv import rename_skill
-from vacancy_aggregator.domain.vacancies import skills_stale
+from vacancy_aggregator.domain.vacancies import extraction_version, skills_stale
 from vacancy_aggregator.skills import Registry, RegistryError, SkillEntry, SkillStore
 from vacancy_aggregator.skills.registry import key, parse_category, parse_entry
 from vacancy_aggregator.skills.store import SkillNotFound
+from vacancy_aggregator.specializations import SpecializationStore
 
 router = APIRouter(tags=["skills"])
 
@@ -49,7 +50,9 @@ def _entry(skill: SkillIn) -> SkillEntry:
         raise _invalid(exc) from exc
 
 
-async def _out(session: SessionDep, store: SkillStore) -> SkillsOut:
+async def _out(
+    session: SessionDep, store: SkillStore, specializations: SpecializationStore
+) -> SkillsOut:
     registry = store.load()
     skills = Vacancy.effective_metadata["skills"]
     element = func.jsonb_array_elements(
@@ -67,8 +70,9 @@ async def _out(session: SessionDep, store: SkillStore) -> SkillsOut:
         ).all()
     )
     total = await session.scalar(select(func.count()).select_from(Vacancy)) or 0
+    version = extraction_version(registry, specializations.load())
     stale = await session.scalar(
-        select(func.count()).select_from(Vacancy).where(skills_stale(registry.version))
+        select(func.count()).select_from(Vacancy).where(skills_stale(version))
     )
     return SkillsOut(
         skills=[
@@ -83,7 +87,13 @@ async def _out(session: SessionDep, store: SkillStore) -> SkillsOut:
     )
 
 
-async def _edit(session: SessionDep, store: SkillStore, version: str | None, edit) -> SkillsOut:
+async def _edit(
+    session: SessionDep,
+    store: SkillStore,
+    specializations: SpecializationStore,
+    version: str | None,
+    edit,
+) -> SkillsOut:
     try:
         store.check_version(version)
         edit()
@@ -93,26 +103,34 @@ async def _edit(session: SessionDep, store: SkillStore, version: str | None, edi
         raise HTTPException(404, "навык не найден") from exc
     except RegistryError as exc:
         raise _invalid(exc) from exc
-    return await _out(session, store)
+    return await _out(session, store, specializations)
 
 
 @router.get("/skills", response_model=SkillsOut)
-async def get_skills(session: SessionDep, store: SkillStoreDep) -> SkillsOut:
-    return await _out(session, store)
+async def get_skills(
+    session: SessionDep, store: SkillStoreDep, specs: SpecializationStoreDep
+) -> SkillsOut:
+    return await _out(session, store, specs)
 
 
 @router.post("/skills", response_model=SkillsOut)
-async def add_skill(session: SessionDep, store: SkillStoreDep, body: SkillWrite) -> SkillsOut:
+async def add_skill(
+    session: SessionDep, store: SkillStoreDep, specs: SpecializationStoreDep, body: SkillWrite
+) -> SkillsOut:
     entry = _entry(body.skill)
-    return await _edit(session, store, body.version, lambda: store.add(entry))
+    return await _edit(session, store, specs, body.version, lambda: store.add(entry))
 
 
 @router.put("/skills/{name}", response_model=SkillsOut)
 async def update_skill(
-    session: SessionDep, store: SkillStoreDep, name: str, body: SkillWrite
+    session: SessionDep,
+    store: SkillStoreDep,
+    specs: SpecializationStoreDep,
+    name: str,
+    body: SkillWrite,
 ) -> SkillsOut:
     entry = _entry(body.skill)
-    out = await _edit(session, store, body.version, lambda: store.update(name, entry))
+    out = await _edit(session, store, specs, body.version, lambda: store.update(name, entry))
     if entry.name != name:
         await rename_skill(session, name, entry.name)  # the resumes follow (spec 009 §3.4)
     return out
@@ -120,22 +138,26 @@ async def update_skill(
 
 @router.put("/skill-categories", response_model=SkillsOut)
 async def set_categories(
-    session: SessionDep, store: SkillStoreDep, body: CategoriesWrite
+    session: SessionDep, store: SkillStoreDep, specs: SpecializationStoreDep, body: CategoriesWrite
 ) -> SkillsOut:
     try:
         categories = [parse_category(c.model_dump()) for c in body.categories]
     except RegistryError as exc:
         raise _invalid(exc) from exc
     return await _edit(
-        session, store, body.version, lambda: store.set_categories(categories, body.renames)
+        session, store, specs, body.version, lambda: store.set_categories(categories, body.renames)
     )
 
 
 @router.delete("/skills/{name}", response_model=SkillsOut)
 async def delete_skill(
-    session: SessionDep, store: SkillStoreDep, name: str, version: str | None = None
+    session: SessionDep,
+    store: SkillStoreDep,
+    specs: SpecializationStoreDep,
+    name: str,
+    version: str | None = None,
 ) -> SkillsOut:
-    return await _edit(session, store, version, lambda: store.delete(name))
+    return await _edit(session, store, specs, version, lambda: store.delete(name))
 
 
 def unknown_skills(registry: Registry, platform_skills: list[list[str]]) -> list[UnknownSkill]:

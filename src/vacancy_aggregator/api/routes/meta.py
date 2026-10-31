@@ -5,7 +5,7 @@ import time
 from fastapi import APIRouter
 from sqlalchemy import case, func, literal_column, select
 
-from vacancy_aggregator.api.deps import SessionDep
+from vacancy_aggregator.api.deps import SessionDep, SpecializationStoreDep
 from vacancy_aggregator.api.schemas import ExtractIn, ExtractOut, Facets, FieldOut, MentionOut
 from vacancy_aggregator.db.models import Vacancy
 from vacancy_aggregator.domain.feed import position_hidden
@@ -34,9 +34,12 @@ _CACHE_TTL_S = 60
 
 
 @router.get("/metadata/fields", response_model=list[FieldOut])
-async def fields() -> list[FieldOut]:
+async def fields(specializations: SpecializationStoreDep) -> list[FieldOut]:
+    suggestions = {"specialization": specializations.load().names}  # spec 012 §4.3
     return [
-        FieldOut(name=f.name, type=f.type, label=f.label, values=list(f.values))
+        FieldOut(
+            name=f.name, type=f.type, label=f.label, values=suggestions.get(f.name, list(f.values))
+        )
         for f in FIELDS.values()
     ]
 

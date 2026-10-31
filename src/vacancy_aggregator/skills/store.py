@@ -7,7 +7,7 @@ use and the errors are reported. Edits go into the round-trip document, so comme
 import hashlib
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.error import YAMLError
@@ -48,12 +48,27 @@ def _node(entry: SkillEntry) -> CommentedMap:
     return node
 
 
-class SkillStore:
+class RegistryStore[R, E]:
+    """A YAML registry file: `{ROOT: [entries]}` plus whatever the subclass keeps beside it."""
+
+    ROOT: ClassVar[str]
+    NOT_FOUND: ClassVar[type[KeyError]]
+
     def __init__(self, path: Path) -> None:
         self.path = path
         self._stamp: tuple[int, int, int] | None = None  # mtime_ns, size, inode
-        self._registry = Registry.empty()
+        self._registry = self._empty()
         self._errors: list[str] = []
+
+    def _empty(self) -> R:
+        raise NotImplementedError
+
+    def _parse_data(self, data: Any) -> R:
+        """The plain document as a registry; raises RegistryError."""
+        raise NotImplementedError
+
+    def _node(self, entry: E) -> CommentedMap:
+        raise NotImplementedError
 
     def _read(self) -> str | None:
         try:
@@ -61,18 +76,18 @@ class SkillStore:
         except FileNotFoundError:
             return None
 
-    def _parse(self, text: str | None) -> tuple[CommentedMap | None, Registry]:
+    def _parse(self, text: str | None) -> tuple[CommentedMap | None, R]:
         if text is None:
-            return None, Registry.empty()
+            return None, self._empty()
         try:
             doc = make_yaml().load(text)
         except YAMLError as exc:
             raise RegistryError([f"невалидный YAML: {exc}"]) from exc
         if doc is not None and not isinstance(doc, CommentedMap):
-            raise RegistryError(["ожидается skills: [список навыков]"])
-        return doc, parse_registry(to_plain(doc))
+            raise RegistryError([f"ожидается {self.ROOT}: [список]"])
+        return doc, self._parse_data(to_plain(doc))
 
-    def load(self) -> Registry:
+    def load(self) -> R:
         """The registry in use; re-read when the file changes."""
         try:
             st = self.path.stat()
@@ -89,7 +104,7 @@ class SkillStore:
         return self._registry
 
     @property
-    def registry(self) -> Registry:
+    def registry(self) -> R:
         return self.load()
 
     @property
@@ -104,44 +119,59 @@ class SkillStore:
         if expected is not None and expected != self.version():
             raise StaleConfigError(self.path)
 
-    def _edit(self, change: Any, *, whole: bool = False) -> Registry:
-        """`change(skills_seq)`, or `change(doc)` with `whole`."""
+    def _edit(self, change: Any, *, whole: bool = False) -> R:
+        """`change(entries_seq)`, or `change(doc)` with `whole`."""
         doc, _ = self._parse(self._read())  # the file's own errors refuse the edit
         if doc is None:
             doc = CommentedMap()
-        seq = doc.get("skills")
+        seq = doc.get(self.ROOT)
         if not isinstance(seq, CommentedSeq):
-            seq = doc["skills"] = CommentedSeq()
+            seq = doc[self.ROOT] = CommentedSeq()
         change(doc if whole else seq)
-        registry = parse_registry(to_plain(doc))  # raises: the file stays as it was
+        registry = self._parse_data(to_plain(doc))  # raises: the file stays as it was
         write_atomic(self.path, dump(doc))
         self._stamp, self._registry, self._errors = None, registry, []
         return registry
 
-    @staticmethod
-    def _index(seq: CommentedSeq, name: str) -> int:
+    def _index(self, seq: CommentedSeq, name: str) -> int:
         for i, item in enumerate(seq):
             if isinstance(item, dict) and key(str(item.get("name", ""))) == key(name):
                 return i
-        raise SkillNotFound(name)
+        raise self.NOT_FOUND(name)
 
-    def add(self, entry: SkillEntry) -> Registry:
-        return self._edit(lambda seq: seq.append(_node(entry)))
+    def add(self, entry: E) -> R:
+        return self._edit(lambda seq: seq.append(self._node(entry)))
 
-    def update(self, name: str, entry: SkillEntry) -> Registry:
+    def update(self, name: str, entry: E) -> R:
         def change(seq: CommentedSeq) -> None:
             i = self._index(seq, name)
             if isinstance(seq[i], CommentedMap):
-                merge_into(seq[i], to_plain(_node(entry)))
-                if not isinstance(seq[i].get("categories", CommentedSeq()), CommentedSeq):
-                    seq[i]["categories"] = _node(entry)["categories"]  # a new key: flow style
+                node = self._node(entry)
+                merge_into(seq[i], to_plain(node))
+                for k, v in node.items():  # a new list key keeps the flow style
+                    if isinstance(v, CommentedSeq) and not isinstance(seq[i].get(k), CommentedSeq):
+                        seq[i][k] = v
             else:
-                seq[i] = _node(entry)
+                seq[i] = self._node(entry)
 
         return self._edit(change)
 
-    def delete(self, name: str) -> Registry:
+    def delete(self, name: str) -> R:
         return self._edit(lambda seq: seq.pop(self._index(seq, name)))
+
+
+class SkillStore(RegistryStore[Registry, SkillEntry]):
+    ROOT = "skills"
+    NOT_FOUND = SkillNotFound
+
+    def _empty(self) -> Registry:
+        return Registry.empty()
+
+    def _parse_data(self, data: Any) -> Registry:
+        return parse_registry(data)
+
+    def _node(self, entry: SkillEntry) -> CommentedMap:
+        return _node(entry)
 
     def set_categories(
         self, categories: list[Category], renames: dict[str, str | None] | None = None

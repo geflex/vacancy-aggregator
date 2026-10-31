@@ -82,6 +82,8 @@ def _plain_pattern(synonym: str) -> str:
 class Registry:
     entries: list[SkillEntry]
     categories: list[Category] = field(default_factory=list)
+    # False: names are not searched in text, only synonyms (spec 012 `fallback`).
+    search_names: bool = True
     _plain: dict[str, SkillEntry] = field(init=False, repr=False, compare=False)
     _regexes: list[tuple[re.Pattern[str], SkillEntry]] = field(
         init=False, repr=False, compare=False
@@ -94,7 +96,7 @@ class Registry:
         searched: set[str] = set()
         for entry in self.entries:
             # With regex synonyms the name itself is not searched in text (`Go` vs "go to").
-            name_searched = not any(is_regex(s) for s in entry.synonyms)
+            name_searched = self.search_names and not any(is_regex(s) for s in entry.synonyms)
             for synonym in (entry.name, *entry.synonyms):
                 if is_regex(synonym):
                     self._regexes.append((_compile(synonym), entry))
@@ -264,8 +266,11 @@ def check_categories(categories: list[Category], entries: list[SkillEntry]) -> l
     return errors
 
 
-def check_unique(entries: list[SkillEntry]) -> list[str]:
-    """One spelling — one skill: names and plain synonyms are unique, case-insensitive."""
+def check_unique(
+    entries: list[SkillEntry], noun: tuple[str, str] = ("навык", "навыком")
+) -> list[str]:
+    """One spelling — one skill: names and plain synonyms are unique, case-insensitive.
+    `noun` — the item in error messages: (nominative, instrumental)."""
     errors = []
     owner: dict[str, str] = {}
     for entry in entries:
@@ -279,9 +284,9 @@ def check_unique(entries: list[SkillEntry]) -> list[str]:
             own.add(k)
             if k in owner:
                 if synonym == entry.name and key(owner[k]) == k:
-                    errors.append(f"навык «{entry.name}» уже есть")
+                    errors.append(f"{noun[0]} «{entry.name}» уже есть")
                 else:
-                    errors.append(f"«{synonym}» уже занят навыком «{owner[k]}»")
+                    errors.append(f"«{synonym}» уже занят {noun[1]} «{owner[k]}»")
             else:
                 owner[k] = entry.name
     return errors
