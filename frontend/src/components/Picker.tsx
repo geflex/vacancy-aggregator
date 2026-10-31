@@ -12,13 +12,9 @@ export interface Pick {
   text: string
   span: Span
   word: boolean
-  shift: boolean
 }
 
 export type PickHandler = (pick: Pick) => void
-
-/** Highlight layers: the value (§4), picked fragments of a skill group (§5.2), mentions outside them (§5.3). */
-export type Layer = 'value' | 'picked' | 'outside'
 
 interface PickerState {
   map: TextMap | null
@@ -31,7 +27,8 @@ interface PickerState {
   setHandler: (h: PickHandler | null) => void
   hover: Span[]
   setHover: (spans: Span[]) => void
-  setLayer: (layer: Exclude<Layer, 'value'> | 'draft', spans: Span[]) => void
+  /** The editor's draft, highlighted instead of the hovered property (§4). */
+  setLayer: (layer: 'draft', spans: Span[]) => void
   /** The property being edited: undo is off meanwhile (§6). */
   editing: string | null
   setEditing: (name: string | null) => void
@@ -74,10 +71,8 @@ export function PickerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const ranges = (spans: Span[] | undefined) => (map ? (spans ?? []).map((s) => rangeOf(map, s)).filter((r) => r !== null) : [])
     paint('va-value', ranges(value), 1)
-    paint('va-picked', ranges(layers.picked))
-    paint('va-outside', ranges(layers.outside))
-  }, [map, value, layers])
-  useEffect(() => () => ['va-value', 'va-picked', 'va-outside'].forEach((n) => paint(n, [])), [])
+  }, [map, value])
+  useEffect(() => () => paint('va-value', []), [])
 
   // Editing: scroll to the first occurrence when none is visible (hovering never scrolls).
   useEffect(() => {
@@ -127,7 +122,7 @@ export function PickableDescription({ contentKey, children }: { contentKey: stri
       const range = selection.getRangeAt(0)
       const span = trimSpan(map.text, [offsetOf(map, range.startContainer, range.startOffset), offsetOf(map, range.endContainer, range.endOffset)])
       selection.removeAllRanges()
-      if (span[1] > span[0]) pick({ text: map.text.slice(...span), span, word: false, shift: e.shiftKey })
+      if (span[1] > span[0]) pick({ text: map.text.slice(...span), span, word: false })
       return
     }
     // A click, not a drag that ended where it started.
@@ -136,7 +131,7 @@ export function PickableDescription({ contentKey, children }: { contentKey: stri
     const caret = caretAt(e.clientX, e.clientY)
     if (!caret || !root.current.contains(caret.node)) return
     const span = wordAt(map.text, offsetOf(map, caret.node, caret.offset))
-    if (span) pick({ text: map.text.slice(...span), span, word: true, shift: e.shiftKey })
+    if (span) pick({ text: map.text.slice(...span), span, word: true })
   }
 
   return (

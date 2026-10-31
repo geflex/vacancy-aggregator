@@ -173,16 +173,6 @@ body {
   color: var(--mantine-color-black);
 }
 
-::highlight(va-picked) {
-  background-color: var(--mantine-color-blue-2);
-  color: var(--mantine-color-black);
-}
-
-::highlight(va-outside) {
-  background-color: var(--mantine-color-orange-3);
-  color: var(--mantine-color-black);
-}
-
 .metadata-value {
   cursor: pointer;
 }
