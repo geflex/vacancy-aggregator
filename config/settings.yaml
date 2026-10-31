@@ -81,6 +81,24 @@ sources:
         - RU
         - EN
         - GB
+  # Хабр Карьера: сборщик сам ставит sort=date; фильтра периода у площадки нет.
+  - id: habr
+    platform: habr
+    name: Хабр Карьера
+    params:
+      q: python
+      remote: 'true'
+  # GeekJob: без qs — весь список площадки (≈250 вакансий), отбор по ключевым словам выше.
+  - id: geekjob
+    platform: geekjob
+    name: GeekJob
+  # getmatch: текстового поиска нет, только фильтры (sp — сфера, pa — период).
+  - id: getmatch
+    platform: getmatch
+    name: getmatch
+    params:
+      sp: python
+      pa: 7d
 
   - platform: telegram
     url: https://t.me/job_python

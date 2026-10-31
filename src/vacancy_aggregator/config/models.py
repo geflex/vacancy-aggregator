@@ -178,7 +178,19 @@ class RvcSource(WebSource):
     platform: Literal["rvc"]
 
 
-FollowPlatform = Literal["hh", "talanto", "hirify", "rvc"]
+class HabrSource(WebSource):
+    platform: Literal["habr"]
+
+
+class GeekjobSource(WebSource):
+    platform: Literal["geekjob"]
+
+
+class GetmatchSource(WebSource):
+    platform: Literal["getmatch"]
+
+
+FollowPlatform = Literal["hh", "talanto", "hirify", "rvc", "habr", "geekjob", "getmatch"]
 
 
 class TelegramSource(SourceBase):
@@ -199,11 +211,18 @@ class TelegramSource(SourceBase):
 
 
 SourceConfig = Annotated[
-    HhSource | TalantoSource | HirifySource | RvcSource | TelegramSource,
+    HhSource
+    | TalantoSource
+    | HirifySource
+    | RvcSource
+    | HabrSource
+    | GeekjobSource
+    | GetmatchSource
+    | TelegramSource,
     Field(discriminator="platform"),
 ]
 
-PLATFORMS = ("hh", "talanto", "hirify", "rvc", "telegram")
+PLATFORMS = ("hh", "talanto", "hirify", "rvc", "habr", "geekjob", "getmatch", "telegram")
 
 
 class Settings(_Model):

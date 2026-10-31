@@ -19,6 +19,9 @@ def test_repo_settings_are_valid() -> None:
         "talanto",
         "hirify",
         "rvc",
+        "habr",
+        "geekjob",
+        "getmatch",
         "telegram",
     }
 
