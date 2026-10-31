@@ -208,7 +208,6 @@ body {
 .cv-profile .cv-skill-group-title {
   font-weight: 700;
   font-size: var(--mantine-font-size-md);
-  border-bottom: 1px solid var(--mantine-color-default-border);
   margin-bottom: 4px;
 }
 
@@ -243,7 +242,6 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 2px 8px;
-  padding-left: var(--mantine-spacing-xs);
 }
 
 .cv-sortable-skill {

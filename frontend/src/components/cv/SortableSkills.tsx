@@ -57,7 +57,7 @@ function Skill({ skill, last, color, removeLabel, onRemove }: {
   return (
     <span ref={setNodeRef} className="cv-sortable-skill" {...attributes} {...listeners}
       style={{ transform: CSS.Translate.toString(transform), transition, opacity: isDragging ? 0.5 : 1, zIndex: isDragging ? 1 : undefined }}>
-      <Text span size="sm" c={color}>{skill}</Text>
+      <Text span fz="11pt" c={color}>{skill}</Text>
       {onRemove && (
         <Tooltip label={removeLabel}>
           <ActionIcon size={14} variant="subtle" color="gray" className="cv-sortable-skill-remove"
@@ -66,7 +66,7 @@ function Skill({ skill, last, color, removeLabel, onRemove }: {
           </ActionIcon>
         </Tooltip>
       )}
-      {!last && <Text span size="sm">,</Text>}
+      {!last && <Text span fz="11pt">,</Text>}
     </span>
   )
 }

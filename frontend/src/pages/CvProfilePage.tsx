@@ -236,7 +236,7 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
   const missing = c.achievements.flatMap((a) => a.skills).filter((s) => !c.stack.some((x) => skillKey(x) === skillKey(s)))
   const invalid = !c.name.trim() || !MONTH.test(c.start) || (c.end != null && !MONTH.test(c.end)) || missing.length > 0
   const chevron = (
-    <ActionIcon variant="subtle" color="gray" onClick={onToggle} mt={opened ? 22 : 0} title={opened ? 'Свернуть' : 'Развернуть'}>
+    <ActionIcon variant="subtle" color="gray" onClick={(e) => { e.stopPropagation(); onToggle() }} mt={opened ? 22 : 0} title={opened ? 'Свернуть' : 'Развернуть'}>
       {opened ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
     </ActionIcon>
   )
