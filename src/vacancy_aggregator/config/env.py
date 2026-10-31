@@ -21,6 +21,8 @@ class EnvSettings(BaseSettings):
     specializations_path_override: Path | None = Field(
         None, validation_alias="VA_SPECIALIZATIONS_PATH"
     )
+    # LLM providers and presets (spec 015 §2); default: llm.yaml next to settings.yaml.
+    llm_path_override: Path | None = Field(None, validation_alias="VA_LLM_PATH")
 
     telegram_api_id: int | None = None
     telegram_api_hash: SecretStr | None = None
@@ -32,6 +34,15 @@ class EnvSettings(BaseSettings):
     @property
     def skills_path(self) -> Path:
         return self.skills_path_override or self.config_path.parent / "skills.yaml"
+
+    @property
+    def llm_path(self) -> Path:
+        return self.llm_path_override or self.config_path.parent / "llm.yaml"
+
+    @property
+    def secrets_path(self) -> Path:
+        """API keys entered in the UI (spec 015 §3), next to the other local data."""
+        return self.data_dir / "secrets.yaml"
 
     @property
     def specializations_path(self) -> Path:

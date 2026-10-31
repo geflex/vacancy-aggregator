@@ -45,3 +45,4 @@ specs/
 | 012 | [Новые площадки: Хабр Карьера, GeekJob, getmatch](012-new-connectors/spec.md) | Implemented |
 | 013 | [Специализация из названия вакансии](013-specializations/spec.md) | Implemented |
 | 014 | [Срок отклика, дневная цель, статистика по дням](014-deadlines-goals/spec.md) | Implemented |
+| 015 | [Генерация сопроводительного письма LLM](015-llm-cover-letter/spec.md) | Approved |

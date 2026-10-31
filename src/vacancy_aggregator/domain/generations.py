@@ -1,0 +1,214 @@
+"""History of cover-letter generations (spec 015 §5)."""
+
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any, Literal
+
+from sqlalchemy import Select, delete, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from vacancy_aggregator.db.models import LlmGeneration, Vacancy
+
+STATUSES = ("running", "done", "stopped", "error")
+STALE_AFTER = timedelta(minutes=10)
+
+type Sort = Literal["date", "rating"]
+
+
+class GenerationNotFound(LookupError):
+    pass
+
+
+@dataclass(frozen=True)
+class Filters:
+    vacancy_id: int | None = None
+    preset_id: str | None = None
+    provider_id: str | None = None
+    model: str | None = None
+    status: str | None = None
+    min_rating: int | None = None
+    applied: bool | None = None
+    sort: Sort = "date"
+    limit: int = 50
+    offset: int = 0
+
+
+async def start(session: AsyncSession, **fields: Any) -> LlmGeneration:
+    row = LlmGeneration(status="running", **fields)
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def finish(
+    session: AsyncSession,
+    generation_id: int,
+    *,
+    output: str,
+    status: str,
+    error: str | None = None,
+    input_tokens: int | None = None,
+    output_tokens: int | None = None,
+    duration_ms: int | None = None,
+) -> None:
+    await session.execute(
+        update(LlmGeneration)
+        .where(LlmGeneration.id == generation_id)
+        .values(
+            output=output,
+            status=status,
+            error=error,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            duration_ms=duration_ms,
+        )
+    )
+
+
+async def stop_stale(session: AsyncSession) -> int:
+    """`running` rows left by a process that died mid-stream (plan §2)."""
+    result = await session.execute(
+        update(LlmGeneration)
+        .where(
+            LlmGeneration.status == "running",
+            LlmGeneration.created_at < func.now() - STALE_AFTER,
+        )
+        .values(status="stopped")
+    )
+    return result.rowcount or 0  # type: ignore[attr-defined]
+
+
+def _filtered(query: Select[Any], f: Filters) -> Select[Any]:
+    conditions = []
+    if f.vacancy_id is not None:
+        conditions.append(LlmGeneration.vacancy_id == f.vacancy_id)
+    if f.preset_id:
+        conditions.append(LlmGeneration.preset_id == f.preset_id)
+    if f.provider_id:
+        conditions.append(LlmGeneration.provider_id == f.provider_id)
+    if f.model:
+        conditions.append(LlmGeneration.model == f.model)
+    if f.status:
+        conditions.append(LlmGeneration.status == f.status)
+    if f.min_rating is not None:
+        conditions.append(LlmGeneration.rating >= f.min_rating)
+    if f.applied is not None:
+        conditions.append(LlmGeneration.applied == f.applied)
+    return query.where(*conditions)
+
+
+async def list_(
+    session: AsyncSession, f: Filters
+) -> tuple[list[tuple[LlmGeneration, str | None]], int]:
+    """Rows with the vacancy's title, and the total for the filters."""
+    total = await session.scalar(_filtered(select(func.count()).select_from(LlmGeneration), f))
+    order = (
+        [LlmGeneration.rating.desc().nulls_last(), LlmGeneration.created_at.desc()]
+        if f.sort == "rating"
+        else [LlmGeneration.created_at.desc()]
+    )
+    query = (
+        _filtered(
+            select(LlmGeneration, Vacancy.effective_title).outerjoin(
+                Vacancy, Vacancy.id == LlmGeneration.vacancy_id
+            ),
+            f,
+        )
+        .order_by(*order, LlmGeneration.id.desc())
+        .limit(f.limit)
+        .offset(f.offset)
+    )
+    rows = [(g, title) for g, title in (await session.execute(query)).all()]
+    return rows, total or 0
+
+
+async def get(session: AsyncSession, generation_id: int) -> tuple[LlmGeneration, str | None]:
+    row = (
+        await session.execute(
+            select(LlmGeneration, Vacancy.effective_title)
+            .outerjoin(Vacancy, Vacancy.id == LlmGeneration.vacancy_id)
+            .where(LlmGeneration.id == generation_id)
+        )
+    ).first()
+    if row is None:
+        raise GenerationNotFound(generation_id)
+    return row[0], row[1]
+
+
+async def rate(
+    session: AsyncSession,
+    generation_id: int,
+    *,
+    rating: int | None = None,
+    note: str | None = None,
+    set_rating: bool = False,
+) -> None:
+    """`set_rating` — the rating was sent (None clears it)."""
+    row = await session.get(LlmGeneration, generation_id)
+    if row is None:
+        raise GenerationNotFound(generation_id)
+    if set_rating:
+        if rating is not None and not 1 <= rating <= 5:
+            raise ValueError("оценка — от 1 до 5")
+        row.rating = rating
+    if note is not None:
+        row.note = note.strip()
+    await session.flush()
+
+
+async def delete_many(session: AsyncSession, ids: list[int]) -> int:
+    result = await session.execute(delete(LlmGeneration).where(LlmGeneration.id.in_(ids)))
+    return result.rowcount or 0  # type: ignore[attr-defined]
+
+
+async def mark_applied(session: AsyncSession, generation_id: int, vacancy_id: int) -> None:
+    """The letter of this generation went into the application (spec §5.1)."""
+    await session.execute(
+        update(LlmGeneration)
+        .where(LlmGeneration.id == generation_id, LlmGeneration.vacancy_id == vacancy_id)
+        .values(applied=True)
+    )
+
+
+@dataclass(frozen=True)
+class SummaryRow:
+    preset_id: str | None
+    provider_id: str
+    model: str
+    count: int
+    rated: int
+    avg_rating: float | None
+    avg_input_tokens: float | None
+    avg_output_tokens: float | None
+    avg_duration_ms: float | None
+    applied: int
+    errors: int
+
+
+async def summary(session: AsyncSession) -> list[SummaryRow]:
+    """Per preset and model (spec §5.2): what the ratings say about the parameters."""
+    g = LlmGeneration
+    done = g.status != "error"
+    query = (
+        select(
+            g.preset_id,
+            g.provider_id,
+            g.model,
+            func.count(),
+            func.count(g.rating),
+            func.avg(g.rating),
+            func.avg(g.input_tokens).filter(done),
+            func.avg(g.output_tokens).filter(done),
+            func.avg(g.duration_ms).filter(g.status == "done"),
+            func.count().filter(g.applied),
+            func.count().filter(g.status == "error"),
+        )
+        .where(g.status != "running")
+        .group_by(g.preset_id, g.provider_id, g.model)
+        .order_by(func.count().desc())
+    )
+    out = []
+    for row in (await session.execute(query)).all():
+        values = [float(v) if v is not None else None for v in row[5:9]]
+        out.append(SummaryRow(row[0], row[1], row[2], row[3], row[4], *values, row[9], row[10]))
+    return out

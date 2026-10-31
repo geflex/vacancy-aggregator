@@ -12,6 +12,7 @@ from vacancy_aggregator.api.deps import get_store
 from vacancy_aggregator.api.routes import (
     applications,
     cv,
+    llm,
     meta,
     positions,
     settings,
@@ -23,6 +24,7 @@ from vacancy_aggregator.api.routes import (
 )
 from vacancy_aggregator.cv.pdf import get_renderer
 from vacancy_aggregator.db.session import get_sessionmaker
+from vacancy_aggregator.domain.generations import stop_stale
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.stats import record_history
 
@@ -35,6 +37,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         settings = get_store().settings
         await sync_sources(session, settings)
         await record_history(session, settings)  # spec 014 §2.1
+        await stop_stale(session)  # spec 015: streams cut off by a restart
     yield
     await get_renderer().close()
 
@@ -48,6 +51,7 @@ def create_app(
         positions,
         applications,
         cv,
+        llm,
         sources,
         settings,
         skills,

@@ -4,13 +4,17 @@ from collections.abc import AsyncIterator
 from functools import lru_cache
 from typing import Annotated
 
+import httpx
 from fastapi import Depends
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.config import Settings, get_env
 from vacancy_aggregator.config.store import ConfigStore
 from vacancy_aggregator.db.session import get_sessionmaker
 from vacancy_aggregator.domain.applications import ResumeStore
+from vacancy_aggregator.llm.client import make_http
+from vacancy_aggregator.llm.secrets import SecretStore, get_secret_store
+from vacancy_aggregator.llm.store import LlmStore, get_llm_store
 from vacancy_aggregator.skills import SkillStore, get_skill_store
 from vacancy_aggregator.specializations import SpecializationStore, get_specialization_store
 
@@ -24,6 +28,16 @@ async def get_session() -> AsyncIterator[AsyncSession]:
     """One transaction per request, committed on success."""
     async with get_sessionmaker().begin() as session:
         yield session
+
+
+def get_session_factory() -> async_sessionmaker[AsyncSession]:
+    """For work that outlives the request's transaction (a streamed generation, spec 015)."""
+    return get_sessionmaker()
+
+
+@lru_cache
+def get_llm_http() -> httpx.AsyncClient:
+    return make_http()
 
 
 def get_resumes() -> ResumeStore:
@@ -40,3 +54,7 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 ResumesDep = Annotated[ResumeStore, Depends(get_resumes)]
 SkillStoreDep = Annotated[SkillStore, Depends(get_skill_store)]
 SpecializationStoreDep = Annotated[SpecializationStore, Depends(get_specialization_store)]
+LlmStoreDep = Annotated[LlmStore, Depends(get_llm_store)]
+SecretStoreDep = Annotated[SecretStore, Depends(get_secret_store)]
+LlmHttpDep = Annotated[httpx.AsyncClient, Depends(get_llm_http)]
+SessionFactoryDep = Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)]

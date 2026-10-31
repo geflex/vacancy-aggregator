@@ -1,0 +1,263 @@
+import { Alert, Anchor, Badge, Button, Card, Checkbox, Code, Group, Loader, Modal, Pagination, Rating, ScrollArea, Select, SimpleGrid, Spoiler, Stack, Table, Text, Textarea, Title } from '@mantine/core'
+import { modals } from '@mantine/modals'
+import { IconArrowsDiff, IconTrash } from '@tabler/icons-react'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
+
+import { useDeleteGenerations, useGeneration, useGenerations, useGenerationSummary, useLlmConfig, useRateGeneration } from '../api/llm'
+import type { Generation, GenerationFilters } from '../api/types'
+import { PageHeader } from '../components/PageHeader'
+import { formatDate } from '../lib/format'
+import { formatValue, paramsLine, STATUS_COLORS, STATUS_LABELS } from '../lib/llm'
+
+const PAGE = 50
+const num = (v: number | null, digits = 0) => (v === null ? '—' : v.toFixed(digits))
+const seconds = (ms: number | null) => (ms === null ? '—' : `${(ms / 1000).toFixed(1)} с`)
+
+/** History of cover-letter generations: filters, ratings, side-by-side comparison and a summary
+ * per preset and model (spec 015 §5.2). */
+export function GenerationsPage() {
+  const config = useLlmConfig()
+  const [filters, setFilters] = useState<GenerationFilters>({ sort: 'date' })
+  const [page, setPage] = useState(1)
+  const list = useGenerations({ ...filters, limit: PAGE, offset: (page - 1) * PAGE })
+  const summary = useGenerationSummary()
+  const remove = useDeleteGenerations()
+  const [selected, setSelected] = useState<number[]>([])
+  const [open, setOpen] = useState<number | null>(null)
+  const [comparing, setComparing] = useState(false)
+
+  const items = list.data?.items ?? []
+  const total = list.data?.total ?? 0
+  const set = (patch: Partial<GenerationFilters>) => {
+    setFilters({ ...filters, ...patch })
+    setPage(1)
+  }
+  const toggle = (id: number) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
+  const byId = new Map(items.map((g) => [g.id, g]))
+  const chosen = selected.map((id) => byId.get(id)).filter((g): g is Generation => !!g)
+
+  const deleteSelected = () =>
+    modals.openConfirmModal({
+      title: `Удалить генерации (${selected.length})?`,
+      labels: { confirm: 'Удалить', cancel: 'Отмена' },
+      confirmProps: { color: 'red' },
+      onConfirm: () => remove.mutate(selected, { onSuccess: () => setSelected([]) }),
+    })
+
+  const models = [...new Set((summary.data ?? []).map((s) => s.model))]
+  return (
+    <Stack maw={1400}>
+      <PageHeader>Генерации писем</PageHeader>
+
+      {(summary.data?.length ?? 0) > 0 && (
+        <Card withBorder>
+          <Title order={5} mb="xs">Сводка по пресетам и моделям</Title>
+          <Table.ScrollContainer minWidth={800}>
+            <Table verticalSpacing={4} highlightOnHover>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Пресет</Table.Th>
+                  <Table.Th>Модель</Table.Th>
+                  <Table.Th ta="right">Генераций</Table.Th>
+                  <Table.Th ta="right">Оценка</Table.Th>
+                  <Table.Th ta="right">Токены вход / выход</Table.Th>
+                  <Table.Th ta="right">Время</Table.Th>
+                  <Table.Th ta="right">В откликах</Table.Th>
+                  <Table.Th ta="right">Ошибок</Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {summary.data!.map((s) => (
+                  <Table.Tr key={`${s.preset_id}|${s.provider_id}|${s.model}`} style={{ cursor: 'pointer' }}
+                    onClick={() => set({ preset_id: s.preset_id ?? undefined, model: s.model })}>
+                    <Table.Td>{s.preset_id ?? '—'}</Table.Td>
+                    <Table.Td><Text size="sm">{s.model}</Text><Text size="xs" c="dimmed">{s.provider_id}</Text></Table.Td>
+                    <Table.Td ta="right">{s.count}</Table.Td>
+                    <Table.Td ta="right">{s.avg_rating === null ? '—' : `${s.avg_rating.toFixed(1)} (${s.rated})`}</Table.Td>
+                    <Table.Td ta="right">{num(s.avg_input_tokens)} / {num(s.avg_output_tokens)}</Table.Td>
+                    <Table.Td ta="right">{seconds(s.avg_duration_ms)}</Table.Td>
+                    <Table.Td ta="right">{s.applied}</Table.Td>
+                    <Table.Td ta="right">{s.errors || '—'}</Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        </Card>
+      )}
+
+      <Group gap="xs" align="flex-end">
+        <Select size="xs" w={180} label="Пресет" clearable value={filters.preset_id ?? null} onChange={(v) => set({ preset_id: v ?? undefined })}
+          data={(config.data?.presets ?? []).map((p) => ({ value: p.id, label: p.name || p.id }))} />
+        <Select size="xs" w={160} label="Провайдер" clearable value={filters.provider_id ?? null} onChange={(v) => set({ provider_id: v ?? undefined })}
+          data={(config.data?.providers ?? []).map((p) => ({ value: p.id, label: p.name || p.id }))} />
+        <Select size="xs" w={200} label="Модель" clearable searchable value={filters.model ?? null} onChange={(v) => set({ model: v ?? undefined })} data={models} />
+        <Select size="xs" w={140} label="Статус" clearable value={filters.status ?? null} onChange={(v) => set({ status: v ?? undefined })}
+          data={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))} />
+        <Select size="xs" w={120} label="Оценка от" clearable value={filters.min_rating ? String(filters.min_rating) : null}
+          onChange={(v) => set({ min_rating: v ? Number(v) : undefined })} data={['1', '2', '3', '4', '5']} />
+        <Select size="xs" w={140} label="Сортировка" allowDeselect={false} value={filters.sort ?? 'date'} onChange={(v) => set({ sort: v as 'date' | 'rating' })}
+          data={[{ value: 'date', label: 'по дате' }, { value: 'rating', label: 'по оценке' }]} />
+        <Group gap="xs" ms="auto">
+          <Button size="xs" variant="light" leftSection={<IconArrowsDiff size={14} />} disabled={chosen.length < 2 || chosen.length > 4} onClick={() => setComparing(true)}>
+            Сравнить{chosen.length ? ` (${chosen.length})` : ''}
+          </Button>
+          <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} disabled={selected.length === 0} onClick={deleteSelected}>Удалить</Button>
+        </Group>
+      </Group>
+
+      {list.isPending ? <Loader /> : items.length === 0 ? (
+        <Text c="dimmed" size="sm">Генераций нет. Письмо генерируется в диалоге отклика на вакансию.</Text>
+      ) : (
+        <Table.ScrollContainer minWidth={1000}>
+          <Table verticalSpacing={6} highlightOnHover>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th w={32} />
+                <Table.Th>Дата</Table.Th>
+                <Table.Th>Вакансия</Table.Th>
+                <Table.Th>Пресет · модель</Table.Th>
+                <Table.Th>Параметры</Table.Th>
+                <Table.Th ta="right">Токены</Table.Th>
+                <Table.Th ta="right">Время</Table.Th>
+                <Table.Th>Статус</Table.Th>
+                <Table.Th>Оценка</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {items.map((g) => (
+                <Table.Tr key={g.id} style={{ cursor: 'pointer' }} onClick={() => setOpen(g.id)}>
+                  <Table.Td onClick={(e) => e.stopPropagation()}>
+                    <Checkbox size="xs" checked={selected.includes(g.id)} onChange={() => toggle(g.id)} />
+                  </Table.Td>
+                  <Table.Td><Text size="xs">{formatDate(g.created_at)}</Text></Table.Td>
+                  <Table.Td maw={260}>
+                    {g.vacancy_id ? (
+                      <Anchor component={Link} to={`/vacancies/${g.vacancy_id}`} size="sm" lineClamp={1} onClick={(e) => e.stopPropagation()}>{g.vacancy_title}</Anchor>
+                    ) : <Text size="sm" c="dimmed">удалена</Text>}
+                    <Text size="xs" c="dimmed">{g.resume_mode === 'variant' ? 'вариант резюме' : `${g.resume_filename} (${g.resume_mode === 'pdf' ? 'PDF файлом' : 'текстом'})`} · {g.lang.toUpperCase()}</Text>
+                  </Table.Td>
+                  <Table.Td><Text size="sm">{g.preset_id ?? '—'}</Text><Text size="xs" c="dimmed">{g.model}</Text></Table.Td>
+                  <Table.Td maw={260}><Text size="xs" c="dimmed" lineClamp={2}>{paramsLine(g.params)}</Text></Table.Td>
+                  <Table.Td ta="right"><Text size="xs">{g.input_tokens ?? '—'} / {g.output_tokens ?? '—'}</Text></Table.Td>
+                  <Table.Td ta="right"><Text size="xs">{seconds(g.duration_ms)}</Text></Table.Td>
+                  <Table.Td>
+                    <Group gap={4}>
+                      <Badge size="xs" variant="light" color={STATUS_COLORS[g.status]}>{STATUS_LABELS[g.status]}</Badge>
+                      {g.applied && <Badge size="xs" variant="light" color="indigo">в отклике</Badge>}
+                    </Group>
+                  </Table.Td>
+                  <Table.Td>{g.rating ? <Rating size="xs" value={g.rating} readOnly /> : <Text size="xs" c="dimmed">—</Text>}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      )}
+      {total > PAGE && <Pagination size="sm" total={Math.ceil(total / PAGE)} value={page} onChange={setPage} />}
+
+      <DetailModal id={open} onClose={() => setOpen(null)} />
+      <CompareModal opened={comparing} items={chosen} onClose={() => setComparing(false)} />
+    </Stack>
+  )
+}
+
+function DetailModal({ id, onClose }: { id: number | null; onClose: () => void }) {
+  const detail = useGeneration(id)
+  const rate = useRateGeneration()
+  const remove = useDeleteGenerations()
+  const [note, setNote] = useState('')
+  const g = detail.data
+  useEffect(() => setNote(g?.note ?? ''), [g?.id, g?.note])
+  const del = () =>
+    modals.openConfirmModal({
+      title: 'Удалить генерацию?',
+      labels: { confirm: 'Удалить', cancel: 'Отмена' },
+      confirmProps: { color: 'red' },
+      onConfirm: () => remove.mutate([id!], { onSuccess: onClose }),
+    })
+  return (
+    <Modal opened={id !== null} onClose={onClose} size="xl" title={g ? `${g.preset_id ?? '—'} · ${g.model} · ${formatDate(g.created_at)}` : 'Генерация'}>
+      {!g ? <Loader /> : (
+        <Stack gap="sm">
+          <Group gap="xs">
+            <Badge variant="light" color={STATUS_COLORS[g.status]}>{STATUS_LABELS[g.status]}</Badge>
+            {g.applied && <Badge variant="light" color="indigo">в отклике</Badge>}
+            <Text size="xs" c="dimmed">токены {g.input_tokens ?? '—'} / {g.output_tokens ?? '—'} · {seconds(g.duration_ms)} · {g.provider_id} ({g.protocol})</Text>
+          </Group>
+          {g.vacancy_id && <Anchor component={Link} to={`/vacancies/${g.vacancy_id}`} size="sm" onClick={onClose}>{g.vacancy_title}</Anchor>}
+          {g.error && <Alert color="red" title="Ошибка">{g.error}</Alert>}
+          <Card withBorder p="sm">
+            <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{g.output || <Text span c="dimmed">пусто</Text>}</Text>
+          </Card>
+          <Group gap="sm" align="flex-start">
+            <Stack gap={4}>
+              <Text size="xs" c="dimmed">Оценка</Text>
+              <Rating value={g.rating ?? 0} onChange={(rating) => rate.mutate({ id: g.id, rating: rating || null })} />
+              {g.rating && <Anchor size="xs" component="button" onClick={() => rate.mutate({ id: g.id, rating: null })}>снять</Anchor>}
+            </Stack>
+            <Textarea style={{ flex: 1 }} size="xs" label="Заметка" autosize minRows={2} value={note} onChange={(e) => setNote(e.currentTarget.value)}
+              onBlur={() => note !== g.note && rate.mutate({ id: g.id, note })} />
+          </Group>
+          <Text size="xs" fw={500}>Параметры запроса</Text>
+          <Code block>{JSON.stringify(g.params, null, 2)}</Code>
+          <Spoiler maxHeight={0} showLabel="Системный промпт" hideLabel="Скрыть системный промпт">
+            <Code block>{g.system_prompt}</Code>
+          </Spoiler>
+          <Spoiler maxHeight={0} showLabel="Сообщение пользователя (вакансия и резюме)" hideLabel="Скрыть сообщение пользователя">
+            <Code block>{g.user_prompt}</Code>
+          </Spoiler>
+          <Group justify="flex-end">
+            <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={del}>Удалить</Button>
+          </Group>
+        </Stack>
+      )}
+    </Modal>
+  )
+}
+
+/** 2–4 letters side by side; parameters that differ between them are highlighted. */
+function CompareModal({ opened, items, onClose }: { opened: boolean; items: Generation[]; onClose: () => void }) {
+  const rows = (g: Generation): Record<string, string> => ({
+    пресет: g.preset_id ?? '—',
+    провайдер: g.provider_id,
+    язык: g.lang,
+    ...Object.fromEntries(Object.entries(g.params).filter(([k]) => k !== 'stream').map(([k, v]) => [k, formatValue(v)])),
+    токены: `${g.input_tokens ?? '—'} / ${g.output_tokens ?? '—'}`,
+    время: seconds(g.duration_ms),
+  })
+  const all = items.map(rows)
+  const keys = [...new Set(all.flatMap((r) => Object.keys(r)))]
+  const differs = (k: string) => new Set(all.map((r) => r[k] ?? '∅')).size > 1
+  return (
+    <Modal opened={opened} onClose={onClose} fullScreen title="Сравнение генераций">
+      <ScrollArea>
+        <SimpleGrid cols={items.length} spacing="md" miw={items.length * 320}>
+          {items.map((g, i) => (
+            <Stack key={g.id} gap="xs">
+              <Group justify="space-between">
+                <Text fw={500} size="sm">{g.preset_id ?? '—'} · {g.model}</Text>
+                {g.rating ? <Rating size="xs" value={g.rating} readOnly /> : null}
+              </Group>
+              <Text size="xs" c="dimmed">{formatDate(g.created_at)} · {g.vacancy_title ?? '—'}</Text>
+              <Card withBorder p="sm" mih={200}>
+                <Text size="sm" style={{ whiteSpace: 'pre-wrap' }} c={g.error ? 'red' : undefined}>{g.error ?? g.output}</Text>
+              </Card>
+              <Table verticalSpacing={2} fz="xs">
+                <Table.Tbody>
+                  {keys.map((k) => (
+                    <Table.Tr key={k} bg={differs(k) ? 'var(--mantine-color-yellow-light)' : undefined}>
+                      <Table.Td c="dimmed" w="40%">{k}</Table.Td>
+                      <Table.Td style={{ wordBreak: 'break-all' }}>{all[i][k] ?? '—'}</Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Stack>
+          ))}
+        </SimpleGrid>
+      </ScrollArea>
+    </Modal>
+  )
+}

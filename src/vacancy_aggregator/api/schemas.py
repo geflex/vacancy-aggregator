@@ -635,3 +635,112 @@ class DayStatsOut(BaseModel):
     goal: int | None
     hidden: int
     expired: int
+
+
+# --- LLM cover letters (spec 015) ----------------------------------------------------------------
+
+
+class LlmKeyStatus(BaseModel):
+    set: bool
+    last4: str | None = None
+    source: Literal["settings", "env"] | None = None
+
+
+class LlmProviderIO(BaseModel):
+    id: str
+    name: str = ""
+    protocol: Literal["anthropic", "openai"]
+    base_url: str | None = None
+    api_key_env: str | None = None
+    pdf_input: bool = False
+
+
+class LlmPresetIO(BaseModel):
+    id: str
+    name: str = ""
+    provider: str
+    model: str
+    params: dict[str, Any] = Field(default_factory=dict)
+    system_prompt: str = ""
+    pdf_input: bool | None = None
+
+
+class LlmConfigOut(BaseModel):
+    providers: list[LlmProviderIO]
+    presets: list[LlmPresetIO]
+    default_preset: str | None
+    errors: list[str]
+    version: str
+    keys: dict[str, LlmKeyStatus]
+    known_params: dict[str, list[str]]
+    default_system_prompt: str
+
+
+class LlmConfigWrite(BaseModel):
+    providers: list[LlmProviderIO]
+    presets: list[LlmPresetIO]
+    default_preset: str | None = None
+    version: str | None = None
+
+
+class LlmKeyWrite(BaseModel):
+    value: str
+
+
+class GenerationOut(BaseModel):
+    id: int
+    created_at: datetime
+    vacancy_id: int | None
+    vacancy_title: str | None
+    cv_variant_id: int | None
+    resume_mode: str
+    resume_filename: str | None
+    preset_id: str | None
+    provider_id: str
+    protocol: str
+    model: str
+    params: dict[str, Any]
+    lang: str
+    output: str
+    status: str
+    error: str | None
+    input_tokens: int | None
+    output_tokens: int | None
+    duration_ms: int | None
+    rating: int | None
+    note: str
+    applied: bool
+
+
+class GenerationDetail(GenerationOut):
+    system_prompt: str
+    user_prompt: str
+    resume_sha256: str | None
+
+
+class GenerationsPage(BaseModel):
+    items: list[GenerationOut]
+    total: int
+
+
+class GenerationPatch(BaseModel):
+    rating: int | None = Field(None, ge=1, le=5)
+    note: str | None = None
+
+
+class GenerationIds(BaseModel):
+    ids: list[int]
+
+
+class GenerationSummaryRow(BaseModel):
+    preset_id: str | None
+    provider_id: str
+    model: str
+    count: int
+    rated: int
+    avg_rating: float | None
+    avg_input_tokens: float | None
+    avg_output_tokens: float | None
+    avg_duration_ms: float | None
+    applied: int
+    errors: int

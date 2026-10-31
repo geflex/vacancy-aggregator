@@ -30,6 +30,7 @@ from vacancy_aggregator.db.models import (
 )
 from vacancy_aggregator.domain import applications as domain
 from vacancy_aggregator.domain import cv as cv_domain
+from vacancy_aggregator.domain import generations
 from vacancy_aggregator.domain.applications import ApplicationError
 from vacancy_aggregator.domain.cv import CvError
 from vacancy_aggregator.domain.feed import group_application, is_group_representative
@@ -105,6 +106,7 @@ async def apply(
     resume: Annotated[UploadFile | None, File()] = None,
     cv_variant_id: Annotated[int | None, Form()] = None,
     cover_letter: Annotated[str, Form()] = "",
+    generation_id: Annotated[int | None, Form()] = None,
 ) -> ApplicationOut:
     """The resume is a file or a resume variant, whose PDF is stored as a snapshot (009 §7)."""
     await _vacancy(session, vacancy_id)
@@ -141,6 +143,8 @@ async def apply(
             )
         try:
             await domain.apply(session, vacancy_id, stored, cover_letter, cv_variant_id, source)
+            if generation_id is not None:  # the letter came from this generation (spec 015)
+                await generations.mark_applied(session, generation_id, vacancy_id)
         except BaseException:
             resumes.delete(stored.path)
             if source is not None:

@@ -24,7 +24,7 @@ STAGES = {
 }
 OUTCOMES = {"ignored": "игнор", "rejected": "отказ", "offer": "оффер"}
 
-RESUME_EXTENSIONS = {".pdf", ".doc", ".docx", ".odt", ".rtf", ".txt"}
+RESUME_EXTENSIONS = {".pdf", ".doc", ".docx", ".odt", ".rtf", ".txt", ".md"}
 RESUME_MAX_BYTES = 10 * 1024 * 1024
 ALREADY_APPLIED = "на вакансию или её дубль уже есть отклик"
 

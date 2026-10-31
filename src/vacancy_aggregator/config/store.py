@@ -90,13 +90,13 @@ def _keep_owner(tmp: str, path: Path) -> None:
             os.chown(tmp, st.st_uid, st.st_gid)
 
 
-def write_atomic(path: Path, text: str) -> None:
+def write_atomic(path: Path, text: str, mode: int = 0o644) -> None:
     """Temp file + rename: a reader never sees a half-written file."""
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}.", suffix=path.suffix)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
-        os.chmod(tmp, 0o644)
+        os.chmod(tmp, mode)
         _keep_owner(tmp, path)
         os.replace(tmp, path)
     except BaseException:
