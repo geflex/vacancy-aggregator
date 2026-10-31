@@ -1,9 +1,9 @@
 """hirify.me (plan §4.4, spec 003 §4-§5).
 
 Like a person in a browser: open the search page of a preset (`/?<params>`, e.g. `search: python`;
-15 cards per page), click each new card — the app opens the vacancy page `/jobs/<id>-<slug>` —
-read it, go back, turn pages with "Далее". The site is behind an anti-bot that drops headless
-browsers (`ERR_HTTP2_PROTOCOL_ERROR`), so it needs the headed Chrome on Xvfb.
+15 cards per page), Ctrl+click each new card — the vacancy page `/jobs/<id>-<slug>` opens in a
+new tab — read it, close the tab, turn pages with "Далее". The site is behind an anti-bot that
+drops headless browsers (`ERR_HTTP2_PROTOCOL_ERROR`), so it needs the headed Chrome on Xvfb.
 
 Cards show only when a vacancy was *updated* ("20 минут назад"): the feed is sorted by update
 time and the site bumps old vacancies every few hours, so a page of known cards does not mean we
@@ -22,6 +22,7 @@ from typing import Any, ClassVar
 from urllib.parse import urlencode
 
 from patchright.async_api import Page
+from patchright.async_api import TimeoutError as PlaywrightTimeout
 from selectolax.lexbor import LexborHTMLParser
 
 from vacancy_aggregator.config.models import preset_key
@@ -40,7 +41,7 @@ from vacancy_aggregator.connectors.browser import (
     pause,
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
-from vacancy_aggregator.connectors.human import click, open_start, read_pause
+from vacancy_aggregator.connectors.human import click, open_start, read_pause, vacancy_tab
 from vacancy_aggregator.domain.fields import skill_list
 
 BASE = "https://hirify.me"
@@ -356,28 +357,35 @@ class HirifyConnector(Connector):
     async def _open(
         self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
     ) -> NormalizedVacancy | None:
-        """Click the card (the app opens the vacancy page), read it, go back to the list."""
+        """Ctrl+click the card's title (inside its link): the vacancy opens in a new tab."""
         await pause()
-        await click(page, page.locator(f'{CARD}[data-vacancy-id="{card.external_id}"] h3'))
+        link = page.locator(f'{CARD}[data-vacancy-id="{card.external_id}"] h3')
+        if not await link.count():
+            ctx.log.warning(
+                "hirify: vacancy %s is no longer in the list, skipped", card.external_id
+            )
+            return None
         try:
-            await page.wait_for_url(re.compile(rf"/jobs/{card.external_id}\b"), timeout=20_000)
-            await page.locator("h1").first.wait_for(timeout=20_000)
-        except Exception:
-            await check_not_blocked(page, "hirify")
+            async with vacancy_tab(page, link.first) as tab:
+                try:
+                    await tab.locator("h1").first.wait_for(timeout=20_000)
+                except PlaywrightTimeout:
+                    await check_not_blocked(tab, "hirify")
+                    ctx.log.warning("hirify: no details on %s", tab.url)
+                    return None
+                html = await tab.content()
+                recorder.save_page(f"detail-{card.external_id}.html", html)
+                detail = parse_detail(html)
+                vacancy = to_vacancy(card, detail) if detail else None
+                if vacancy is None:
+                    await check_not_blocked(tab, "hirify")
+                    ctx.log.warning("hirify: no details on %s", tab.url)
+                    return None
+                await read_pause(len(vacancy.description_text or ""))
+                return vacancy
+        except PlaywrightTimeout:
             ctx.log.warning("hirify: vacancy %s did not open, skipped", card.external_id)
             return None
-        html = await page.content()
-        recorder.save_page(f"detail-{card.external_id}.html", html)
-        detail = parse_detail(html)
-        vacancy = to_vacancy(card, detail) if detail else None
-        if vacancy is None:
-            await check_not_blocked(page, "hirify")
-            ctx.log.warning("hirify: no details on %s", page.url)
-        else:
-            await read_pause(len(vacancy.description_text or ""))
-        await page.go_back(wait_until="domcontentloaded")  # the browser's Back
-        await page.locator(CARD).first.wait_for(timeout=20_000)
-        return vacancy
 
     async def _next_page(self, page: Page, cards: list[Card]) -> bool:
         button = page.locator("button, a").filter(has_text=NEXT_PAGE)

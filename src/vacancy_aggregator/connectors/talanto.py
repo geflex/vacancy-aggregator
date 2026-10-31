@@ -1,8 +1,8 @@
 """talanto.work (plan §4.4, spec 003 §4-§5).
 
 Like a person in a browser: open the search page of a preset (`/?<params>`, e.g. `q: python`),
-click each new card — the app opens the vacancy page `/jobs/<uuid>` — read it, go
-back, turn pages with the "next page" arrow of the pagination.
+Ctrl+click each new card — the vacancy page `/jobs/<uuid>` opens in a new tab — read it, close
+the tab, turn pages with the "next page" arrow of the pagination.
 
 The feed is sorted by when talanto picked a vacancy up, while its date ("7 дн. назад", on the
 vacancy page only) is the original publication: old vacancies keep appearing on top, so the date
@@ -22,6 +22,7 @@ from typing import Any, ClassVar
 from urllib.parse import urlencode
 
 from patchright.async_api import Page
+from patchright.async_api import TimeoutError as PlaywrightTimeout
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from vacancy_aggregator.connectors.base import (
@@ -39,7 +40,7 @@ from vacancy_aggregator.connectors.browser import (
     pause,
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
-from vacancy_aggregator.connectors.human import click, open_start, read_pause
+from vacancy_aggregator.connectors.human import click, open_start, read_pause, vacancy_tab
 from vacancy_aggregator.domain.fields import skill_list
 
 BASE = "https://talanto.work"
@@ -263,29 +264,38 @@ class TalantoConnector(Connector):
     async def _open(
         self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
     ) -> NormalizedVacancy | None:
-        """Click the card (the app opens the vacancy page), read it, go back to the list."""
+        """Ctrl+click the card's title: the vacancy opens in a new tab; read it and close the tab.
+
+        The title, not the company link: the card's text lets clicks through to the card's link.
+        """
         await pause()
-        # The title: the card's text lets clicks through to its link, unlike the company link.
-        await click(page, page.locator(f'article:has(> a[href="{card.path}"]) h3'))
+        link = page.locator(f'article:has(> a[href="{card.path}"]) h3')
+        if not await link.count():
+            ctx.log.warning(
+                "talanto: vacancy %s is no longer in the list, skipped", card.external_id
+            )
+            return None
         try:
-            await page.wait_for_url(re.compile(re.escape(card.path)), timeout=20_000)
-            await page.locator("h1").first.wait_for(timeout=20_000)
-        except Exception:
-            await check_not_blocked(page, "talanto")
+            async with vacancy_tab(page, link.first) as tab:
+                try:
+                    await tab.locator("h1").first.wait_for(timeout=20_000)
+                except PlaywrightTimeout:
+                    await check_not_blocked(tab, "talanto")
+                    ctx.log.warning("talanto: no details on %s", tab.url)
+                    return None
+                html = await tab.content()
+                recorder.save_page(f"detail-{card.external_id}.html", html)
+                detail = parse_detail(html, datetime.now(UTC))
+                vacancy = to_vacancy(card, detail) if detail else None
+                if vacancy is None:
+                    await check_not_blocked(tab, "talanto")
+                    ctx.log.warning("talanto: no details on %s", tab.url)
+                    return None
+                await read_pause(len(vacancy.description_text or ""))
+                return vacancy
+        except PlaywrightTimeout:
             ctx.log.warning("talanto: vacancy %s did not open, skipped", card.external_id)
             return None
-        html = await page.content()
-        recorder.save_page(f"detail-{card.external_id}.html", html)
-        detail = parse_detail(html, datetime.now(UTC))
-        vacancy = to_vacancy(card, detail) if detail else None
-        if vacancy is None:
-            await check_not_blocked(page, "talanto")
-            ctx.log.warning("talanto: no details on %s", page.url)
-        else:
-            await read_pause(len(vacancy.description_text or ""))
-        await page.go_back(wait_until="domcontentloaded")  # the browser's Back
-        await page.locator(CARD_LINK).first.wait_for(timeout=20_000)
-        return vacancy
 
     async def _next_page(self, page: Page, cards: list[Card]) -> bool:
         button = page.locator(NEXT_PAGE)

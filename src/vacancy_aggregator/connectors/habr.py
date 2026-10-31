@@ -1,11 +1,9 @@
 """career.habr.com — Хабр Карьера (spec 012 §3).
 
 Like a person in a browser: open the search page of a preset (`/vacancies?<params>&sort=date`),
-click the title of each new card — the vacancy opens in the same tab — read it, go back, turn
-pages with the "next" link of the pagination. The site renders pages on the server.
-
-The feed is a client-side app: after Back (and after paging) it shows the cached list first and
-then reloads the list from `/api/frontend/vacancies` — the cards are read only once that settled.
+Ctrl+click the title of each new card — the vacancy opens in a new tab — read it, close the tab,
+turn pages with the "next" link of the pagination. The list stays on its page: Back is not used,
+it would reload the feed from its first page (spec 003 §4).
 
 The feed is sorted by date (`sort=date`, set by the collector) and every card has its date
 (`time[datetime]`), so the first card older than `max_age` ends the preset without opening it.
@@ -14,10 +12,8 @@ The vacancy page has chips "Требования" (specialization, grade, skills
 An archived vacancy answers HTTP 410 without vacancy data.
 """
 
-import asyncio
-import contextlib
 import re
-from collections.abc import AsyncIterator, Awaitable
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, ClassVar
@@ -42,7 +38,7 @@ from vacancy_aggregator.connectors.browser import (
     pause,
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
-from vacancy_aggregator.connectors.human import click, open_start, read_pause
+from vacancy_aggregator.connectors.human import click, open_start, read_pause, vacancy_tab
 from vacancy_aggregator.connectors.pagedata import (
     job_posting,
     ld_date,
@@ -61,9 +57,6 @@ CARD = "[data-vacancy-card][data-vacancy-id]"
 CARD_TITLE = "a.vacancy-card__title-link"
 NEXT_PAGE = "a.with-pagination__side-button--next"
 TITLE = "h1.page-title__title"
-LIST_API = "/api/frontend/vacancies"
-SETTLE_POLL_S = 0.5
-SETTLE_MAX_S = 10.0
 _ID_RE = re.compile(r"/vacancies/(\d+)")
 _SENIORITY = {"intern": "intern", "junior": "junior", "middle": "middle", "senior": "senior",
               "lead": "lead"}  # fmt: skip
@@ -198,39 +191,6 @@ def search_url(params: dict[str, Any]) -> str:
     return f"{BASE}/vacancies?{urlencode(query, doseq=True)}"
 
 
-async def _reloading_list(page: Page, action: Awaitable[Any]) -> None:
-    """Run an action and wait (briefly) for the feed's API response it triggers, if any."""
-    response = asyncio.ensure_future(
-        page.wait_for_event(
-            "response",
-            predicate=lambda r: LIST_API in r.url and r.request.method == "GET",
-            timeout=SETTLE_MAX_S * 1000,
-        )
-    )
-    try:
-        await action
-    except BaseException:
-        response.cancel()
-        raise
-    # Served from the cache, or the action does not reload the list: the settle check covers it.
-    with contextlib.suppress(PlaywrightTimeout, asyncio.CancelledError):
-        await response
-
-
-async def settled_cards(page: Page) -> list[Card]:
-    """The feed's cards once the app stopped re-rendering them: the same non-empty list twice."""
-    previous: list[str] | None = None
-    cards: list[Card] = []
-    for _ in range(int(SETTLE_MAX_S / SETTLE_POLL_S)):
-        cards = parse_cards(await page.content())
-        ids = [c.external_id for c in cards]
-        if ids and ids == previous:
-            return cards
-        previous = ids
-        await asyncio.sleep(SETTLE_POLL_S)
-    return cards
-
-
 class HabrConnector(Connector):
     platform: ClassVar[str] = "habr"
 
@@ -269,7 +229,7 @@ class HabrConnector(Connector):
                             continue
                         seen.add(vid)
                         fresh += 1
-                        vacancy = await self._open(page, card, cards, page_no, ctx, recorder)
+                        vacancy = await self._open(page, card, ctx, recorder)
                         if vacancy is None:
                             continue
                         if vacancy.published_at and vacancy.published_at < ctx.since:
@@ -294,62 +254,42 @@ class HabrConnector(Connector):
         return to_vacancy(vacancy.external_id, detail) if detail else None
 
     async def _open(
-        self,
-        page: Page,
-        card: Card,
-        cards: list[Card],
-        page_no: int,
-        ctx: RunContext,
-        recorder: Recorder,
+        self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
     ) -> NormalizedVacancy | None:
-        """Click the title (the vacancy opens in the same tab), read it, go back to the list."""
+        """Ctrl+click the title: the vacancy opens in a new tab; read it and close the tab."""
         await pause()
         link = page.locator(f'{CARD} {CARD_TITLE}[href="{card.path}"]')
         if not await link.count():
-            # The feed changed under us (a vacancy was raised or removed): next run picks it up.
             ctx.log.warning("habr: vacancy %s is no longer in the feed, skipped", card.external_id)
             return None
-        await click(page, link.first)
         try:
-            await page.wait_for_url(re.compile(re.escape(card.path)), timeout=20_000)
-            await page.locator(TITLE).first.wait_for(timeout=20_000)
-        except Exception:
-            await check_not_blocked(page, "habr")
+            async with vacancy_tab(page, link.first) as tab:
+                try:
+                    await tab.locator(TITLE).first.wait_for(timeout=20_000)
+                except PlaywrightTimeout:
+                    await check_not_blocked(tab, "habr")
+                    ctx.log.warning("habr: no details on %s", tab.url)  # e.g. archived
+                    return None
+                html = await tab.content()
+                recorder.save_page(f"detail-{card.external_id}.html", html)
+                detail = parse_detail(html)
+                if detail is None:
+                    await check_not_blocked(tab, "habr")
+                    ctx.log.warning("habr: no details on %s", tab.url)
+                    return None
+                vacancy = to_vacancy(card.external_id, detail)
+                await read_pause(len(vacancy.description_text or ""))
+                return vacancy
+        except PlaywrightTimeout:
             ctx.log.warning("habr: vacancy %s did not open, skipped", card.external_id)
             return None
-        html = await page.content()
-        recorder.save_page(f"detail-{card.external_id}.html", html)
-        detail = parse_detail(html)
-        vacancy = to_vacancy(card.external_id, detail) if detail else None
-        if vacancy is None:
-            await check_not_blocked(page, "habr")
-            ctx.log.warning("habr: no details on %s", page.url)
-        else:
-            await read_pause(len(vacancy.description_text or ""))
-        # The browser's Back; the list may come from the back-forward cache without load events,
-        # and then the app reloads the first page of the feed from its API.
-        await _reloading_list(page, page.go_back(wait_until="commit"))
-        await self._back_to_page(page, cards, page_no)
-        return vacancy
-
-    async def _back_to_page(self, page: Page, cards: list[Card], page_no: int) -> None:
-        """Back from a vacancy leads to the first page of the feed: page on to where we were."""
-        for _ in range(page_no):
-            shown = await settled_cards(page)
-            if shown and shown[0].external_id == cards[0].external_id:
-                return
-            if not shown or not await self._next_page(page, shown):
-                break
-        shown = await settled_cards(page)
-        if page_no and (not shown or shown[0].external_id != cards[0].external_id):
-            raise ConnectorError("habr: не удалось вернуться на страницу выдачи")
 
     async def _next_page(self, page: Page, cards: list[Card]) -> bool:
         link = page.locator(NEXT_PAGE)
         if not await link.count() or not await link.first.is_visible():
             return False
         await pause()
-        await _reloading_list(page, click(page, link.first))
+        await click(page, link.first)
         await page.wait_for_function(
             f"""() => {{
                 const card = document.querySelector("{CARD}");
@@ -357,5 +297,4 @@ class HabrConnector(Connector):
             }}""",
             timeout=20_000,
         )
-        await settled_cards(page)
         return True

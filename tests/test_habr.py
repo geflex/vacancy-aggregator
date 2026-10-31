@@ -3,14 +3,10 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
-import pytest
-
-from vacancy_aggregator.connectors import habr
 from vacancy_aggregator.connectors.habr import (
     parse_cards,
     parse_detail,
     search_url,
-    settled_cards,
     to_vacancy,
     vacancy_ref,
 )
@@ -94,29 +90,3 @@ def test_vacancy_ref() -> None:
     assert vacancy_ref(url + "?utm_source=tg") == ("1000169604", url)
     assert vacancy_ref("https://career.habr.com/vacancies?q=python") is None
     assert vacancy_ref("https://habr.com/vacancies/1000169604") is None
-
-
-class _ReloadingFeed:
-    """A page whose feed re-renders after Back: empty, then the cached page 2, then page 1."""
-
-    def __init__(self, *snapshots: str) -> None:
-        self.snapshots = list(snapshots)
-
-    async def content(self) -> str:
-        return self.snapshots.pop(0) if len(self.snapshots) > 1 else self.snapshots[0]
-
-
-def _feed(*ids: str) -> str:
-    cards = "".join(
-        f'<div data-vacancy-card data-vacancy-id="{i}">'
-        f'<a class="vacancy-card__title-link" href="/vacancies/{i}">{i}</a></div>'
-        for i in ids
-    )
-    return f"<html><body>{cards}</body></html>"
-
-
-async def test_settled_cards_waits_for_the_reloaded_feed(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(habr, "SETTLE_POLL_S", 0.001)
-    page = _ReloadingFeed(_feed(), _feed("21", "22"), _feed("11", "12"), _feed("11", "12"))
-    cards = await settled_cards(page)  # type: ignore[arg-type]
-    assert [c.external_id for c in cards] == ["11", "12"]
