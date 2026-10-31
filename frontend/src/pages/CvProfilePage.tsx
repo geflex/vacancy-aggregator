@@ -14,6 +14,7 @@ import { PageHeader } from '../components/PageHeader'
 import { SaveErrors } from '../components/SettingsForm'
 import { SubmitButton } from '../components/SubmitButton'
 import { LEVELS, isEmptyText, moved, newId, textOf } from '../lib/cv'
+import { plural } from '../lib/format'
 import { skillKey } from '../lib/skills'
 
 const TABS = [
@@ -211,11 +212,6 @@ function ExperienceTab({ doc, update }: { doc: Doc; update: Update }) {
       ))}
     </Stack>
   )
-}
-
-const plural = (n: number, one: string, few: string, many: string) => {
-  const m10 = n % 10, m100 = n % 100
-  return `${n} ${m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many}`
 }
 
 function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {

@@ -1,6 +1,6 @@
 import { ActionIcon, Button, Checkbox, Group, Menu, Modal, MultiSelect, Pill, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core'
 import { IconArrowDown, IconArrowUp, IconBook2, IconPlus, IconTrash } from '@tabler/icons-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 
 import { useEditSkill, useSetCategories, useSkills } from '../api/hooks'
@@ -30,7 +30,13 @@ type SkillModalProps = {
  * back, Esc or leaving the input without Enter — the original (spec 007 §4). Commas do not
  * split: regexes have them.
  */
-function SynonymsInput({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+export function SynonymsInput({ value, onChange, label = 'Синонимы', description }: {
+  value: string[]
+  onChange: (v: string[]) => void
+  label?: string
+  /** Shown before the common hint on synonyms. */
+  description?: ReactNode
+}) {
   const [draft, setDraft] = useState('')
   // The synonym being fixed and where it was.
   const [original, setOriginal] = useState<{ text: string; at: number } | null>(null)
@@ -56,10 +62,10 @@ function SynonymsInput({ value, onChange }: { value: string[]; onChange: (v: str
   }
   return (
     <Stack gap={6}>
-      <TextInput label="Синонимы" value={draft} onChange={(e) => setDraft(e.currentTarget.value)}
+      <TextInput label={label} value={draft} onChange={(e) => setDraft(e.currentTarget.value)}
         placeholder={original ? 'Enter — сохранить синоним, Esc — вернуть как было' : 'Enter — добавить'}
         description={<>
-          Без учёта регистра, в тексте — отдельным словом. <b>/…/</b> — регулярное выражение с учётом регистра
+          {description} Без учёта регистра, в тексте — отдельным словом. <b>/…/</b> — регулярное выражение с учётом регистра
           ((?i) — без); с ним само название в тексте не ищется. Регулярка ищется <b>без границ слов</b>: если
           нужны — задайте явно, например <code>/(?i)\b(ии|llm)\s*-?\s*агент/</code>. Клик по синониму — исправить.
         </>}
