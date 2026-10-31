@@ -6,7 +6,7 @@ import type { Mention, Metadata } from '../api/types'
 import { valueLabel } from '../lib/format'
 import { valueSpans } from '../lib/pick'
 import { parseNumber } from '../lib/textmap'
-import { EditorButtons, useEditorKeys, usePickMode } from './EditorParts'
+import { EDITOR_ROOT, EditorButtons, useEditorKeys, usePickMode, useSelectOnMount } from './EditorParts'
 import { extractText, usePicker } from './Picker'
 import { SALARY_KEYS } from './Positions'
 
@@ -53,6 +53,7 @@ export function SalaryEditor({ initial, platform, overridden, currencies, onSave
     onSave(Object.fromEntries(changed.map((k) => [k, v[k]])), reset)
   }
   useEditorKeys(save, onCancel)
+  const from = useSelectOnMount()
 
   usePickMode('salary', async (pick) => {
     const { metadata } = await extractText(pick.text)
@@ -77,9 +78,9 @@ export function SalaryEditor({ initial, platform, overridden, currencies, onSave
   }, picker?.map ? salarySpans(v, picker.map.text, picker.mentions) : [])
 
   return (
-    <Stack gap={2}>
+    <Stack gap={2} {...EDITOR_ROOT}>
       <Group gap={4} wrap="wrap">
-        <NumberInput size="xs" flex="1 1 100px" miw={100} placeholder="от" thousandSeparator=" " hideControls autoFocus value={(v.salary_from as number) ?? ''}
+        <NumberInput ref={from} size="xs" flex="1 1 100px" miw={100} placeholder="от" thousandSeparator=" " hideControls value={(v.salary_from as number) ?? ''}
           onFocus={() => setAmount('salary_from')} onChange={(x) => set('salary_from', x)} />
         <NumberInput size="xs" flex="1 1 100px" miw={100} placeholder="до" thousandSeparator=" " hideControls value={(v.salary_to as number) ?? ''}
           onFocus={() => setAmount('salary_to')} onChange={(x) => set('salary_to', x)} />
