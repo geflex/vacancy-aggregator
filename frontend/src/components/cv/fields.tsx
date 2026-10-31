@@ -51,7 +51,7 @@ export function BiText({ label, value, onChange, multiline, description, placeho
       rightSectionPointerEvents: 'all' as const,
       style: { flex: 1 },
     }
-    return multiline ? <Textarea {...props} autosize minRows={2} /> : <TextInput {...props} />
+    return multiline ? <Textarea {...props} autosize minRows={1} /> : <TextInput {...props} />
   }
   return (
     <div>
