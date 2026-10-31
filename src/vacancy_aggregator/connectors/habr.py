@@ -1,8 +1,9 @@
 """career.habr.com — Хабр Карьера (spec 012 §3).
 
 Like a person in a browser: open the search page of a preset (`/vacancies?<params>&sort=date`),
-click the title of each new card — the vacancy opens in the same tab — read it, go back, turn
-pages with the "next" link of the pagination. The site renders pages on the server.
+Ctrl+click the title of each new card — the vacancy opens in a new tab — read it, close the tab,
+turn pages with the "next" link of the pagination. The list stays on its page: Back is not used,
+it would reload the feed from its first page (spec 003 §4).
 
 The feed is sorted by date (`sort=date`, set by the collector) and every card has its date
 (`time[datetime]`), so the first card older than `max_age` ends the preset without opening it.
@@ -19,6 +20,7 @@ from typing import Any, ClassVar
 from urllib.parse import urlencode
 
 from patchright.async_api import Page
+from patchright.async_api import TimeoutError as PlaywrightTimeout
 from selectolax.lexbor import LexborHTMLParser
 
 from vacancy_aggregator.connectors.base import (
@@ -36,7 +38,7 @@ from vacancy_aggregator.connectors.browser import (
     pause,
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
-from vacancy_aggregator.connectors.human import click, open_start, read_pause
+from vacancy_aggregator.connectors.human import click, open_start, read_pause, vacancy_tab
 from vacancy_aggregator.connectors.pagedata import (
     job_posting,
     ld_date,
@@ -227,7 +229,7 @@ class HabrConnector(Connector):
                             continue
                         seen.add(vid)
                         fresh += 1
-                        vacancy = await self._open(page, card, cards, page_no, ctx, recorder)
+                        vacancy = await self._open(page, card, ctx, recorder)
                         if vacancy is None:
                             continue
                         if vacancy.published_at and vacancy.published_at < ctx.since:
@@ -252,50 +254,35 @@ class HabrConnector(Connector):
         return to_vacancy(vacancy.external_id, detail) if detail else None
 
     async def _open(
-        self,
-        page: Page,
-        card: Card,
-        cards: list[Card],
-        page_no: int,
-        ctx: RunContext,
-        recorder: Recorder,
+        self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
     ) -> NormalizedVacancy | None:
-        """Click the title (the vacancy opens in the same tab), read it, go back to the list."""
+        """Ctrl+click the title: the vacancy opens in a new tab; read it and close the tab."""
         await pause()
-        await click(page, page.locator(f'{CARD} {CARD_TITLE}[href="{card.path}"]').first)
+        link = page.locator(f'{CARD} {CARD_TITLE}[href="{card.path}"]')
+        if not await link.count():
+            ctx.log.warning("habr: vacancy %s is no longer in the feed, skipped", card.external_id)
+            return None
         try:
-            await page.wait_for_url(re.compile(re.escape(card.path)), timeout=20_000)
-            await page.locator(TITLE).first.wait_for(timeout=20_000)
-        except Exception:
-            await check_not_blocked(page, "habr")
+            async with vacancy_tab(page, link.first) as tab:
+                try:
+                    await tab.locator(TITLE).first.wait_for(timeout=20_000)
+                except PlaywrightTimeout:
+                    await check_not_blocked(tab, "habr")
+                    ctx.log.warning("habr: no details on %s", tab.url)  # e.g. archived
+                    return None
+                html = await tab.content()
+                recorder.save_page(f"detail-{card.external_id}.html", html)
+                detail = parse_detail(html)
+                if detail is None:
+                    await check_not_blocked(tab, "habr")
+                    ctx.log.warning("habr: no details on %s", tab.url)
+                    return None
+                vacancy = to_vacancy(card.external_id, detail)
+                await read_pause(len(vacancy.description_text or ""))
+                return vacancy
+        except PlaywrightTimeout:
             ctx.log.warning("habr: vacancy %s did not open, skipped", card.external_id)
             return None
-        html = await page.content()
-        recorder.save_page(f"detail-{card.external_id}.html", html)
-        detail = parse_detail(html)
-        vacancy = to_vacancy(card.external_id, detail) if detail else None
-        if vacancy is None:
-            await check_not_blocked(page, "habr")
-            ctx.log.warning("habr: no details on %s", page.url)
-        else:
-            await read_pause(len(vacancy.description_text or ""))
-        # The browser's Back; the list may come from the back-forward cache without load events.
-        await page.go_back(wait_until="commit")
-        await page.locator(CARD).first.wait_for(timeout=20_000)
-        await self._back_to_page(page, cards, page_no)
-        return vacancy
-
-    async def _back_to_page(self, page: Page, cards: list[Card], page_no: int) -> None:
-        """Back from a vacancy leads to the first page of the feed: page on to where we were."""
-        for _ in range(page_no):
-            shown = parse_cards(await page.content())
-            if shown and shown[0].external_id == cards[0].external_id:
-                return
-            if not await self._next_page(page, shown):
-                break
-        shown = parse_cards(await page.content())
-        if page_no and (not shown or shown[0].external_id != cards[0].external_id):
-            raise ConnectorError("habr: не удалось вернуться на страницу выдачи")
 
     async def _next_page(self, page: Page, cards: list[Card]) -> bool:
         link = page.locator(NEXT_PAGE)

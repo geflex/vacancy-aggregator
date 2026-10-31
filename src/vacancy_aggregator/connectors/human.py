@@ -7,6 +7,7 @@ mouse moves, clicks and wheel scrolling with human pauses.
 import asyncio
 import contextlib
 import random
+from collections.abc import AsyncIterator
 
 from patchright.async_api import Locator, Page
 from patchright.async_api import TimeoutError as PlaywrightTimeout
@@ -49,18 +50,47 @@ async def scroll_into_view(page: Page, locator: Locator, *, max_steps: int = 40)
     await locator.scroll_into_view_if_needed()
 
 
-async def click(page: Page, locator: Locator) -> None:
-    """Scroll to the element, move the mouse to a random point of it, pause, click."""
+async def click(page: Page, locator: Locator, *, modifier: str | None = None) -> None:
+    """Scroll to the element, move the mouse to a random point of it, pause, click.
+
+    `modifier` is a key held during the click, e.g. "ControlOrMeta" to open a link in a new tab.
+    """
     await scroll_into_view(page, locator)
     box = await locator.bounding_box()
     if box is None:
-        await locator.click()
+        await locator.click(modifiers=[modifier] if modifier else None)  # type: ignore[list-item]
         return
     x = box["x"] + box["width"] * random.uniform(0.3, 0.7)
     y = box["y"] + box["height"] * random.uniform(0.35, 0.65)
     await page.mouse.move(x, y, steps=random.randint(10, 25))
     await asyncio.sleep(random.uniform(0.12, 0.45))
-    await page.mouse.click(x, y)
+    if modifier is None:
+        await page.mouse.click(x, y)
+        return
+    await page.keyboard.down(modifier)
+    try:
+        await asyncio.sleep(random.uniform(0.05, 0.15))
+        await page.mouse.click(x, y)
+    finally:
+        await page.keyboard.up(modifier)
+
+
+@contextlib.asynccontextmanager
+async def vacancy_tab(page: Page, link: Locator, *, ctrl: bool = True) -> AsyncIterator[Page]:
+    """Open a vacancy in a new tab, yield the tab, then close it and return to the list (003 §4).
+
+    `ctrl`: Ctrl+click the link, like a person opening vacancies in tabs; False when the site
+    opens the new tab itself. Raises PlaywrightTimeout if no tab opened.
+    """
+    async with page.context.expect_page(timeout=20_000) as new_tab:
+        await click(page, link, modifier="ControlOrMeta" if ctrl else None)
+    tab = await new_tab.value
+    try:
+        await tab.bring_to_front()
+        yield tab
+    finally:
+        await tab.close()
+        await page.bring_to_front()
 
 
 async def read_pause(text_length: int) -> None:
