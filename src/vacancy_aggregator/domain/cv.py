@@ -16,16 +16,20 @@ from vacancy_aggregator.cv.model import Profile, clean, merge
 from vacancy_aggregator.cv.pdf import get_renderer, page_count
 from vacancy_aggregator.cv.refs import rename_in_overrides, rename_in_profile
 from vacancy_aggregator.cv.render import (
+    DEFAULT_TEMPLATES,
     ENGINES,
+    LAYOUT_FIELDS,
+    OUTPUT_ENGINES,
     SOURCE_TYPES,
     Engine,
+    Output,
     Template,
     TemplateError,
     builtin_templates,
     check,
     render,
 )
-from vacancy_aggregator.cv.resolve import DEFAULT_TEMPLATE, Issue, Resolution, resolve
+from vacancy_aggregator.cv.resolve import Issue, Resolution, resolve
 from vacancy_aggregator.db.models import CvProfile, CvTemplate, CvVariant, Vacancy
 from vacancy_aggregator.skills.registry import Registry
 
@@ -262,12 +266,16 @@ async def get_template(session: AsyncSession, template_id: str) -> Template:
     return _own(await _template_row(session, template_id))
 
 
-async def template_for(session: AsyncSession, template_id: str) -> Template:
-    """The variant's template; a deleted one falls back to the built-in LaTeX."""
+async def template_for(session: AsyncSession, template_id: str, output: Output = "pdf") -> Template:
+    """The variant's template of the output; a deleted one, or one of another output's engine,
+    falls back to the output's built-in (LaTeX for the PDF)."""
     try:
-        return await get_template(session, template_id)
+        template = await get_template(session, template_id)
     except CvError:
-        return builtin_templates()[DEFAULT_TEMPLATE]
+        template = None
+    if template is None or template.engine not in OUTPUT_ENGINES[output]:
+        return builtin_templates()[DEFAULT_TEMPLATES[output]]
+    return template
 
 
 def _check_body(engine: Engine, body: str) -> None:
@@ -306,10 +314,12 @@ async def update_template(
 
 
 def _with_template(overrides: dict[str, Any], old: str, new: str | None) -> dict[str, Any]:
+    """Every layout field that chose template `old` (PDF, Markdown, TXT) chooses `new`."""
     layout = overrides.get("layout") or {}
-    if layout.get("template") != old:
+    changed = {f: new for f in LAYOUT_FIELDS.values() if layout.get(f) == old}
+    if not changed:
         return overrides
-    return clean({**overrides, "layout": {**layout, "template": new}})
+    return clean({**overrides, "layout": {**layout, **changed}})
 
 
 async def delete_template(session: AsyncSession, template_id: str) -> None:
@@ -365,6 +375,8 @@ async def build(
         )
     cv = resolution.cv
     template = template or await template_for(session, cv.layout.template)
+    if template.engine not in OUTPUT_ENGINES["pdf"]:
+        raise CvError(422, "шаблон не для PDF")
     try:
         source = render(cv, template)
     except TemplateError as exc:
@@ -396,6 +408,27 @@ async def build(
             Issue(severity="warning", ref="layout", message=f"страниц: {pages}, больше {limit}")
         )
     return built
+
+
+async def build_text(
+    session: AsyncSession,
+    variant: CvVariant,
+    registry: Registry,
+    output: Output,
+    template: Template | None = None,
+) -> str:
+    """The variant as Markdown or plain text (spec 010 §4.1): built even with resolution errors
+    (like the preview); a template error refuses it."""
+    _, _, resolution = await resolve_variant(session, variant, registry)
+    cv = resolution.cv
+    field = LAYOUT_FIELDS[output]
+    template = template or await template_for(session, getattr(cv.layout, field), output)
+    if template.engine not in OUTPUT_ENGINES[output]:
+        raise CvError(422, f"шаблон не для {output}")
+    try:
+        return render(cv, template)
+    except TemplateError as exc:
+        raise CvError(422, str(exc)) from exc
 
 
 # --- skills, export -----------------------------------------------------------------------------
@@ -479,9 +512,14 @@ async def import_all(session: AsyncSession, data: dict[str, Any]) -> None:
 
     def overrides_of(v: dict[str, Any]) -> dict[str, Any]:
         overrides = clean(v.get("overrides") or {})
-        chosen = (overrides.get("layout") or {}).get("template")
-        if chosen in template_ids:
-            overrides = _with_template(overrides, chosen, template_ids[chosen])
+        layout = overrides.get("layout") or {}
+        moved = {
+            f: template_ids[layout[f]]
+            for f in LAYOUT_FIELDS.values()
+            if layout.get(f) in template_ids
+        }
+        if moved:  # in one pass: a new id may equal another exported one
+            overrides = clean({**overrides, "layout": {**layout, **moved}})
         return overrides
 
     vacancy_ids = {v["vacancy_id"] for v in variants if isinstance(v.get("vacancy_id"), int)}

@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -72,6 +72,9 @@ def create_app(
 
         @app.get("/{path:path}", include_in_schema=False)
         def spa(path: str) -> FileResponse:  # sync: runs in the threadpool (file system access)
+            if path == "api" or path.startswith("api/"):
+                # An unknown API path is an error, not the app's page with 200.
+                raise HTTPException(status_code=404, detail="Not Found")
             file = (root / path).resolve()
             if path and file.is_file() and file.is_relative_to(root):
                 return FileResponse(file)

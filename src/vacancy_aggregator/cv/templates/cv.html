@@ -74,6 +74,19 @@
   <div class="company{{ ' break' if c.page_break }}" data-ref="companies.{{ c.id }}">
     <div class="row head"><span>{{ c.name | upper }}</span><span>{{ c.location }}</span></div>
     <div class="row sub"><span>{{ c.position }}</span><span>{{ c.dates }}</span></div>
+    {% if cv.layout.group_by_project and c.groups %}
+    {# Grouped by project (spec 010 §5): each project with its achievements, then the rest. #}
+    {% for g in c.groups %}
+    <div class="text label">{{ cv.labels.project }}: {{ g.project.text }}</div>
+    {% if g.achievements %}
+    <ul>{% for a in g.achievements %}<li class="text" data-ref="companies.{{ c.id }}.achievements.{{ a.id }}">{{ a.text }}</li>{% endfor %}</ul>
+    {% endif %}
+    {% endfor %}
+    {% if c.ungrouped %}
+    <div class="label">{{ cv.labels.achievements }}:</div>
+    <ul>{% for a in c.ungrouped %}<li class="text" data-ref="companies.{{ c.id }}.achievements.{{ a.id }}">{{ a.text }}</li>{% endfor %}</ul>
+    {% endif %}
+    {% else %}
     {% if c.projects | length == 1 %}
     <div class="text">{{ cv.labels.project }}: {{ c.projects[0].text }}</div>
     {% elif c.projects %}
@@ -83,6 +96,7 @@
     {% if c.achievements %}
     <div class="label">{{ cv.labels.achievements }}:</div>
     <ul>{% for a in c.achievements %}<li class="text" data-ref="companies.{{ c.id }}.achievements.{{ a.id }}">{{ a.text }}</li>{% endfor %}</ul>
+    {% endif %}
     {% endif %}
     {% if c.stack %}<div class="stack"><b>{{ cv.labels.stack }}:</b> {{ c.stack | join(', ') }}</div>{% endif %}
   </div>

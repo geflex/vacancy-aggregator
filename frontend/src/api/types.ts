@@ -517,12 +517,17 @@ export interface CvOverrides {
     filename?: string
     max_pages?: number
     section_breaks?: Partial<Record<CvSection, boolean>>
-    /** `builtin:latex`, `builtin:html` or an own template's id (spec 010 §3). */
+    /** The PDF's: `builtin:latex`, `builtin:html` or an own template's id (spec 010 §3). */
     template?: string
+    /** Markdown and TXT outputs' templates (spec 010 §4.1). */
+    markdown_template?: string
+    text_template?: string
+    /** Achievements under their projects (spec 010 §5). */
+    group_by_project?: boolean
   }
 }
 
-export type CvEngine = 'latex' | 'html'
+export type CvEngine = 'latex' | 'html' | 'markdown' | 'text'
 
 export interface CvTemplate {
   id: string
@@ -544,7 +549,7 @@ export interface CvResolved {
   skills: { category: string; name: string; skills: string[] }[]
   extra_skills: string[]
   core_skills: string[]
-  layout: { filename: string; template: string }
+  layout: { filename: string; template: string; markdown_template: string; text_template: string; group_by_project: boolean }
 }
 
 export interface CvResolution {

@@ -124,6 +124,10 @@ async def test_profile_and_variants(client) -> None:
     assert source.headers["content-type"].startswith("application/x-tex")
     assert "Иван Петров" in source.text and "Разработчик" in source.text
     assert "Ivan_Petrov_Middle_Python.tex" in source.headers["content-disposition"]
+    md = await client.get(f"/api/cv/variants/{child['id']}/markdown")
+    assert md.status_code == 200 and md.headers["content-type"].startswith("text/markdown")
+    assert md.text.startswith("# Иван Петров\n") and "content-disposition" not in md.headers
+    assert (await client.get("/api/cv/variants/9999/markdown")).status_code == 404
 
     listed = (await client.get("/api/cv/variants")).json()
     assert [(v["name"], v["level"], v["errors"]) for v in listed] == [
@@ -212,6 +216,8 @@ async def test_templates(client) -> None:
     assert [(t["id"], t["engine"], t["builtin"]) for t in listed] == [
         ("builtin:latex", "latex", True),
         ("builtin:html", "html", True),
+        ("builtin:markdown", "markdown", True),
+        ("builtin:text", "text", True),
     ]
     r = await client.put("/api/cv/templates/builtin:html", json={"body": "x"})
     assert r.status_code == 422  # built-in ones are read-only
@@ -332,3 +338,42 @@ async def test_feed_ranked_by_skills(client, db) -> None:
     assert [(x["id"], x["match"]["score"]) for x in ranked["items"][:2]] == [(2, 100), (1, 67)]
     # A variant that is gone: the profile.
     assert [x["id"] for x in (await feed(rank_by=999))["items"]] == [2, 4, 1, 3]
+
+
+async def test_text_templates(client) -> None:
+    """Markdown and TXT through the variant's own templates (spec 010 §4.1)."""
+    await client.put("/api/cv/profile", json={"document": PROFILE})
+    engines = [t["engine"] for t in (await client.get("/api/cv/templates")).json()]
+    assert engines == ["latex", "html", "markdown", "text"]
+    copy = {"name": "Мой TXT", "copy_from": "builtin:text"}
+    own = (await client.post("/api/cv/templates", json=copy)).json()
+    assert own["engine"] == "text"
+    body = own["body"].replace("{{ cv.name }}\n", "{{ cv.name }} — МОЙ\n", 1)
+    assert (await client.put(f"/api/cv/templates/{own['id']}", json={"body": body})).is_success
+
+    layout = {"text_template": own["id"], "group_by_project": True}
+    created = await client.post(
+        "/api/cv/variants", json={"name": "A", "overrides": {"layout": layout}}
+    )
+    v = created.json()
+    txt = await client.get(f"/api/cv/variants/{v['id']}/text")
+    assert txt.headers["content-type"].startswith("text/plain")
+    assert txt.text.startswith("Иван Петров — МОЙ\n")
+    md = await client.get(f"/api/cv/variants/{v['id']}/markdown")  # still the built-in one
+    assert md.headers["content-type"].startswith("text/markdown")
+    assert md.text.startswith("# Иван Петров\n")
+    # A template of another output is not used for it: the built-in one is.
+    wrong = {"layout": {"markdown_template": own["id"]}}
+    w = (await client.post("/api/cv/variants", json={"name": "B", "overrides": wrong})).json()
+    assert (await client.get(f"/api/cv/variants/{w['id']}/markdown")).text.startswith("# Иван")
+
+    check = f"/api/cv/templates/{own['id']}/check"
+    r = await client.post(check, json={"body": "{{ cv.name }}", "variant_id": v["id"]})
+    assert r.headers["content-type"].startswith("text/plain") and r.text == "Иван Петров\n"
+    r = await client.post(check, json={"body": "{{ cv.nope.x }}", "variant_id": v["id"]})
+    assert r.status_code == 422
+
+    # Deleting it moves the variant to the built-in TXT; the other layout fields stay.
+    assert (await client.delete(f"/api/cv/templates/{own['id']}")).status_code == 204
+    detail = (await client.get(f"/api/cv/variants/{v['id']}")).json()
+    assert detail["own"] == {"layout": {"text_template": "builtin:text", "group_by_project": True}}

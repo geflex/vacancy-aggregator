@@ -222,6 +222,30 @@
 \jobheader{<< c.name | upper >>}{<< c.location >>}
 \jobsubheader{<< c.position >>}{<< c.dates >>}
 
+<% if cv.layout.group_by_project and c.groups %>
+<# Grouped by project (spec 010 §5): each project with its achievements, then the rest. #>
+<% for g in c.groups %>
+<< cv.labels.project >>: << text(g.project.text) | raw >>
+
+<% if g.achievements %>
+\begin{achievements}
+<% for a in g.achievements %>
+  \item << text(a.text) | raw >>
+<% endfor %>
+\end{achievements}
+
+<% endif %>
+<% endfor %>
+<% if c.ungrouped %>
+<< cv.labels.achievements >>:
+\begin{achievements}
+<% for a in c.ungrouped %>
+  \item << text(a.text) | raw >>
+<% endfor %>
+\end{achievements}
+
+<% endif %>
+<% else %>
 <% if c.projects | length == 1 %>
 << cv.labels.project >>: << text(c.projects[0].text) | raw >>
 
@@ -242,6 +266,7 @@
 <% endfor %>
 \end{achievements}
 
+<% endif %>
 <% endif %>
 <% if c.stack %>
 \textbf{<< cv.labels.stack >>:} << c.stack | join(', ') >>

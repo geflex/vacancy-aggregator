@@ -5,7 +5,7 @@ import { type ReactNode, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { useCvProfile, useCvTemplates, useCvVacancySkills, useCvVariant, useCvVariants, usePatchCvVariant, useSkills } from '../api/hooks'
-import type { CvCompany, CvOverrides, CvProfileDocument, CvText, CvVacancySkill, CvVariantDetail } from '../api/types'
+import type { CvCompany, CvEngine, CvOverrides, CvProfileDocument, CvText, CvVacancySkill, CvVariantDetail } from '../api/types'
 import { BiText, FilenameHint, ItemActions, SubstitutionsHint } from '../components/cv/fields'
 import { CvPreview } from '../components/cv/Preview'
 import { SortableSkills } from '../components/cv/SortableSkills'
@@ -62,9 +62,47 @@ export function CvVariantPage() {
           </Accordion>
         </Stack>
         </div>
-        <CvPreview url={`/api/cv/variants/${id}/preview`} version={`${variant.dataUpdatedAt}-${profile.dataUpdatedAt}`} />
+        <VariantPreview id={id} version={`${variant.dataUpdatedAt}-${profile.dataUpdatedAt}`} />
       </SplitView>
     </>
+  )
+}
+
+const PREVIEW_MODES = [
+  { value: 'pdf', label: 'PDF', path: 'preview' },
+  { value: 'markdown', label: 'Markdown', path: 'markdown' },
+  { value: 'text', label: 'TXT', path: 'text' },
+] as const
+type PreviewMode = (typeof PREVIEW_MODES)[number]['value']
+const PREVIEW_MODE = 'cv-preview-mode'
+
+/** The preview, or the resume as Markdown / TXT, by the «PDF / Markdown / TXT» switch
+ * (spec 010 §4.1). */
+function VariantPreview({ id, version }: { id: number; version: string }) {
+  const [mode, setMode] = useState<PreviewMode>(() => {
+    try {
+      const saved = localStorage.getItem(PREVIEW_MODE)
+      return PREVIEW_MODES.find((m) => m.value === saved)?.value ?? 'pdf'
+    } catch {
+      return 'pdf'
+    }
+  })
+  const current = PREVIEW_MODES.find((m) => m.value === mode)!
+  const choose = (value: string) => {
+    const next = value as PreviewMode
+    setMode(next)
+    try {
+      localStorage.setItem(PREVIEW_MODE, next)
+    } catch {
+      /* storage blocked: the choice lasts until reload */
+    }
+  }
+  return (
+    <div className="vacancy-split-side" style={{ flex: 6, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <SegmentedControl size="xs" value={mode} onChange={choose} style={{ alignSelf: 'flex-start' }}
+        data={PREVIEW_MODES.map(({ value, label }) => ({ value, label }))} />
+      <CvPreview key={mode} url={`/api/cv/variants/${id}/${current.path}`} version={version} text={mode !== 'pdf'} />
+    </div>
   )
 }
 
@@ -323,6 +361,29 @@ function companiesInOrder(ctx: Ctx): CvCompany[] {
   return [...first, ...rest]
 }
 
+/** «Показывать проекты» and «Группировать по проектам» — in «Опыт» and in «Вёрстка», the same
+ * values (spec 010 §5). Grouping is off while projects are hidden. */
+function ProjectSwitches({ ctx }: { ctx: Ctx }) {
+  const shown = ctx.effective.show_projects !== false
+  return (
+    <>
+      <Group gap={4}>
+        <Switch size="xs" label="Показывать проекты" checked={shown}
+          onChange={(e) => ctx.set(['show_projects'], e.currentTarget.checked)} />
+        <Reset ctx={ctx} path={['show_projects']} />
+      </Group>
+      <Group gap={4}>
+        <Tooltip label="Включите «Показывать проекты»" disabled={shown}>
+          <Switch size="xs" label="Группировать по проектам" disabled={!shown}
+            checked={shown && ctx.effective.layout?.group_by_project === true}
+            onChange={(e) => ctx.set(['layout', 'group_by_project'], e.currentTarget.checked)} />
+        </Tooltip>
+        <Reset ctx={ctx} path={['layout', 'group_by_project']} />
+      </Group>
+    </>
+  )
+}
+
 function ExperienceSection({ ctx }: { ctx: Ctx }) {
   const companies = companiesInOrder(ctx)
   // Companies are collapsed by default (spec 011 §4).
@@ -330,10 +391,8 @@ function ExperienceSection({ ctx }: { ctx: Ctx }) {
   const toggle = (id: string) => setOpen((o) => (o.has(id) ? new Set([...o].filter((x) => x !== id)) : new Set([...o, id])))
   return (
     <Stack gap="sm">
-      <Group gap={4}>
-        <Switch size="xs" label="Показывать проекты" checked={ctx.effective.show_projects !== false}
-          onChange={(e) => ctx.set(['show_projects'], e.currentTarget.checked)} />
-        <Reset ctx={ctx} path={['show_projects']} />
+      <Group gap="md">
+        <ProjectSwitches ctx={ctx} />
         <Button size="compact-xs" variant="subtle" ml="auto" onClick={() => setOpen(new Set(companies.map((c) => c.id)))}>Развернуть все</Button>
         <Button size="compact-xs" variant="subtle" onClick={() => setOpen(new Set())}>Свернуть все</Button>
       </Group>
@@ -565,7 +624,9 @@ function LayoutSection({ ctx }: { ctx: Ctx }) {
     setFilename(layout.filename ?? '')
   }
   const templates = useCvTemplates().data ?? []
-  const template = ctx.variant.resolution.cv.layout.template
+  const resolved = ctx.variant.resolution.cv.layout
+  const template = resolved.template
+  const options = (engine: CvEngine) => templates.filter((t) => t.engine === engine).map((t) => ({ value: t.id, label: t.name }))
   const sections = [
     { value: 'experience', label: 'Опыт' },
     { value: 'education', label: 'Образование' },
@@ -594,15 +655,25 @@ function LayoutSection({ ctx }: { ctx: Ctx }) {
   return (
     <Stack gap="sm">
       <Group gap={4} align="flex-end">
-        <Select size="xs" label="Шаблон" w={320} allowDeselect={false} value={template}
+        <Select size="xs" label="Шаблон PDF" w={320} allowDeselect={false} value={template}
           description={<>Движок — LaTeX или HTML; свои шаблоны — в <Anchor component={Link} to="/cv/templates" size="xs">«Шаблонах»</Anchor></>}
-          data={[
-            { group: 'LaTeX', items: templates.filter((t) => t.engine === 'latex').map((t) => ({ value: t.id, label: t.name })) },
-            { group: 'HTML', items: templates.filter((t) => t.engine === 'html').map((t) => ({ value: t.id, label: t.name })) },
-          ]}
+          data={[{ group: 'LaTeX', items: options('latex') }, { group: 'HTML', items: options('html') }]}
           onChange={(t) => ctx.set(['layout', 'template'], t)} />
         <Reset ctx={ctx} path={['layout', 'template']} />
       </Group>
+      <Group gap="md" align="flex-end">
+        <Group gap={4} align="flex-end">
+          <Select size="xs" label="Шаблон Markdown" w={250} allowDeselect={false} value={resolved.markdown_template}
+            data={options('markdown')} onChange={(t) => ctx.set(['layout', 'markdown_template'], t)} />
+          <Reset ctx={ctx} path={['layout', 'markdown_template']} />
+        </Group>
+        <Group gap={4} align="flex-end">
+          <Select size="xs" label="Шаблон TXT" w={250} allowDeselect={false} value={resolved.text_template}
+            data={options('text')} onChange={(t) => ctx.set(['layout', 'text_template'], t)} />
+          <Reset ctx={ctx} path={['layout', 'text_template']} />
+        </Group>
+      </Group>
+      <Group gap="md"><ProjectSwitches ctx={ctx} /></Group>
       <MultiSelect size="xs" label="Разрыв страницы перед" placeholder="—" clearable value={breaks} onChange={setBreaks}
         description="Перед компанией (как чекбокс в её карточке) или перед разделом"
         data={[

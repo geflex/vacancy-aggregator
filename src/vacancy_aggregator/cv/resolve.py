@@ -31,6 +31,8 @@ DEFAULT_LANG: Lang = "ru"
 DEFAULT_LEVEL: Level = "senior"
 DEFAULT_FILENAME = "{name}_{grade}_Python"
 DEFAULT_TEMPLATE = "builtin:latex"
+DEFAULT_MARKDOWN_TEMPLATE = "builtin:markdown"  # spec 010 §4.1
+DEFAULT_TEXT_TEMPLATE = "builtin:text"
 
 _MONTHS = {
     "ru": "январь февраль март апрель май июнь июль август сентябрь октябрь ноябрь декабрь",
@@ -112,6 +114,9 @@ class RLayout(BaseModel):
     max_pages: int | None
     section_breaks: dict[str, bool]
     template: str  # the chosen template id; the storage falls back if it is gone
+    markdown_template: str
+    text_template: str
+    group_by_project: bool  # spec 010 §5; false when no project is shown
 
 
 class ResolvedCv(BaseModel):
@@ -574,6 +579,11 @@ class _Resolver:
                 max_pages=layout.max_pages if layout else None,
                 section_breaks={k: v for k, v in breaks.items() if v},
                 template=(layout and layout.template) or DEFAULT_TEMPLATE,
+                markdown_template=(layout and layout.markdown_template)
+                or DEFAULT_MARKDOWN_TEMPLATE,
+                text_template=(layout and layout.text_template) or DEFAULT_TEXT_TEMPLATE,
+                group_by_project=bool(layout and layout.group_by_project)
+                and self.o.show_projects is not False,
             ),
         )
         return Resolution(cv=cv, issues=self.issues, elements=self.elements)
