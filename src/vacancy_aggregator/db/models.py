@@ -424,7 +424,9 @@ class CvTemplate(Base):
 
     __tablename__ = "cv_templates"
     __table_args__ = (
-        CheckConstraint("engine IN ('latex', 'html')", name="ck_cv_templates_engine"),
+        CheckConstraint(
+            "engine IN ('latex', 'html', 'markdown', 'text')", name="ck_cv_templates_engine"
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)

@@ -110,6 +110,8 @@ async def test_latex_build() -> None:
     )
     pdf = await build(render(res.cv, LATEX))
     assert pdf.startswith(b"%PDF") and page_count(pdf) == 2
+    grouped = run({"layout": {"group_by_project": True}})  # spec 010 §5
+    assert (await build(render(grouped.cv, LATEX))).startswith(b"%PDF")
 
 
 @needs_lualatex

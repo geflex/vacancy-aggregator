@@ -1,4 +1,5 @@
-"""A resolved resume through a template: HTML or LaTeX source (spec 009 §6, spec 010 §2, §3).
+"""A resolved resume through a template: LaTeX or HTML source of the PDF, or Markdown / plain
+text (spec 009 §6, spec 010 §2, §3, §4.1).
 
 Templates are Jinja in a sandbox: they see the resolved resume and the icons, nothing else.
 The built-in ones ship with the package; own ones live in the database.
@@ -18,13 +19,37 @@ from pydantic import BaseModel
 from vacancy_aggregator.cv.icons import ICONS, Icon
 from vacancy_aggregator.cv.resolve import ResolvedCv
 
-type Engine = Literal["latex", "html"]
+type Engine = Literal["latex", "html", "markdown", "text"]
+# What a variant renders: a PDF (through LaTeX or HTML) or a text (spec 010 §4.1).
+type Output = Literal["pdf", "markdown", "text"]
 
-ENGINES: tuple[Engine, ...] = ("latex", "html")
+ENGINES: tuple[Engine, ...] = ("latex", "html", "markdown", "text")
 SOURCE_TYPES: dict[Engine, tuple[str, str]] = {
     "latex": (".tex", "application/x-tex"),
     "html": (".html", "text/html"),
+    "markdown": (".md", "text/markdown"),
+    "text": (".txt", "text/plain"),
 }
+OUTPUT_ENGINES: dict[Output, tuple[Engine, ...]] = {
+    "pdf": ("latex", "html"),
+    "markdown": ("markdown",),
+    "text": ("text",),
+}
+# The variant's layout field with the chosen template, and its default.
+LAYOUT_FIELDS: dict[Output, str] = {
+    "pdf": "template",
+    "markdown": "markdown_template",
+    "text": "text_template",
+}
+DEFAULT_TEMPLATES: dict[Output, str] = {
+    "pdf": "builtin:latex",
+    "markdown": "builtin:markdown",
+    "text": "builtin:text",
+}
+
+
+def output_of(engine: Engine) -> Output:
+    return next(o for o, engines in OUTPUT_ENGINES.items() if engine in engines)
 
 
 class Template(BaseModel):
@@ -45,6 +70,8 @@ def builtin_templates() -> dict[str, Template]:
     out = [
         _builtin("latex", "Стандартный (LaTeX)", "cv.tex"),
         _builtin("html", "Стандартный (HTML)", "cv.html"),
+        _builtin("markdown", "Стандартный (Markdown)", "cv.md"),
+        _builtin("text", "Стандартный (TXT)", "cv.txt"),
     ]
     return {t.id: t for t in out}
 
@@ -119,6 +146,51 @@ def _tex_finalize(value: Any) -> Any:
     return tex_escape(value)
 
 
+# --- Markdown escaping (spec 010 §4.1) -----------------------------------------------------------
+
+_MD_INLINE = re.compile(r"([\\`*_\[\]<>|~])")
+# What starts a block at the beginning of a line: a heading, a quote, a list item, a rule.
+_MD_LINE_START = re.compile(r"^(\s*)(#|>|[-+*](?=\s|$)|=+\s*$|\d+(?=[.)](\s|$)))")
+
+
+def md_escape(value: Any) -> Markup:
+    """Text shown literally: `*`, `_` and the like don't turn into markup (line breaks stay)."""
+    if isinstance(value, Markup):
+        return value
+    lines = _MD_INLINE.sub(r"\\\1", str(value)).split("\n")
+    return Markup(
+        "\n".join(_MD_LINE_START.sub(lambda m: f"{m[1]}\\{m[2]}", s, count=1) for s in lines)
+    )
+
+
+def md_url(value: Any) -> Markup:
+    """A URL for `[label](url)`: spaces and parentheses percent-encoded."""
+    text = str(value).replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+    return Markup(text)
+
+
+def _md_finalize(value: Any) -> Any:
+    """Every `{{ expression }}` is escaped unless marked with `raw`."""
+    if value is None:
+        return ""
+    return md_escape(value)
+
+
+def _text_finalize(value: Any) -> Any:
+    return "" if value is None else value
+
+
+_BLANK_LINES = re.compile(r"\n{3,}")
+_TRAILING_SPACES = re.compile(r"[ \t]+$", re.MULTILINE)
+
+
+def _tidy(text: str) -> str:
+    """Text outputs: no trailing spaces, at most one blank line in a row, a final newline — so
+    templates need not count the blank lines their `{% if %}` blocks leave."""
+    text = _BLANK_LINES.sub("\n\n", _TRAILING_SPACES.sub("", text))
+    return text.strip("\n") + "\n"
+
+
 # --- rendering -----------------------------------------------------------------------------------
 
 
@@ -128,6 +200,17 @@ def _env(engine: Engine) -> SandboxedEnvironment:
         env = SandboxedEnvironment(
             autoescape=True, undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True
         )
+    elif engine in ("markdown", "text"):
+        env = SandboxedEnvironment(
+            autoescape=False,
+            finalize=_md_finalize if engine == "markdown" else _text_finalize,
+            undefined=StrictUndefined,
+            trim_blocks=True,
+            lstrip_blocks=True,
+        )
+        if engine == "markdown":
+            env.filters["md"] = md_escape
+            env.filters["mdurl"] = md_url
     else:
         env = SandboxedEnvironment(
             block_start_string="<%",
@@ -169,14 +252,16 @@ def check(engine: Engine, body: str) -> None:
 
 
 def render(cv: ResolvedCv, template: Template) -> str:
-    """The template's source for the resume: HTML or LaTeX."""
+    """The template's output for the resume: LaTeX, HTML, Markdown or plain text. Text outputs
+    have no icons (empty strings)."""
     env = _env(template.engine)
+    textual = output_of(template.engine) != "pdf"
     icon = _svg if template.engine == "html" else _tikz
+    icons = {k: Markup("") if textual else icon(i) for k, i in ICONS.items()}
     try:
         compiled = env.from_string(template.body)
-        return compiled.render(
-            cv=cv.model_dump(mode="json"), icons={k: icon(i) for k, i in ICONS.items()}
-        )
+        out = compiled.render(cv=cv.model_dump(mode="json"), icons=icons)
+        return _tidy(out) if textual else out
     except TemplateError:
         raise
     except (JinjaError, Exception) as exc:  # any error of a user's template

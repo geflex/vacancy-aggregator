@@ -231,7 +231,10 @@ class Layout(_Model):
     date_format: Literal["YYYY.MM", "MM.YYYY", "month"] | None = None
     filename: str | None = None
     max_pages: int | None = Field(default=None, ge=1)
-    template: str | None = None  # `builtin:latex`, `builtin:html` or an own template's id
+    template: str | None = None  # the PDF's: `builtin:latex`, `builtin:html` or an own one's id
+    markdown_template: str | None = None  # spec 010 §4.1
+    text_template: str | None = None
+    group_by_project: bool | None = None  # spec 010 §5
     section_breaks: dict[Literal["experience", "education", "skills", "languages"], bool] | None = (
         None
     )

@@ -23,9 +23,14 @@ from vacancy_aggregator.api.schemas import (
     CvVariantOut,
     CvVariantPatch,
 )
-from vacancy_aggregator.cv.markdown import render_markdown
 from vacancy_aggregator.cv.model import Profile
-from vacancy_aggregator.cv.render import Template
+from vacancy_aggregator.cv.render import (
+    OUTPUT_ENGINES,
+    SOURCE_TYPES,
+    Output,
+    Template,
+    output_of,
+)
 from vacancy_aggregator.cv.resolve import Resolution
 from vacancy_aggregator.cv.skills import MySkill, VacancySkill, my_skills, vacancy_skills
 from vacancy_aggregator.db.models import CvVariant, Vacancy
@@ -255,12 +260,31 @@ async def source(session: SessionDep, store: SkillStoreDep, variant_id: int) -> 
     return _file(built.source, built.source_type, built.source_name, download=True)
 
 
+async def _text(
+    session: AsyncSession,
+    variant: CvVariant,
+    registry: Registry,
+    output: Output,
+    template: Template | None = None,
+) -> Response:
+    try:
+        text = await domain.build_text(session, variant, registry, output, template)
+    except CvError as exc:
+        raise http_error(exc) from exc
+    _, content_type = SOURCE_TYPES[OUTPUT_ENGINES[output][0]]
+    return Response(text, media_type=f"{content_type}; charset=utf-8")
+
+
 @router.get("/variants/{variant_id}/markdown")
 async def markdown(session: SessionDep, store: SkillStoreDep, variant_id: int) -> Response:
-    """The resume as Markdown (spec 010 §4.1); like the preview, shown even with errors."""
-    variant = await _variant(session, variant_id)
-    _, _, resolution = await domain.resolve_variant(session, variant, store.load())
-    return Response(render_markdown(resolution.cv), media_type="text/markdown; charset=utf-8")
+    """The resume through its Markdown template (spec 010 §4.1); shown even with errors."""
+    return await _text(session, await _variant(session, variant_id), store.load(), "markdown")
+
+
+@router.get("/variants/{variant_id}/text")
+async def text(session: SessionDep, store: SkillStoreDep, variant_id: int) -> Response:
+    """The resume through its TXT template (spec 010 §4.1); shown even with errors."""
+    return await _text(session, await _variant(session, variant_id), store.load(), "text")
 
 
 # --- templates (spec 010 §3) ---------------------------------------------------------------------
@@ -314,6 +338,8 @@ async def check_template(
         raise http_error(exc) from exc
     variant = await _variant(session, body.variant_id)
     template = saved.model_copy(update={"body": body.body})
+    if (output := output_of(saved.engine)) != "pdf":
+        return await _text(session, variant, store.load(), output, template)
     built = await _build(
         session, variant, store.load(), pdf=saved.engine == "latex", strict=False, template=template
     )
