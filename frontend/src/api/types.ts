@@ -349,6 +349,7 @@ export interface FeedFilters {
   extra?: string[]
   dedup?: boolean
   sort?: 'match' | 'published' | 'first_seen' | 'relevance' | 'priority'
+  order?: 'asc' // the sort direction; none — descending (spec 001 §8.1)
   rank_by?: number // a resume variant to rank by; none — the profile (spec 011 §6.3)
   expired_on?: string // positions expired that day without an application (spec 014 §5.2)
 }

@@ -327,6 +327,10 @@ async def test_feed_ranked_by_skills(client, db) -> None:
     rest = await feed(limit=3, cursor=first["next_cursor"])
     assert [v["id"] for v in first["items"] + rest["items"]] == [2, 4, 1, 3]
     assert rest["next_cursor"] is None
+    # Ascending: lowest score first, equal scores oldest first, no score still last.
+    up = await feed(order="asc", limit=3)
+    rest = await feed(order="asc", limit=3, cursor=up["next_cursor"])
+    assert [v["id"] for v in up["items"] + rest["items"]] == [1, 4, 2, 3]
     # Scores are shown with any sort.
     by_date = await feed(sort="published")
     newest = by_date["items"][0]

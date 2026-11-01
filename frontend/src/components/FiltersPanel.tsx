@@ -21,7 +21,7 @@ import {
 } from '@mantine/core'
 import { DateInput } from '@mantine/dates'
 import { useDisclosure } from '@mantine/hooks'
-import { IconAdjustments, IconBan, IconExclamationMark, IconHelp, IconSearch, IconShieldCheck, IconX } from '@tabler/icons-react'
+import { IconAdjustments, IconBan, IconSortAscending, IconSortDescending, IconExclamationMark, IconHelp, IconSearch, IconShieldCheck, IconX } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
 
@@ -277,13 +277,19 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
           ]}
           allowDeselect={false}
         />
+        <Tooltip label={filters.order === 'asc' ? 'По возрастанию' : 'По убыванию'}>
+          <ActionIcon variant="default" size="lg" aria-label="Направление сортировки"
+            onClick={() => set({ order: filters.order === 'asc' ? undefined : 'asc' })}>
+            {filters.order === 'asc' ? <IconSortAscending size={18} /> : <IconSortDescending size={18} />}
+          </ActionIcon>
+        </Tooltip>
         {(filters.sort ?? 'match') === 'match' && <RankBy value={filters.rank_by} onChange={(rank_by) => set({ rank_by })} />}
         <Button variant={opened ? 'light' : 'default'} leftSection={<IconAdjustments size={16} />} onClick={toggle}>
           Фильтры{activeCount ? ` (${activeCount})` : ''}
         </Button>
         {activeCount > 0 && (
           <Tooltip label="Сбросить фильтры">
-            <ActionIcon variant="subtle" size="lg" onClick={() => onChange({ q: filters.q, sort: filters.sort, rank_by: filters.rank_by })}>
+            <ActionIcon variant="subtle" size="lg" onClick={() => onChange({ q: filters.q, sort: filters.sort, order: filters.order, rank_by: filters.rank_by })}>
               <IconX size={18} />
             </ActionIcon>
           </Tooltip>

@@ -217,7 +217,9 @@ async def feed(
     if sort == "match":
         return await _match_page(session, filters, query, mine, registry)
     try:
-        stmt, sort = paged_select(filters, sort, query.cursor, query.limit)
+        stmt, sort = paged_select(
+            filters, sort, query.cursor, query.limit, ascending=query.order == "asc"
+        )
     except QuerySyntaxError as exc:
         raise HTTPException(422, f"Ошибка в поисковом запросе: {exc}") from exc
     except ValueError as exc:
@@ -275,7 +277,8 @@ async def _match_page(
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     matches = {r.id: match(r.skills, mine, registry) for r in rows}
-    ids = ranked_ids(rows, {k: m.score if m else None for k, m in matches.items()})
+    scores = {k: m.score if m else None for k, m in matches.items()}
+    ids = ranked_ids(rows, scores, ascending=query.order == "asc")
     offset = int(pos["o"]) if pos else 0
     page_ids = ids[offset : offset + query.limit]
     by_id = {
