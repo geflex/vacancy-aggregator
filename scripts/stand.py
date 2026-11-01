@@ -5,12 +5,17 @@
 (копия `va` через pg_dump/pg_restore в контейнере postgres), на неё накатываются миграции
 ветки; конфиг и нужные файлы data/ копируются в `<worktree>/.stand/`.
 
-    python3 ~/projects/vacancy-aggregator/scripts/stand.py up        # из каталога worktree
-    python3 scripts/stand.py up -d -w                                # фоном, с воркером
-    python3 scripts/stand.py status | logs [-f] [api|front|worker] | cleanup
+    python3 scripts/stand.py up cv-markdown       # из корня: ветка, имя worktree или путь
+    python3 scripts/stand.py up -d -w cv-markdown # фоном, с воркером
+    python3 scripts/stand.py up                   # без имени — текущий worktree
+    python3 scripts/stand.py status               # все стенды
+    python3 scripts/stand.py logs -f [-s api|front|worker] cv-markdown
+    python3 scripts/stand.py cleanup cv-markdown
 
-Без -d стенд живёт в терминале, Ctrl+C — cleanup. С -d — `cleanup` отдельной командой.
-Только stdlib: скрипт можно запускать из main для веток, где его ещё нет.
+Если у ветки нет worktree, `up` создаёт его в `.claude/worktrees/<ветка>`, а `cleanup`
+удаляет (только чистый; ветка остаётся). Без -d стенд живёт в терминале, Ctrl+C — cleanup;
+с -d — `cleanup` отдельной командой. Только stdlib: скрипт можно запускать из main
+для веток, где его ещё нет.
 """
 
 from __future__ import annotations
@@ -121,19 +126,84 @@ def alive(pgid: int) -> bool:
 # --- layout --------------------------------------------------------------------------------------
 
 
+def main_checkout(start: Path) -> Path:
+    """Основная копия: там .env, data/, docker-compose.yml."""
+    try:
+        common = git(start, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    except StandError as exc:
+        raise StandError(f"{start} — не git-репозиторий") from exc
+    return Path(common).parent
+
+
+def worktrees(main: Path) -> list[tuple[Path, str | None]]:
+    """(путь, ветка) всех worktree репозитория, включая основную копию."""
+    result: list[tuple[Path, str | None]] = []
+    for block in git(main, "worktree", "list", "--porcelain").split("\n\n"):
+        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
+        if "worktree" in fields:
+            branch = fields.get("branch", "").removeprefix("refs/heads/") or None
+            result.append((Path(fields["worktree"]), branch))
+    return result
+
+
+def branch_exists(main: Path, name: str) -> bool:
+    refs = (f"refs/heads/{name}", f"refs/remotes/origin/{name}")
+    return any(
+        subprocess.run(
+            ["git", "-C", str(main), "rev-parse", "--verify", "--quiet", ref],
+            capture_output=True,
+            check=False,
+        ).returncode
+        == 0
+        for ref in refs
+    )
+
+
 class Stand:
-    def __init__(self, path: Path | None) -> None:
-        start = (path or Path.cwd()).resolve()
-        try:
-            self.root = Path(git(start, "rev-parse", "--show-toplevel"))
-            common = Path(git(start, "rev-parse", "--path-format=absolute", "--git-common-dir"))
-        except StandError as exc:
-            raise StandError(f"{start} — не git-репозиторий") from exc
-        self.main = common.parent  # основная копия: там .env, data/, docker-compose.yml
+    def __init__(self, root: Path, main: Path, *, created: bool = False) -> None:
+        self.root = root
+        self.main = main
+        self.created = created  # worktree создан этим скриптом — cleanup его удалит
         self.dir = self.root / STAND_DIR
         self.state_file = self.dir / "state.json"
         slug = re.sub(r"[^a-z0-9]+", "_", self.root.name.lower()).strip("_") or "main"
         self.db = f"va_stand_{slug}"[:63]
+
+    @classmethod
+    def resolve(cls, target: str | None, *, create: bool) -> Stand:
+        """target: ветка, имя каталога worktree или путь; None — текущий worktree."""
+        cwd = Path.cwd()
+        main = main_checkout(cwd)
+        if target is None:
+            return cls(Path(git(cwd, "rev-parse", "--show-toplevel")), main)
+        if (path := Path(target).expanduser()).is_dir():
+            return cls(Path(git(path.resolve(), "rev-parse", "--show-toplevel")), main)
+        trees = worktrees(main)
+        # Приоритет: ветка worktree > имя каталога > ветка `worktree-<имя>` (EnterWorktree).
+        for match in (
+            lambda path, branch: branch == target,
+            lambda path, branch: path.name == target,
+            lambda path, branch: branch == f"worktree-{target}",
+        ):
+            found = [(path, branch) for path, branch in trees if match(path, branch)]
+            if len(found) > 1:
+                paths = ", ".join(str(path) for path, _ in found)
+                raise StandError(f"«{target}» подходит к нескольким worktree: {paths}")
+            if found:
+                path, branch = found[0]
+                if branch not in (target, f"worktree-{target}") and branch_exists(main, target):
+                    say(f"! {path.name} — worktree ветки {branch}, а не одноимённой ветки")
+                return cls(path, main)
+        if not branch_exists(main, target):
+            raise StandError(f"нет ни worktree, ни ветки «{target}»")
+        path = main / ".claude" / "worktrees" / re.sub(r"[^\w.-]+", "-", target)
+        if not create:
+            raise StandError(f"у ветки «{target}» нет worktree (и стенда)")
+        if path.exists():
+            raise StandError(f"{path} уже существует, но это не worktree ветки «{target}»")
+        say(f"создаю worktree {path} для ветки {target}")
+        run(["git", "-C", str(main), "worktree", "add", "--quiet", str(path), target])
+        return cls(path, main, created=True)
 
     # state
 
@@ -205,6 +275,21 @@ class Stand:
             capture=True,
         )
         say(f"БД скопирована за {time.monotonic() - started:.0f} с")
+
+    def check_revision(self) -> None:
+        """База — копия main; ветка, отстающая по миграциям, её ревизию не знает."""
+        sql = "SELECT version_num FROM alembic_version"
+        revision = run(
+            self.compose("exec", "-T", "postgres", "psql", "-U", "va", "-d", self.db, "-qAtc", sql),
+            capture=True,
+        ).strip()
+        versions = self.root / "src" / "vacancy_aggregator" / "db" / "migrations" / "versions"
+        pattern = re.compile(rf"^revision(: str)? = ['\"]{re.escape(revision)}['\"]", re.M)
+        if revision and not any(pattern.search(f.read_text()) for f in versions.glob("*.py")):
+            raise StandError(
+                f"БД на миграции {revision}, которой нет в ветке — ветка отстаёт от main "
+                "по миграциям; влей в неё main (merge/rebase) и подними стенд снова"
+            )
 
     def drop_db(self) -> None:
         self.psql(f'DROP DATABASE IF EXISTS "{self.db}" WITH (FORCE)')
@@ -341,14 +426,21 @@ def cmd_up(stand: Stand, args: argparse.Namespace) -> int:
     state = stand.load_state()
     if state and any(alive(pid) for pid in state.get("pids", {}).values()):
         raise StandError(
-            f"стенд уже запущен (api :{state.get('api_port')}) — сначала `stand.py cleanup`"
+            f"стенд уже запущен (api :{state.get('api_port')}) — "
+            f"сначала `stand.py cleanup {stand.root.name}`"
         )
-    stand.check_postgres()
+    try:
+        stand.check_postgres()
+    except StandError:
+        if stand.created:
+            remove_worktree(stand)
+        raise
+    created = stand.created or bool(state and state.get("created_worktree"))
     if state:
         say("остатки прошлого стенда — убираю")
-        cleanup(stand, quiet=True)
+        cleanup(stand, quiet=True, keep_worktree=True)
 
-    state = {"root": str(stand.root), "db": stand.db, "pids": {}}
+    state = {"root": str(stand.root), "db": stand.db, "pids": {}, "created_worktree": created}
     stand.save_state(state)  # с этого момента cleanup знает, что убирать
     procs: dict[str, subprocess.Popen] = {}
     try:
@@ -358,6 +450,7 @@ def cmd_up(stand: Stand, args: argparse.Namespace) -> int:
         env = stand.env(notify=args.notify)
 
         say("миграции ветки на копию БД…")
+        stand.check_revision()
         run(["uv", "run", "va", "db", "upgrade"], cwd=stand.root, env=env)
 
         frontend = stand.root / "frontend"
@@ -394,7 +487,8 @@ def cmd_up(stand: Stand, args: argparse.Namespace) -> int:
         print_summary(stand, state, settings)
 
         if args.detach:
-            say(f"работает в фоне; убрать: python3 {Path(__file__).resolve()} cleanup")
+            script = Path(__file__).resolve()
+            say(f"работает в фоне; убрать: python3 {script} cleanup {stand.root.name}")
             return 0
 
         say("Ctrl+C — остановить и убрать стенд")
@@ -441,7 +535,16 @@ def print_summary(stand: Stand, state: dict, settings: Path) -> None:
     )
 
 
-def cleanup(stand: Stand, *, quiet: bool = False) -> None:
+def remove_worktree(stand: Stand) -> None:
+    """Только чистый worktree (игнорируемые .venv/node_modules не мешают); ветка остаётся."""
+    try:
+        run(["git", "-C", str(stand.main), "worktree", "remove", str(stand.root)], capture=True)
+        say(f"worktree {stand.root} удалён (ветка осталась)")
+    except StandError as exc:
+        say(f"! worktree {stand.root} оставлен: {exc}")
+
+
+def cleanup(stand: Stand, *, quiet: bool = False, keep_worktree: bool = False) -> None:
     state = stand.load_state() or {}
     stop_groups(state.get("pids", {}))
     with contextlib.suppress(StandError):
@@ -453,6 +556,8 @@ def cleanup(stand: Stand, *, quiet: bool = False) -> None:
         shutil.rmtree(stand.dir, ignore_errors=True)
         if not quiet:
             say(f"{stand.dir} удалён")
+    if state.get("created_worktree") and not keep_worktree:
+        remove_worktree(stand)
 
 
 def cmd_cleanup(stand: Stand, _: argparse.Namespace) -> int:
@@ -462,22 +567,39 @@ def cmd_cleanup(stand: Stand, _: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_status(stand: Stand, _: argparse.Namespace) -> int:
-    state = stand.load_state()
-    if not state:
-        say(f"стенда в {stand.root} нет")
-        return 1
+def print_status(stand: Stand, state: dict) -> None:
+    branch = git(stand.root, "rev-parse", "--abbrev-ref", "HEAD")
+    print(f"{stand.root.name} ({branch})")
     for name, pid in state.get("pids", {}).items():
         print(f"  {name:<6} pgid {pid:<8} {'работает' if alive(pid) else 'НЕ работает'}")
     if "api_port" in state:
         print(f"  фронт  http://127.0.0.1:{state['front_port']}")
         print(f"  api    http://127.0.0.1:{state['api_port']}")
     print(f"  БД     {state['db']}")
+
+
+def cmd_status(stand: Stand | None, args: argparse.Namespace) -> int:
+    """С именем — один стенд, без имени — все стенды репозитория."""
+    if stand is not None:
+        state = stand.load_state()
+        if not state:
+            say(f"стенда в {stand.root} нет")
+            return 1
+        print_status(stand, state)
+        return 0
+    main = main_checkout(Path.cwd())
+    stands = [Stand(path, main) for path, _ in worktrees(main) if path.is_dir()]
+    running = [(s, state) for s in stands if (state := s.load_state())]
+    if not running:
+        say("стендов нет")
+        return 1
+    for s, state in running:
+        print_status(s, state)
     return 0
 
 
 def cmd_logs(stand: Stand, args: argparse.Namespace) -> int:
-    names = [args.name] if args.name else ["api", "front", "worker"]
+    names = [args.service] if args.service else ["api", "front", "worker"]
     files = [str(stand.dir / f"{n}.log") for n in names if (stand.dir / f"{n}.log").exists()]
     if not files:
         say("логов нет")
@@ -494,10 +616,11 @@ def main() -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__,
     )
-    parser.add_argument("-C", "--path", type=Path, help="каталог worktree (по умолчанию — текущий)")
     sub = parser.add_subparsers(dest="command", required=True)
+    target_help = "ветка, имя worktree или путь (по умолчанию — текущий worktree)"
 
     up = sub.add_parser("up", help="скопировать БД и поднять api + фронт")
+    up.add_argument("target", nargs="?", help=target_help + "; нет worktree — будет создан")
     up.add_argument("-d", "--detach", action="store_true", help="в фоне, как docker compose -d")
     up.add_argument("-w", "--worker", action="store_true", help="запустить и воркер (сбор)")
     up.add_argument(
@@ -512,19 +635,28 @@ def main() -> int:
     )
     up.set_defaults(func=cmd_up)
 
-    sub.add_parser(
-        "cleanup", aliases=["down"], help="остановить процессы, удалить копию БД и .stand/"
-    ).set_defaults(func=cmd_cleanup)
-    sub.add_parser("status", help="что запущено").set_defaults(func=cmd_status)
+    down = sub.add_parser(
+        "cleanup",
+        aliases=["down"],
+        help="остановить процессы, удалить копию БД, .stand/ (и созданный worktree)",
+    )
+    down.add_argument("target", nargs="?", help=target_help)
+    down.set_defaults(func=cmd_cleanup)
+    status = sub.add_parser("status", help="что запущено (без имени — все стенды)")
+    status.add_argument("target", nargs="?", help="ветка, имя worktree или путь")
+    status.set_defaults(func=cmd_status)
     logs = sub.add_parser("logs", help="логи процессов стенда")
-    logs.add_argument("name", nargs="?", choices=["api", "front", "worker"])
+    logs.add_argument("target", nargs="?", help=target_help)
+    logs.add_argument("-s", "--service", choices=["api", "front", "worker"])
     logs.add_argument("-f", "--follow", action="store_true")
     logs.add_argument("-n", "--lines", type=int, default=50)
     logs.set_defaults(func=cmd_logs)
 
     args = parser.parse_args()
     try:
-        return args.func(Stand(args.path), args)
+        if args.func is cmd_status and args.target is None:
+            return cmd_status(None, args)
+        return args.func(Stand.resolve(args.target, create=args.func is cmd_up), args)
     except StandError as exc:
         say(f"✗ {exc}")
         return 1

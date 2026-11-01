@@ -74,14 +74,20 @@ cd frontend && npx tsc -b && npx oxlint
 ### Стенд из ветки
 
 `scripts/stand.py` поднимает ветку (worktree) на **копии** dev-БД: основная база `va` и `data/`
-не трогаются. Скрипт на stdlib, поэтому его можно запускать из основной копии для веток, где его ещё нет:
+не трогаются. Скрипт на stdlib, поэтому его можно запускать из корня для веток, где его ещё нет:
 
 ```bash
-cd .claude/worktrees/<ветка>
-python3 ~/projects/vacancy-aggregator/scripts/stand.py up      # Ctrl+C — остановить и убрать всё
-python3 ~/projects/vacancy-aggregator/scripts/stand.py up -d   # в фоне; -w — ещё и воркер
-python3 ~/projects/vacancy-aggregator/scripts/stand.py status | logs -f | cleanup
+python3 scripts/stand.py up <ветка|worktree|путь>      # Ctrl+C — остановить и убрать всё
+python3 scripts/stand.py up -d -w <ветка>              # в фоне и с воркером
+python3 scripts/stand.py status                        # все стенды
+python3 scripts/stand.py logs -f [-s api|front|worker] <ветка>
+python3 scripts/stand.py cleanup <ветка>
 ```
+
+Цель задаётся именем ветки, именем каталога в `.claude/worktrees/` или путём. Без имени берётся
+текущий worktree. Если у ветки нет worktree, `up` создаёт его в `.claude/worktrees/<ветка>`,
+а `cleanup` удаляет (только чистый, сама ветка остаётся). Ветку, которая отстаёт от main
+по миграциям, поднять нельзя: в копии базы стоит ревизия, которой в ветке нет. Сначала влейте в неё main.
 
 `up` копирует `va` → `va_stand_<worktree>` и накатывает миграции ветки. Конфиг ветки кладётся в
 `.stand/config`, а файлы, которые ветка не меняла, берутся из рабочей копии main (так личные
