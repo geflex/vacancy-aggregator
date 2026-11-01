@@ -142,6 +142,3 @@ export function paint(name: string, ranges: Range[], priority = 0) {
   highlight.priority = priority
   CSS.highlights.set(name, highlight)
 }
-
-export const within = ([s, e]: Span, [a, b]: Span) => s >= a && e <= b
-export const overlaps = ([s, e]: Span, [a, b]: Span) => s < b && e > a
