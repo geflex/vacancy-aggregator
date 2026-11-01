@@ -11,16 +11,21 @@ import { usePicker } from './Picker'
 /** Marks an editor's root: Enter in its fields saves (spec 008 §2). */
 export const EDITOR_ROOT = { 'data-va-editor': '' }
 
+/** Marks a multi-value field (multiselect, string list): an Enter that adds a value does not save. */
+export const MULTI_VALUE = { 'data-va-multi': '' }
+
 // Enter on these keeps its own meaning; outside the editor — on any field too.
 const OWN_ENTER = 'button, a, textarea'
 const FIELD = `${OWN_ENTER}, input, select, [contenteditable="true"], [role="button"]`
 
 /**
- * Enter (and Ctrl+Enter) saves, Esc cancels at once — also in lists, with a dropdown open,
- * and with the focus in the description (spec 008 §2). An Enter the field takes itself (a
- * value added to a list, a suggestion chosen) does not save: the next one does.
+ * Enter (and Ctrl+Enter) saves, Esc cancels at once — also with a dropdown open and with the
+ * focus in the description (spec 008 §2). An Enter the field takes itself: in a single-value
+ * field (a suggestion or option chosen) — saves once it has rendered; in a multi-value one (a
+ * value added) — does not save, the next Enter does.
  */
 export function useEditorKeys(save: () => void, cancel: () => void) {
+  const saveLatest = useEffectEvent(save)
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     // A dialog over the card («Добавить в реестр») has its own keys (spec 001 §8).
     if (dialogOpen() || e.isComposing) return
@@ -29,11 +34,13 @@ export function useEditorKeys(save: () => void, cancel: () => void) {
       cancel()
       return
     }
-    if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.defaultPrevented) return
+    if (e.key !== 'Enter' || e.shiftKey || e.altKey) return
     const target = e.target instanceof Element ? e.target : null
     if (!(e.ctrlKey || e.metaKey) && target?.closest(target.closest('[data-va-editor]') ? OWN_ENTER : FIELD)) return
-    e.preventDefault()
-    save()
+    if (!e.defaultPrevented) {
+      e.preventDefault()
+      save()
+    } else if (!target?.closest('[data-va-multi]')) setTimeout(() => saveLatest())
   })
   useEffect(() => {
     window.addEventListener('keydown', onKey)
@@ -42,9 +49,9 @@ export function useEditorKeys(save: () => void, cancel: () => void) {
 }
 
 /**
- * A select opened on entry highlights its current option, and Mantine's Enter would click it
- * (in a Select — deselect). Enter saves instead unless an option was chosen with the arrows;
- * after choosing, the next Enter saves (spec 008 §2). For `onKeyDownCapture` of a wrapper.
+ * A multiselect opened on entry highlights a picked option, and Mantine's Enter would click it
+ * (unpick). Enter saves instead unless an option was chosen with the arrows; after choosing,
+ * the next Enter saves (spec 008 §2). For `onKeyDownCapture` of a wrapper.
  */
 export function useSelectEnter(save: () => void) {
   const navigated = useRef(false)

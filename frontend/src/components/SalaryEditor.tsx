@@ -86,9 +86,9 @@ export function SalaryEditor({ initial, platform, overridden, currencies, onSave
           onFocus={() => setAmount('salary_to')} onChange={(x) => set('salary_to', x)} />
         <Autocomplete size="xs" flex="0 0 72px" placeholder="валюта" data={currencies} value={(v.salary_currency as string) ?? ''}
           onChange={(x) => set('salary_currency', x.trim().toUpperCase())} />
-        <Select size="xs" flex="1 1 110px" miw={110} placeholder="период" data={PERIODS} comboboxProps={{ width: 'max-content' }}
+        <Select size="xs" allowDeselect={false} flex="1 1 110px" miw={110} placeholder="период" data={PERIODS} comboboxProps={{ width: 'max-content' }}
           value={(v.salary_period as string) ?? null} onChange={(x) => set('salary_period', x)} />
-        <Select size="xs" flex="1 1 90px" miw={90} placeholder="налоги" data={TAXES}
+        <Select size="xs" allowDeselect={false} flex="1 1 90px" miw={90} placeholder="налоги" data={TAXES}
           value={v.salary_gross == null ? null : String(v.salary_gross)} onChange={(x) => set('salary_gross', x ? x === 'true' : null)} />
         <Group gap={4} wrap="nowrap" ml="auto">
           {overridden.length > 0 && (
