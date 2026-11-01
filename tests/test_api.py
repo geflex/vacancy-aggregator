@@ -158,6 +158,12 @@ async def test_feed_filters_search_and_paging(client) -> None:
     ).json()
     assert len(second["items"]) == 1 and second["next_cursor"] is None
     assert {i["id"] for i in first["items"]}.isdisjoint({i["id"] for i in second["items"]})
+    newest = [i["id"] for i in first["items"] + second["items"]]
+    up = (await client.get("/api/vacancies", params={"limit": 3, "order": "asc"})).json()
+    tail = await client.get(
+        "/api/vacancies", params={"limit": 3, "order": "asc", "cursor": up["next_cursor"]}
+    )
+    assert [i["id"] for i in up["items"] + tail.json()["items"]] == newest[::-1]
 
 
 async def test_missing_field_filters(client) -> None:
@@ -576,6 +582,15 @@ async def test_priority_notes_and_feed_filters(client) -> None:
         "/api/vacancies", params={"sort": "priority", "limit": 2, "cursor": page["next_cursor"]}
     )
     assert [i["priority"] for i in page["items"] + rest.json()["items"]] == [5, 3, 1, None]
+    # Ascending: lowest first, without a priority still last (spec 001 §8.1).
+    page = (
+        await client.get("/api/vacancies", params={"sort": "priority", "order": "asc", "limit": 2})
+    ).json()
+    rest = await client.get(
+        "/api/vacancies",
+        params={"sort": "priority", "order": "asc", "limit": 2, "cursor": page["next_cursor"]},
+    )
+    assert [i["priority"] for i in page["items"] + rest.json()["items"]] == [1, 3, 5, None]
 
     assert await ids(client, priority=[1, 3]) == [
         "Senior Python Developer@hh",

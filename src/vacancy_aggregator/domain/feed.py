@@ -369,32 +369,43 @@ def _sort_column(sort: Sort) -> ColumnElement[Any]:
 
 
 def paged_select(
-    f: FeedFilters, sort: Sort, cursor: str | None, limit: int
+    f: FeedFilters, sort: Sort, cursor: str | None, limit: int, ascending: bool = False
 ) -> tuple[Select[Any], Sort]:
+    """`ascending` reverses the key and the date between equal keys; positions without
+    a priority stay last either way (spec §8.1)."""
     node = f.parsed_query()
     if sort == "relevance" and node is None:
         sort = "published"
     pos = decode_cursor(cursor)
+
+    def order(col: Any) -> Any:
+        return col.asc() if ascending else col.desc()
+
+    def after(left: Any, right: Any) -> ColumnElement[bool]:
+        return left > right if ascending else left < right
+
     if sort == "relevance":
         rank = rank_expression(node, Vacancy.search_vector)  # type: ignore[arg-type]
-        stmt = base_select(f, Vacancy, rank.label("rank")).order_by(rank.desc(), Vacancy.id.desc())
+        stmt = base_select(f, Vacancy, rank.label("rank")).order_by(order(rank), order(Vacancy.id))
         offset = int(pos["o"]) if pos else 0
         return stmt.offset(offset).limit(limit + 1), sort
     key = _sort_column(sort)
     if sort == "priority":  # by priority, without one last, then newest first (spec 002 §4.2)
-        prio = func.coalesce(VacancyGroup.priority, 0)
+        prio = func.coalesce(VacancyGroup.priority, 6 if ascending else 0)  # priority is 1..5
         stmt = base_select(
             f, Vacancy, key.label("sort_key"), prio.label("prio"), literal(0.0).label("rank")
         )
         if pos:
             k = datetime.fromisoformat(pos["k"])
-            stmt = stmt.where(tuple_(prio, key, Vacancy.id) < tuple_(pos["p"], k, int(pos["id"])))
-        return stmt.order_by(prio.desc(), key.desc(), Vacancy.id.desc()).limit(limit + 1), sort
+            stmt = stmt.where(
+                after(tuple_(prio, key, Vacancy.id), tuple_(pos["p"], k, int(pos["id"])))
+            )
+        return stmt.order_by(order(prio), order(key), order(Vacancy.id)).limit(limit + 1), sort
     stmt = base_select(f, Vacancy, key.label("sort_key"), literal(0.0).label("rank"))
     if pos:
         k = datetime.fromisoformat(pos["k"])
-        stmt = stmt.where(or_(key < k, and_(key == k, Vacancy.id < int(pos["id"]))))
-    return stmt.order_by(key.desc(), Vacancy.id.desc()).limit(limit + 1), sort
+        stmt = stmt.where(or_(after(key, k), and_(key == k, after(Vacancy.id, int(pos["id"])))))
+    return stmt.order_by(order(key), order(Vacancy.id)).limit(limit + 1), sort
 
 
 def match_select(f: FeedFilters) -> Select[Any]:
@@ -405,14 +416,20 @@ def match_select(f: FeedFilters) -> Select[Any]:
     )
 
 
-def ranked_ids(rows: list[Any], scores: dict[int, int | None]) -> list[int]:
-    """By score, the ones without one last; equal scores — newest published first."""
-    ordered = sorted(
-        rows,
-        key=lambda r: (scores.get(r.id) is not None, scores.get(r.id) or 0, r.sort_key, r.id),
-        reverse=True,
+def ranked_ids(
+    rows: list[Any], scores: dict[int, int | None], ascending: bool = False
+) -> list[int]:
+    """By score, equal scores — newest published first (oldest when `ascending`);
+    the ones without a score last either way."""
+
+    def by(r: Any) -> tuple[Any, ...]:
+        return (scores.get(r.id) or 0, r.sort_key, r.id)
+
+    scored = sorted(
+        (r for r in rows if scores.get(r.id) is not None), key=by, reverse=not ascending
     )
-    return [r.id for r in ordered]
+    rest = sorted((r for r in rows if scores.get(r.id) is None), key=by, reverse=not ascending)
+    return [r.id for r in scored + rest]
 
 
 def next_cursor(rows: list[Any], sort: Sort, cursor: str | None, limit: int) -> str | None:

@@ -7,7 +7,7 @@ const LIST_KEYS = ['company', 'location', 'work_format', 'employment', 'seniorit
 const NUMBER_LIST_KEYS = ['priority'] as const
 const NUMBER_KEYS = ['salary_min', 'salary_max', 'experience_min', 'experience_max', 'rank_by'] as const
 const BOOL_KEYS = ['has_contacts', 'has_application', 'only_overrides', 'show_hidden', 'show_archived', 'dedup'] as const
-const STRING_KEYS = ['q', 'currency', 'english_min', 'published_to', 'sort', 'expired_on'] as const
+const STRING_KEYS = ['q', 'currency', 'english_min', 'published_to', 'sort', 'order', 'expired_on'] as const
 // «Опубликовано с» cleared on purpose: no limit instead of the default period (spec 011 §6.5).
 const ANY_TIME = 'all'
 
@@ -59,7 +59,7 @@ export function useFeedFilters(defaultFrom?: string): [FeedFilters, (next: FeedF
   // their own; neither does the default period.
   const active = Object.entries(filters).filter(
     ([k, v]) =>
-      !['sort', 'q', 'strict', 'exclude', 'confirmed', 'rank_by', 'published_from'].includes(k) ||
+      !['sort', 'order', 'q', 'strict', 'exclude', 'confirmed', 'rank_by', 'published_from'].includes(k) ||
       (k === 'published_from' && params.has(k) && v !== defaultFrom),
   ).length
   return [filters, setFilters, active]

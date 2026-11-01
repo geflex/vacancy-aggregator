@@ -64,6 +64,7 @@ class FeedQuery(BaseModel):
 
 class FeedPageQuery(FeedQuery):
     sort: Literal["published", "first_seen", "relevance", "priority", "match"] = "match"
+    order: Literal["desc", "asc"] = "desc"  # the sort direction (spec §8.1)
     rank_by: int | None = None  # a resume variant; none — the profile (spec 011 §6.3)
     cursor: str | None = None
     limit: int = Field(30, ge=1, le=100)

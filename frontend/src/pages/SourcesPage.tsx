@@ -31,6 +31,7 @@ import { keys, useRunSources, useRuns, useSaveSettings, useSettings, useSources 
 import type { EnqueueResult, RunOut, SettingsDocument, SourceDocument, SourceOut } from '../api/types'
 import { PageHeader } from '../components/PageHeader'
 import { SaveButtons, SaveErrors, SourceForm, Sticky } from '../components/SettingsForm'
+import { SourceGroups } from '../components/SourceGroups'
 import { SplitView } from '../components/SplitView'
 import { PLATFORM_LABELS, RUN_STATUS, formatDate, fromNow } from '../lib/format'
 import { SubmitButton } from '../components/SubmitButton'
@@ -316,13 +317,15 @@ export function SourcesPage() {
               <Box className="sources-split-list">
                 <Stack gap="sm">
                   <Card withBorder p={4}>
-                    {list.map((s) => (
-                      <NavLink key={s.id} component={Link} to={`/sources/${s.id}`} active={s.id === sourceId}
-                        opacity={s.enabled ? 1 : 0.6}
-                        label={<Text size="sm" truncate>{s.name}</Text>}
-                        description={<Text size="xs" c="dimmed" truncate>{PLATFORM_LABELS[s.platform] ?? s.platform} · {s.id}</Text>}
-                        rightSection={<StatusBadge run={s.last_run} running={s.running} />} />
-                    ))}
+                    <SourceGroups sources={list} sortable>
+                      {(s) => (
+                        <NavLink component={Link} to={`/sources/${s.id}`} active={s.id === sourceId}
+                          opacity={s.enabled ? 1 : 0.6}
+                          label={<Text size="sm" truncate>{s.name}</Text>}
+                          description={<Text size="xs" c="dimmed" truncate>{s.id}</Text>}
+                          rightSection={<StatusBadge run={s.last_run} running={s.running} />} />
+                      )}
+                    </SourceGroups>
                   </Card>
                   <AddSource settings={settings} />
                 </Stack>
