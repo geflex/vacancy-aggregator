@@ -71,6 +71,25 @@ uv run pytest                         # тесты с БД поднимают с
 cd frontend && npx tsc -b && npx oxlint
 ```
 
+### Стенд из ветки
+
+`scripts/stand.py` поднимает ветку (worktree) на **копии** dev-БД: основная база `va` и `data/`
+не трогаются. Скрипт на stdlib, поэтому его можно запускать из основной копии для веток, где его ещё нет:
+
+```bash
+cd .claude/worktrees/<ветка>
+python3 ~/projects/vacancy-aggregator/scripts/stand.py up      # Ctrl+C — остановить и убрать всё
+python3 ~/projects/vacancy-aggregator/scripts/stand.py up -d   # в фоне; -w — ещё и воркер
+python3 ~/projects/vacancy-aggregator/scripts/stand.py status | logs -f | cleanup
+```
+
+`up` копирует `va` → `va_stand_<worktree>` и накатывает миграции ветки. Конфиг ветки кладётся в
+`.stand/config`, а файлы, которые ветка не меняла, берутся из рабочей копии main (так личные
+источники совпадают с базой). Из `data/` копируются `secrets.yaml`, Telegram-сессия, `uploads`
+и `cv-cache`. Затем стартуют `va api --reload` (порт от 8078) и Vite (порт от 5174).
+У воркера стенда уведомления выключены (`--notify` их включает). `cleanup` останавливает
+процессы, удаляет копию БД и `.stand/`.
+
 ## Структура
 
 ```

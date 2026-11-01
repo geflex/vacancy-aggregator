@@ -1,0 +1,534 @@
+#!/usr/bin/env python3
+"""Стенд из ветки (worktree): копия dev-БД + API + фронт (+ воркер по флагу).
+
+Основная БД и data/ не трогаются: на время стенда создаётся база `va_stand_<worktree>`
+(копия `va` через pg_dump/pg_restore в контейнере postgres), на неё накатываются миграции
+ветки; конфиг и нужные файлы data/ копируются в `<worktree>/.stand/`.
+
+    python3 ~/projects/vacancy-aggregator/scripts/stand.py up        # из каталога worktree
+    python3 scripts/stand.py up -d -w                                # фоном, с воркером
+    python3 scripts/stand.py status | logs [-f] [api|front|worker] | cleanup
+
+Без -d стенд живёт в терминале, Ctrl+C — cleanup. С -d — `cleanup` отдельной командой.
+Только stdlib: скрипт можно запускать из main для веток, где его ещё нет.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Collection
+from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
+
+STAND_DIR = ".stand"
+API_PORT_FROM = 8078  # 8077 — рабочий контейнер api
+FRONT_PORT_FROM = 5174  # 5173 — `npm run dev` из основной копии
+# Файлы data/, без которых стенд не похож на рабочее приложение. browser/ (профили Chromium)
+# не копируем: они принадлежат root (docker) и не должны открываться двумя браузерами сразу.
+DATA_ITEMS = ("secrets.yaml", "telegram.session.txt", "uploads", "cv-cache")
+COLORS = {"api": "\033[36m", "front": "\033[35m", "worker": "\033[33m"}
+RESET = "\033[0m"
+
+
+class StandError(Exception):
+    pass
+
+
+# --- helpers -----------------------------------------------------------------------------------
+
+
+def say(msg: str) -> None:
+    print(f"[stand] {msg}", flush=True)
+
+
+def run(
+    cmd: list[str],
+    *,
+    cwd: Path | None = None,
+    env: dict[str, str] | None = None,
+    capture: bool = False,
+) -> str:
+    result = subprocess.run(cmd, cwd=cwd, env=env, text=True, capture_output=capture, check=False)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip() if capture else ""
+        raise StandError(
+            f"команда завершилась с кодом {result.returncode}: {' '.join(cmd)}"
+            + (f"\n{detail}" if detail else "")
+        )
+    return result.stdout if capture else ""
+
+
+def git(cwd: Path, *args: str) -> str:
+    return run(["git", "-C", str(cwd), *args], capture=True).strip()
+
+
+def free_port(start: int, taken: Collection[int] = ()) -> int:
+    for port in range(start, start + 200):
+        if port in taken:
+            continue
+        with socket.socket() as sock:
+            try:
+                sock.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
+    raise StandError(f"нет свободного порта начиная с {start}")
+
+
+def read_dotenv(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    if not path.exists():
+        return values
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        if value:  # как env_ignore_empty у EnvSettings
+            values[key.strip()] = value
+    return values
+
+
+def alive(pgid: int) -> bool:
+    # Свой дочерний процесс (режим без -d) после выхода — зомби, и killpg(…, 0) его «видит».
+    with contextlib.suppress(ChildProcessError):
+        os.waitpid(pgid, os.WNOHANG)
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+# --- layout --------------------------------------------------------------------------------------
+
+
+class Stand:
+    def __init__(self, path: Path | None) -> None:
+        start = (path or Path.cwd()).resolve()
+        try:
+            self.root = Path(git(start, "rev-parse", "--show-toplevel"))
+            common = Path(git(start, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+        except StandError as exc:
+            raise StandError(f"{start} — не git-репозиторий") from exc
+        self.main = common.parent  # основная копия: там .env, data/, docker-compose.yml
+        self.dir = self.root / STAND_DIR
+        self.state_file = self.dir / "state.json"
+        slug = re.sub(r"[^a-z0-9]+", "_", self.root.name.lower()).strip("_") or "main"
+        self.db = f"va_stand_{slug}"[:63]
+
+    # state
+
+    def load_state(self) -> dict | None:
+        try:
+            return json.loads(self.state_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def save_state(self, state: dict) -> None:
+        self.dir.mkdir(exist_ok=True)
+        self.state_file.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+    # postgres (через контейнер основного docker compose: версия pg_dump совпадает с сервером)
+
+    def compose(self, *args: str) -> list[str]:
+        return [
+            "docker",
+            "compose",
+            "--project-directory",
+            str(self.main),
+            "-f",
+            str(self.main / "docker-compose.yml"),
+            *args,
+        ]
+
+    def psql(self, sql: str) -> str:
+        return run(
+            self.compose(
+                "exec",
+                "-T",
+                "postgres",
+                "psql",
+                "-U",
+                "va",
+                "-d",
+                "postgres",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-qAtc",
+                sql,
+            ),
+            capture=True,
+        )
+
+    def check_postgres(self) -> None:
+        try:
+            self.psql("select 1")
+        except StandError as exc:
+            raise StandError(
+                "postgres основного compose недоступен — "
+                "`docker compose up -d postgres` в основной копии"
+            ) from exc
+
+    def copy_db(self) -> None:
+        say(f"копирую БД va → {self.db}…")
+        started = time.monotonic()
+        self.drop_db()
+        self.psql(f'CREATE DATABASE "{self.db}"')
+        run(
+            self.compose(
+                "exec",
+                "-T",
+                "postgres",
+                "sh",
+                "-c",
+                f"pg_dump -U va -Fc va | pg_restore -U va --no-owner --exit-on-error -d {self.db}",
+            ),
+            capture=True,
+        )
+        say(f"БД скопирована за {time.monotonic() - started:.0f} с")
+
+    def drop_db(self) -> None:
+        self.psql(f'DROP DATABASE IF EXISTS "{self.db}" WITH (FORCE)')
+
+    def db_exists(self) -> bool:
+        return self.psql(f"SELECT 1 FROM pg_database WHERE datname = '{self.db}'").strip() == "1"
+
+    # files
+
+    def copy_config(self) -> Path:
+        """Конфиг ветки + рабочие (в т.ч. незакоммиченные) файлы основной копии,
+        которые ветка не меняла: личные источники совпадают с копией БД, а правки ветки
+        не теряются. Правки из UI стенда пишутся в .stand/config, а не в git."""
+        target = self.dir / "config"
+        shutil.rmtree(target, ignore_errors=True)
+        shutil.copytree(self.root / "config", target)
+        if self.root != self.main:
+            base = git(self.root, "merge-base", "HEAD", git(self.main, "rev-parse", "HEAD"))
+            changed = set(git(self.root, "diff", "--name-only", base, "--", "config").split())
+            for line in git(self.root, "status", "--porcelain", "--", "config").splitlines():
+                changed.add(line[3:].split(" -> ")[-1])
+            for file in (self.main / "config").iterdir():
+                if file.is_file() and f"config/{file.name}" not in changed:
+                    shutil.copy2(file, target / file.name)
+        return target / "settings.yaml"
+
+    def copy_data(self) -> None:
+        target = self.dir / "data"
+        shutil.rmtree(target, ignore_errors=True)
+        target.mkdir(parents=True)
+        for name in DATA_ITEMS:
+            src = self.main / "data" / name
+            if not src.exists():
+                continue
+            try:
+                if src.is_dir():
+                    shutil.copytree(src, target / name)
+                else:
+                    shutil.copy2(src, target / name)
+            except (OSError, shutil.Error) as exc:
+                say(f"! не скопировал data/{name}: {exc}")
+
+    def env(self, *, notify: bool) -> dict[str, str]:
+        env = dict(os.environ)
+        env.pop("VIRTUAL_ENV", None)  # uv должен взять .venv worktree, а не активированный
+        env.update(read_dotenv(self.main / ".env"))
+        url = urlsplit(env.get("DATABASE_URL", "postgresql+asyncpg://va:va@localhost:5434/va"))
+        env["DATABASE_URL"] = urlunsplit(url._replace(path=f"/{self.db}"))
+        env["VA_CONFIG_PATH"] = str(self.dir / "config" / "settings.yaml")
+        env["VA_DATA_DIR"] = str(self.dir / "data")
+        if not notify:  # воркер стенда не должен дублировать уведомления в Telegram
+            env.pop("TELEGRAM_BOT_TOKEN", None)
+        return env
+
+
+# --- processes -----------------------------------------------------------------------------------
+
+
+def spawn(
+    stand: Stand, name: str, cmd: list[str], cwd: Path, env: dict[str, str], *, foreground: bool
+) -> subprocess.Popen:
+    log = open(stand.dir / f"{name}.log", "a", encoding="utf-8")  # noqa: SIM115
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE if foreground else log,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,  # своя группа: Ctrl+C ловим мы и гасим всё по порядку
+        text=True,
+        bufsize=1,
+    )
+    if not foreground:
+        log.close()
+        return proc
+    color = COLORS.get(name, "") if sys.stdout.isatty() else ""
+    prefix = f"{color}{name:<6}|{RESET if color else ''} "
+
+    def pump() -> None:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            log.write(line)
+            log.flush()
+            sys.stdout.write(prefix + line)
+            sys.stdout.flush()
+        log.close()
+
+    threading.Thread(target=pump, daemon=True).start()
+    return proc
+
+
+def wait_http(url: str, procs: dict[str, subprocess.Popen], timeout: float) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if any(p.poll() is not None for p in procs.values()):
+            return False
+        try:
+            with urllib.request.urlopen(url, timeout=2):
+                return True
+        except (urllib.error.URLError, OSError):
+            time.sleep(0.5)
+    return False
+
+
+def stop_groups(pids: dict[str, int], timeout: float = 10) -> None:
+    running = {name: pid for name, pid in pids.items() if alive(pid)}
+    for name, pid in running.items():
+        say(f"останавливаю {name} (pgid {pid})")
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(pid, signal.SIGTERM)
+    deadline = time.monotonic() + timeout
+    while running and time.monotonic() < deadline:
+        running = {n: p for n, p in running.items() if alive(p)}
+        time.sleep(0.2)
+    for name, pid in running.items():
+        say(f"{name} не завершился за {timeout:.0f} с — SIGKILL")
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(pid, signal.SIGKILL)
+
+
+# --- commands ------------------------------------------------------------------------------------
+
+
+def _interrupt(*_: object) -> None:
+    raise KeyboardInterrupt
+
+
+def cmd_up(stand: Stand, args: argparse.Namespace) -> int:
+    # Закрытый терминал или kill — то же, что Ctrl+C: стенд не должен остаться висеть.
+    # SIGINT — явно: у фонового процесса шелла он мог быть унаследован как SIG_IGN.
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, _interrupt)
+    state = stand.load_state()
+    if state and any(alive(pid) for pid in state.get("pids", {}).values()):
+        raise StandError(
+            f"стенд уже запущен (api :{state.get('api_port')}) — сначала `stand.py cleanup`"
+        )
+    stand.check_postgres()
+    if state:
+        say("остатки прошлого стенда — убираю")
+        cleanup(stand, quiet=True)
+
+    state = {"root": str(stand.root), "db": stand.db, "pids": {}}
+    stand.save_state(state)  # с этого момента cleanup знает, что убирать
+    procs: dict[str, subprocess.Popen] = {}
+    try:
+        settings = stand.copy_config()
+        stand.copy_data()
+        stand.copy_db()
+        env = stand.env(notify=args.notify)
+
+        say("миграции ветки на копию БД…")
+        run(["uv", "run", "va", "db", "upgrade"], cwd=stand.root, env=env)
+
+        frontend = stand.root / "frontend"
+        if not (frontend / "node_modules").exists():
+            say("npm ci (в worktree нет node_modules)…")
+            run(["npm", "ci", "--no-audit", "--no-fund"], cwd=frontend)
+
+        api_port = args.api_port or free_port(API_PORT_FROM)
+        front_port = args.front_port or free_port(FRONT_PORT_FROM, {api_port})
+        state.update(api_port=api_port, front_port=front_port, worker=args.worker)
+
+        fg = not args.detach
+        api_cmd = ["uv", "run", "va", "api", "--port", str(api_port)]
+        if not args.no_reload:
+            api_cmd.append("--reload")
+        procs["api"] = spawn(stand, "api", api_cmd, stand.root, env, foreground=fg)
+        front_cmd = ["npm", "run", "dev", "--", "--port", str(front_port), "--strictPort"]
+        front_env = {**env, "VA_API_PROXY": f"http://127.0.0.1:{api_port}"}
+        procs["front"] = spawn(stand, "front", front_cmd, frontend, front_env, foreground=fg)
+        if args.worker:
+            procs["worker"] = spawn(
+                stand, "worker", ["uv", "run", "va", "worker"], stand.root, env, foreground=fg
+            )
+        state["pids"] = {name: p.pid for name, p in procs.items()}
+        stand.save_state(state)
+
+        if not wait_http(f"http://127.0.0.1:{api_port}/api/health", procs, timeout=90):
+            dead = [n for n, p in procs.items() if p.poll() is not None]
+            reason = ", ".join(dead) or "api не отвечает"
+            # Без -d логи уже были в терминале; с -d — показываем хвосты, файлы удалит cleanup.
+            raise StandError(
+                f"стенд не поднялся ({reason})" + ("" if fg else "\n" + tail_logs(stand))
+            )
+        print_summary(stand, state, settings)
+
+        if args.detach:
+            say(f"работает в фоне; убрать: python3 {Path(__file__).resolve()} cleanup")
+            return 0
+
+        say("Ctrl+C — остановить и убрать стенд")
+        while True:
+            for name, proc in list(procs.items()):
+                if proc.poll() is not None:
+                    say(f"! {name} завершился с кодом {proc.returncode}")
+                    del procs[name]
+            if not procs:
+                raise StandError("все процессы стенда завершились")
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        print()
+        say("Ctrl+C — убираю стенд")
+        cleanup(stand)
+        return 130
+    except BaseException:
+        with contextlib.suppress(Exception):
+            cleanup(stand, quiet=True)
+        raise
+
+
+def tail_logs(stand: Stand, lines: int = 20) -> str:
+    out = []
+    for log in sorted(stand.dir.glob("*.log")):
+        text = log.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
+        out.append(f"--- {log.name}\n" + "\n".join(text))
+    return "\n".join(out)
+
+
+def print_summary(stand: Stand, state: dict, settings: Path) -> None:
+    branch = git(stand.root, "rev-parse", "--abbrev-ref", "HEAD")
+    print(
+        f"""
+  стенд   {stand.root.name} ({branch})
+  фронт   http://127.0.0.1:{state["front_port"]}
+  api     http://127.0.0.1:{state["api_port"]}
+  воркер  {"запущен" if state["worker"] else "нет (флаг -w)"}
+  БД      {stand.db} (копия va)
+  конфиг  {settings}
+  логи    {stand.dir}/*.log
+""",
+        flush=True,
+    )
+
+
+def cleanup(stand: Stand, *, quiet: bool = False) -> None:
+    state = stand.load_state() or {}
+    stop_groups(state.get("pids", {}))
+    with contextlib.suppress(StandError):
+        if stand.db_exists():
+            stand.drop_db()
+            if not quiet:
+                say(f"БД {stand.db} удалена")
+    if stand.dir.exists():
+        shutil.rmtree(stand.dir, ignore_errors=True)
+        if not quiet:
+            say(f"{stand.dir} удалён")
+
+
+def cmd_cleanup(stand: Stand, _: argparse.Namespace) -> int:
+    stand.check_postgres()
+    cleanup(stand)
+    say("готово")
+    return 0
+
+
+def cmd_status(stand: Stand, _: argparse.Namespace) -> int:
+    state = stand.load_state()
+    if not state:
+        say(f"стенда в {stand.root} нет")
+        return 1
+    for name, pid in state.get("pids", {}).items():
+        print(f"  {name:<6} pgid {pid:<8} {'работает' if alive(pid) else 'НЕ работает'}")
+    if "api_port" in state:
+        print(f"  фронт  http://127.0.0.1:{state['front_port']}")
+        print(f"  api    http://127.0.0.1:{state['api_port']}")
+    print(f"  БД     {state['db']}")
+    return 0
+
+
+def cmd_logs(stand: Stand, args: argparse.Namespace) -> int:
+    names = [args.name] if args.name else ["api", "front", "worker"]
+    files = [str(stand.dir / f"{n}.log") for n in names if (stand.dir / f"{n}.log").exists()]
+    if not files:
+        say("логов нет")
+        return 1
+    follow = ["-F"] if args.follow else []
+    with contextlib.suppress(KeyboardInterrupt):
+        return subprocess.call(["tail", "-n", str(args.lines), *follow, *files])
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Стенд из ветки/worktree на копии dev-БД",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=__doc__,
+    )
+    parser.add_argument("-C", "--path", type=Path, help="каталог worktree (по умолчанию — текущий)")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    up = sub.add_parser("up", help="скопировать БД и поднять api + фронт")
+    up.add_argument("-d", "--detach", action="store_true", help="в фоне, как docker compose -d")
+    up.add_argument("-w", "--worker", action="store_true", help="запустить и воркер (сбор)")
+    up.add_argument(
+        "--notify",
+        action="store_true",
+        help="оставить TELEGRAM_BOT_TOKEN (по умолчанию уведомления выключены)",
+    )
+    up.add_argument("--no-reload", action="store_true", help="api без автоперезагрузки")
+    up.add_argument("--api-port", type=int, help=f"порт api (по умолчанию от {API_PORT_FROM})")
+    up.add_argument(
+        "--front-port", type=int, help=f"порт фронта (по умолчанию от {FRONT_PORT_FROM})"
+    )
+    up.set_defaults(func=cmd_up)
+
+    sub.add_parser(
+        "cleanup", aliases=["down"], help="остановить процессы, удалить копию БД и .stand/"
+    ).set_defaults(func=cmd_cleanup)
+    sub.add_parser("status", help="что запущено").set_defaults(func=cmd_status)
+    logs = sub.add_parser("logs", help="логи процессов стенда")
+    logs.add_argument("name", nargs="?", choices=["api", "front", "worker"])
+    logs.add_argument("-f", "--follow", action="store_true")
+    logs.add_argument("-n", "--lines", type=int, default=50)
+    logs.set_defaults(func=cmd_logs)
+
+    args = parser.parse_args()
+    try:
+        return args.func(Stand(args.path), args)
+    except StandError as exc:
+        say(f"✗ {exc}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -33,3 +33,6 @@ frontend/dist/
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Branch stand (scripts/stand.py)
+.stand/
