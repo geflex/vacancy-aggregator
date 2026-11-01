@@ -1,4 +1,4 @@
-import { Anchor, Group, Loader, Progress, SegmentedControl, Stack, Table, Text, Tooltip } from '@mantine/core'
+import { Anchor, Box, Group, Loader, Progress, SegmentedControl, Stack, Table, Text, Tooltip } from '@mantine/core'
 import { IconCheck } from '@tabler/icons-react'
 import dayjs from 'dayjs'
 import { useState } from 'react'
@@ -10,15 +10,22 @@ import { PageHeader } from '../components/PageHeader'
 
 const PERIODS = ['7', '30', '90', '365']
 
+/** The number and a bar against the goal; the bar fills the column, so it is the same length in every row (spec 014 §5). */
 function Applications({ row }: { row: DayStats }) {
   const done = row.goal !== null && row.applications >= row.goal
   return (
     <Group gap="xs" wrap="nowrap">
-      <Text size="sm" w={28} ta="right" fw={done ? 600 : undefined} c={done ? 'green' : undefined}>{row.applications}</Text>
-      {row.goal !== null && (
-        <Progress w={90} size="sm" color={done ? 'green' : 'indigo'} value={Math.min(100, (row.applications / row.goal) * 100)} />
-      )}
-      {done && <IconCheck size={14} color="var(--mantine-color-green-6)" />}
+      <Text size="sm" w={28} ta="right" fw={done ? 600 : undefined} c={done ? 'green' : undefined} style={{ flexShrink: 0 }}>
+        {row.applications}
+      </Text>
+      <Box flex={1} miw={0}>
+        {row.goal !== null && (
+          <Progress size="sm" color={done ? 'green' : 'indigo'} value={Math.min(100, (row.applications / row.goal) * 100)} />
+        )}
+      </Box>
+      <Box w={14} style={{ flexShrink: 0, display: 'flex' }}>
+        {done && <IconCheck size={14} color="var(--mantine-color-green-6)" />}
+      </Box>
     </Group>
   )
 }
@@ -45,7 +52,7 @@ export function StatsPage() {
           <Table.Thead>
             <Table.Tr>
               <Table.Th>День</Table.Th>
-              <Table.Th>Откликов</Table.Th>
+              <Table.Th w={240}>Откликов</Table.Th>
               <Table.Th ta="right">Цель</Table.Th>
               <Table.Th ta="right">
                 <Tooltip label="Позиций, впервые собранных в этот день"><span>Новых</span></Tooltip>
