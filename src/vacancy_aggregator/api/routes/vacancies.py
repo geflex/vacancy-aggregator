@@ -15,6 +15,8 @@ from vacancy_aggregator.api.routes.applications import application_out
 from vacancy_aggregator.api.schemas import (
     BulkDeleteRequest,
     CountResult,
+    CvMatchesOut,
+    CvVariantMatch,
     CvVariantRef,
     DedupPreview,
     DedupStatus,
@@ -46,7 +48,7 @@ from vacancy_aggregator.db.models import (
 )
 from vacancy_aggregator.domain import autolink, groups, stats
 from vacancy_aggregator.domain.applications import ResumeStore
-from vacancy_aggregator.domain.cv import ranking_experience
+from vacancy_aggregator.domain.cv import cv_matches, position_skills, ranking_experience
 from vacancy_aggregator.domain.deletion import delete_vacancies, resume_paths
 from vacancy_aggregator.domain.feed import (
     FeedFilters,
@@ -369,6 +371,19 @@ async def _detail(session: AsyncSession, vacancy: Vacancy) -> VacancyDetail:
 @router.get("/vacancies/{vacancy_id}", response_model=VacancyDetail)
 async def get_vacancy(session: SessionDep, vacancy_id: int) -> VacancyDetail:
     return await _detail(session, await _get(session, vacancy_id))
+
+
+@router.get("/vacancies/{vacancy_id}/cv-matches", response_model=CvMatchesOut)
+async def get_cv_matches(
+    session: SessionDep, store: SkillStoreDep, vacancy_id: int
+) -> CvMatchesOut:
+    """How the profile and each resume variant match the vacancy (spec 011 §6.6)."""
+    vacancy = await _get(session, vacancy_id)
+    found = await cv_matches(session, store.load(), await position_skills(session, vacancy))
+    return CvMatchesOut(
+        profile=found.profile,
+        variants=[CvVariantMatch(variant_id=k, match=m) for k, m in found.variants.items()],
+    )
 
 
 @router.patch("/vacancies/{vacancy_id}/metadata", response_model=VacancyDetail)

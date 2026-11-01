@@ -574,6 +574,18 @@ class CvVariantOut(BaseModel):
     has_extra_skills: bool  # skills without experience (spec 009 §4.2)
 
 
+class CvVariantMatch(BaseModel):
+    variant_id: int
+    match: Match | None
+
+
+class CvMatchesOut(BaseModel):
+    """The profile and every variant against one vacancy (spec 011 §6.6)."""
+
+    profile: Match | None
+    variants: list[CvVariantMatch]
+
+
 class CvVariantDetail(CvVariantOut):
     own: dict[str, Any]  # the variant's overrides
     inherited: dict[str, Any]  # the merged overrides of its ancestors

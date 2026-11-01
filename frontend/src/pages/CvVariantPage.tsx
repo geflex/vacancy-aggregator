@@ -4,12 +4,13 @@ import { IconArrowBackUp, IconChevronDown, IconChevronRight, IconCode, IconDownl
 import { type ReactNode, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
-import { useCvProfile, useCvTemplates, useCvVacancySkills, useCvVariant, useCvVariants, usePatchCvVariant, useSkills } from '../api/hooks'
+import { useCvProfile, useCvMatches, useCvTemplates, useCvVacancySkills, useCvVariant, useCvVariants, usePatchCvVariant, useSkills } from '../api/hooks'
 import type { CvCompany, CvEngine, CvOverrides, CvProfileDocument, CvText, CvVacancySkill, CvVariantDetail } from '../api/types'
 import { BiText, FilenameHint, ItemActions, SubstitutionsHint } from '../components/cv/fields'
 import { CvPreview } from '../components/cv/Preview'
 import { SortableSkills } from '../components/cv/SortableSkills'
 import { PageHeader } from '../components/PageHeader'
+import { MatchBadge } from '../components/MatchBadge'
 import { SplitView } from '../components/SplitView'
 import { LANGS, LEVELS, getPath, isEmptyText, merge, moved, setPath, textOf } from '../lib/cv'
 import { skillKey } from '../lib/skills'
@@ -246,6 +247,8 @@ const REASONS: Record<string, string> = {
 function VacancySkills({ ctx }: { ctx: Ctx }) {
   const v = ctx.variant
   const skills = useCvVacancySkills(v.id, !!v.vacancy)
+  // Refetched after every saved edit of the variant (spec 011 §6.6).
+  const match = useCvMatches(v.vacancy?.id).data?.variants.find((m) => m.variant_id === v.id)?.match ?? null
   /** Un-exclude and un-hide: an own `false` over an inherited (or profile) `true`, else no key. */
   const show = (name: string) => {
     let own = v.own
@@ -261,7 +264,10 @@ function VacancySkills({ ctx }: { ctx: Ctx }) {
   const patch = usePatchCvVariant(v.id)
   return (
     <Card withBorder>
-      <Text fw={500} mb={4}>Навыки вакансии</Text>
+      <Group gap="xs" mb={4}>
+        <Text fw={500}>Навыки вакансии</Text>
+        <MatchBadge match={match} />
+      </Group>
       {skills.isPending ? <Loader size="xs" /> : !skills.data?.length ? (
         <Text size="sm" c="dimmed">У вакансии нет навыков.</Text>
       ) : (

@@ -7,6 +7,7 @@ import type {
   Area,
   BoardItem,
   CompareOut,
+  CvMatches,
   CvOverrides,
   CvProfileDocument,
   CvProfileOut,
@@ -387,6 +388,7 @@ export const cvKeys = {
   variants: ['cv', 'variants'] as const,
   variant: (id: number) => ['cv', 'variant', id] as const,
   vacancySkills: (id: number) => ['cv', 'vacancy-skills', id] as const,
+  matches: (vacancyId: number) => ['cv', 'matches', vacancyId] as const,
 }
 
 export function useCvProfile() {
@@ -420,6 +422,15 @@ export function useCvVacancySkills(id: number, enabled: boolean) {
     queryKey: cvKeys.vacancySkills(id),
     queryFn: () => api<CvVacancySkill[]>(`/cv/variants/${id}/vacancy-skills`),
     enabled,
+  })
+}
+
+/** Under `cv`: refetched after a variant or the profile is saved (spec 011 §6.6). */
+export function useCvMatches(vacancyId: number | undefined, enabled = true) {
+  return useQuery({
+    queryKey: cvKeys.matches(vacancyId ?? 0),
+    queryFn: () => api<CvMatches>(`/vacancies/${vacancyId}/cv-matches`),
+    enabled: enabled && vacancyId !== undefined,
   })
 }
 

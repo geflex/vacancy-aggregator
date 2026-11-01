@@ -43,6 +43,12 @@ export interface SkillMatch {
   short: { name: string; years: number; min_years: number }[]
 }
 
+/** Spec 011 §6.6: the profile and every resume variant against one vacancy. */
+export interface CvMatches {
+  profile: SkillMatch | null
+  variants: { variant_id: number; match: SkillMatch | null }[]
+}
+
 export interface FeedPage {
   items: VacancyItem[]
   next_cursor: string | null

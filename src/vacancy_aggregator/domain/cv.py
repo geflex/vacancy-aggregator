@@ -11,7 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.cv import latex
 from vacancy_aggregator.cv.cache import get_cache
-from vacancy_aggregator.cv.match import Experience, profile_experience, variant_experience
+from vacancy_aggregator.cv.match import (
+    Experience,
+    Match,
+    match,
+    profile_experience,
+    variant_experience,
+)
 from vacancy_aggregator.cv.model import Profile, clean, merge
 from vacancy_aggregator.cv.pdf import get_renderer, page_count
 from vacancy_aggregator.cv.refs import rename_in_overrides, rename_in_profile
@@ -30,7 +36,7 @@ from vacancy_aggregator.cv.render import (
     render,
 )
 from vacancy_aggregator.cv.resolve import Issue, Resolution, resolve
-from vacancy_aggregator.db.models import CvProfile, CvTemplate, CvVariant, Vacancy
+from vacancy_aggregator.db.models import CvProfile, CvTemplate, CvVariant, Vacancy, VacancyGroup
 from vacancy_aggregator.skills.registry import Registry
 
 
@@ -239,6 +245,37 @@ async def ranking_experience(
         return profile_experience(profile, registry, today)
     profile, _, resolution = await resolve_variant(session, variant, registry, today)
     return variant_experience(profile, resolution, registry, today)
+
+
+async def position_skills(session: AsyncSession, vacancy: Vacancy) -> Any:
+    """The `skills` of the vacancy's position — what the feed scores (spec 011 §6.2, §6.6)."""
+    group = await session.get(VacancyGroup, vacancy.group_id)
+    return (group.merged or {}).get("skills") if group is not None else None
+
+
+@dataclass
+class CvMatches:
+    profile: Match | None
+    variants: dict[int, Match | None]  # variant id → its match
+
+
+async def cv_matches(session: AsyncSession, registry: Registry, skills: Any) -> CvMatches:
+    """The profile and every variant against a vacancy's skills (spec 011 §6.6): the same
+    score the feed shows when ranked by each of them. No experience — no score, as in the feed."""
+    today = date.today()
+    profile = Profile.model_validate((await get_profile(session)).document)
+
+    def score(mine: Experience) -> Match | None:
+        return match(skills, mine, registry) if mine else None
+
+    variants = await all_variants(session)
+    by_id = {v.id: v for v in variants}
+    out: dict[int, Match | None] = {}
+    for variant in variants:
+        merged = merge(*(v.overrides for v in chain_of(variant, by_id)))
+        resolution = resolve(profile, merged, registry, today)
+        out[variant.id] = score(variant_experience(profile, resolution, registry, today))
+    return CvMatches(profile=score(profile_experience(profile, registry, today)), variants=out)
 
 
 # --- templates (spec 010 §3) ---------------------------------------------------------------------
