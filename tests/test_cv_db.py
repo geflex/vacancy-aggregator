@@ -397,7 +397,7 @@ async def test_cv_matches(client, db) -> None:
         return (await client.get(f"/api/vacancies/{vacancy_id}/cv-matches")).json()
 
     # No profile, no variants: nothing to score.
-    assert await matches(1) == {"profile": None, "variants": []}
+    assert await matches(1) == {"profile": None, "variants": [], "snapshots": []}
     assert (await client.get("/api/vacancies/999/cv-matches")).status_code == 404
 
     await client.put("/api/cv/profile", json={"document": PROFILE})

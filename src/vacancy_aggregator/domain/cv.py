@@ -506,10 +506,10 @@ async def export_all(session: AsyncSession) -> dict[str, Any]:
     }
 
 
-async def import_all(session: AsyncSession, data: dict[str, Any]) -> None:
+async def import_all(session: AsyncSession, data: dict[str, Any]) -> dict[Any, int]:
     """Replaces the profile, every variant and own template; ids are reassigned, parents and
     chosen templates follow; a vacancy that does not exist here is dropped. Snapshots in
-    applications stay (their link is reset)."""
+    applications stay (their link is reset). Returns exported variant id → new id."""
     profile = parse_profile(data.get("profile") or {})
     variants = data.get("variants") or []
     templates = data.get("templates") or []
@@ -582,3 +582,4 @@ async def import_all(session: AsyncSession, data: dict[str, Any]) -> None:
             await session.flush()
             new_ids[v.get("id")] = created.id
             pending.remove(v)
+    return new_ids

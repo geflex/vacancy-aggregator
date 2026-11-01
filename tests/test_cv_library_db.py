@@ -1,0 +1,347 @@
+"""The resume library: snapshots, files, filters, copying, export (spec 016)."""
+
+import pytest
+from test_cv_db import PROFILE, SKILLS, client  # noqa: F401 — the fixture
+
+from vacancy_aggregator.connectors.base import NormalizedVacancy
+from vacancy_aggregator.cv import latex
+from vacancy_aggregator.domain import vacancies
+
+pytestmark = pytest.mark.db
+
+assert SKILLS
+
+
+@pytest.fixture(autouse=True)
+def fake_latex(monkeypatch):
+    async def build(source: str, timeout_s: float = 0) -> bytes:
+        return b"%PDF-1.5\n" + source.encode()[-200:]
+
+    monkeypatch.setattr(latex, "build", build)
+
+
+async def _vacancy(db, external_id: str, title: str) -> int:
+    async with db.begin() as s:
+        item = NormalizedVacancy(external_id=external_id, title=title, metadata={})
+        return (await vacancies.upsert_vacancy(s, "hh", item, {})).vacancy_id
+
+
+async def _apply(client, vacancy_id: int, **data) -> dict:  # noqa: F811
+    files = data.pop("files", None)
+    r = await client.post(
+        f"/api/vacancies/{vacancy_id}/application",
+        data={k: str(v) for k, v in data.items()},
+        files=files,
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def _library(client, **params) -> dict:  # noqa: F811
+    r = await client.get("/api/cv/library", params=params)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def _setup(client) -> dict:  # noqa: F811
+    await client.put("/api/cv/profile", json={"document": PROFILE})
+    return (
+        await client.post("/api/cv/variants", json={"name": "Senior", "overrides": {"lang": "ru"}})
+    ).json()
+
+
+async def test_snapshot_on_apply(client, db, tmp_path) -> None:  # noqa: F811
+    variant = await _setup(client)
+    v2 = await _vacancy(db, "2", "Go")
+    v3 = await _vacancy(db, "3", "Rust")
+    app = await _apply(client, 1, cv_variant_id=variant["id"])
+    snapshot_id = app["cv_snapshot"]["id"]
+    assert app["cv_variant"]["id"] == variant["id"] and app["cv_snapshot"]["name"] == "Senior"
+    snapshot = (await client.get(f"/api/cv/snapshots/{snapshot_id}")).json()
+    assert snapshot["lang"] == "ru" and snapshot["level"] == "senior"
+    assert [a["vacancy_id"] for a in snapshot["applications"]] == [1]
+    markdown = (await client.get(f"/api/cv/snapshots/{snapshot_id}/markdown")).text
+    pdf = (await client.get(f"/api/cv/snapshots/{snapshot_id}/pdf")).content
+    assert "Иван Петров" in markdown and pdf.startswith(b"%PDF")
+
+    # The same variant unchanged: the same snapshot.
+    again = await _apply(client, v2, cv_variant_id=variant["id"])
+    assert again["cv_snapshot"]["id"] == snapshot_id
+    # The variant stays editable; edits do not touch the snapshot, the next application
+    # makes a new one.
+    r = await client.patch(f"/api/cv/variants/{variant['id']}", json={"overrides": {"lang": "en"}})
+    assert r.status_code == 200
+    assert (await client.get(f"/api/cv/snapshots/{snapshot_id}/markdown")).text == markdown
+    assert (await client.get(f"/api/cv/snapshots/{snapshot_id}/pdf")).content == pdf
+    third = await _apply(client, v3, cv_variant_id=variant["id"])
+    assert third["cv_snapshot"]["id"] != snapshot_id
+
+    # Only the name of a snapshot changes.
+    r = await client.patch(f"/api/cv/snapshots/{snapshot_id}", json={"name": "Отправленное"})
+    assert r.json()["name"] == "Отправленное" and len(r.json()["applications"]) == 2
+
+    # Cancelling one of two applications keeps the snapshot, the last one removes it and its
+    # files (no application or library item needs them).
+    await client.delete(f"/api/vacancies/{v2}/application")
+    assert (await client.get(f"/api/cv/snapshots/{snapshot_id}")).status_code == 200
+    await client.delete("/api/vacancies/1/application")
+    assert (await client.get(f"/api/cv/snapshots/{snapshot_id}")).status_code == 404
+    uploads = {p.name for p in (tmp_path / "uploads").iterdir()}
+    assert len(uploads) == 2  # the third application's PDF and source
+
+
+async def test_apply_with_snapshot(client, db) -> None:  # noqa: F811
+    variant = await _setup(client)
+    v2 = await _vacancy(db, "2", "Go")
+    first = await _apply(client, 1, cv_variant_id=variant["id"])
+    snapshot_id = first["cv_snapshot"]["id"]
+    await client.patch(f"/api/cv/variants/{variant['id']}", json={"overrides": {"lang": "en"}})
+    second = await _apply(client, v2, cv_snapshot_id=snapshot_id)
+    assert second["cv_snapshot"]["id"] == snapshot_id
+    assert second["cv_variant"]["id"] == variant["id"]
+    assert second["resume"]["name"] == first["resume"]["name"]
+    # Deleting the snapshot from the library keeps the applications' files.
+    assert (await client.delete(f"/api/cv/snapshots/{snapshot_id}")).status_code == 204
+    after = (await client.get(f"/api/vacancies/{v2}/application")).json()
+    assert after["cv_snapshot"] is None
+    r = await client.get(f"/api/vacancies/{v2}/application/resume")
+    assert r.status_code == 200 and r.content.startswith(b"%PDF")
+    r = await client.post(
+        "/api/vacancies/1/application", data={"cv_variant_id": "1", "cv_snapshot_id": "1"}
+    )
+    assert r.status_code == 422
+
+
+async def test_files(client, db, tmp_path) -> None:  # noqa: F811
+    v2 = await _vacancy(db, "2", "Go")
+    v3 = await _vacancy(db, "3", "Rust")
+    upload = {"resume": ("cv.pdf", b"%PDF-1.4 mine", "application/pdf")}
+    first = await _apply(client, 1, files=upload)
+    file_id = first["cv_file"]["id"]
+    assert first["cv_file"]["name"] == "cv"
+    # The same content uploaded again: the same library file.
+    second = await _apply(client, v2, files={"resume": ("other.pdf", b"%PDF-1.4 mine", "x")})
+    assert second["cv_file"]["id"] == file_id
+    third = await _apply(client, v3, cv_file_id=file_id)
+    assert third["resume"]["name"] == "cv.pdf"
+    item = (await client.get(f"/api/cv/files/{file_id}")).json()
+    assert len(item["applications"]) == 3 and item["origin"] == "application"
+    assert len(list((tmp_path / "uploads").iterdir())) == 1
+
+    r = await client.patch(f"/api/cv/files/{file_id}", json={"lang": "en", "level": "senior"})
+    assert (r.json()["lang"], r.json()["level"]) == ("en", "senior")
+    assert (await client.patch(f"/api/cv/files/{file_id}", json={"lang": "de"})).status_code == 422
+
+    for vacancy_id in (1, v2):
+        await client.delete(f"/api/vacancies/{vacancy_id}/application")
+    assert (await client.get(f"/api/cv/files/{file_id}")).status_code == 200
+    # Uploaded with an application and left without them: removed with the last one.
+    await client.delete(f"/api/vacancies/{v3}/application")
+    assert (await client.get(f"/api/cv/files/{file_id}")).status_code == 404
+    assert list((tmp_path / "uploads").iterdir()) == []
+
+    # Uploaded in the library: stays without applications.
+    r = await client.post(
+        "/api/cv/files",
+        files={"file": ("base.docx", b"docx", "application/msword")},
+        data={"name": "База", "lang": "ru"},
+    )
+    assert r.status_code == 201, r.text
+    lib = r.json()
+    await _apply(client, 1, cv_file_id=lib["id"])
+    await client.delete("/api/vacancies/1/application")
+    assert (await client.get(f"/api/cv/files/{lib['id']}")).json()["origin"] == "upload"
+    download = await client.get(f"/api/cv/files/{lib['id']}/download")
+    assert download.content == b"docx"
+    bad = await client.post("/api/cv/files", files={"file": ("x.exe", b"MZ", "x")})
+    assert bad.status_code == 422
+
+
+async def test_vacancy_deletion_releases(client, db, tmp_path) -> None:  # noqa: F811
+    variant = await _setup(client)
+    app = await _apply(client, 1, cv_variant_id=variant["id"])
+    r = await client.delete("/api/vacancies/1")
+    assert r.status_code == 204
+    assert (await client.get(f"/api/cv/snapshots/{app['cv_snapshot']['id']}")).status_code == 404
+    assert list((tmp_path / "uploads").iterdir()) == []
+
+
+async def test_backfill(client, db, tmp_path) -> None:  # noqa: F811
+    """Applications made before the library get a snapshot or a file (spec 016 §3.4, §4.2)."""
+    from vacancy_aggregator.db.models import Application, ApplicationEvent
+    from vacancy_aggregator.domain.applications import ResumeStore
+    from vacancy_aggregator.domain.cv_library import backfill
+    from vacancy_aggregator.skills import SkillStore
+
+    variant = await _setup(client)
+    v2 = await _vacancy(db, "2", "Go")
+    v3 = await _vacancy(db, "3", "Rust")
+    uploads = tmp_path / "uploads"
+    uploads.mkdir()
+    for name, body in (
+        ("a.pdf", b"sent"),
+        ("a.tex", b"tex"),
+        ("f1.pdf", b"same"),
+        ("f2.pdf", b"same"),
+    ):
+        (uploads / name).write_bytes(body)
+
+    def old(vacancy_id: int, path: str, **extra) -> Application:
+        return Application(
+            vacancy_id=vacancy_id,
+            stage="applied",
+            resume_name=f"{vacancy_id}.pdf",
+            resume_type="application/pdf",
+            resume_size=4,
+            resume_path=path,
+            **extra,
+        )
+
+    async with db.begin() as s:
+        apps = [
+            old(
+                1,
+                "a.pdf",
+                cv_variant_id=variant["id"],
+                resume_source_name="a.tex",
+                resume_source_type="application/x-tex",
+                resume_source_path="a.tex",
+            ),
+            old(v2, "f1.pdf"),
+            old(v3, "f2.pdf"),
+        ]
+        s.add_all(apps)
+        await s.flush()
+        s.add_all(
+            ApplicationEvent(application_id=a.id, kind="applied", to_value="applied") for a in apps
+        )
+
+    store = SkillStore(tmp_path / "skills.yaml")
+    async with db.begin() as s:
+        assert await backfill(s, ResumeStore(tmp_path), store.load()) == 3
+    async with db.begin() as s:
+        assert await backfill(s, ResumeStore(tmp_path), store.load()) == 0
+
+    first = (await client.get("/api/vacancies/1/application")).json()
+    snapshot = (await client.get(f"/api/cv/snapshots/{first['cv_snapshot']['id']}")).json()
+    assert snapshot["variant"]["id"] == variant["id"] and snapshot["has_markdown"]
+    pdf = await client.get(f"/api/cv/snapshots/{snapshot['id']}/pdf")
+    assert pdf.content == b"sent"  # what was sent, not a rebuild
+    a2 = (await client.get(f"/api/vacancies/{v2}/application")).json()
+    a3 = (await client.get(f"/api/vacancies/{v3}/application")).json()
+    assert a2["cv_file"]["id"] == a3["cv_file"]["id"]  # the same content
+    # Cancelling one keeps the other application's file on disk.
+    await client.delete(f"/api/vacancies/{v2}/application")
+    assert (uploads / "f2.pdf").exists()
+
+
+async def test_library_filters_and_views(client, db) -> None:  # noqa: F811
+    root = await _setup(client)
+    child = (
+        await client.post(
+            "/api/cv/variants", json={"name": "Под Go", "parent_id": root["id"], "vacancy_id": 1}
+        )
+    ).json()
+    other = (
+        await client.post(
+            "/api/cv/variants",
+            json={"name": "Middle EN", "overrides": {"lang": "en", "level": "middle"}},
+        )
+    ).json()
+    v2 = await _vacancy(db, "2", "Kotlin")
+    await _apply(client, 1, cv_variant_id=child["id"])
+    await _apply(client, v2, files={"resume": ("cv.pdf", b"%PDF file", "application/pdf")})
+    await client.post(
+        "/api/vacancies/1/application/outcome", json={"outcome": "offer", "comment": "ура"}
+    )
+
+    everything = await _library(client, view="list")
+    kinds = sorted(i["kind"] for i in everything["items"])
+    assert kinds == ["file", "snapshot", "variant", "variant", "variant"]
+    child_row = next(i for i in everything["items"] if i["key"] == f"v:{child['id']}")
+    assert child_row["snapshots_count"] == 1 and child_row["offer_count"] == 1
+
+    offers = await _library(client, view="list", outcomes="offer")
+    assert sorted(i["key"] for i in offers["items"]) == sorted([f"v:{child['id']}", "s:1"])
+    # The tree shows the matching ones with their ancestors, dimmed.
+    tree = await _library(client, outcomes="offer")
+    assert [(i["key"], i["matched"]) for i in tree["items"]] == [
+        (f"v:{root['id']}", False),
+        (f"v:{child['id']}", True),
+        ("s:1", True),
+    ]
+    assert tree["total"] == 1 and tree["matched"] == 2
+
+    base = await _library(client, view="list", base_id=root["id"])
+    assert sorted(i["kind"] for i in base["items"]) == ["snapshot", "variant", "variant"]
+    en = await _library(client, view="list", langs="en")
+    assert [i["name"] for i in en["items"]] == ["Middle EN"]
+    found = await _library(client, view="list", q="kotlin")
+    assert [i["kind"] for i in found["items"]] == ["file"]
+    files_only = await _library(client, view="list", kinds=["file", "snapshot"], applied="true")
+    assert sorted(i["kind"] for i in files_only["items"]) == ["file", "snapshot"]
+    by_name = await _library(client, view="list", kinds="variant", sort="name", order="asc")
+    assert [i["name"] for i in by_name["items"]] == ["Middle EN", "Senior", "Под Go"]
+    tree_all = await _library(client)
+    assert [i["kind"] for i in tree_all["items"] if i["parent_key"] is None] == [
+        "variant",
+        "variant",
+        "file",
+    ]
+    assert other["id"]
+
+
+async def test_copy_variant(client) -> None:  # noqa: F811
+    root = await _setup(client)
+    child = (
+        await client.post(
+            "/api/cv/variants",
+            json={"name": "Под Go", "parent_id": root["id"], "overrides": {"level": "middle"}},
+        )
+    ).json()
+    copy = (await client.post(f"/api/cv/variants/{child['id']}/copy", json={})).json()
+    assert copy["name"] == "Под Go (копия)" and copy["parent_id"] == root["id"]
+    assert copy["own"] == child["own"]
+    moved = (
+        await client.post(
+            f"/api/cv/variants/{child['id']}/copy",
+            json={"name": "Сам по себе", "parent_id": None, "vacancy_id": 1},
+        )
+    ).json()
+    assert moved["parent_id"] is None and moved["vacancy"]["id"] == 1
+    assert (await client.post("/api/cv/variants/999/copy", json={})).status_code == 404
+
+
+async def test_export_import_archive(client, db) -> None:  # noqa: F811
+    variant = await _setup(client)
+    await _apply(client, 1, cv_variant_id=variant["id"])
+    await client.post(
+        "/api/cv/files", files={"file": ("base.pdf", b"%PDF base", "application/pdf")}
+    )
+    plain = await client.get("/api/cv/export")
+    assert "snapshots" not in plain.json()
+    archive = await client.get("/api/cv/export", params={"files": "true"})
+    assert archive.headers["content-type"] == "application/zip"
+
+    # Into a library that lost its items: they come back, linked to the new variant ids.
+    await client.delete("/api/cv/snapshots/1")
+    await client.delete("/api/cv/files/1")
+    r = await client.post(
+        "/api/cv/import-archive", files={"archive": ("cv.zip", archive.content, "application/zip")}
+    )
+    assert r.status_code == 204, r.text
+    listed = await _library(client, view="list")
+    names = sorted((i["kind"], i["name"]) for i in listed["items"])
+    assert names == [("file", "base"), ("snapshot", "Senior"), ("variant", "Senior")]
+    snapshot = next(i for i in listed["items"] if i["kind"] == "snapshot")
+    new_variant = next(i for i in listed["items"] if i["kind"] == "variant")
+    assert snapshot["parent_key"] == new_variant["key"]
+    pdf = await client.get(f"/api/cv/snapshots/{snapshot['id']}/pdf")
+    assert pdf.content.startswith(b"%PDF")
+    # Importing again adds nothing.
+    await client.post(
+        "/api/cv/import-archive", files={"archive": ("cv.zip", archive.content, "application/zip")}
+    )
+    assert len((await _library(client, view="list"))["items"]) == 3
+    bad = await client.post("/api/cv/import-archive", files={"archive": ("x.zip", b"nope", "x")})
+    assert bad.status_code == 422

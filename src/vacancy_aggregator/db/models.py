@@ -338,6 +338,13 @@ class Application(Base):
     cv_variant_id: Mapped[int | None] = mapped_column(
         ForeignKey("cv_variants.id", ondelete="SET NULL")
     )
+    # The library item the resume is (spec 016 §3, §4): a snapshot or a file.
+    cv_snapshot_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cv_snapshots.id", ondelete="SET NULL"), index=True
+    )
+    cv_file_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cv_files.id", ondelete="SET NULL"), index=True
+    )
 
 
 class ApplicationEvent(Base):
@@ -448,6 +455,61 @@ class CvVariant(Base):
         ForeignKey("vacancies.id", ondelete="SET NULL"), index=True
     )
     overrides: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+
+
+class CvSnapshot(Base):
+    """An unchangeable copy of a variant's resume made by an application (spec 016 §3)."""
+
+    __tablename__ = "cv_snapshots"
+    __table_args__ = (Index("ix_cv_snapshots_variant_hash", "cv_variant_id", "content_hash"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    cv_variant_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cv_variants.id", ondelete="SET NULL")
+    )
+    lang: Mapped[str | None] = mapped_column(Text)
+    level: Mapped[str | None] = mapped_column(Text)
+    content_hash: Mapped[str | None] = mapped_column(Text)
+    # Files in VA_DATA_DIR/uploads/, shared with the applications that use the snapshot.
+    pdf_name: Mapped[str] = mapped_column(Text)
+    pdf_path: Mapped[str] = mapped_column(Text)
+    pdf_size: Mapped[int] = mapped_column(Integer)
+    source_name: Mapped[str | None] = mapped_column(Text)
+    source_type: Mapped[str | None] = mapped_column(Text)
+    source_path: Mapped[str | None] = mapped_column(Text)
+    markdown: Mapped[str | None] = mapped_column(Text)
+    plain_text: Mapped[str | None] = mapped_column(Text)
+    resolved: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    experience: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    errors: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    warnings: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    has_extra_skills: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+
+
+class CvFile(Base):
+    """An uploaded resume file in the library (spec 016 §4)."""
+
+    __tablename__ = "cv_files"
+    __table_args__ = (
+        CheckConstraint("origin IN ('application', 'upload')", name="ck_cv_files_origin"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    filename: Mapped[str] = mapped_column(Text)
+    content_type: Mapped[str] = mapped_column(Text)
+    size: Mapped[int] = mapped_column(Integer)
+    path: Mapped[str] = mapped_column(Text)
+    sha256: Mapped[str] = mapped_column(Text, index=True)
+    lang: Mapped[str | None] = mapped_column(Text)
+    level: Mapped[str | None] = mapped_column(Text)
+    note: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    origin: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
 

@@ -548,7 +548,7 @@ async def test_cancel_and_delete_remove_the_resume(client) -> None:
     b = await vid(client, "Java разработчик", "hh")
     await apply(client, a)
     await apply(client, b)
-    assert len(list(client.uploads.iterdir())) == 2
+    assert len(list(client.uploads.iterdir())) == 1  # the same content: one library file
     assert (await client.delete(f"/api/vacancies/{a}/application")).status_code == 204
     assert (await client.get(f"/api/vacancies/{a}/application")).status_code == 404
     count = await client.post(
@@ -706,7 +706,7 @@ async def test_link_with_two_applications_and_delete_hands_over(client) -> None:
     assert (await client.delete(f"/api/vacancies/{hh}")).status_code == 204
     app = (await client.get(f"/api/vacancies/{tg}/application")).json()
     assert app["vacancy_id"] == tg and app["stage"] == "applied"
-    assert len(list(client.uploads.iterdir())) == 2  # both resumes are still there
+    assert len(list(client.uploads.iterdir())) == 1  # the shared library file is still there
 
 
 async def test_bulk_delete_whole_groups(client) -> None:
