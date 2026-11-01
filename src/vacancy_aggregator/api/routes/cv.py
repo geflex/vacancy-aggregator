@@ -350,14 +350,17 @@ async def check_template(
 async def get_vacancy_skills(
     session: SessionDep, store: SkillStoreDep, variant_id: int
 ) -> list[VacancySkill]:
-    """The linked vacancy's skills against the variant (spec 009 §4.4)."""
+    """The linked vacancy's skills against the variant (spec 009 §4.4): its position's, as the
+    match score counts them (spec 011 §6.6)."""
     variant = await _variant(session, variant_id)
     vacancy = await session.get(Vacancy, variant.vacancy_id) if variant.vacancy_id else None
     if vacancy is None:
         return []
     registry = store.load()
     profile, merged, resolution = await domain.resolve_variant(session, variant, registry)
-    skills = vacancy.effective_metadata.get("skills") or []
+    skills = await domain.position_skills(session, vacancy)
+    if not isinstance(skills, list):
+        return []
     names = [s.get("name") if isinstance(s, dict) else s for s in skills]
     return vacancy_skills(
         [str(n) for n in names if n],

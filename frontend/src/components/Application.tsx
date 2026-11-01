@@ -22,13 +22,15 @@ import { IconFileCv, IconFileText, IconNote, IconPlus, IconSend } from '@tabler/
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
-import { useApplicationMutation, useCvVariants } from '../api/hooks'
+import { useApplicationMutation, useCvMatches, useCvVariants } from '../api/hooks'
 import type { ApplicationEvent, VacancyDetail, VacancyItem } from '../api/types'
 import { OUTCOME_COLORS, STAGE_COLORS, priorityColor, useLabels } from '../lib/applications'
 import { formatDate } from '../lib/format'
 import { CreateVariantModal } from './cv/CreateVariantModal'
 import { CoverLetterGenerator } from './llm/CoverLetterGenerator'
 import { SubmitButton } from './SubmitButton'
+import { matchHint } from '../lib/match'
+import { MatchBadge } from './MatchBadge'
 
 export function ApplicationBadges({ v }: { v: VacancyItem }) {
   const labels = useLabels()
@@ -111,7 +113,12 @@ type ApplyProps = {
 
 /** The resume is a variant (its PDF is stored as a snapshot) or a file. */
 export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: ApplyProps) {
-  const variants = useCvVariants().data ?? []
+  const allVariants = useCvVariants().data ?? []
+  const matches = useCvMatches(vacancyId, opened).data
+  const matchOf = new Map(matches?.variants.map((m) => [m.variant_id, m.match]) ?? [])
+  // Best match first, unscored last; equal ones keep the list's order (spec 011 §6.6).
+  const score = (id: number) => matchOf.get(id)?.score ?? -1
+  const variants = [...allVariants].sort((a, b) => score(b.id) - score(a.id))
   const [source, setSource] = useState<'variant' | 'file'>('variant')
   const [variant, setVariant] = useState<string | null>(null)
   const [resume, setResume] = useState<File | null>(null)
@@ -122,6 +129,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
   const chosen = variant ?? (variantId ? String(variantId) : null)
   const useVariant = source === 'variant' && variants.length > 0
   const chosenVariant = variants.find((v) => String(v.id) === chosen)
+  const chosenMatch = chosenVariant ? (matchOf.get(chosenVariant.id) ?? null) : null
   const submit = () => {
     const body = new FormData()
     if (useVariant) body.append('cv_variant_id', chosen!)
@@ -153,10 +161,31 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
               value: String(v.id),
               label: `${v.name} (${v.lang.toUpperCase()})${v.errors ? ' — есть ошибки' : ''}`,
               disabled: v.errors > 0,
-            }))} />
+            }))}
+            renderOption={({ option }) => (
+              <Group gap="xs" wrap="nowrap" justify="space-between" w="100%">
+                <Text size="sm">{option.label}</Text>
+                <MatchBadge match={matchOf.get(Number(option.value)) ?? null} tooltip={false} />
+              </Group>
+            )} />
         ) : (
           <FileInput label="Резюме" required clearable placeholder="PDF, DOC, DOCX, ODT, RTF, TXT, MD — до 10 МБ"
             accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.md" leftSection={<IconFileText size={16} />} value={resume} onChange={setResume} />
+        )}
+        {useVariant && (chosenMatch || matches?.profile) && (
+          <Group gap="xs" justify="space-between" align="flex-start" wrap="nowrap">
+            {chosenMatch ? (
+              <Group gap="xs" wrap="nowrap" align="flex-start">
+                <MatchBadge match={chosenMatch} tooltip={false} />
+                <Text size="xs" c="dimmed" style={{ whiteSpace: 'pre-line' }}>{matchHint(chosenMatch)}</Text>
+              </Group>
+            ) : <span />}
+            {matches?.profile && (
+              <Tooltip label={matchHint(matches.profile)} multiline maw={360} style={{ whiteSpace: 'pre-line' }}>
+                <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>профиль: навыки {matches.profile.score}%</Text>
+              </Tooltip>
+            )}
+          </Group>
         )}
         <Stack gap={4}>
           <Text size="sm" fw={500}>Сопроводительное письмо</Text>

@@ -8,6 +8,7 @@ import { useDeleteVacancy, useSetHidden, useToday } from '../api/hooks'
 import { confirmDeleteVacancy } from './DeleteVacancy'
 import { ApplicationBadges, NotesPopover } from './Application'
 import { HideModal } from './HideModal'
+import { MatchBadge } from './MatchBadge'
 import type { VacancyItem } from '../api/types'
 import { DEADLINE_COLORS, deadlineBadge, deadlineOf, deadlineText } from '../lib/deadline'
 import { PLATFORM_LABELS, asList, experienceLabel, formatSalary, fromNow, valueLabel } from '../lib/format'
@@ -44,21 +45,6 @@ export function DeadlineText({ v }: { v: DeadlineSource }) {
   if (!deadline) return null
   const color = deadline.status === 'ok' ? 'dimmed' : `${DEADLINE_COLORS[deadline.status]}.7`
   return <Text size="sm" c={color}>Откликнуться до: {deadlineText(deadline)}</Text>
-}
-
-/** The skill match (spec 011 §6.3): the score, what is missing and where years fall short. */
-export function MatchBadge({ match }: { match: VacancyItem['match'] }) {
-  if (!match) return null
-  const color = match.score >= 80 ? 'green' : match.score >= 50 ? 'yellow' : 'red'
-  const lines = [
-    match.missing.length ? `Нет: ${match.missing.join(', ')}` : null,
-    match.short.length ? `Мало лет: ${match.short.map((s) => `${s.name} (${s.years} из ${s.min_years})`).join(', ')}` : null,
-  ].filter(Boolean)
-  return (
-    <Tooltip label={lines.length ? lines.join('\n') : 'Все навыки есть'} multiline maw={360} style={{ whiteSpace: 'pre-line' }}>
-      <Badge size="sm" variant="light" color={color}>навыки {match.score}%</Badge>
-    </Tooltip>
-  )
 }
 
 export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode }) {
