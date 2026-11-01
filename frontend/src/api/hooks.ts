@@ -231,7 +231,7 @@ export function useDeleteVacancy() {
   })
 }
 
-/** Sidebar drag-and-drop: the new order of `sources` in settings.yaml (spec §8.1). */
+/** The new order of `sources` in settings.yaml, dragged on the sources page (spec §8.1, §8.4). */
 export function useReorderSources() {
   const qc = useQueryClient()
   return useMutation({
