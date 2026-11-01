@@ -6,6 +6,7 @@ import { useCreateCvVariant, useCvVariants } from '../../api/hooks'
 import type { CvLang, CvLevel } from '../../api/types'
 import { LANGS, LEVELS } from '../../lib/cv'
 import { SubmitButton } from '../SubmitButton'
+import { CopyVariantForm } from './CopyVariantModal'
 
 const LAST_PARENT = 'cv-last-parent'
 const PROFILE = 'profile'
@@ -17,11 +18,19 @@ type Props = {
   vacancy?: { id: number; name: string }
 }
 
-/** A new variant: a child of another variant or of the profile. */
+/** A new variant: a child of another variant or of the profile; for a vacancy — also a copy
+ * of a variant (spec 016 §7). */
 export function CreateVariantModal({ opened, onClose, vacancy }: Props) {
+  const [mode, setMode] = useState<'child' | 'copy'>('child')
   return (
     <Modal opened={opened} onClose={onClose} title={vacancy ? 'Резюме под вакансию' : 'Новый вариант резюме'}>
-      {opened && <CreateVariantForm onClose={onClose} vacancy={vacancy} />}
+      {opened && vacancy && (
+        <SegmentedControl fullWidth mb="sm" value={mode} onChange={(v) => setMode(v as 'child' | 'copy')}
+          data={[{ value: 'child', label: 'Наследник' }, { value: 'copy', label: 'Копия' }]} />
+      )}
+      {opened && (vacancy && mode === 'copy'
+        ? <CopyVariantForm source={null} onClose={onClose} vacancy={vacancy} />
+        : <CreateVariantForm onClose={onClose} vacancy={vacancy} />)}
     </Modal>
   )
 }

@@ -1,6 +1,6 @@
 import { Accordion, ActionIcon, Alert, Anchor, Badge, Button, Card, Center, Checkbox, Group, Loader, MultiSelect, NumberInput, Pill, SegmentedControl, Select, Stack, Switch, Text, TextInput, Tooltip } from '@mantine/core'
 import { modals } from '@mantine/modals'
-import { IconArrowBackUp, IconChevronDown, IconChevronRight, IconCode, IconDownload, IconExternalLink, IconLinkOff, IconPencil } from '@tabler/icons-react'
+import { IconArrowBackUp, IconCamera, IconChevronDown, IconChevronRight, IconCode, IconCopy, IconDownload, IconExternalLink, IconLinkOff, IconPencil } from '@tabler/icons-react'
 import { type ReactNode, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
@@ -9,6 +9,7 @@ import type { CvCompany, CvEngine, CvOverrides, CvProfileDocument, CvText, CvVac
 import { BiText, FilenameHint, ItemActions, SubstitutionsHint } from '../components/cv/fields'
 import { CvPreview } from '../components/cv/Preview'
 import { SortableSkills } from '../components/cv/SortableSkills'
+import { CopyVariantModal } from '../components/cv/CopyVariantModal'
 import { PageHeader } from '../components/PageHeader'
 import { MatchBadge } from '../components/MatchBadge'
 import { SplitView } from '../components/SplitView'
@@ -133,6 +134,7 @@ function VariantHeader({ ctx }: { ctx: Ctx }) {
   const patch = usePatchCvVariant(v.id)
   const variants = useCvVariants().data ?? []
   const navigate = useNavigate()
+  const [copying, setCopying] = useState(false)
   const [name, setName] = useState(v.name)
   const [savedName, setSavedName] = useState(v.name)
   if (savedName !== v.name) {
@@ -192,7 +194,11 @@ function VariantHeader({ ctx }: { ctx: Ctx }) {
             <Text size="sm" c="dimmed">не привязана (привязать — «Резюме под вакансию» в карточке вакансии)</Text>
           )}
           <Text size="sm" c="dimmed" ml="auto">Файл: {v.resolution.cv.layout.filename}</Text>
-          <Button size="compact-xs" variant="subtle" onClick={() => navigate('/cv')}>Все варианты</Button>
+          <Button size="compact-xs" variant="subtle" leftSection={<IconCopy size={12} />} onClick={() => setCopying(true)}>Копировать</Button>
+          <Button size="compact-xs" variant="subtle" leftSection={<IconCamera size={12} />} component={Link}
+            to={`/cv?view=list&kinds=snapshot&base_id=${v.id}`}>Снимки</Button>
+          <Button size="compact-xs" variant="subtle" onClick={() => navigate('/cv')}>Все резюме</Button>
+          <CopyVariantModal source={{ id: v.id, name: v.name }} opened={copying} onClose={() => setCopying(false)} />
         </Group>
       </Stack>
     </Card>

@@ -47,6 +47,7 @@ export interface SkillMatch {
 export interface CvMatches {
   profile: SkillMatch | null
   variants: { variant_id: number; match: SkillMatch | null }[]
+  snapshots: { snapshot_id: number; match: SkillMatch | null }[] // spec 016 §8
 }
 
 export interface FeedPage {
@@ -112,6 +113,9 @@ export interface ApplicationOut {
   resume: { name: string; content_type: string; size: number; source_name: string | null }
   /** The resume file is a snapshot of this variant (spec 009 §7). */
   cv_variant: CvVariantRef | null
+  /** The library item the resume is (spec 016 §9). */
+  cv_snapshot: CvVariantRef | null
+  cv_file: CvVariantRef | null
   events: ApplicationEvent[]
   can_cancel: boolean
 }
@@ -722,4 +726,105 @@ export interface GenerationSummaryRow {
   avg_duration_ms: number | null
   applied: number
   errors: number
+}
+
+// --- The resume library (spec 016; api/schemas.py, domain/cv_library.py) ---
+
+export type CvLibraryKind = 'variant' | 'snapshot' | 'file'
+
+export interface CvLibraryApplication {
+  vacancy_id: number
+  title: string
+  company: string | null
+  stage: string
+  outcome: string | null
+  applied_at: string
+}
+
+export interface CvLibraryItem {
+  key: string // "v:1", "s:1", "f:1"
+  kind: CvLibraryKind
+  id: number
+  name: string
+  lang: string | null
+  level: string | null
+  parent_key: string | null
+  base: string | null
+  vacancy: { id: number; title: string; company: string | null } | null
+  applications: CvLibraryApplication[] // the most recent ones
+  applications_count: number
+  advanced_count: number
+  offer_count: number
+  last_applied_at: string | null
+  created_at: string
+  updated_at: string
+  errors: number
+  warnings: number
+  has_extra_skills: boolean
+  file: { name: string; size: number; content_type: string } | null
+  snapshots_count: number
+  matched: boolean // false: only an ancestor of a matching one (tree)
+  origin: string | null
+}
+
+export interface CvLibraryQuery {
+  q?: string
+  kinds?: CvLibraryKind[]
+  langs?: string[]
+  levels?: string[]
+  base_id?: number | null
+  applied?: boolean | null
+  stages?: string[]
+  outcomes?: string[]
+  date_field?: 'applied' | 'updated'
+  date_from?: string | null
+  date_to?: string | null
+  errors?: boolean
+  extra_skills?: boolean
+  sort?: 'updated' | 'applied' | 'name' | 'applications'
+  order?: 'asc' | 'desc'
+  view?: 'tree' | 'list'
+  page?: number
+}
+
+export interface CvLibraryPage {
+  items: CvLibraryItem[]
+  matched: number
+  total: number
+  page: number
+  pages: number
+}
+
+export interface CvSnapshotOut {
+  id: number
+  name: string
+  variant: CvVariantRef | null
+  lang: string | null
+  level: string | null
+  pdf_name: string
+  pdf_size: number
+  source_name: string | null
+  has_markdown: boolean
+  has_text: boolean
+  errors: number
+  warnings: number
+  has_extra_skills: boolean
+  created_at: string
+  updated_at: string
+  applications: CvLibraryApplication[]
+}
+
+export interface CvFileOut {
+  id: number
+  name: string
+  filename: string
+  content_type: string
+  size: number
+  lang: string | null
+  level: string | null
+  note: string
+  origin: 'application' | 'upload'
+  created_at: string
+  updated_at: string
+  applications: CvLibraryApplication[]
 }
