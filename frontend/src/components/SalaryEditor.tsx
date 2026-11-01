@@ -6,7 +6,7 @@ import type { Mention, Metadata } from '../api/types'
 import { valueLabel } from '../lib/format'
 import { valueSpans } from '../lib/pick'
 import { parseNumber } from '../lib/textmap'
-import { EDITOR_ROOT, EditorButtons, useEditorKeys, usePickMode, useSelectOnMount } from './EditorParts'
+import { EDITOR_ROOT, EditorButtons, selectEnter, useEditorKeys, usePickMode, useSelectOnMount } from './EditorParts'
 import { extractText, usePicker } from './Picker'
 import { SALARY_KEYS } from './Positions'
 
@@ -52,7 +52,7 @@ export function SalaryEditor({ initial, platform, overridden, currencies, onSave
     const changed = SALARY_KEYS.filter((k) => !reset.includes(k) && v[k] !== (initial[k] ?? null))
     onSave(Object.fromEntries(changed.map((k) => [k, v[k]])), reset)
   }
-  useEditorKeys(save, onCancel)
+  const saveSoon = useEditorKeys(save, onCancel)
   const from = useSelectOnMount()
 
   usePickMode('salary', async (pick) => {
@@ -84,11 +84,11 @@ export function SalaryEditor({ initial, platform, overridden, currencies, onSave
           onFocus={() => setAmount('salary_from')} onChange={(x) => set('salary_from', x)} />
         <NumberInput size="xs" flex="1 1 100px" miw={100} placeholder="до" thousandSeparator=" " hideControls value={(v.salary_to as number) ?? ''}
           onFocus={() => setAmount('salary_to')} onChange={(x) => set('salary_to', x)} />
-        <Autocomplete size="xs" flex="0 0 72px" placeholder="валюта" data={currencies} value={(v.salary_currency as string) ?? ''}
+        <Autocomplete size="xs" flex="0 0 72px" placeholder="валюта" data={currencies} onOptionSubmit={saveSoon} value={(v.salary_currency as string) ?? ''}
           onChange={(x) => set('salary_currency', x.trim().toUpperCase())} />
-        <Select size="xs" allowDeselect={false} flex="1 1 110px" miw={110} placeholder="период" data={PERIODS} comboboxProps={{ width: 'max-content' }}
+        <Select size="xs" allowDeselect={false} flex="1 1 110px" miw={110} placeholder="период" data={PERIODS} onOptionSubmit={saveSoon} onKeyDownCapture={selectEnter(save)} comboboxProps={{ width: 'max-content' }}
           value={(v.salary_period as string) ?? null} onChange={(x) => set('salary_period', x)} />
-        <Select size="xs" allowDeselect={false} flex="1 1 90px" miw={90} placeholder="налоги" data={TAXES}
+        <Select size="xs" allowDeselect={false} flex="1 1 90px" miw={90} placeholder="налоги" data={TAXES} onOptionSubmit={saveSoon} onKeyDownCapture={selectEnter(save)}
           value={v.salary_gross == null ? null : String(v.salary_gross)} onChange={(x) => set('salary_gross', x ? x === 'true' : null)} />
         <Group gap={4} wrap="nowrap" ml="auto">
           {overridden.length > 0 && (

@@ -94,7 +94,7 @@ export function SkillGroupEditor({ initial, group, suggestions, onSave, onCancel
   const [hint, setHint] = useState<string | null>(null)
 
   const save = () => onSave(cleanSkills(skills))
-  useEditorKeys(save, onCancel)
+  const saveSoon = useEditorKeys(save, onCancel)
 
   const onPick = (pick: Pick) => {
     const name = pickedSkill(pick, mentions)
@@ -112,7 +112,7 @@ export function SkillGroupEditor({ initial, group, suggestions, onSave, onCancel
     <Stack gap={4} {...EDITOR_ROOT}>
       {rows.map(([skill, i]) => (
         <Group key={i} gap={4} wrap="nowrap">
-          <Autocomplete size="xs" flex={1} data={suggestions} value={skill.name} limit={20} autoFocus={i === added}
+          <Autocomplete size="xs" flex={1} data={suggestions} value={skill.name} limit={20} autoFocus={i === added} onOptionSubmit={saveSoon}
             onChange={(name) => update(i, { name })} placeholder="навык" />
           <NumberInput size="xs" w={70} min={0} placeholder="лет" value={skill.min_years ?? ''}
             onChange={(v) => update(i, { min_years: v === '' ? undefined : Number(v) })} />

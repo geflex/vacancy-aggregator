@@ -1,6 +1,6 @@
 import { ActionIcon, Tooltip } from '@mantine/core'
 import { IconCheck, IconX } from '@tabler/icons-react'
-import { useEffect, useEffectEvent, useRef } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 
 import { dialogOpen } from '../lib/dialogs'
@@ -11,21 +11,24 @@ import { usePicker } from './Picker'
 /** Marks an editor's root: Enter in its fields saves (spec 008 §2). */
 export const EDITOR_ROOT = { 'data-va-editor': '' }
 
-/** Marks a multi-value field (multiselect, string list): an Enter that adds a value does not save. */
-export const MULTI_VALUE = { 'data-va-multi': '' }
-
 // Enter on these keeps its own meaning; outside the editor — on any field too.
 const OWN_ENTER = 'button, a, textarea'
 const FIELD = `${OWN_ENTER}, input, select, [contenteditable="true"], [role="button"]`
 
 /**
  * Enter (and Ctrl+Enter) saves, Esc cancels at once — also with a dropdown open and with the
- * focus in the description (spec 008 §2). An Enter the field takes itself: in a single-value
- * field (a suggestion or option chosen) — saves once it has rendered; in a multi-value one (a
- * value added) — does not save, the next Enter does.
+ * focus in the description (spec 008 §2). An Enter the field takes itself (an option chosen, a
+ * value added) does not save here. Returns `saveSoon` for `onOptionSubmit` of a single-value
+ * field with a dropdown: an option chosen by Enter or a click saves once it has rendered.
  */
 export function useEditorKeys(save: () => void, cancel: () => void) {
-  const saveLatest = useEffectEvent(save)
+  const latest = useRef(save)
+  useEffect(() => {
+    latest.current = save
+  })
+  const saveSoon = useCallback(() => {
+    setTimeout(() => latest.current())
+  }, [])
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     // A dialog over the card («Добавить в реестр») has its own keys (spec 001 §8).
     if (dialogOpen() || e.isComposing) return
@@ -34,18 +37,29 @@ export function useEditorKeys(save: () => void, cancel: () => void) {
       cancel()
       return
     }
-    if (e.key !== 'Enter' || e.shiftKey || e.altKey) return
+    if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.defaultPrevented) return
     const target = e.target instanceof Element ? e.target : null
     if (!(e.ctrlKey || e.metaKey) && target?.closest(target.closest('[data-va-editor]') ? OWN_ENTER : FIELD)) return
-    if (!e.defaultPrevented) {
-      e.preventDefault()
-      save()
-    } else if (!target?.closest('[data-va-multi]')) setTimeout(() => saveLatest())
+    e.preventDefault()
+    save()
   })
   useEffect(() => {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+  return saveSoon
+}
+
+/**
+ * `onKeyDownCapture` of a single-value select: Mantine's Enter on it with no option highlighted
+ * (re)opens the dropdown — it saves instead (spec 008 §2). With an option highlighted the
+ * select chooses it and `saveSoon` saves.
+ */
+export const selectEnter = (save: () => void) => (e: ReactKeyboardEvent<HTMLInputElement>) => {
+  if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.currentTarget.getAttribute('aria-activedescendant')) return
+  e.preventDefault()
+  e.stopPropagation()
+  save()
 }
 
 /**

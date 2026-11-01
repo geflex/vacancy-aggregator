@@ -25,7 +25,7 @@ import { formatSalary, formatValue, valueLabel } from '../lib/format'
 import { pickValue, valueSpans } from '../lib/pick'
 import { skillKey, useKnownSkillNames } from '../lib/skills'
 import type { Span } from '../lib/textmap'
-import { EDITOR_ROOT, EditorButtons, MULTI_VALUE, useEditorKeys, usePickMode, useSelectEnter, useSelectOnMount } from './EditorParts'
+import { EDITOR_ROOT, EditorButtons, selectEnter, useEditorKeys, usePickMode, useSelectEnter, useSelectOnMount } from './EditorParts'
 import { extractText, usePicker } from './Picker'
 import { SALARY_KEYS, formatPositionValue, positionDiffers } from './Positions'
 import { SalaryEditor, salarySpans } from './SalaryEditor'
@@ -102,7 +102,7 @@ export function Editor({ type, values, field, initial, onSave, onCancel }: {
   const picker = usePicker()
   const options = values.map((v) => ({ value: v, label: valueLabel(field, v) }))
   const save = () => onSave(type === 'skill_list' ? cleanSkills((value as Skill[]) ?? []) : value)
-  useEditorKeys(save, onCancel)
+  const saveSoon = useEditorKeys(save, onCancel)
   const selected = useSelectOnMount()
   const multiEnter = useSelectEnter(save)
 
@@ -120,9 +120,9 @@ export function Editor({ type, values, field, initial, onSave, onCancel }: {
         return <NumberInput ref={selected} size="xs" thousandSeparator=" " value={value as number} onChange={(v) => setValue(v === '' ? null : Number(v))} />
       case 'bool':
         return <Select size="xs" data={[{ value: 'true', label: 'да' }, { value: 'false', label: 'нет' }]}
-          value={value === true ? 'true' : value === false ? 'false' : null} onChange={(v) => setValue(v === 'true')} autoFocus defaultDropdownOpened allowDeselect={false} />
+          value={value === true ? 'true' : value === false ? 'false' : null} onChange={(v) => setValue(v === 'true')} onOptionSubmit={saveSoon} onKeyDownCapture={selectEnter(save)} autoFocus defaultDropdownOpened allowDeselect={false} />
       case 'enum':
-        return <Select size="xs" data={options} value={(value as string) || null} onChange={setValue} autoFocus defaultDropdownOpened allowDeselect={false} />
+        return <Select size="xs" data={options} value={(value as string) || null} onChange={setValue} onOptionSubmit={saveSoon} onKeyDownCapture={selectEnter(save)} autoFocus defaultDropdownOpened allowDeselect={false} />
       case 'enum_list':
         return <MultiSelect size="xs" data={options} value={(value as string[]) ?? []} onChange={setValue} autoFocus defaultDropdownOpened />
       case 'string_list':
@@ -136,8 +136,7 @@ export function Editor({ type, values, field, initial, onSave, onCancel }: {
   return (
     <Stack gap={2} {...EDITOR_ROOT}>
       <Group gap={4} wrap="nowrap">
-        <div style={{ flex: 1 }} {...(type === 'enum_list' || type === 'string_list' ? MULTI_VALUE : {})}
-          onKeyDownCapture={type === 'enum_list' ? multiEnter : undefined}>{input}</div>
+        <div style={{ flex: 1 }} onKeyDownCapture={type === 'enum_list' ? multiEnter : undefined}>{input}</div>
         <EditorButtons onSave={save} onCancel={onCancel} />
       </Group>
       {hint && <Text size="xs" c="orange.7">{hint}</Text>}
