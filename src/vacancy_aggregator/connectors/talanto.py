@@ -9,9 +9,11 @@ vacancy page only) is the original publication: old vacancies keep appearing on 
 cannot end the paging. Paging stops at a page without new cards or after `MAX_PAGES`; vacancies
 older than `max_age` are skipped and remembered in the cursor so they are not reopened. Use the
 site's own filter to keep the feed short, e.g. `params: {period: week}` (day, week, month...).
-The vacancy page has the company, the line "Полная · Middle · Удалённо · City", skills, salary
-and the description; no JSON-LD. (The previous connector read the site's JSON API and saw a
-single item: the site changed what it loads — 2026-10-27.)
+The vacancy page has the company, the facts grid (`dl > div[data-fact]`: salary, format with
+employment, level, where — "—" when empty), skills and the description; no JSON-LD. The facts
+are joined into one line "Удалённо · Полная · Senior · Россия" (`talanto.meta`). (The previous
+connector read the site's JSON API and saw a single item: the site changed what it loads —
+2026-10-27. The cards and the vacancy page were redesigned on 2026-11-01.)
 """
 
 import re
@@ -48,7 +50,7 @@ MAX_PAGES = 10  # per preset, 24 cards each
 OLD_IDS_KEPT = 1000
 
 # Selectors in one place: the layout is what breaks first.
-CARD_LINK = "article > a[href^='/jobs/']"
+CARD_LINK = "article h3 a[href^='/jobs/']"  # the article also links to the company
 NEXT_PAGE = "nav[aria-label='Пагинация'] button[aria-label='Следующая страница']"
 _UUID_RE = re.compile(r"/jobs/([0-9a-f-]{36})")
 
@@ -59,7 +61,8 @@ _EMPLOYMENT = {"полная": "full", "частичная": "part", "проек
                "проект": "project", "контракт": "project", "стажировка": "internship"}  # fmt: skip
 _SENIORITY = {"intern": "intern", "junior": "junior", "middle": "middle", "senior": "senior",
               "lead": "lead"}  # fmt: skip
-_WORK_FORMAT = {"удалённо": "remote", "удаленно": "remote", "гибрид": "hybrid", "офис": "office"}
+_WORK_FORMAT = {"удалённо": "remote", "удаленно": "remote", "remote": "remote", "гибрид": "hybrid",
+                "офис": "office"}  # fmt: skip
 _CURRENCY = {"$": "USD", "€": "EUR", "₽": "RUB", "£": "GBP", "₸": "KZT", "Br": "BYN"}
 _SALARY_RE = re.compile(
     r"(?:(?P<pre>от|до)\s*)?(?P<a>\d[\d\s]*)(?:\s*[–-]\s*(?P<b>\d[\d\s]*))?"
@@ -118,7 +121,10 @@ def _meta(line: str) -> dict[str, Any]:
     """`Полная · Middle · Офис · Новосибирск +1` -> employment, seniority, format, location."""
     out: dict[str, Any] = {"location": []}
     for part in (p.strip() for p in re.split(r"[·•]", line) if p.strip()):
+        part = re.sub(r"\s*\+\d+$", "", part)
         low = part.lower()
+        if part in out["location"] or _WORK_FORMAT.get(low) in out.get("work_format", ()):
+            continue  # "where" repeats the format: "Удалённо · Полная · Удалённо"
         if low in _EMPLOYMENT:
             out["employment"] = _EMPLOYMENT[low]
         elif low in _SENIORITY:
@@ -126,7 +132,7 @@ def _meta(line: str) -> dict[str, Any]:
         elif low in _WORK_FORMAT:
             out.setdefault("work_format", []).append(_WORK_FORMAT[low])
         else:
-            out["location"].append(re.sub(r"\s*\+\d+$", "", part))
+            out["location"].append(part)
     return out
 
 
@@ -134,30 +140,42 @@ def parse_detail(html: str, now: datetime) -> dict[str, Any] | None:
     """The vacancy page; None if it is not one."""
     tree = LexborHTMLParser(html)
     title = tree.css_first("h1")
-    if title is None or title.parent is None:
+    if title is None:
         return None
-    # <div><div><span>7 дн. назад</span></div><div><div>company</div><h1/></div><div>meta</div>…
-    header: LexborNode | None = title.parent.parent
-    spans = [s.text().strip() for s in header.css("span")] if header else []
-    published = next((t for s in spans if (t := parse_ago(s, now))), None)
+    # <section aria-labelledby="job-title"><div><div>company</div><h1/><div>published</div></div>
+    #   <dl><div data-fact="salary"><dt/><dd>…</dd>…</div>…</dl><div>…<ul><li><a>skill…
+    header: LexborNode = tree.css_first("section[aria-labelledby='job-title']") or tree.root
+    published_node = header.css_first("[data-testid='job-published']")
+    published = parse_ago(published_node.text(), now) if published_node is not None else None
     company = None
     if title.prev is not None:
         names = [s.text().strip() for s in title.prev.css("span:not([aria-hidden]), a")]
         company = next((n for n in names if n), None)
-    meta = title.parent.next
-    skills = [s.attributes.get("title") or "" for s in header.css("span[title]")] if header else []
-    salary = header.css_first("span[tabindex]") if header else None
-    heading = next((h for h in tree.css("h2") if h.text().strip() == "Описание вакансии"), None)
-    description = heading.next if heading is not None else None
+    facts: dict[str, list[str]] = {}
+    for fact in header.css("dl > div[data-fact]"):
+        values = [_clean(dd.text(separator=" ")) for dd in fact.css("dd")]
+        facts[fact.attributes.get("data-fact") or ""] = [v for v in values if v.strip("—– ")]
+    meta = [v for key in ("format", "level", "where") for v in facts.get(key, [])]
+    salary = (facts.get("salary") or [None])[0]
+    skills = [_clean(li.text()) for li in header.css("ul > li")]
+    # After the heading comes a nav of the description's sections ("Обязанности 4 …").
+    description = tree.css_first("[data-job-description]")
+    if description is None:
+        heading = next((h for h in tree.css("h2") if h.text().strip() == "Описание вакансии"), None)
+        description = heading.next if heading is not None else None
     return {
-        "title": title.text().strip(),
+        "title": _clean(title.text()),
         "company": company,
         "published_at": published,
-        "meta": meta.text().strip() if meta is not None else "",
+        "meta": " · ".join(meta),
         "skills": [s for s in skills if s],
-        "salary": salary.text().strip() if salary else None,
+        "salary": salary,
         "description_html": description.html if description is not None else None,
     }
+
+
+def _clean(text: str) -> str:
+    return " ".join(text.replace("\xa0", " ").split())
 
 
 def to_vacancy(card: Card, detail: dict[str, Any]) -> NormalizedVacancy:
@@ -266,10 +284,10 @@ class TalantoConnector(Connector):
     ) -> NormalizedVacancy | None:
         """Ctrl+click the card's title: the vacancy opens in a new tab; read it and close the tab.
 
-        The title, not the company link: the card's text lets clicks through to the card's link.
+        The title is the card's link (the company in the card links to a search by company).
         """
         await pause()
-        link = page.locator(f'article:has(> a[href="{card.path}"]) h3')
+        link = page.locator(f'{CARD_LINK}[href="{card.path}"]')
         if not await link.count():
             ctx.log.warning(
                 "talanto: vacancy %s is no longer in the list, skipped", card.external_id

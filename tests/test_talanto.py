@@ -34,38 +34,58 @@ def test_cards() -> None:
     assert parse_cards("<html><body>nothing</body></html>") == []
 
 
-def test_vacancy_from_the_backlog() -> None:
-    """The vacancy the old connector missed (B15)."""
-    v = _vacancy("b3e042de")
-    assert v.title == "Python-разработчик" and v.published_at == NOW - timedelta(days=7)
+FIXTURE_IDS = ["98a99ea0", "5321679b", "19671b73", "33605bb5", "222212c9", "e28bd071", "df65fba4"]
+
+
+def test_remote_vacancy() -> None:
+    v = _vacancy("98a99ea0")
+    assert v.title == "Python-разработчик" and v.published_at == NOW - timedelta(days=6)
     m = v.metadata
-    assert m["company"] == "TIQUM" and m["seniority"] == "middle"
+    assert m["company"] == "Эвотор" and m["seniority"] == "middle"
     assert m["employment"] == "full" and m["work_format"] == ["remote"]
-    assert {"name": "FastAPI"} in m["skills"]
+    assert "location" not in m  # "Где: Удалённо" repeats the format
+    assert {"name": "FastAPI"} in m["skills"] and "salary_from" not in m  # "Не указана"
     assert v.description_text and "Python" in v.description_text
-    for key, value in m.items():
+
+
+@pytest.mark.parametrize("short_id", FIXTURE_IDS)
+def test_all_fixtures_validate(short_id: str) -> None:
+    v = _vacancy(short_id)
+    assert v.title and v.published_at and v.description_text
+    for key, value in v.metadata.items():
         validate_value(key, value)
 
 
 def test_contract_salary_range() -> None:
-    m = _vacancy("0030660f").metadata
+    m = _vacancy("5321679b").metadata
     assert m["company"] == "RedLab" and m["employment"] == "project"
+    assert m["seniority"] == "senior" and m["location"] == ["Россия"]
     assert (m["salary_from"], m["salary_to"], m["salary_currency"]) == (200000, 250000, "RUB")
 
 
 def test_office_and_city() -> None:
-    m = _vacancy("5f3da0a7").metadata
+    m = _vacancy("19671b73").metadata
     assert m["company"] == "Сбер" and m["work_format"] == ["office"]
-    assert m["location"] == ["г Москва"]
+    assert m["location"] == ["г Москва"] and "seniority" not in m  # "Уровень: —"
 
 
 def test_locked_company_is_dropped() -> None:
-    assert "company" not in _vacancy("e9a7b7b6").metadata  # "••••••••"
+    m = _vacancy("33605bb5").metadata
+    assert "company" not in m  # "•••••••" + "Boost"
+    assert (m["salary_from"], m["salary_to"], m["salary_currency"]) == (8341, 15016, "USD")
+    assert m["work_format"] == ["remote"] and "location" not in m  # "Remote +1"
 
 
-def test_without_company() -> None:
-    v = _vacancy("571b3af7")
-    assert "company" not in v.metadata and v.metadata["work_format"] == ["remote"]
+def test_hybrid() -> None:
+    m = _vacancy("222212c9").metadata
+    assert m["work_format"] == ["hybrid"] and "location" not in m
+
+
+def test_empty_facts_and_more_locations() -> None:
+    m = _vacancy("e28bd071").metadata  # format "—", level "—"
+    assert "work_format" not in m and m["employment"] == "full"
+    assert m["location"] == ["Бангалор, Индия"]
+    assert _vacancy("df65fba4").metadata["location"] == ["Мадрид, Испания"]  # "+1" dropped
 
 
 @pytest.mark.parametrize(
