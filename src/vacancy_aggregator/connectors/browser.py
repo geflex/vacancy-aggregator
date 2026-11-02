@@ -236,6 +236,10 @@ async def _launch(
             f"--window-size={WINDOW[0]},{WINDOW[1]}",
             "--use-angle=swiftshader",
             "--enable-unsafe-swiftshader",
+            # `locale` reaches the first page only: a tab opened by a click sends Chrome's own
+            # Accept-Language (en-US), and talanto then serves the vacancy in English.
+            "--lang=ru-RU",
+            "--accept-lang=ru-RU,ru",
         ],
         "locale": "ru-RU",
         "timezone_id": "Europe/Moscow",
