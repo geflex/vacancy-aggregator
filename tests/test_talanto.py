@@ -76,6 +76,12 @@ def test_locked_company_is_dropped() -> None:
     assert m["work_format"] == ["remote"] and "location" not in m  # "Remote +1"
 
 
+def test_closed_vacancy_is_not_a_vacancy() -> None:
+    """HTTP 410 "Вакансия закрыта": None, so a refresh archives it and keeps the data."""
+    html = (FIXTURES / "closed-d09db42f.html").read_text(encoding="utf-8")
+    assert parse_detail(html, NOW) is None
+
+
 def test_hybrid() -> None:
     m = _vacancy("222212c9").metadata
     assert m["work_format"] == ["hybrid"] and "location" not in m

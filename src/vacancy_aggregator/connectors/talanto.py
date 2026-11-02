@@ -137,14 +137,18 @@ def _meta(line: str) -> dict[str, Any]:
 
 
 def parse_detail(html: str, now: datetime) -> dict[str, Any] | None:
-    """The vacancy page; None if it is not one."""
+    """The vacancy page; None if it is not one.
+
+    A closed vacancy (HTTP 410) is a different page: h1 "Вакансия закрыта", the title in h2, no
+    `job-title` section — None, so the run marks the vacancy archived and keeps its data.
+    """
     tree = LexborHTMLParser(html)
-    title = tree.css_first("h1")
-    if title is None:
-        return None
     # <section aria-labelledby="job-title"><div><div>company</div><h1/><div>published</div></div>
     #   <dl><div data-fact="salary"><dt/><dd>…</dd>…</div>…</dl><div>…<ul><li><a>skill…
-    header: LexborNode = tree.css_first("section[aria-labelledby='job-title']") or tree.root
+    header: LexborNode | None = tree.css_first("section[aria-labelledby='job-title']")
+    title = header.css_first("h1") if header is not None else None
+    if header is None or title is None:
+        return None
     published_node = header.css_first("[data-testid='job-published']")
     published = parse_ago(published_node.text(), now) if published_node is not None else None
     company = None
