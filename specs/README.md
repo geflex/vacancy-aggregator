@@ -47,3 +47,4 @@ specs/
 | 014 | [Срок отклика, дневная цель, статистика по дням](014-deadlines-goals/spec.md) | Implemented |
 | 015 | [Генерация сопроводительного письма LLM](015-llm-cover-letter/spec.md) | Approved |
 | 016 | [Библиотека резюме: снимки, файлы, фильтры, копирование](016-cv-library/spec.md) | Implemented |
+| 017 | [Версии профиля: копии и наследники снимков, отчёт о расхождении](017-snapshot-base/spec.md) | Approved |
