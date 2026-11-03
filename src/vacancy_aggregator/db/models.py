@@ -443,10 +443,29 @@ class CvTemplate(Base):
     updated_at: Mapped[datetime] = _now()
 
 
+class CvProfileVersion(Base):
+    """An unchangeable copy of the profile document as saved (spec 017 §3)."""
+
+    __tablename__ = "cv_profile_versions"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    number: Mapped[int] = mapped_column(Integer)  # the profile's `version` when saved
+    document: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    document_hash: Mapped[str] = mapped_column(Text, index=True)
+    created_at: Mapped[datetime] = _now()
+
+
 class CvVariant(Base):
-    """A resume variant: overrides over its parent or the profile (spec 009 §4)."""
+    """A resume variant: overrides over its parent, a snapshot or the profile (spec 009 §4,
+    017 §5); a root may be pinned to a profile version."""
 
     __tablename__ = "cv_variants"
+    __table_args__ = (
+        CheckConstraint(
+            "parent_id IS NULL OR (parent_snapshot_id IS NULL AND profile_version_id IS NULL)",
+            name="ck_cv_variants_root_base",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     name: Mapped[str] = mapped_column(Text)
@@ -455,6 +474,13 @@ class CvVariant(Base):
         ForeignKey("vacancies.id", ondelete="SET NULL"), index=True
     )
     overrides: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # Only at the root of a chain (spec 017 §5.3): a snapshot it inherits from, a pinned version.
+    parent_snapshot_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cv_snapshots.id", ondelete="RESTRICT")
+    )
+    profile_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cv_profile_versions.id", ondelete="RESTRICT")
+    )
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
 
@@ -487,6 +513,11 @@ class CvSnapshot(Base):
     errors: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     warnings: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     has_extra_skills: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # The base (spec 017 §4): the profile version and the variant's merged overrides.
+    profile_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cv_profile_versions.id", ondelete="RESTRICT")
+    )
+    overrides: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
 

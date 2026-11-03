@@ -1,6 +1,9 @@
-"""Resumes in the database: the profile, variants and their chains (spec 009 §4, §9)."""
+"""Resumes in the database: the profile and its versions, variants and their chains
+(spec 009 §4, §9; 017)."""
 
-from dataclasses import dataclass
+import hashlib
+import json
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
@@ -36,7 +39,15 @@ from vacancy_aggregator.cv.render import (
     render,
 )
 from vacancy_aggregator.cv.resolve import Issue, Resolution, resolve
-from vacancy_aggregator.db.models import CvProfile, CvTemplate, CvVariant, Vacancy, VacancyGroup
+from vacancy_aggregator.db.models import (
+    CvProfile,
+    CvProfileVersion,
+    CvSnapshot,
+    CvTemplate,
+    CvVariant,
+    Vacancy,
+    VacancyGroup,
+)
 from vacancy_aggregator.skills.registry import Registry
 
 
@@ -96,8 +107,65 @@ async def save_profile(
     row.version += 1
     row.updated_at = func.now()
     await session.flush()
+    await new_version(session, row)
     await session.refresh(row)
     return row
+
+
+KEEP_VERSIONS = 50  # besides the referenced ones (spec 017 §3)
+
+
+def document_hash(document: dict[str, Any]) -> str:
+    canonical = json.dumps(document, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+async def ensure_version(session: AsyncSession, row: CvProfile | None = None) -> CvProfileVersion:
+    """The version holding the current profile document; stored if there is none yet."""
+    row = row or await get_profile(session)
+    digest = document_hash(row.document)
+    existing = await session.scalar(
+        select(CvProfileVersion)
+        .where(CvProfileVersion.document_hash == digest)
+        .order_by(CvProfileVersion.id.desc())
+        .limit(1)
+    )
+    if existing is not None:
+        return existing
+    version = CvProfileVersion(number=row.version, document=row.document, document_hash=digest)
+    session.add(version)
+    await session.flush()
+    return version
+
+
+async def new_version(session: AsyncSession, row: CvProfile | None = None) -> CvProfileVersion:
+    """After the profile changed: its version, and the old unreferenced ones beyond the last
+    `KEEP_VERSIONS` go (spec 017 §3)."""
+    version = await ensure_version(session, row)
+    referenced = (
+        select(CvSnapshot.profile_version_id)
+        .where(CvSnapshot.profile_version_id.is_not(None))
+        .union(
+            select(CvVariant.profile_version_id).where(CvVariant.profile_version_id.is_not(None))
+        )
+    )
+    recent = select(CvProfileVersion.id).order_by(CvProfileVersion.id.desc()).limit(KEEP_VERSIONS)
+    await session.execute(
+        delete(CvProfileVersion).where(
+            CvProfileVersion.id.not_in(referenced),
+            CvProfileVersion.id.not_in(recent.scalar_subquery()),
+            CvProfileVersion.id != version.id,
+        )
+    )
+    await session.flush()
+    return version
+
+
+async def get_version(session: AsyncSession, version_id: int) -> CvProfileVersion:
+    version = await session.get(CvProfileVersion, version_id)
+    if version is None:
+        raise CvError(404, "версия профиля не найдена")
+    return version
 
 
 # --- variants ------------------------------------------------------------------------------------
@@ -128,6 +196,63 @@ def chain_of(variant: CvVariant, by_id: dict[int, CvVariant]) -> list[CvVariant]
 def inherited(chain: list[CvVariant]) -> dict[str, Any]:
     """What the variant inherits: the merged overrides of its ancestors."""
     return merge(*(v.overrides for v in chain[:-1]))
+
+
+@dataclass
+class Base:
+    """What a variant is built on (spec 017 §5): the profile document — of a pinned version or
+    the current one — and the layers of overrides, the snapshot's base first, the variant last."""
+
+    profile: Profile
+    version: CvProfileVersion | None  # pinned
+    layers: list[dict[str, Any]]
+    root: CvVariant
+    snapshot: CvSnapshot | None  # the root's snapshot parent
+
+    @property
+    def merged(self) -> dict[str, Any]:
+        return merge(*self.layers)
+
+    @property
+    def inherited(self) -> dict[str, Any]:
+        return merge(*self.layers[:-1])
+
+
+@dataclass
+class Bases:
+    """Resolves bases of many variants with one load of the variants and the profile."""
+
+    session: AsyncSession
+    by_id: dict[int, CvVariant] = field(default_factory=dict)
+    current: Profile | None = None
+    _profiles: dict[int, Profile] = field(default_factory=dict)
+
+    async def load(self) -> "Bases":
+        self.by_id = {v.id: v for v in await all_variants(self.session)}
+        self.current = Profile.model_validate((await get_profile(self.session)).document)
+        return self
+
+    async def of(self, variant: CvVariant) -> Base:
+        if self.current is None:
+            await self.load()
+        assert self.current is not None
+        chain = chain_of(self.by_id.get(variant.id, variant), self.by_id)
+        root = chain[0]
+        layers = [v.overrides for v in chain]
+        snapshot = None
+        if root.parent_snapshot_id is not None:
+            snapshot = await self.session.get(CvSnapshot, root.parent_snapshot_id)
+            if snapshot is not None and snapshot.overrides:
+                layers.insert(0, snapshot.overrides)
+        version = None
+        profile = self.current
+        if root.profile_version_id is not None:
+            version = await self.session.get(CvProfileVersion, root.profile_version_id)
+            if version is not None:
+                if version.id not in self._profiles:
+                    self._profiles[version.id] = Profile.model_validate(version.document)
+                profile = self._profiles[version.id]
+        return Base(profile=profile, version=version, layers=layers, root=root, snapshot=snapshot)
 
 
 async def _check_parent(session: AsyncSession, variant_id: int | None, parent_id: int) -> None:
@@ -191,14 +316,22 @@ async def update_variant(
         variant.name = name.strip()
     if overrides is not None:
         variant.overrides = clean_overrides(overrides)
-    if detach:  # everything inherited becomes the variant's own (spec §4.1)
-        by_id = {v.id: v for v in await all_variants(session)}
-        variant.overrides = clean(merge(*(v.overrides for v in chain_of(variant, by_id))))
+    if detach:  # everything inherited becomes the variant's own (spec §4.1); a pin stays
+        base = await (await Bases(session).load()).of(variant)
+        variant.overrides = clean(base.merged)
         variant.parent_id = None
-    elif parent_id is not _UNSET and parent_id != variant.parent_id:
+        variant.parent_snapshot_id = None
+        variant.profile_version_id = base.version.id if base.version else None
+    elif parent_id is not _UNSET and (
+        parent_id != variant.parent_id
+        or variant.parent_snapshot_id is not None
+        or variant.profile_version_id is not None
+    ):  # a new parent is a new base: the snapshot and the pin go (spec 017 §5.3)
         if parent_id is not None:
             await _check_parent(session, variant.id, parent_id)
         variant.parent_id = parent_id
+        variant.parent_snapshot_id = None
+        variant.profile_version_id = None
     if vacancy_id is not _UNSET:
         if vacancy_id is not None:
             await _check_vacancy(session, vacancy_id)
@@ -217,6 +350,9 @@ async def delete_variant(session: AsyncSession, variant_id: int) -> None:
     for child in children:
         child.overrides = clean(merge(variant.overrides, child.overrides))
         child.parent_id = variant.parent_id
+        if variant.parent_id is None:  # the child becomes a root on the same base (spec 017)
+            child.parent_snapshot_id = variant.parent_snapshot_id
+            child.profile_version_id = variant.profile_version_id
         child.updated_at = func.now()
     await session.flush()
     await session.delete(variant)
@@ -224,13 +360,16 @@ async def delete_variant(session: AsyncSession, variant_id: int) -> None:
 
 
 async def resolve_variant(
-    session: AsyncSession, variant: CvVariant, registry: Registry, today: date | None = None
+    session: AsyncSession,
+    variant: CvVariant,
+    registry: Registry,
+    today: date | None = None,
+    bases: Bases | None = None,
 ) -> tuple[Profile, dict[str, Any], Resolution]:
-    """The profile, the merged overrides of the chain and the resolved resume."""
-    profile = Profile.model_validate((await get_profile(session)).document)
-    by_id = {v.id: v for v in await all_variants(session)}
-    merged = merge(*(v.overrides for v in chain_of(by_id.get(variant.id, variant), by_id)))
-    return profile, merged, resolve(profile, merged, registry, today or date.today())
+    """The profile it is built on, the merged overrides and the resolved resume."""
+    base = await (bases or Bases(session)).of(variant)
+    merged = base.merged
+    return base.profile, merged, resolve(base.profile, merged, registry, today or date.today())
 
 
 async def ranking_experience(
@@ -268,13 +407,12 @@ async def cv_matches(session: AsyncSession, registry: Registry, skills: Any) -> 
     def score(mine: Experience) -> Match | None:
         return match(skills, mine, registry) if mine else None
 
-    variants = await all_variants(session)
-    by_id = {v.id: v for v in variants}
+    bases = await Bases(session).load()
     out: dict[int, Match | None] = {}
-    for variant in variants:
-        merged = merge(*(v.overrides for v in chain_of(variant, by_id)))
-        resolution = resolve(profile, merged, registry, today)
-        out[variant.id] = score(variant_experience(profile, resolution, registry, today))
+    for variant in bases.by_id.values():
+        base = await bases.of(variant)
+        resolution = resolve(base.profile, base.merged, registry, today)
+        out[variant.id] = score(variant_experience(base.profile, resolution, registry, today))
     return CvMatches(profile=score(profile_experience(profile, registry, today)), variants=out)
 
 
@@ -472,32 +610,89 @@ async def build_text(
 
 
 async def rename_skill(session: AsyncSession, old: str, new: str) -> None:
-    """A registry skill was renamed: its references in the profile and variants follow."""
+    """A registry skill was renamed: its references in the profile, its versions, variants and
+    snapshot bases follow (spec 017 §3); snapshot outputs never change."""
+    for version in await session.scalars(select(CvProfileVersion)):
+        renamed = rename_in_profile(version.document, old, new)
+        if renamed != version.document:
+            version.document = renamed
+            version.document_hash = document_hash(renamed)
+    for snapshot in await session.scalars(
+        select(CvSnapshot).where(CvSnapshot.overrides.is_not(None))
+    ):
+        assert snapshot.overrides is not None
+        overrides = rename_in_overrides(snapshot.overrides, old, new)
+        if overrides != snapshot.overrides:
+            snapshot.overrides = overrides
+    for variant in await all_variants(session):
+        overrides = rename_in_overrides(variant.overrides, old, new)
+        if overrides != variant.overrides:
+            variant.overrides = overrides
     row = await get_profile(session)
     document = rename_in_profile(row.document, old, new)
     if document != row.document:
         row.document = document
         row.version += 1
-    for variant in await all_variants(session):
-        overrides = rename_in_overrides(variant.overrides, old, new)
-        if overrides != variant.overrides:
-            variant.overrides = overrides
+        await session.flush()
+        await new_version(session, row)
     await session.flush()
 
 
+def version_out(version: CvProfileVersion) -> dict[str, Any]:
+    return {
+        "id": version.id,
+        "number": version.number,
+        "document": version.document,
+        "created_at": version.created_at.isoformat(),
+    }
+
+
 async def export_all(session: AsyncSession) -> dict[str, Any]:
+    """Pinned variants carry their versions; a snapshot's child — the snapshot's base, so a JSON
+    import without snapshots can flatten it (spec 017 §8)."""
+    variants = await all_variants(session)
+    version_ids = {v.profile_version_id for v in variants if v.profile_version_id}
+    snapshot_ids = {v.parent_snapshot_id for v in variants if v.parent_snapshot_id}
+    snapshots = (
+        {
+            s.id: s
+            for s in await session.scalars(
+                select(CvSnapshot).where(CvSnapshot.id.in_(snapshot_ids))
+            )
+        }
+        if snapshot_ids
+        else {}
+    )
+    versions = (
+        list(
+            await session.scalars(
+                select(CvProfileVersion).where(CvProfileVersion.id.in_(version_ids))
+            )
+        )
+        if version_ids
+        else []
+    )
+
+    def variant_out(v: CvVariant) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "id": v.id,
+            "name": v.name,
+            "parent_id": v.parent_id,
+            "vacancy_id": v.vacancy_id,
+            "overrides": v.overrides,
+        }
+        if v.profile_version_id:
+            out["profile_version_id"] = v.profile_version_id
+        snapshot = snapshots.get(v.parent_snapshot_id) if v.parent_snapshot_id else None
+        if snapshot is not None:
+            out["parent_snapshot_id"] = snapshot.id
+            out["snapshot_base"] = snapshot.overrides or {}
+        return out
+
     return {
         "profile": (await get_profile(session)).document,
-        "variants": [
-            {
-                "id": v.id,
-                "name": v.name,
-                "parent_id": v.parent_id,
-                "vacancy_id": v.vacancy_id,
-                "overrides": v.overrides,
-            }
-            for v in await all_variants(session)
-        ],
+        "profile_versions": [version_out(x) for x in versions],
+        "variants": [variant_out(v) for v in variants],
         "templates": [
             t.model_dump(exclude={"builtin"})
             for t in await list_templates(session)
@@ -506,10 +701,43 @@ async def export_all(session: AsyncSession) -> dict[str, Any]:
     }
 
 
-async def import_all(session: AsyncSession, data: dict[str, Any]) -> dict[Any, int]:
+@dataclass
+class Imported:
+    """Exported ids → new ones; snapshot children were flattened: new variant id → (exported
+    snapshot id, the variant's own overrides) to link them back when snapshots come too."""
+
+    variants: dict[Any, int] = field(default_factory=dict)
+    versions: dict[Any, int] = field(default_factory=dict)
+    templates: dict[str, str] = field(default_factory=dict)
+    flattened: dict[int, tuple[Any, dict[str, Any]]] = field(default_factory=dict)
+
+
+async def import_versions(session: AsyncSession, versions: list[Any], into: dict[Any, int]) -> None:
+    """Profile versions of an export; one with the same document here is reused."""
+    for item in versions:
+        if not isinstance(item, dict) or not isinstance(item.get("document"), dict):
+            continue
+        if item.get("id") in into:
+            continue
+        document = parse_profile(item["document"]).model_dump(mode="json")
+        digest = document_hash(document)
+        existing = await session.scalar(
+            select(CvProfileVersion.id).where(CvProfileVersion.document_hash == digest).limit(1)
+        )
+        if existing is None:
+            created = CvProfileVersion(
+                number=int(item.get("number") or 0), document=document, document_hash=digest
+            )
+            session.add(created)
+            await session.flush()
+            existing = created.id
+        into[item.get("id")] = existing
+
+
+async def import_all(session: AsyncSession, data: dict[str, Any]) -> Imported:
     """Replaces the profile, every variant and own template; ids are reassigned, parents and
     chosen templates follow; a vacancy that does not exist here is dropped. Snapshots in
-    applications stay (their link is reset). Returns exported variant id → new id."""
+    applications stay (their link is reset); a snapshot's child is flattened onto its base."""
     profile = parse_profile(data.get("profile") or {})
     variants = data.get("variants") or []
     templates = data.get("templates") or []
@@ -538,7 +766,9 @@ async def import_all(session: AsyncSession, data: dict[str, Any]) -> dict[Any, i
     await session.execute(delete(CvTemplate))
     await session.flush()
 
-    template_ids: dict[str, str] = {}
+    result = Imported()
+    await import_versions(session, data.get("profile_versions") or [], result.versions)
+    template_ids = result.templates
     for t in templates:
         created_template = CvTemplate(
             name=str(t["name"]).strip(), engine=t["engine"], body=t["body"]
@@ -547,8 +777,8 @@ async def import_all(session: AsyncSession, data: dict[str, Any]) -> dict[Any, i
         await session.flush()
         template_ids[str(t.get("id"))] = str(created_template.id)
 
-    def overrides_of(v: dict[str, Any]) -> dict[str, Any]:
-        overrides = clean(v.get("overrides") or {})
+    def overrides_of(v: dict[str, Any], key: str = "overrides") -> dict[str, Any]:
+        overrides = clean(v.get(key) or {})
         layout = overrides.get("layout") or {}
         moved = {
             f: template_ids[layout[f]]
@@ -572,14 +802,27 @@ async def import_all(session: AsyncSession, data: dict[str, Any]) -> dict[Any, i
         if not ready:
             raise CvError(422, "импорт: цикл наследования вариантов")
         for v in ready:
+            own = overrides_of(v)
+            root = v.get("parent_id") is None
+            overrides = own
+            if root and v.get("parent_snapshot_id") is not None:
+                overrides = clean(merge(overrides_of(v, "snapshot_base"), own))
             created = CvVariant(
                 name=str(v["name"]).strip(),
                 parent_id=new_ids.get(v.get("parent_id")),
                 vacancy_id=v.get("vacancy_id") if v.get("vacancy_id") in existing else None,
-                overrides=overrides_of(v),
+                overrides=overrides,
+                profile_version_id=result.versions.get(v.get("profile_version_id"))
+                if root
+                else None,
             )
             session.add(created)
             await session.flush()
             new_ids[v.get("id")] = created.id
+            if root and v.get("parent_snapshot_id") is not None:
+                result.flattened[created.id] = (v["parent_snapshot_id"], own)
             pending.remove(v)
-    return new_ids
+    result.variants = new_ids
+    await session.flush()
+    await new_version(session, row)
+    return result

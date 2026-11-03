@@ -611,6 +611,12 @@ class CvLibraryApplication(BaseModel):
     applied_at: datetime
 
 
+class CvVersionRef(BaseModel):
+    id: int
+    number: int
+    created_at: datetime
+
+
 class CvSnapshotOut(BaseModel):
     """Spec 016 §3."""
 
@@ -630,6 +636,17 @@ class CvSnapshotOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     applications: list[CvLibraryApplication]
+    has_base: bool = False  # spec 017 §4: can be copied / inherited from
+    profile_version: CvVersionRef | None = None
+    children: list[CvVariantRef] = []
+
+
+class CvSnapshotCopy(BaseModel):
+    """Spec 017 §5.2: `base` — «как в снимке» (`snapshot`) or the current profile."""
+
+    name: str | None = None
+    vacancy_id: int | None = None
+    base: Literal["snapshot", "current"] = "snapshot"
 
 
 class CvFileOut(BaseModel):
@@ -662,8 +679,12 @@ class CvFilePatch(BaseModel):
 
 class CvVariantDetail(CvVariantOut):
     own: dict[str, Any]  # the variant's overrides
-    inherited: dict[str, Any]  # the merged overrides of its ancestors
+    inherited: dict[str, Any]  # the merged overrides of its ancestors (and a snapshot's base)
     resolution: dict[str, Any]  # cv, issues, elements (`cv.resolve.Resolution`)
+    parent_snapshot: "CvVariantRef | None" = None  # spec 017 §5.4 (at the chain's root)
+    root_id: int = 0  # the chain's root: pinning and «Перенести» are its (spec 017 §5.3)
+    profile_version: CvVersionRef | None = None  # pinned
+    profile: dict[str, Any] | None = None  # the pinned version's document, for the editor
 
 
 class CvVariantCreate(BaseModel):

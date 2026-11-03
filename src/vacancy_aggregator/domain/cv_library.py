@@ -10,13 +10,24 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
+from vacancy_aggregator.cv.divergence import Divergence, divergence
 from vacancy_aggregator.cv.match import Match, match, variant_experience
-from vacancy_aggregator.db.models import Application, CvFile, CvSnapshot, CvVariant, Vacancy
+from vacancy_aggregator.cv.model import Profile, merge
+from vacancy_aggregator.cv.render import TemplateError, render
+from vacancy_aggregator.cv.resolve import Issue, ResolvedCv, resolve
+from vacancy_aggregator.db.models import (
+    Application,
+    CvFile,
+    CvProfileVersion,
+    CvSnapshot,
+    CvVariant,
+    Vacancy,
+)
 from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.domain.applications import Released, ResumeStore, StoredFile
 from vacancy_aggregator.domain.cv import CvError
@@ -60,9 +71,16 @@ async def snapshot_of(
         .order_by(CvSnapshot.id)
         .limit(1)
     )
+    base = await cv_domain.Bases(session).of(variant)
+    version = base.version or await cv_domain.ensure_version(session)
     if existing is not None:
+        if existing.overrides is None:  # made before spec 017: the same output, now with a base
+            existing.overrides = base.merged
+            existing.profile_version_id = version.id
+            await session.flush()
         return existing, []
-    profile, _, resolution = await cv_domain.resolve_variant(session, variant, registry)
+    profile = base.profile
+    resolution = resolve(profile, base.merged, registry, date.today())
     pdf = await resumes.save_bytes(built.pdf_name, "application/pdf", built.pdf)
     source = await resumes.save_bytes(built.source_name, built.source_type, built.source.encode())
     snapshot = CvSnapshot(
@@ -84,6 +102,8 @@ async def snapshot_of(
         errors=len(resolution.errors),
         warnings=len(resolution.issues) - len(resolution.errors),
         has_extra_skills=bool(resolution.cv.extra_skills),
+        overrides=base.merged,
+        profile_version_id=version.id,
     )
     session.add(snapshot)
     await session.flush()
@@ -116,9 +136,25 @@ async def rename(session: AsyncSession, item: CvSnapshot | CvFile, name: str) ->
     await session.flush()
 
 
+async def children_of(session: AsyncSession, snapshot_id: int) -> list[CvVariant]:
+    return list(
+        await session.scalars(
+            select(CvVariant)
+            .where(CvVariant.parent_snapshot_id == snapshot_id)
+            .order_by(CvVariant.id)
+        )
+    )
+
+
 async def delete_snapshot(session: AsyncSession, snapshot_id: int) -> list[str]:
-    """Applications keep their files (spec 016 §3.3); returns the paths nobody needs now."""
+    """Applications keep their files (spec 016 §3.3); children are flattened onto the snapshot's
+    base and keep their profile (spec 017 §5.4). Returns the paths nobody needs now."""
     snapshot = await get_snapshot(session, snapshot_id)
+    for child in await children_of(session, snapshot.id):
+        child.overrides = cv_domain.clean(merge(snapshot.overrides or {}, child.overrides))
+        child.parent_snapshot_id = None
+        child.updated_at = func.now()
+    await session.flush()
     paths = [p for p in (snapshot.pdf_path, snapshot.source_path) if p]
     await session.delete(snapshot)
     await session.flush()
@@ -258,6 +294,8 @@ async def release(session: AsyncSession, released: Released) -> list[str]:
         return list(rows)
 
     for snapshot in await orphans(CvSnapshot, Application.cv_snapshot_id, released.snapshot_ids):
+        if await children_of(session, snapshot.id):  # a base of variants (spec 017 §5)
+            continue
         paths += [p for p in (snapshot.pdf_path, snapshot.source_path) if p]
         await session.delete(snapshot)
     for item in await orphans(CvFile, Application.cv_file_id, released.file_ids):
@@ -373,6 +411,183 @@ async def copy_variant(
         parent_id=source.parent_id if parent_id is _UNSET else parent_id,
         vacancy_id=vacancy_id,
         overrides=copy.deepcopy(source.overrides),
+    )
+
+
+# --- snapshots as a base (spec 017) --------------------------------------------------------------
+
+NO_BASE = "снимок сделан до версий профиля — копировать его и наследоваться от него нельзя"
+
+
+def _require_base(snapshot: CvSnapshot) -> int:
+    if snapshot.overrides is None or snapshot.profile_version_id is None:
+        raise CvError(409, NO_BASE)
+    return snapshot.profile_version_id
+
+
+async def _pin(session: AsyncSession, snapshot: CvSnapshot, base: str) -> int | None:
+    """The version a copy is pinned to: the snapshot's for «как в снимке», unless it is the
+    current one anyway (spec 017 §5.2)."""
+    version_id = _require_base(snapshot)
+    if base not in ("snapshot", "current"):
+        raise CvError(422, "основа: snapshot или current")
+    if base == "current":
+        return None
+    current = await cv_domain.ensure_version(session)
+    return None if current.id == version_id else version_id
+
+
+async def copy_snapshot(
+    session: AsyncSession,
+    snapshot_id: int,
+    *,
+    name: str | None = None,
+    vacancy_id: int | None = None,
+    base: str = "snapshot",
+    child: bool = False,
+) -> CvVariant:
+    """A copy (own overrides = the snapshot's base) or a child (inherits it) of a snapshot."""
+    snapshot = await get_snapshot(session, snapshot_id)
+    pin = await _pin(session, snapshot, base)
+    default = f"{snapshot.name} — наследник" if child else f"{snapshot.name} (копия)"
+    variant = await cv_domain.create_variant(
+        session,
+        (name or "").strip() or default,
+        vacancy_id=vacancy_id,
+        overrides={} if child else copy.deepcopy(snapshot.overrides or {}),
+    )
+    variant.parent_snapshot_id = snapshot.id if child else None
+    variant.profile_version_id = pin
+    await session.flush()
+    await session.refresh(variant)
+    return variant
+
+
+async def rebase(session: AsyncSession, variant_id: int) -> CvVariant:
+    """The chain's root moves to the current profile; overrides stay (spec 017 §6)."""
+    variant = await cv_domain.get_variant(session, variant_id)
+    root = (await cv_domain.Bases(session).of(variant)).root
+    if root.profile_version_id is None:
+        raise CvError(409, "вариант уже на текущем профиле")
+    root.profile_version_id = None
+    root.updated_at = func.now()
+    await session.flush()
+    await session.refresh(variant)
+    return variant
+
+
+async def _text_of(session: AsyncSession, cv: ResolvedCv) -> str | None:
+    try:
+        template = await cv_domain.template_for(session, cv.layout.text_template, "text")
+        return render(cv, template)
+    except (CvError, TemplateError):
+        return None
+
+
+class VariantDivergence(BaseModel):
+    pinned: bool
+    version_number: int | None
+    version_date: datetime | None
+    current_number: int
+    report: Divergence | None
+    count: int  # changes in the report, for the editor's banner
+
+
+def _count(report: Divergence) -> int:
+    return (
+        len(report.changes)
+        + len(report.skills_added)
+        + len(report.skills_removed)
+        + len(report.orphans)
+        + len(report.new_errors)
+    )
+
+
+async def variant_divergence(
+    session: AsyncSession, variant_id: int, registry: Registry
+) -> VariantDivergence:
+    """A pinned variant against the same overrides on the current profile (spec 017 §6, §7)."""
+    variant = await cv_domain.get_variant(session, variant_id)
+    bases = await cv_domain.Bases(session).load()
+    base = await bases.of(variant)
+    current = await cv_domain.ensure_version(session)
+    if base.version is None:
+        return VariantDivergence(
+            pinned=False,
+            version_number=None,
+            version_date=None,
+            current_number=current.number,
+            report=None,
+            count=0,
+        )
+    today = date.today()
+    old = resolve(base.profile, base.merged, registry, today)
+    assert bases.current is not None
+    new = resolve(bases.current, base.merged, registry, today)
+    report = divergence(
+        old.cv,
+        new.cv,
+        old.issues,
+        new.issues,
+        await _text_of(session, old.cv),
+        await _text_of(session, new.cv),
+    )
+    return VariantDivergence(
+        pinned=True,
+        version_number=base.version.number,
+        version_date=base.version.created_at,
+        current_number=current.number,
+        report=report,
+        count=_count(report),
+    )
+
+
+class SnapshotDivergence(BaseModel):
+    has_base: bool
+    version_number: int | None
+    version_date: datetime | None
+    current_number: int
+    same_version: bool
+    report: Divergence | None
+
+
+async def snapshot_divergence(
+    session: AsyncSession, snapshot_id: int, registry: Registry
+) -> SnapshotDivergence:
+    """The snapshot against its base on the current profile — what a copy on the current
+    profile would change (spec 017 §5.2, §7)."""
+    snapshot = await get_snapshot(session, snapshot_id)
+    current = await cv_domain.ensure_version(session)
+    if snapshot.overrides is None or snapshot.profile_version_id is None:
+        return SnapshotDivergence(
+            has_base=False,
+            version_number=None,
+            version_date=None,
+            current_number=current.number,
+            same_version=False,
+            report=None,
+        )
+    version = await cv_domain.get_version(session, snapshot.profile_version_id)
+    profile = Profile.model_validate((await cv_domain.get_profile(session)).document)
+    new = resolve(profile, snapshot.overrides, registry, date.today())
+    try:
+        old_cv = ResolvedCv.model_validate((snapshot.resolved or {})["cv"])
+        old_issues = [Issue.model_validate(i) for i in (snapshot.resolved or {}).get("issues", [])]
+    except (KeyError, ValidationError):  # the model changed since: compare by the base
+        old = resolve(
+            Profile.model_validate(version.document), snapshot.overrides, registry, date.today()
+        )
+        old_cv, old_issues = old.cv, old.issues
+    report = divergence(
+        old_cv, new.cv, old_issues, new.issues, snapshot.plain_text, await _text_of(session, new.cv)
+    )
+    return SnapshotDivergence(
+        has_base=True,
+        version_number=version.number,
+        version_date=version.created_at,
+        current_number=current.number,
+        same_version=version.id == current.id,
+        report=report,
     )
 
 
@@ -532,9 +747,15 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             snapshot_counts[s.cv_variant_id] = snapshot_counts.get(s.cv_variant_id, 0) + 1
 
     out: list[LibraryItem] = []
+    bases = await cv_domain.Bases(session).load()
+    snapshot_names = {s.id: s.name for s in snapshots}
     for v in variants:
-        _, _, resolution = await cv_domain.resolve_variant(session, v, registry)
+        _, _, resolution = await cv_domain.resolve_variant(session, v, registry, bases=bases)
         parent = by_id.get(v.parent_id) if v.parent_id else None
+        parent_key, base_name = (f"v:{parent.id}", parent.name) if parent else (None, None)
+        if v.parent_snapshot_id in snapshot_names:  # spec 017 §5.1
+            parent_key = f"s:{v.parent_snapshot_id}"
+            base_name = f"снимок «{snapshot_names[v.parent_snapshot_id]}»"
         item = {
             "key": f"v:{v.id}",
             "kind": "variant",
@@ -542,8 +763,8 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "name": v.name,
             "lang": resolution.cv.lang,
             "level": resolution.cv.level,
-            "parent_key": f"v:{parent.id}" if parent else None,
-            "base": parent.name if parent else None,
+            "parent_key": parent_key,
+            "base": base_name,
             "vacancy": bound.get(v.vacancy_id) if v.vacancy_id else None,
             "created_at": v.created_at,
             "updated_at": v.updated_at,
@@ -766,10 +987,19 @@ async def export_archive(session: AsyncSession, resumes: ResumeStore) -> bytes:
             "errors": s.errors,
             "warnings": s.warnings,
             "has_extra_skills": s.has_extra_skills,
+            "overrides": s.overrides,
+            "profile_version_id": s.profile_version_id,
             "created_at": s.created_at.isoformat(),
         }
         for s in snapshots
     ]
+    exported = {v["id"] for v in data["profile_versions"]}
+    wanted = {s.profile_version_id for s in snapshots if s.profile_version_id} - exported
+    if wanted:
+        for version in await session.scalars(
+            select(CvProfileVersion).where(CvProfileVersion.id.in_(wanted))
+        ):
+            data["profile_versions"].append(cv_domain.version_out(version))
     data["files"] = [
         {
             "id": f.id,
@@ -812,22 +1042,37 @@ async def import_archive(session: AsyncSession, resumes: ResumeStore, content: b
     def read(member: Any) -> bytes | None:
         return archive.read(member) if isinstance(member, str) and member in names else None
 
-    new_ids = await cv_domain.import_all(session, data)
+    imported = await cv_domain.import_all(session, data)
+    new_ids = imported.variants
     written: list[str] = []
+    snapshot_ids: dict[Any, int] = {}
+
+    def moved_templates(overrides: Any) -> Any:
+        if not isinstance(overrides, dict):
+            return None
+        layout = overrides.get("layout") or {}
+        moved = {k: imported.templates[v] for k, v in layout.items() if v in imported.templates}
+        return {**overrides, "layout": {**layout, **moved}} if moved else overrides
 
     async def save(name: str, content_type: str, body: bytes) -> StoredFile:
         stored = await resumes.save_bytes(name, content_type, body)
         written.append(stored.path)
         return stored
 
-    hashes = set(
-        await session.scalars(
-            select(CvSnapshot.content_hash).where(CvSnapshot.content_hash.is_not(None))
+    hashes: dict[str, int] = {
+        h: sid
+        for h, sid in await session.execute(
+            select(CvSnapshot.content_hash, CvSnapshot.id).where(
+                CvSnapshot.content_hash.is_not(None)
+            )
         )
-    )
+    }
     for s in data.get("snapshots") or []:
         pdf = read(s.get("pdf"))
-        if pdf is None or (s.get("content_hash") and s["content_hash"] in hashes):
+        if s.get("content_hash") and s["content_hash"] in hashes:
+            snapshot_ids[s.get("id")] = hashes[s["content_hash"]]
+            continue
+        if pdf is None:
             continue
         stored_pdf = await save(s.get("pdf_name") or "resume.pdf", "application/pdf", pdf)
         source_body = read(s.get("source"))
@@ -838,31 +1083,41 @@ async def import_archive(session: AsyncSession, resumes: ResumeStore, content: b
             if source_body is not None and s.get("source_name")
             else None
         )
-        session.add(
-            CvSnapshot(
-                name=str(s.get("name") or stored_pdf.name),
-                cv_variant_id=new_ids.get(s.get("cv_variant_id")),
-                lang=s.get("lang"),
-                level=s.get("level"),
-                content_hash=s.get("content_hash"),
-                pdf_name=stored_pdf.name,
-                pdf_path=stored_pdf.path,
-                pdf_size=stored_pdf.size,
-                source_name=source.name if source else None,
-                source_type=source.content_type if source else None,
-                source_path=source.path if source else None,
-                markdown=s.get("markdown"),
-                plain_text=s.get("text"),
-                resolved=s.get("resolved"),
-                experience=s.get("experience"),
-                errors=int(s.get("errors") or 0),
-                warnings=int(s.get("warnings") or 0),
-                has_extra_skills=bool(s.get("has_extra_skills")),
-                created_at=_when(s.get("created_at")),
-            )
+        created = CvSnapshot(
+            name=str(s.get("name") or stored_pdf.name),
+            cv_variant_id=new_ids.get(s.get("cv_variant_id")),
+            lang=s.get("lang"),
+            level=s.get("level"),
+            content_hash=s.get("content_hash"),
+            pdf_name=stored_pdf.name,
+            pdf_path=stored_pdf.path,
+            pdf_size=stored_pdf.size,
+            source_name=source.name if source else None,
+            source_type=source.content_type if source else None,
+            source_path=source.path if source else None,
+            markdown=s.get("markdown"),
+            plain_text=s.get("text"),
+            resolved=s.get("resolved"),
+            experience=s.get("experience"),
+            errors=int(s.get("errors") or 0),
+            warnings=int(s.get("warnings") or 0),
+            has_extra_skills=bool(s.get("has_extra_skills")),
+            overrides=moved_templates(s.get("overrides")),
+            profile_version_id=imported.versions.get(s.get("profile_version_id")),
+            created_at=_when(s.get("created_at")),
         )
+        session.add(created)
+        await session.flush()
+        snapshot_ids[s.get("id")] = created.id
         if s.get("content_hash"):
-            hashes.add(s["content_hash"])
+            hashes[s["content_hash"]] = created.id
+    # Snapshot children flattened by the JSON part get their snapshot back (spec 017 §8).
+    for variant_id, (old_snapshot, own) in imported.flattened.items():
+        if old_snapshot in snapshot_ids:
+            variant = await session.get(CvVariant, variant_id)
+            if variant is not None:
+                variant.parent_snapshot_id = snapshot_ids[old_snapshot]
+                variant.overrides = own
     shas = set(await session.scalars(select(CvFile.sha256)))
     for f in data.get("files") or []:
         body = read(f.get("file"))

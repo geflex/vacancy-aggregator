@@ -20,6 +20,7 @@ from vacancy_aggregator.api.schemas import (
     CvProfileIn,
     CvProfileOut,
     CvRename,
+    CvSnapshotCopy,
     CvSnapshotOut,
     CvTemplateCheck,
     CvTemplateCreate,
@@ -30,6 +31,7 @@ from vacancy_aggregator.api.schemas import (
     CvVariantOut,
     CvVariantPatch,
     CvVariantRef,
+    CvVersionRef,
 )
 from vacancy_aggregator.cv.model import Profile
 from vacancy_aggregator.cv.render import (
@@ -41,7 +43,14 @@ from vacancy_aggregator.cv.render import (
 )
 from vacancy_aggregator.cv.resolve import Resolution
 from vacancy_aggregator.cv.skills import MySkill, VacancySkill, my_skills, vacancy_skills
-from vacancy_aggregator.db.models import Application, CvFile, CvSnapshot, CvVariant, Vacancy
+from vacancy_aggregator.db.models import (
+    Application,
+    CvFile,
+    CvProfileVersion,
+    CvSnapshot,
+    CvVariant,
+    Vacancy,
+)
 from vacancy_aggregator.domain import cv as domain
 from vacancy_aggregator.domain import cv_library as library
 from vacancy_aggregator.domain.applications import ApplicationError
@@ -94,16 +103,27 @@ def _summary(
     }
 
 
+def _version_ref(version: Any) -> CvVersionRef | None:
+    if version is None:
+        return None
+    return CvVersionRef(id=version.id, number=version.number, created_at=version.created_at)
+
+
 async def _detail(session: AsyncSession, variant: CvVariant, registry: Registry) -> CvVariantDetail:
-    _, _, resolution = await domain.resolve_variant(session, variant, registry)
-    by_id = {v.id: v for v in await domain.all_variants(session)}
-    chain = domain.chain_of(by_id.get(variant.id, variant), by_id)
+    bases = await domain.Bases(session).load()
+    base = await bases.of(variant)
+    _, _, resolution = await domain.resolve_variant(session, variant, registry, bases=bases)
     vacancies = await _vacancy_refs(session, {variant.vacancy_id} if variant.vacancy_id else set())
+    snapshot = base.snapshot
     return CvVariantDetail(
         **_summary(variant, resolution, vacancies),
         own=variant.overrides,
-        inherited=domain.inherited(chain),
+        inherited=base.inherited,
         resolution=resolution.model_dump(),
+        parent_snapshot=CvVariantRef(id=snapshot.id, name=snapshot.name) if snapshot else None,
+        root_id=base.root.id,
+        profile_version=_version_ref(base.version),
+        profile=base.profile.model_dump(mode="json") if base.version else None,
     )
 
 
@@ -492,7 +512,76 @@ async def _snapshot_detail(session: AsyncSession, snapshot: CvSnapshot) -> CvSna
         await session.get(CvVariant, snapshot.cv_variant_id) if snapshot.cv_variant_id else None
     )
     applications = await _applications(session, Application.cv_snapshot_id, snapshot.id)
-    return _snapshot_out(snapshot, variant, applications, full=True)
+    out = _snapshot_out(snapshot, variant, applications, full=True)
+    version = (
+        await session.get(CvProfileVersion, snapshot.profile_version_id)
+        if snapshot.profile_version_id
+        else None
+    )
+    out.has_base = snapshot.overrides is not None and version is not None
+    out.profile_version = _version_ref(version)
+    out.children = [
+        CvVariantRef(id=c.id, name=c.name) for c in await library.children_of(session, snapshot.id)
+    ]
+    return out
+
+
+@router.get("/snapshots/{snapshot_id}/divergence", response_model=library.SnapshotDivergence)
+async def snapshot_divergence(
+    session: SessionDep, store: SkillStoreDep, snapshot_id: int
+) -> library.SnapshotDivergence:
+    """What a copy on the current profile would change (spec 017 §5.2, §7)."""
+    return await _lib(library.snapshot_divergence(session, snapshot_id, store.load()))
+
+
+async def _copy_snapshot(
+    session: AsyncSession, registry: Registry, snapshot_id: int, body: CvSnapshotCopy, child: bool
+) -> CvVariantDetail:
+    variant = await _lib(
+        library.copy_snapshot(
+            session,
+            snapshot_id,
+            name=body.name,
+            vacancy_id=body.vacancy_id,
+            base=body.base,
+            child=child,
+        )
+    )
+    return await _detail(session, variant, registry)
+
+
+@router.post("/snapshots/{snapshot_id}/copy", response_model=CvVariantDetail, status_code=201)
+async def copy_snapshot(
+    session: SessionDep, store: SkillStoreDep, snapshot_id: int, body: CvSnapshotCopy
+) -> CvVariantDetail:
+    return await _copy_snapshot(session, store.load(), snapshot_id, body, child=False)
+
+
+@router.post("/snapshots/{snapshot_id}/children", response_model=CvVariantDetail, status_code=201)
+async def snapshot_child(
+    session: SessionDep, store: SkillStoreDep, snapshot_id: int, body: CvSnapshotCopy
+) -> CvVariantDetail:
+    return await _copy_snapshot(session, store.load(), snapshot_id, body, child=True)
+
+
+@router.get("/variants/{variant_id}/divergence", response_model=library.VariantDivergence)
+async def variant_divergence(
+    session: SessionDep, store: SkillStoreDep, variant_id: int
+) -> library.VariantDivergence:
+    """A pinned variant against the current profile (spec 017 §6)."""
+    return await _lib(library.variant_divergence(session, variant_id, store.load()))
+
+
+@router.post("/variants/{variant_id}/rebase", response_model=CvVariantDetail)
+async def rebase(session: SessionDep, store: SkillStoreDep, variant_id: int) -> CvVariantDetail:
+    """The chain moves to the current profile (spec 017 §6)."""
+    variant = await _lib(library.rebase(session, variant_id))
+    return await _detail(session, variant, store.load())
+
+
+@router.get("/profile/versions/{version_id}")
+async def profile_version(session: SessionDep, version_id: int) -> dict[str, Any]:
+    return domain.version_out(await _lib(domain.get_version(session, version_id)))
 
 
 @router.get("/snapshots", response_model=list[CvSnapshotOut])
