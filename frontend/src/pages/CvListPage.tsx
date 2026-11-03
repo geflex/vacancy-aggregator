@@ -40,6 +40,7 @@ import {
   IconFileCv,
   IconFileText,
   IconFilter,
+  IconGitBranch,
   IconListTree,
   IconPlus,
   IconSearch,
@@ -68,6 +69,7 @@ import {
 } from '../api/hooks'
 import type { CvLibraryItem, CvLibraryKind, CvLibraryQuery } from '../api/types'
 import { CopyVariantModal } from '../components/cv/CopyVariantModal'
+import { SnapshotCopyModal } from '../components/cv/Divergence'
 import { CreateVariantModal } from '../components/cv/CreateVariantModal'
 import { PageHeader } from '../components/PageHeader'
 import { OUTCOME_COLORS, STAGE_COLORS, useLabels } from '../lib/applications'
@@ -355,6 +357,7 @@ function Badges({ item }: { item: CvLibraryItem }) {
 }
 
 function Actions({ item, onCopy }: { item: CvLibraryItem; onCopy: (v: { id: number; name: string }) => void }) {
+  const [snapshotCopy, setSnapshotCopy] = useState<'copy' | 'child' | null>(null)
   const variants = useCvVariants().data ?? []
   const removeVariant = useDeleteCvVariant()
   const removeSnapshot = useDeleteCvSnapshot()
@@ -399,11 +402,19 @@ function Actions({ item, onCopy }: { item: CvLibraryItem; onCopy: (v: { id: numb
         {item.kind === 'variant' && (
           <Menu.Item leftSection={<IconCopy size={14} />} onClick={() => onCopy({ id: item.id, name: item.name })}>Копировать</Menu.Item>
         )}
+        {item.kind === 'snapshot' && (
+          <>
+            <Menu.Item leftSection={<IconCopy size={14} />} onClick={() => setSnapshotCopy('copy')}>Копировать</Menu.Item>
+            <Menu.Item leftSection={<IconGitBranch size={14} />} onClick={() => setSnapshotCopy('child')}>Создать наследника</Menu.Item>
+          </>
+        )}
         <Menu.Item leftSection={<IconDownload size={14} />} component="a" href={download} disabled={item.kind === 'variant' && item.errors > 0}>
           Скачать {item.kind === 'file' ? 'файл' : 'PDF'}
         </Menu.Item>
         <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={confirmDelete}>Удалить</Menu.Item>
       </Menu.Dropdown>
+      <SnapshotCopyModal snapshot={snapshotCopy ? { id: item.id, name: item.name } : null} child={snapshotCopy === 'child'}
+        onClose={() => setSnapshotCopy(null)} />
     </Menu>
   )
 }

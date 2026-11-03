@@ -585,9 +585,15 @@ export interface CvVariantOut {
 
 export interface CvVariantDetail extends CvVariantOut {
   own: CvOverrides
-  inherited: CvOverrides
+  inherited: CvOverrides // with a snapshot parent's base (spec 017 §5.4)
   resolution: CvResolution
+  parent_snapshot: CvVariantRef | null
+  root_id: number // pinning and «Перенести» belong to the chain's root (spec 017 §5.3)
+  profile_version: CvVersionRef | null // pinned
+  profile: CvProfileDocument | null // the pinned version's document
 }
+
+export interface CvVersionRef { id: number; number: number; created_at: string }
 
 export interface CvVariantRef { id: number; name: string }
 
@@ -812,6 +818,46 @@ export interface CvSnapshotOut {
   created_at: string
   updated_at: string
   applications: CvLibraryApplication[]
+  has_base: boolean // spec 017 §4: can be copied / inherited from
+  profile_version: CvVersionRef | null
+  children: CvVariantRef[]
+}
+
+// --- Divergence report (spec 017 §7; cv/divergence.py) ---
+
+export interface CvChange {
+  kind: 'added' | 'removed' | 'changed'
+  section: string
+  what: string
+  before: string | null
+  after: string | null
+}
+
+export interface CvDivergence {
+  changes: CvChange[]
+  skills_added: string[]
+  skills_removed: string[]
+  orphans: string[]
+  new_errors: string[]
+  text_diff: string
+}
+
+export interface CvVariantDivergence {
+  pinned: boolean
+  version_number: number | null
+  version_date: string | null
+  current_number: number
+  report: CvDivergence | null
+  count: number
+}
+
+export interface CvSnapshotDivergence {
+  has_base: boolean
+  version_number: number | null
+  version_date: string | null
+  current_number: number
+  same_version: boolean
+  report: CvDivergence | null
 }
 
 export interface CvFileOut {

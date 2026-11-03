@@ -1,11 +1,12 @@
-import { Alert, Anchor, Badge, Button, Card, Center, Group, Loader, SegmentedControl, Select, Stack, Text, Textarea, TextInput } from '@mantine/core'
+import { Alert, Anchor, Badge, Button, Card, Center, Group, Loader, SegmentedControl, Select, Stack, Text, Textarea, TextInput, Tooltip } from '@mantine/core'
 import { modals } from '@mantine/modals'
-import { IconCamera, IconCode, IconDownload, IconExternalLink, IconFileText, IconTrash } from '@tabler/icons-react'
+import { IconCamera, IconCode, IconCopy, IconDownload, IconExternalLink, IconFileText, IconGitBranch, IconTrash } from '@tabler/icons-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { useCvFile, useCvSnapshot, useDeleteCvFile, useDeleteCvSnapshot, usePatchCvFile, useRenameCvSnapshot } from '../api/hooks'
 import type { CvLibraryApplication } from '../api/types'
+import { SnapshotCopyModal } from '../components/cv/Divergence'
 import { CvPreview } from '../components/cv/Preview'
 import { PageHeader } from '../components/PageHeader'
 import { SplitView } from '../components/SplitView'
@@ -70,6 +71,7 @@ export function CvSnapshotPage() {
   const remove = useDeleteCvSnapshot()
   const navigate = useNavigate()
   const [mode, setMode] = useState('pdf')
+  const [copying, setCopying] = useState<'copy' | 'child' | null>(null)
   if (snapshot.isPending) return <Center py="xl"><Loader /></Center>
   if (!snapshot.data) return <Alert color="red">Снимок не найден</Alert>
   const s = snapshot.data
@@ -121,8 +123,33 @@ export function CvSnapshotPage() {
                   )}
                   <Text size="xs" c="dimmed" ml="auto">{s.pdf_name} · {formatSize(s.pdf_size)}</Text>
                 </Group>
+                <Group gap="xs">
+                  <Tooltip label="Снимок сделан до версий профиля — у него нет основы" disabled={s.has_base}>
+                    <Button size="xs" variant="light" leftSection={<IconCopy size={14} />} disabled={!s.has_base}
+                      onClick={() => setCopying('copy')}>Копировать</Button>
+                  </Tooltip>
+                  <Tooltip label="Снимок сделан до версий профиля — у него нет основы" disabled={s.has_base}>
+                    <Button size="xs" variant="light" leftSection={<IconGitBranch size={14} />} disabled={!s.has_base}
+                      onClick={() => setCopying('child')}>Создать наследника</Button>
+                  </Tooltip>
+                  {s.profile_version && (
+                    <Text size="xs" c="dimmed" ml="auto">
+                      профиль версии {s.profile_version.number} от {formatDate(s.profile_version.created_at)}
+                    </Text>
+                  )}
+                </Group>
               </Stack>
             </Card>
+            {s.children.length > 0 && (
+              <Card withBorder>
+                <Text fw={500} mb="xs">Наследники</Text>
+                <Stack gap={4}>
+                  {s.children.map((c) => (
+                    <Anchor key={c.id} component={Link} to={`/cv/${c.id}`} size="sm">{c.name}</Anchor>
+                  ))}
+                </Stack>
+              </Card>
+            )}
             <Card withBorder>
               <Text fw={500} mb="xs">Отклики</Text>
               <ApplicationsList applications={s.applications} />
@@ -136,6 +163,7 @@ export function CvSnapshotPage() {
           <CvPreview key={mode} url={url} version={String(id)} text={mode !== 'pdf'} />
         </div>
       </SplitView>
+      <SnapshotCopyModal snapshot={copying ? { id: s.id, name: s.name } : null} child={copying === 'child'} onClose={() => setCopying(null)} />
     </>
   )
 }

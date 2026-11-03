@@ -14,7 +14,9 @@ import type {
   CvOverrides,
   CvProfileDocument,
   CvProfileOut,
+  CvSnapshotDivergence,
   CvSnapshotOut,
+  CvVariantDivergence,
   CvTemplate,
   CvVacancySkill,
   CvVariantDetail,
@@ -399,6 +401,8 @@ export const cvKeys = {
   snapshot: (id: number) => ['cv', 'snapshot', id] as const,
   files: ['cv', 'files'] as const,
   file: (id: number) => ['cv', 'file', id] as const,
+  snapshotDivergence: (id: number) => ['cv', 'snapshot-divergence', id] as const,
+  variantDivergence: (id: number) => ['cv', 'variant-divergence', id] as const,
 }
 
 export function useCvProfile() {
@@ -634,6 +638,45 @@ export function useImportCvArchive() {
       body.append('archive', file)
       return api<void>('/cv/import-archive', { method: 'POST', body })
     },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['cv'] }),
+  })
+}
+
+// --- Profile versions, snapshot copies and children (spec 017) ---
+
+export function useSnapshotDivergence(id: number, enabled = true) {
+  return useQuery({
+    queryKey: cvKeys.snapshotDivergence(id),
+    queryFn: () => api<CvSnapshotDivergence>(`/cv/snapshots/${id}/divergence`),
+    enabled,
+  })
+}
+
+/** Under `cv`: refetched after the profile or the variant is saved. */
+export function useVariantDivergence(id: number, enabled = true) {
+  return useQuery({
+    queryKey: cvKeys.variantDivergence(id),
+    queryFn: () => api<CvVariantDivergence>(`/cv/variants/${id}/divergence`),
+    enabled,
+  })
+}
+
+export function useCopyCvSnapshot() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, child, ...body }: { id: number; child: boolean; name?: string; vacancy_id?: number | null; base: 'snapshot' | 'current' }) =>
+      api<CvVariantDetail>(`/cv/snapshots/${id}/${child ? 'children' : 'copy'}`, { method: 'POST', json: body }),
+    onSuccess: (data) => {
+      qc.setQueryData(cvKeys.variant(data.id), data)
+      qc.invalidateQueries({ queryKey: ['cv'], predicate: (q) => !(q.queryKey[1] === 'variant' && q.queryKey[2] === data.id) })
+    },
+  })
+}
+
+export function useRebaseCvVariant() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api<CvVariantDetail>(`/cv/variants/${id}/rebase`, { method: 'POST' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['cv'] }),
   })
 }
