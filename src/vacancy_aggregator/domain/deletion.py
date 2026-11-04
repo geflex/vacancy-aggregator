@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
 from vacancy_aggregator.db.models import Application, Exclusion, Vacancy, VacancyGroup
+from vacancy_aggregator.domain.applications import Released
 from vacancy_aggregator.domain.groups import repair_groups
 
 
@@ -47,17 +48,16 @@ async def _handover(session: AsyncSession, ids: Sequence[int]) -> dict[int, int 
     return targets
 
 
-async def resume_paths(session: AsyncSession, ids: Sequence[int]) -> list[str]:
-    """Resume files of the applications deleted along with the vacancies (not handed over)."""
+async def released_by(session: AsyncSession, ids: Sequence[int]) -> Released:
+    """What the applications deleted along with the vacancies (not handed over) let go of."""
     lost = [a for a, target in (await _handover(session, ids)).items() if target is None]
-    if not lost:
-        return []
-    rows = await session.execute(
-        select(Application.resume_path, Application.resume_source_path).where(
-            Application.id.in_(lost)
-        )
-    )
-    return [path for row in rows for path in row if path]
+    released = Released()
+    if lost:
+        for application in await session.scalars(
+            select(Application).where(Application.id.in_(lost))
+        ):
+            released.add(application)
+    return released
 
 
 async def delete_vacancies(

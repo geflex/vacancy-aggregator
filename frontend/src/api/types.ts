@@ -47,6 +47,7 @@ export interface SkillMatch {
 export interface CvMatches {
   profile: SkillMatch | null
   variants: { variant_id: number; match: SkillMatch | null }[]
+  snapshots: { snapshot_id: number; match: SkillMatch | null }[] // spec 016 §8
 }
 
 export interface FeedPage {
@@ -112,6 +113,9 @@ export interface ApplicationOut {
   resume: { name: string; content_type: string; size: number; source_name: string | null }
   /** The resume file is a snapshot of this variant (spec 009 §7). */
   cv_variant: CvVariantRef | null
+  /** The library item the resume is (spec 016 §9). */
+  cv_snapshot: CvVariantRef | null
+  cv_file: CvVariantRef | null
   events: ApplicationEvent[]
   can_cancel: boolean
 }
@@ -581,9 +585,15 @@ export interface CvVariantOut {
 
 export interface CvVariantDetail extends CvVariantOut {
   own: CvOverrides
-  inherited: CvOverrides
+  inherited: CvOverrides // with a snapshot parent's base (spec 017 §5.4)
   resolution: CvResolution
+  parent_snapshot: CvVariantRef | null
+  root_id: number // pinning and «Перенести» belong to the chain's root (spec 017 §5.3)
+  profile_version: CvVersionRef | null // pinned
+  profile: CvProfileDocument | null // the pinned version's document
 }
+
+export interface CvVersionRef { id: number; number: number; created_at: string }
 
 export interface CvVariantRef { id: number; name: string }
 
@@ -722,4 +732,145 @@ export interface GenerationSummaryRow {
   avg_duration_ms: number | null
   applied: number
   errors: number
+}
+
+// --- The resume library (spec 016; api/schemas.py, domain/cv_library.py) ---
+
+export type CvLibraryKind = 'variant' | 'snapshot' | 'file'
+
+export interface CvLibraryApplication {
+  vacancy_id: number
+  title: string
+  company: string | null
+  stage: string
+  outcome: string | null
+  applied_at: string
+}
+
+export interface CvLibraryItem {
+  key: string // "v:1", "s:1", "f:1"
+  kind: CvLibraryKind
+  id: number
+  name: string
+  lang: string | null
+  level: string | null
+  parent_key: string | null
+  base: string | null
+  vacancy: { id: number; title: string; company: string | null } | null
+  applications: CvLibraryApplication[] // the most recent ones
+  applications_count: number
+  advanced_count: number
+  offer_count: number
+  last_applied_at: string | null
+  created_at: string
+  updated_at: string
+  errors: number
+  warnings: number
+  has_extra_skills: boolean
+  file: { name: string; size: number; content_type: string } | null
+  snapshots_count: number
+  matched: boolean // false: only an ancestor of a matching one (tree)
+  origin: string | null
+}
+
+export interface CvLibraryQuery {
+  q?: string
+  kinds?: CvLibraryKind[]
+  langs?: string[]
+  levels?: string[]
+  base_id?: number | null
+  applied?: boolean | null
+  stages?: string[]
+  outcomes?: string[]
+  date_field?: 'applied' | 'updated'
+  date_from?: string | null
+  date_to?: string | null
+  errors?: boolean
+  extra_skills?: boolean
+  sort?: 'updated' | 'applied' | 'name' | 'applications'
+  order?: 'asc' | 'desc'
+  view?: 'tree' | 'list'
+  page?: number
+}
+
+export interface CvLibraryPage {
+  items: CvLibraryItem[]
+  matched: number
+  total: number
+  page: number
+  pages: number
+}
+
+export interface CvSnapshotOut {
+  id: number
+  name: string
+  variant: CvVariantRef | null
+  lang: string | null
+  level: string | null
+  pdf_name: string
+  pdf_size: number
+  source_name: string | null
+  has_markdown: boolean
+  has_text: boolean
+  errors: number
+  warnings: number
+  has_extra_skills: boolean
+  created_at: string
+  updated_at: string
+  applications: CvLibraryApplication[]
+  has_base: boolean // spec 017 §4: can be copied / inherited from
+  profile_version: CvVersionRef | null
+  children: CvVariantRef[]
+}
+
+// --- Divergence report (spec 017 §7; cv/divergence.py) ---
+
+export interface CvChange {
+  kind: 'added' | 'removed' | 'changed'
+  section: string
+  what: string
+  before: string | null
+  after: string | null
+}
+
+export interface CvDivergence {
+  changes: CvChange[]
+  skills_added: string[]
+  skills_removed: string[]
+  orphans: string[]
+  new_errors: string[]
+  text_diff: string
+}
+
+export interface CvVariantDivergence {
+  pinned: boolean
+  version_number: number | null
+  version_date: string | null
+  current_number: number
+  report: CvDivergence | null
+  count: number
+}
+
+export interface CvSnapshotDivergence {
+  has_base: boolean
+  version_number: number | null
+  version_date: string | null
+  current_number: number
+  same_version: boolean
+  report: CvDivergence | null
+}
+
+export interface CvFileOut {
+  id: number
+  name: string
+  filename: string
+  content_type: string
+  size: number
+  lang: string | null
+  level: string | null
+  note: string
+  origin: 'application' | 'upload'
+  created_at: string
+  updated_at: string
+  applications: CvLibraryApplication[]
 }

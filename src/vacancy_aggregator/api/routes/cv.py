@@ -2,18 +2,26 @@
 (spec 009 §11, spec 010 §8)."""
 
 from datetime import date
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import HTMLResponse, Response
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
-from vacancy_aggregator.api.deps import SessionDep, SkillStoreDep
+from vacancy_aggregator.api.deps import ResumesDep, SessionDep, SkillStoreDep
 from vacancy_aggregator.api.schemas import (
+    CvCopyIn,
+    CvFileOut,
+    CvFilePatch,
+    CvLibraryApplication,
     CvProfileIn,
     CvProfileOut,
+    CvRename,
+    CvSnapshotCopy,
+    CvSnapshotOut,
     CvTemplateCheck,
     CvTemplateCreate,
     CvTemplatePatch,
@@ -22,6 +30,8 @@ from vacancy_aggregator.api.schemas import (
     CvVariantDetail,
     CvVariantOut,
     CvVariantPatch,
+    CvVariantRef,
+    CvVersionRef,
 )
 from vacancy_aggregator.cv.model import Profile
 from vacancy_aggregator.cv.render import (
@@ -33,8 +43,17 @@ from vacancy_aggregator.cv.render import (
 )
 from vacancy_aggregator.cv.resolve import Resolution
 from vacancy_aggregator.cv.skills import MySkill, VacancySkill, my_skills, vacancy_skills
-from vacancy_aggregator.db.models import CvVariant, Vacancy
+from vacancy_aggregator.db.models import (
+    Application,
+    CvFile,
+    CvProfileVersion,
+    CvSnapshot,
+    CvVariant,
+    Vacancy,
+)
 from vacancy_aggregator.domain import cv as domain
+from vacancy_aggregator.domain import cv_library as library
+from vacancy_aggregator.domain.applications import ApplicationError
 from vacancy_aggregator.domain.cv import CvError
 from vacancy_aggregator.skills import Registry
 
@@ -84,16 +103,27 @@ def _summary(
     }
 
 
+def _version_ref(version: Any) -> CvVersionRef | None:
+    if version is None:
+        return None
+    return CvVersionRef(id=version.id, number=version.number, created_at=version.created_at)
+
+
 async def _detail(session: AsyncSession, variant: CvVariant, registry: Registry) -> CvVariantDetail:
-    _, _, resolution = await domain.resolve_variant(session, variant, registry)
-    by_id = {v.id: v for v in await domain.all_variants(session)}
-    chain = domain.chain_of(by_id.get(variant.id, variant), by_id)
+    bases = await domain.Bases(session).load()
+    base = await bases.of(variant)
+    _, _, resolution = await domain.resolve_variant(session, variant, registry, bases=bases)
     vacancies = await _vacancy_refs(session, {variant.vacancy_id} if variant.vacancy_id else set())
+    snapshot = base.snapshot
     return CvVariantDetail(
         **_summary(variant, resolution, vacancies),
         own=variant.overrides,
-        inherited=domain.inherited(chain),
+        inherited=base.inherited,
         resolution=resolution.model_dump(),
+        parent_snapshot=CvVariantRef(id=snapshot.id, name=snapshot.name) if snapshot else None,
+        root_id=base.root.id,
+        profile_version=_version_ref(base.version),
+        profile=base.profile.model_dump(mode="json") if base.version else None,
     )
 
 
@@ -375,8 +405,13 @@ async def get_vacancy_skills(
 
 
 @router.get("/export")
-async def export(session: SessionDep) -> dict[str, Any]:
-    return await domain.export_all(session)
+async def export(session: SessionDep, resumes: ResumesDep, files: bool = False) -> Any:
+    """JSON, or with `files` a zip with the snapshots and files of the library (spec 016 §10)."""
+    if not files:
+        return await domain.export_all(session)
+    name = f"cv-{date.today().isoformat()}.zip"
+    content = await library.export_archive(session, resumes)
+    return _file(content, "application/zip", name, download=True)
 
 
 @router.post("/import", status_code=204)
@@ -385,3 +420,353 @@ async def import_(session: SessionDep, body: dict[str, Any]) -> None:
         await domain.import_all(session, body)
     except CvError as exc:
         raise http_error(exc) from exc
+
+
+@router.post("/import-archive", status_code=204)
+async def import_archive(
+    session: SessionDep, resumes: ResumesDep, archive: Annotated[UploadFile, File()]
+) -> None:
+    try:
+        await library.import_archive(session, resumes, await archive.read())
+    except CvError as exc:
+        raise http_error(exc) from exc
+
+
+# --- the library (spec 016) ----------------------------------------------------------------------
+
+
+@router.get("/library", response_model=library.LibraryPage)
+async def get_library(
+    session: SessionDep, store: SkillStoreDep, query: Annotated[library.LibraryQuery, Query()]
+) -> library.LibraryPage:
+    return await library.library(session, store.load(), query)
+
+
+@router.post("/variants/{variant_id}/copy", response_model=CvVariantDetail, status_code=201)
+async def copy_variant(
+    session: SessionDep, store: SkillStoreDep, variant_id: int, body: CvCopyIn
+) -> CvVariantDetail:
+    extra = {"parent_id": body.parent_id} if "parent_id" in body.model_fields_set else {}
+    try:
+        variant = await library.copy_variant(
+            session, variant_id, name=body.name, vacancy_id=body.vacancy_id, **extra
+        )
+    except CvError as exc:
+        raise http_error(exc) from exc
+    return await _detail(session, variant, store.load())
+
+
+async def _applications(session: AsyncSession, column: Any, item_id: int) -> list[Any]:
+    company = Vacancy.effective_metadata["company"].astext
+    rows = await session.execute(
+        select(Application, Vacancy.effective_title, company)
+        .join(Vacancy, Vacancy.id == Application.vacancy_id)
+        .where(column == item_id)
+        .order_by(Application.applied_at.desc())
+    )
+    return [
+        CvLibraryApplication(
+            vacancy_id=a.vacancy_id,
+            title=title,
+            company=comp or None,
+            stage=a.stage,
+            outcome=a.outcome,
+            applied_at=a.applied_at,
+        )
+        for a, title, comp in rows
+    ]
+
+
+async def _lib(call: Any) -> Any:
+    try:
+        return await call
+    except CvError as exc:
+        raise http_error(exc) from exc
+
+
+def _snapshot_out(
+    snapshot: CvSnapshot, variant: CvVariant | None, applications: list[Any], *, full: bool
+) -> CvSnapshotOut:
+    return CvSnapshotOut(
+        id=snapshot.id,
+        name=snapshot.name,
+        variant=CvVariantRef(id=variant.id, name=variant.name) if variant else None,
+        lang=snapshot.lang,
+        level=snapshot.level,
+        pdf_name=snapshot.pdf_name,
+        pdf_size=snapshot.pdf_size,
+        source_name=snapshot.source_name,
+        has_markdown=full and snapshot.markdown is not None,
+        has_text=full and snapshot.plain_text is not None,
+        errors=snapshot.errors,
+        warnings=snapshot.warnings,
+        has_extra_skills=snapshot.has_extra_skills,
+        created_at=snapshot.created_at,
+        updated_at=snapshot.updated_at,
+        applications=applications,
+    )
+
+
+async def _snapshot_detail(session: AsyncSession, snapshot: CvSnapshot) -> CvSnapshotOut:
+    variant = (
+        await session.get(CvVariant, snapshot.cv_variant_id) if snapshot.cv_variant_id else None
+    )
+    applications = await _applications(session, Application.cv_snapshot_id, snapshot.id)
+    out = _snapshot_out(snapshot, variant, applications, full=True)
+    version = (
+        await session.get(CvProfileVersion, snapshot.profile_version_id)
+        if snapshot.profile_version_id
+        else None
+    )
+    out.has_base = snapshot.overrides is not None and version is not None
+    out.profile_version = _version_ref(version)
+    out.children = [
+        CvVariantRef(id=c.id, name=c.name) for c in await library.children_of(session, snapshot.id)
+    ]
+    return out
+
+
+@router.get("/snapshots/{snapshot_id}/divergence", response_model=library.SnapshotDivergence)
+async def snapshot_divergence(
+    session: SessionDep, store: SkillStoreDep, snapshot_id: int
+) -> library.SnapshotDivergence:
+    """What a copy on the current profile would change (spec 017 §5.2, §7)."""
+    return await _lib(library.snapshot_divergence(session, snapshot_id, store.load()))
+
+
+async def _copy_snapshot(
+    session: AsyncSession, registry: Registry, snapshot_id: int, body: CvSnapshotCopy, child: bool
+) -> CvVariantDetail:
+    variant = await _lib(
+        library.copy_snapshot(
+            session,
+            snapshot_id,
+            name=body.name,
+            vacancy_id=body.vacancy_id,
+            base=body.base,
+            child=child,
+        )
+    )
+    return await _detail(session, variant, registry)
+
+
+@router.post("/snapshots/{snapshot_id}/copy", response_model=CvVariantDetail, status_code=201)
+async def copy_snapshot(
+    session: SessionDep, store: SkillStoreDep, snapshot_id: int, body: CvSnapshotCopy
+) -> CvVariantDetail:
+    return await _copy_snapshot(session, store.load(), snapshot_id, body, child=False)
+
+
+@router.post("/snapshots/{snapshot_id}/children", response_model=CvVariantDetail, status_code=201)
+async def snapshot_child(
+    session: SessionDep, store: SkillStoreDep, snapshot_id: int, body: CvSnapshotCopy
+) -> CvVariantDetail:
+    return await _copy_snapshot(session, store.load(), snapshot_id, body, child=True)
+
+
+@router.get("/variants/{variant_id}/divergence", response_model=library.VariantDivergence)
+async def variant_divergence(
+    session: SessionDep, store: SkillStoreDep, variant_id: int
+) -> library.VariantDivergence:
+    """A pinned variant against the current profile (spec 017 §6)."""
+    return await _lib(library.variant_divergence(session, variant_id, store.load()))
+
+
+@router.post("/variants/{variant_id}/rebase", response_model=CvVariantDetail)
+async def rebase(session: SessionDep, store: SkillStoreDep, variant_id: int) -> CvVariantDetail:
+    """The chain moves to the current profile (spec 017 §6)."""
+    variant = await _lib(library.rebase(session, variant_id))
+    return await _detail(session, variant, store.load())
+
+
+@router.get("/profile/versions/{version_id}")
+async def profile_version(session: SessionDep, version_id: int) -> dict[str, Any]:
+    return domain.version_out(await _lib(domain.get_version(session, version_id)))
+
+
+@router.get("/snapshots", response_model=list[CvSnapshotOut])
+async def list_snapshots(session: SessionDep) -> list[CvSnapshotOut]:
+    """For the application dialog (spec 016 §8): newest first, without applications."""
+    rows = await session.scalars(
+        select(CvSnapshot)
+        .options(
+            defer(CvSnapshot.markdown),
+            defer(CvSnapshot.plain_text),
+            defer(CvSnapshot.resolved),
+            defer(CvSnapshot.experience),
+        )
+        .order_by(CvSnapshot.created_at.desc(), CvSnapshot.id.desc())
+    )
+    variants = {v.id: v for v in await domain.all_variants(session)}
+    return [
+        _snapshot_out(s, variants.get(s.cv_variant_id) if s.cv_variant_id else None, [], full=False)
+        for s in rows
+    ]
+
+
+@router.get("/snapshots/{snapshot_id}", response_model=CvSnapshotOut)
+async def get_snapshot(session: SessionDep, snapshot_id: int) -> CvSnapshotOut:
+    snapshot = await _lib(library.get_snapshot(session, snapshot_id))
+    return await _snapshot_detail(session, snapshot)
+
+
+@router.patch("/snapshots/{snapshot_id}", response_model=CvSnapshotOut)
+async def rename_snapshot(session: SessionDep, snapshot_id: int, body: CvRename) -> CvSnapshotOut:
+    """Only the name: the content of a snapshot never changes (spec 016 §3.3)."""
+    snapshot = await _lib(library.get_snapshot(session, snapshot_id))
+    await _lib(library.rename(session, snapshot, body.name))
+    await session.refresh(snapshot)
+    return await _snapshot_detail(session, snapshot)
+
+
+@router.delete("/snapshots/{snapshot_id}", status_code=204)
+async def delete_snapshot(
+    session: SessionDep, resumes: ResumesDep, tasks: BackgroundTasks, snapshot_id: int
+) -> None:
+    for path in await _lib(library.delete_snapshot(session, snapshot_id)):
+        tasks.add_task(resumes.delete, path)  # after the transaction is committed
+
+
+def _stored(resumes: Any, path: str | None, media_type: str, name: str, download: bool) -> Response:
+    local = resumes.path(path) if path else None
+    if local is None or not local.is_file():
+        raise HTTPException(404, "файл не найден в хранилище")
+    disposition = "attachment" if download else "inline"
+    return FileResponse(
+        local,
+        media_type=media_type,
+        headers={"Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(name)}"},
+    )
+
+
+@router.get("/snapshots/{snapshot_id}/pdf")
+async def snapshot_pdf(
+    session: SessionDep, resumes: ResumesDep, snapshot_id: int, download: bool = True
+) -> Response:
+    s = await _lib(library.get_snapshot(session, snapshot_id))
+    return _stored(resumes, s.pdf_path, "application/pdf", s.pdf_name, download)
+
+
+@router.get("/snapshots/{snapshot_id}/source")
+async def snapshot_source(session: SessionDep, resumes: ResumesDep, snapshot_id: int) -> Response:
+    s = await _lib(library.get_snapshot(session, snapshot_id))
+    if not s.source_path or not s.source_name:
+        raise HTTPException(404, "у снимка нет исходника")
+    return _stored(resumes, s.source_path, s.source_type or "text/plain", s.source_name, True)
+
+
+async def _snapshot_text(session: AsyncSession, snapshot_id: int, output: Output) -> Response:
+    s = await _lib(library.get_snapshot(session, snapshot_id))
+    body = s.markdown if output == "markdown" else s.plain_text
+    if body is None:
+        raise HTTPException(404, "в снимке нет этого вывода")
+    _, content_type = SOURCE_TYPES[OUTPUT_ENGINES[output][0]]
+    return Response(body, media_type=f"{content_type}; charset=utf-8")
+
+
+@router.get("/snapshots/{snapshot_id}/markdown")
+async def snapshot_markdown(session: SessionDep, snapshot_id: int) -> Response:
+    return await _snapshot_text(session, snapshot_id, "markdown")
+
+
+@router.get("/snapshots/{snapshot_id}/text")
+async def snapshot_text(session: SessionDep, snapshot_id: int) -> Response:
+    return await _snapshot_text(session, snapshot_id, "text")
+
+
+async def _file_out(session: AsyncSession, item: CvFile, *, applications: bool = True) -> CvFileOut:
+    return CvFileOut(
+        id=item.id,
+        name=item.name,
+        filename=item.filename,
+        content_type=item.content_type,
+        size=item.size,
+        lang=item.lang,
+        level=item.level,
+        note=item.note,
+        origin=item.origin,
+        created_at=item.created_at,
+        updated_at=item.updated_at,
+        applications=(
+            await _applications(session, Application.cv_file_id, item.id) if applications else []
+        ),
+    )
+
+
+@router.get("/files", response_model=list[CvFileOut])
+async def list_files(session: SessionDep) -> list[CvFileOut]:
+    """For the application dialog (spec 016 §8): newest first, without applications."""
+    rows = await session.scalars(
+        select(CvFile).order_by(CvFile.created_at.desc(), CvFile.id.desc())
+    )
+    return [await _file_out(session, f, applications=False) for f in rows]
+
+
+@router.post("/files", response_model=CvFileOut, status_code=201)
+async def upload_file(
+    session: SessionDep,
+    resumes: ResumesDep,
+    file: Annotated[UploadFile, File()],
+    name: Annotated[str | None, Form()] = None,
+    lang: Annotated[str | None, Form()] = None,
+    level: Annotated[str | None, Form()] = None,
+) -> CvFileOut:
+    """«Загрузить файл» in the library (spec 016 §4.2)."""
+
+    async def chunks():  # type: ignore[no-untyped-def]
+        while chunk := await file.read(64 * 1024):
+            yield chunk
+
+    try:
+        item, _ = await library.add_file(
+            session,
+            resumes,
+            file.filename or "resume",
+            file.content_type or "application/octet-stream",
+            chunks(),
+            origin="upload",
+            title=name,
+            lang=lang or None,
+            level=level or None,
+        )
+    except CvError as exc:
+        raise http_error(exc) from exc
+    except ApplicationError as exc:  # format, size
+        raise HTTPException(exc.status, str(exc)) from exc
+    return await _file_out(session, item)
+
+
+@router.get("/files/{file_id}", response_model=CvFileOut)
+async def get_file(session: SessionDep, file_id: int) -> CvFileOut:
+    return await _file_out(session, await _lib(library.get_file(session, file_id)))
+
+
+@router.patch("/files/{file_id}", response_model=CvFileOut)
+async def patch_file(session: SessionDep, file_id: int, body: CvFilePatch) -> CvFileOut:
+    fields = body.model_fields_set
+    item = await _lib(
+        library.update_file(
+            session,
+            file_id,
+            name=body.name,
+            note=body.note,
+            **{k: getattr(body, k) or None for k in ("lang", "level") if k in fields},
+        )
+    )
+    return await _file_out(session, item)
+
+
+@router.delete("/files/{file_id}", status_code=204)
+async def delete_file(
+    session: SessionDep, resumes: ResumesDep, tasks: BackgroundTasks, file_id: int
+) -> None:
+    for path in await _lib(library.delete_file(session, file_id)):
+        tasks.add_task(resumes.delete, path)
+
+
+@router.get("/files/{file_id}/download")
+async def download_file(
+    session: SessionDep, resumes: ResumesDep, file_id: int, download: bool = True
+) -> Response:
+    item = await _lib(library.get_file(session, file_id))
+    return _stored(resumes, item.path, item.content_type, item.filename, download)

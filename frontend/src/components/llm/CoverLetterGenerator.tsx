@@ -18,6 +18,8 @@ export interface ResumeChoice {
   variantErrors: boolean
   file: File | null
   mode: 'variant' | 'file'
+  /** Why the chosen resume cannot be sent to the model (a library snapshot or file). */
+  unsupported?: string | null
 }
 
 interface Props {
@@ -77,6 +79,7 @@ function Generator({ vacancyId, resume, letter, setLetter, onGeneration, onBusy,
   const problem = (() => {
     if (!config.keys[draft.provider]?.set) return 'нет ключа API провайдера'
     if (!draft.model.trim()) return 'не задана модель'
+    if (resume.unsupported) return resume.unsupported
     if (resume.mode === 'variant') {
       if (!resume.variantId) return 'выберите вариант резюме'
       if (resume.variantErrors) return 'в варианте резюме есть ошибки'

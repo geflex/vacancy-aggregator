@@ -16,6 +16,7 @@ from vacancy_aggregator.api.schemas import (
     BulkDeleteRequest,
     CountResult,
     CvMatchesOut,
+    CvSnapshotMatch,
     CvVariantMatch,
     CvVariantRef,
     DedupPreview,
@@ -39,6 +40,7 @@ from vacancy_aggregator.connectors.registry import platform_of
 from vacancy_aggregator.cv.match import Experience, Match, match
 from vacancy_aggregator.db.models import (
     Application,
+    CvSnapshot,
     CvVariant,
     FeedView,
     Run,
@@ -49,7 +51,8 @@ from vacancy_aggregator.db.models import (
 from vacancy_aggregator.domain import autolink, groups, stats
 from vacancy_aggregator.domain.applications import ResumeStore
 from vacancy_aggregator.domain.cv import cv_matches, position_skills, ranking_experience
-from vacancy_aggregator.domain.deletion import delete_vacancies, resume_paths
+from vacancy_aggregator.domain.cv_library import release
+from vacancy_aggregator.domain.deletion import delete_vacancies, released_by
 from vacancy_aggregator.domain.feed import (
     FeedFilters,
     base_select,
@@ -379,10 +382,19 @@ async def get_cv_matches(
 ) -> CvMatchesOut:
     """How the profile and each resume variant match the vacancy (spec 011 §6.6)."""
     vacancy = await _get(session, vacancy_id)
-    found = await cv_matches(session, store.load(), await position_skills(session, vacancy))
+    registry = store.load()
+    skills = await position_skills(session, vacancy)
+    found = await cv_matches(session, registry, skills)
+    snapshots = await session.execute(select(CvSnapshot.id, CvSnapshot.experience))
     return CvMatchesOut(
         profile=found.profile,
         variants=[CvVariantMatch(variant_id=k, match=m) for k, m in found.variants.items()],
+        snapshots=[
+            CvSnapshotMatch(
+                snapshot_id=sid, match=match(skills, experience, registry) if experience else None
+            )
+            for sid, experience in snapshots
+        ],
     )
 
 
@@ -477,8 +489,9 @@ async def delete_vacancy(
 ) -> None:
     """`exclude=false`: no exclusion record, the vacancy may be collected again (spec §5.4)."""
     await _get(session, vacancy_id)
-    paths = await resume_paths(session, [vacancy_id])
+    released = await released_by(session, [vacancy_id])
     await delete_vacancies(session, [vacancy_id], exclude=exclude)
+    paths = await release(session, released)
     tasks.add_task(_delete_files, resumes, paths)  # after the transaction is committed
 
 
@@ -502,12 +515,12 @@ async def bulk_delete(
         ids = list(await session.scalars(matched))
     except QuerySyntaxError as exc:
         raise HTTPException(422, f"Ошибка в поисковом запросе: {exc}") from exc
-    paths = await resume_paths(session, ids)
+    released = await released_by(session, ids)
     if body.dry_run:
-        return CountResult(count=len(ids), applications=len(paths))
+        return CountResult(count=len(ids), applications=released.count)
     count = await delete_vacancies(session, ids, exclude=body.exclude)
-    tasks.add_task(_delete_files, resumes, paths)
-    return CountResult(count=count, applications=len(paths))
+    tasks.add_task(_delete_files, resumes, await release(session, released))
+    return CountResult(count=count, applications=released.count)
 
 
 @router.post("/vacancies/{vacancy_id}/refresh", response_model=RunOut, status_code=202)

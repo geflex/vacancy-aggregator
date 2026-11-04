@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { notifications } from '@mantine/notifications'
 
 import { api, toQuery } from './client'
@@ -7,10 +7,16 @@ import type {
   Area,
   BoardItem,
   CompareOut,
+  CvFileOut,
+  CvLibraryPage,
+  CvLibraryQuery,
   CvMatches,
   CvOverrides,
   CvProfileDocument,
   CvProfileOut,
+  CvSnapshotDivergence,
+  CvSnapshotOut,
+  CvVariantDivergence,
   CvTemplate,
   CvVacancySkill,
   CvVariantDetail,
@@ -197,7 +203,8 @@ export function useApplicationMutation() {
   return useMutation({
     mutationFn: ({ path, method, json, body }: { path: string; method: string; json?: unknown; body?: FormData }) =>
       api<unknown>(path, { method, json, body }),
-    onSuccess: () => Promise.all([invalidate(), qc.invalidateQueries({ queryKey: ['board'] })]),
+    onSuccess: () =>
+      Promise.all([invalidate(), qc.invalidateQueries({ queryKey: ['board'] }), qc.invalidateQueries({ queryKey: ['cv'] })]),
   })
 }
 
@@ -389,6 +396,13 @@ export const cvKeys = {
   variant: (id: number) => ['cv', 'variant', id] as const,
   vacancySkills: (id: number) => ['cv', 'vacancy-skills', id] as const,
   matches: (vacancyId: number) => ['cv', 'matches', vacancyId] as const,
+  library: (query: CvLibraryQuery) => ['cv', 'library', query] as const,
+  snapshots: ['cv', 'snapshots'] as const,
+  snapshot: (id: number) => ['cv', 'snapshot', id] as const,
+  files: ['cv', 'files'] as const,
+  file: (id: number) => ['cv', 'file', id] as const,
+  snapshotDivergence: (id: number) => ['cv', 'snapshot-divergence', id] as const,
+  variantDivergence: (id: number) => ['cv', 'variant-divergence', id] as const,
 }
 
 export function useCvProfile() {
@@ -517,6 +531,152 @@ export function useImportCv() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (data: unknown) => api<void>('/cv/import', { method: 'POST', json: data }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['cv'] }),
+  })
+}
+
+// --- The resume library (spec 016) ---
+
+export function useCvLibrary(query: CvLibraryQuery) {
+  return useQuery({
+    queryKey: cvKeys.library(query),
+    queryFn: () => api<CvLibraryPage>(`/cv/library${toQuery({ ...query })}`),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useCvSnapshots(enabled = true) {
+  return useQuery({ queryKey: cvKeys.snapshots, queryFn: () => api<CvSnapshotOut[]>('/cv/snapshots'), enabled })
+}
+
+export function useCvSnapshot(id: number) {
+  return useQuery({ queryKey: cvKeys.snapshot(id), queryFn: () => api<CvSnapshotOut>(`/cv/snapshots/${id}`) })
+}
+
+export function useRenameCvSnapshot(id: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (name: string) => api<CvSnapshotOut>(`/cv/snapshots/${id}`, { method: 'PATCH', json: { name } }),
+    onSuccess: (data) => {
+      qc.setQueryData(cvKeys.snapshot(id), data)
+      qc.invalidateQueries({ queryKey: ['cv'], predicate: (q) => q.queryKey[1] !== 'snapshot' })
+      qc.invalidateQueries({ queryKey: ['vacancy'] })
+    },
+  })
+}
+
+export function useDeleteCvSnapshot() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api<void>(`/cv/snapshots/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['cv'] })
+      qc.invalidateQueries({ queryKey: ['vacancy'] })
+    },
+  })
+}
+
+export function useCvFiles(enabled = true) {
+  return useQuery({ queryKey: cvKeys.files, queryFn: () => api<CvFileOut[]>('/cv/files'), enabled })
+}
+
+export function useCvFile(id: number) {
+  return useQuery({ queryKey: cvKeys.file(id), queryFn: () => api<CvFileOut>(`/cv/files/${id}`) })
+}
+
+export function useUploadCvFile() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: FormData) => api<CvFileOut>('/cv/files', { method: 'POST', body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['cv'] }),
+  })
+}
+
+export type CvFilePatch = { name?: string; lang?: string | null; level?: string | null; note?: string }
+
+export function usePatchCvFile(id: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (patch: CvFilePatch) => api<CvFileOut>(`/cv/files/${id}`, { method: 'PATCH', json: patch }),
+    onSuccess: (data) => {
+      qc.setQueryData(cvKeys.file(id), data)
+      qc.invalidateQueries({ queryKey: ['cv'], predicate: (q) => q.queryKey[1] !== 'file' })
+      qc.invalidateQueries({ queryKey: ['vacancy'] })
+    },
+  })
+}
+
+export function useDeleteCvFile() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api<void>(`/cv/files/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['cv'] })
+      qc.invalidateQueries({ queryKey: ['vacancy'] })
+    },
+  })
+}
+
+export function useCopyCvVariant() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: number; name?: string; parent_id?: number | null; vacancy_id?: number | null }) =>
+      api<CvVariantDetail>(`/cv/variants/${id}/copy`, { method: 'POST', json: body }),
+    onSuccess: (data) => {
+      qc.setQueryData(cvKeys.variant(data.id), data)
+      qc.invalidateQueries({ queryKey: ['cv'], predicate: (q) => !(q.queryKey[1] === 'variant' && q.queryKey[2] === data.id) })
+      qc.invalidateQueries({ queryKey: ['vacancy'] })
+    },
+  })
+}
+
+export function useImportCvArchive() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (file: File) => {
+      const body = new FormData()
+      body.append('archive', file)
+      return api<void>('/cv/import-archive', { method: 'POST', body })
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['cv'] }),
+  })
+}
+
+// --- Profile versions, snapshot copies and children (spec 017) ---
+
+export function useSnapshotDivergence(id: number, enabled = true) {
+  return useQuery({
+    queryKey: cvKeys.snapshotDivergence(id),
+    queryFn: () => api<CvSnapshotDivergence>(`/cv/snapshots/${id}/divergence`),
+    enabled,
+  })
+}
+
+/** Under `cv`: refetched after the profile or the variant is saved. */
+export function useVariantDivergence(id: number, enabled = true) {
+  return useQuery({
+    queryKey: cvKeys.variantDivergence(id),
+    queryFn: () => api<CvVariantDivergence>(`/cv/variants/${id}/divergence`),
+    enabled,
+  })
+}
+
+export function useCopyCvSnapshot() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, child, ...body }: { id: number; child: boolean; name?: string; vacancy_id?: number | null; base: 'snapshot' | 'current' }) =>
+      api<CvVariantDetail>(`/cv/snapshots/${id}/${child ? 'children' : 'copy'}`, { method: 'POST', json: body }),
+    onSuccess: (data) => {
+      qc.setQueryData(cvKeys.variant(data.id), data)
+      qc.invalidateQueries({ queryKey: ['cv'], predicate: (q) => !(q.queryKey[1] === 'variant' && q.queryKey[2] === data.id) })
+    },
+  })
+}
+
+export function useRebaseCvVariant() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api<CvVariantDetail>(`/cv/variants/${id}/rebase`, { method: 'POST' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['cv'] }),
   })
 }

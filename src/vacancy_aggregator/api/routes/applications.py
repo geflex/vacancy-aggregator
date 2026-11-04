@@ -24,12 +24,14 @@ from vacancy_aggregator.api.schemas import (
 from vacancy_aggregator.db.models import (
     Application,
     ApplicationEvent,
+    CvFile,
+    CvSnapshot,
     CvVariant,
     Vacancy,
     VacancyGroup,
 )
 from vacancy_aggregator.domain import applications as domain
-from vacancy_aggregator.domain import cv as cv_domain
+from vacancy_aggregator.domain import cv_library as library
 from vacancy_aggregator.domain import generations
 from vacancy_aggregator.domain.applications import ApplicationError
 from vacancy_aggregator.domain.cv import CvError
@@ -51,6 +53,12 @@ async def application_out(session: AsyncSession, vacancy_id: int) -> Application
         if application.cv_variant_id
         else None
     )
+    snapshot = (
+        await session.get(CvSnapshot, application.cv_snapshot_id)
+        if application.cv_snapshot_id
+        else None
+    )
+    item = await session.get(CvFile, application.cv_file_id) if application.cv_file_id else None
     return ApplicationOut(
         vacancy_id=application.vacancy_id,  # the member it was made through
         applied_at=application.applied_at,
@@ -64,9 +72,15 @@ async def application_out(session: AsyncSession, vacancy_id: int) -> Application
             source_name=application.resume_source_name,
         ),
         cv_variant=CvVariantRef(id=variant.id, name=variant.name) if variant else None,
+        cv_snapshot=_ref(snapshot),
+        cv_file=_ref(item),
         events=[ApplicationEventOut.model_validate(e, from_attributes=True) for e in events],
         can_cancel=len(events) <= 1,
     )
+
+
+def _ref(item: CvSnapshot | CvFile | None) -> CvVariantRef | None:
+    return CvVariantRef(id=item.id, name=item.name) if item else None
 
 
 async def _vacancy(session: AsyncSession, vacancy_id: int) -> Vacancy:
@@ -105,53 +119,78 @@ async def apply(
     vacancy_id: int,
     resume: Annotated[UploadFile | None, File()] = None,
     cv_variant_id: Annotated[int | None, Form()] = None,
+    cv_snapshot_id: Annotated[int | None, Form()] = None,
+    cv_file_id: Annotated[int | None, Form()] = None,
     cover_letter: Annotated[str, Form()] = "",
     generation_id: Annotated[int | None, Form()] = None,
 ) -> ApplicationOut:
-    """The resume is a file or a resume variant, whose PDF is stored as a snapshot (009 §7)."""
+    """The resume is a variant (its snapshot goes to the library), an existing snapshot, a new
+    file or a library file (spec 016 §3.2, §4.2)."""
     await _vacancy(session, vacancy_id)
-    if (resume is None) == (cv_variant_id is None):
-        raise HTTPException(422, "резюме: нужен файл или вариант резюме")
+    given = [x is not None for x in (resume, cv_variant_id, cv_snapshot_id, cv_file_id)]
+    if sum(given) != 1:
+        raise HTTPException(422, "резюме: нужен файл, вариант или снимок резюме")
 
     async def chunks():
         assert resume is not None
         while chunk := await resume.read(_CHUNK):
             yield chunk
 
+    written: list[str] = []
     try:
         if await domain.get_application(session, vacancy_id) is not None:
             raise ApplicationError(409, domain.ALREADY_APPLIED)
         source = None
-        if cv_variant_id is not None:
-            variant = await session.get(CvVariant, cv_variant_id)
-            if variant is None:
-                raise ApplicationError(422, "вариант резюме не найден")
-            try:
-                built = await cv_domain.build(session, variant, skill_store.load())
-            except CvError as exc:
-                raise cv_http(exc) from exc
-            stored = await resumes.save_bytes(built.pdf_name, "application/pdf", built.pdf)
-            source = await resumes.save_bytes(
-                built.source_name, built.source_type, built.source.encode()
-            )
-        else:
-            assert resume is not None
-            stored = await resumes.save(
-                resume.filename or "resume",
-                resume.content_type or "application/octet-stream",
-                chunks(),
-            )
+        snapshot_id = file_id = None
+        variant_id = cv_variant_id
         try:
-            await domain.apply(session, vacancy_id, stored, cover_letter, cv_variant_id, source)
-            if generation_id is not None:  # the letter came from this generation (spec 015)
-                await generations.mark_applied(session, generation_id, vacancy_id)
-        except BaseException:
-            resumes.delete(stored.path)
-            if source is not None:
-                resumes.delete(source.path)
-            raise
-    except ApplicationError as exc:
-        raise _http(exc) from exc
+            if cv_variant_id is not None:
+                variant = await session.get(CvVariant, cv_variant_id)
+                if variant is None:
+                    raise ApplicationError(422, "вариант резюме не найден")
+                snapshot, written = await library.snapshot_of(
+                    session, resumes, variant, skill_store.load()
+                )
+                stored, source = library.snapshot_files(snapshot)
+                snapshot_id = snapshot.id
+            elif cv_snapshot_id is not None:
+                snapshot = await library.get_snapshot(session, cv_snapshot_id)
+                stored, source = library.snapshot_files(snapshot)
+                snapshot_id, variant_id = snapshot.id, snapshot.cv_variant_id
+            elif cv_file_id is not None:
+                item = await library.get_file(session, cv_file_id)
+                stored, file_id = library.file_stored(item), item.id
+            else:
+                assert resume is not None
+                item, written = await library.add_file(
+                    session,
+                    resumes,
+                    resume.filename or "resume",
+                    resume.content_type or "application/octet-stream",
+                    chunks(),
+                    origin="application",
+                )
+                stored, file_id = library.file_stored(item), item.id
+        except CvError as exc:
+            raise cv_http(exc) from exc
+        await domain.apply(
+            session,
+            vacancy_id,
+            stored,
+            cover_letter,
+            variant_id,
+            source,
+            cv_snapshot_id=snapshot_id,
+            cv_file_id=file_id,
+        )
+        if generation_id is not None:  # the letter came from this generation (spec 015)
+            await generations.mark_applied(session, generation_id, vacancy_id)
+    except BaseException as exc:
+        for path in written:
+            resumes.delete(path)
+        if isinstance(exc, ApplicationError):
+            raise _http(exc) from exc
+        raise
     return await _out(session, vacancy_id)
 
 
@@ -165,10 +204,10 @@ async def cancel(
     session: SessionDep, resumes: ResumesDep, tasks: BackgroundTasks, vacancy_id: int
 ) -> None:
     try:
-        paths = await domain.cancel(session, vacancy_id)
+        released = await domain.cancel(session, vacancy_id)
     except ApplicationError as exc:
         raise _http(exc) from exc
-    for path in paths:
+    for path in await library.release(session, released):
         tasks.add_task(resumes.delete, path)  # after the transaction is committed
 
 

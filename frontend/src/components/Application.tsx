@@ -18,12 +18,12 @@ import {
   Tooltip,
 } from '@mantine/core'
 import { modals } from '@mantine/modals'
-import { IconFileCv, IconFileText, IconNote, IconPlus, IconSend } from '@tabler/icons-react'
+import { IconCamera, IconFileCv, IconFileText, IconNote, IconPlus, IconSend } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
-import { useApplicationMutation, useCvMatches, useCvVariants } from '../api/hooks'
-import type { ApplicationEvent, VacancyDetail, VacancyItem } from '../api/types'
+import { useApplicationMutation, useCvFiles, useCvMatches, useCvSnapshots, useCvVariants } from '../api/hooks'
+import type { ApplicationEvent, SkillMatch, VacancyDetail, VacancyItem } from '../api/types'
 import { OUTCOME_COLORS, STAGE_COLORS, priorityColor, useLabels } from '../lib/applications'
 import { formatDate } from '../lib/format'
 import { CreateVariantModal } from './cv/CreateVariantModal'
@@ -111,35 +111,53 @@ type ApplyProps = {
   variantId?: number
 }
 
-/** The resume is a variant (its PDF is stored as a snapshot) or a file. */
+const LIBRARY_LLM = 'генерация письма по снимку или файлу из библиотеки пока не поддерживается — выберите вариант или загрузите файл'
+
+/** The resume is a variant (a snapshot of it goes to the library), an existing snapshot, a new
+ * file or a library file (spec 016 §8). */
 export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: ApplyProps) {
   const allVariants = useCvVariants().data ?? []
+  const snapshots = useCvSnapshots(opened).data ?? []
+  const files = useCvFiles(opened).data ?? []
   const matches = useCvMatches(vacancyId, opened).data
-  const matchOf = new Map(matches?.variants.map((m) => [m.variant_id, m.match]) ?? [])
+  const matchOf = new Map<string, SkillMatch | null>([
+    ...(matches?.variants.map((m) => [`v:${m.variant_id}`, m.match] as const) ?? []),
+    ...(matches?.snapshots.map((m) => [`s:${m.snapshot_id}`, m.match] as const) ?? []),
+  ])
   // Best match first, unscored last; equal ones keep the list's order (spec 011 §6.6).
-  const score = (id: number) => matchOf.get(id)?.score ?? -1
-  const variants = [...allVariants].sort((a, b) => score(b.id) - score(a.id))
+  const score = (key: string) => matchOf.get(key)?.score ?? -1
+  const variants = [...allVariants].sort((a, b) => score(`v:${b.id}`) - score(`v:${a.id}`))
+  const sortedSnapshots = [...snapshots].sort((a, b) => score(`s:${b.id}`) - score(`s:${a.id}`))
+  const hasCv = variants.length > 0 || snapshots.length > 0
   const [source, setSource] = useState<'variant' | 'file'>('variant')
-  const [variant, setVariant] = useState<string | null>(null)
+  const [fileMode, setFileMode] = useState<'new' | 'library'>('new')
+  const [choice, setChoice] = useState<string | null>(null)
+  const [libraryFile, setLibraryFile] = useState<string | null>(null)
   const [resume, setResume] = useState<File | null>(null)
   const [letter, setLetter] = useState('')
   const [generationId, setGenerationId] = useState<number | null>(null)
   const [generating, setGenerating] = useState(false)
   const mutate = useApplicationMutation()
-  const chosen = variant ?? (variantId ? String(variantId) : null)
-  const useVariant = source === 'variant' && variants.length > 0
-  const chosenVariant = variants.find((v) => String(v.id) === chosen)
-  const chosenMatch = chosenVariant ? (matchOf.get(chosenVariant.id) ?? null) : null
+  const chosen = choice ?? (variantId ? `v:${variantId}` : null)
+  const useCv = source === 'variant' && hasCv
+  const chosenVariant = chosen?.startsWith('v:') ? variants.find((v) => `v:${v.id}` === chosen) : undefined
+  const chosenSnapshot = chosen?.startsWith('s:') ? snapshots.find((s) => `s:${s.id}` === chosen) : undefined
+  const chosenMatch = chosen ? (matchOf.get(chosen) ?? null) : null
+  const fromLibrary = !useCv && fileMode === 'library' && files.length > 0
+  const ready = useCv ? !!(chosenVariant || chosenSnapshot) : fromLibrary ? !!libraryFile : !!resume
   const submit = () => {
     const body = new FormData()
-    if (useVariant) body.append('cv_variant_id', chosen!)
+    if (useCv && chosenVariant) body.append('cv_variant_id', String(chosenVariant.id))
+    else if (useCv && chosenSnapshot) body.append('cv_snapshot_id', String(chosenSnapshot.id))
+    else if (fromLibrary) body.append('cv_file_id', libraryFile!)
     else body.append('resume', resume!)
     body.append('cover_letter', letter)
     if (generationId !== null && letter.trim()) body.append('generation_id', String(generationId))
     mutate.mutate({ path: `/vacancies/${vacancyId}/application`, method: 'POST', body }, {
       onSuccess: () => {
         setResume(null)
-        setVariant(null)
+        setChoice(null)
+        setLibraryFile(null)
         setLetter('')
         setGenerationId(null)
         onDone?.()
@@ -147,32 +165,61 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
       },
     })
   }
+  const option = (key: string, label: string, disabled = false) => ({ value: key, label, disabled })
   return (
     <Modal opened={opened} onClose={onClose} title="Отклик" size="lg">
       <Stack gap="sm">
-        {variants.length > 0 && (
+        {hasCv && (
           <SegmentedControl size="xs" value={source} onChange={(v) => setSource(v as 'variant' | 'file')}
             data={[{ value: 'variant', label: 'Вариант резюме' }, { value: 'file', label: 'Файл' }]} />
         )}
-        {useVariant ? (
-          <Select label="Резюме" required searchable value={chosen} onChange={setVariant} leftSection={<IconFileCv size={16} />}
-            description="К отклику сохранится PDF варианта — дальнейшие правки варианта его не изменят"
-            data={variants.map((v) => ({
-              value: String(v.id),
-              label: `${v.name} (${v.lang.toUpperCase()})${v.errors ? ' — есть ошибки' : ''}`,
-              disabled: v.errors > 0,
-            }))}
-            renderOption={({ option }) => (
+        {useCv ? (
+          <Select label="Резюме" required searchable limit={200} value={chosen} onChange={setChoice} leftSection={<IconFileCv size={16} />}
+            description={chosenSnapshot
+              ? 'Снимок отправится как есть — таким, каким он сохранён в библиотеке'
+              : 'К отклику сохранится снимок варианта (в библиотеке резюме) — дальнейшие правки варианта его не изменят'}
+            data={[
+              {
+                group: 'Варианты',
+                items: variants.map((v) => option(`v:${v.id}`, `${v.name} (${v.lang.toUpperCase()})${v.errors ? ' — есть ошибки' : ''}`, v.errors > 0)),
+              },
+              ...(sortedSnapshots.length
+                ? [{
+                    group: 'Снимки',
+                    items: sortedSnapshots.map((s) =>
+                      option(`s:${s.id}`, `${s.name}${s.lang ? ` (${s.lang.toUpperCase()})` : ''} — ${formatDate(s.created_at)}`)),
+                  }]
+                : []),
+            ]}
+            renderOption={({ option: o }) => (
               <Group gap="xs" wrap="nowrap" justify="space-between" w="100%">
-                <Text size="sm">{option.label}</Text>
-                <MatchBadge match={matchOf.get(Number(option.value)) ?? null} tooltip={false} />
+                <Group gap={6} wrap="nowrap">
+                  {o.value.startsWith('s:') && <IconCamera size={14} color="var(--mantine-color-teal-6)" />}
+                  <Text size="sm">{o.label}</Text>
+                </Group>
+                <MatchBadge match={matchOf.get(o.value) ?? null} tooltip={false} />
               </Group>
             )} />
         ) : (
-          <FileInput label="Резюме" required clearable placeholder="PDF, DOC, DOCX, ODT, RTF, TXT, MD — до 10 МБ"
-            accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.md" leftSection={<IconFileText size={16} />} value={resume} onChange={setResume} />
+          <Stack gap={6}>
+            {files.length > 0 && (
+              <SegmentedControl size="xs" value={fileMode} onChange={(v) => setFileMode(v as 'new' | 'library')} style={{ alignSelf: 'flex-start' }}
+                data={[{ value: 'new', label: 'Загрузить новый' }, { value: 'library', label: 'Из библиотеки' }]} />
+            )}
+            {fromLibrary ? (
+              <Select label="Резюме" required searchable limit={200} value={libraryFile} onChange={setLibraryFile} leftSection={<IconFileText size={16} />}
+                data={files.map((f) => ({
+                  value: String(f.id),
+                  label: `${f.name}${f.lang ? ` (${f.lang.toUpperCase()})` : ''} — ${f.filename}, ${formatDate(f.created_at)}`,
+                }))} />
+            ) : (
+              <FileInput label="Резюме" required clearable placeholder="PDF, DOC, DOCX, ODT, RTF, TXT, MD — до 10 МБ"
+                description="Файл попадёт в библиотеку резюме"
+                accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.md" leftSection={<IconFileText size={16} />} value={resume} onChange={setResume} />
+            )}
+          </Stack>
         )}
-        {useVariant && (chosenMatch || matches?.profile) && (
+        {useCv && (chosenMatch || matches?.profile) && (
           <Group gap="xs" justify="space-between" align="flex-start" wrap="nowrap">
             {chosenMatch ? (
               <Group gap="xs" wrap="nowrap" align="flex-start">
@@ -192,11 +239,12 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
           {opened && (
             <CoverLetterGenerator vacancyId={vacancyId} letter={letter} setLetter={setLetter} onGeneration={setGenerationId} onBusy={setGenerating}
               resume={{
-                mode: useVariant ? 'variant' : 'file',
-                variantId: useVariant ? chosen : null,
-                variantLang: useVariant && chosenVariant ? (chosenVariant.lang as 'ru' | 'en') : null,
+                mode: useCv ? 'variant' : 'file',
+                variantId: chosenVariant ? String(chosenVariant.id) : null,
+                variantLang: chosenVariant ? (chosenVariant.lang as 'ru' | 'en') : null,
                 variantErrors: !!chosenVariant && chosenVariant.errors > 0,
-                file: useVariant ? null : resume,
+                file: useCv || fromLibrary ? null : resume,
+                unsupported: chosenSnapshot && useCv ? LIBRARY_LLM : fromLibrary ? LIBRARY_LLM : null,
               }} />
           )}
           <Textarea aria-label="Сопроводительное письмо" autosize minRows={6} resize="vertical" value={letter} readOnly={generating}
@@ -204,7 +252,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
         </Stack>
         <Group justify="flex-end">
           <Button variant="subtle" onClick={onClose}>Отмена</Button>
-          <SubmitButton disabled={(useVariant ? !chosen : !resume) || generating} loading={mutate.isPending} onClick={submit}>Откликнуться</SubmitButton>
+          <SubmitButton disabled={!ready || generating} loading={mutate.isPending} onClick={submit}>Откликнуться</SubmitButton>
         </Group>
       </Stack>
     </Modal>
@@ -337,9 +385,21 @@ export function ApplicationBlock({ vacancy }: { vacancy: VacancyDetail }) {
                 исходник ({app.resume.source_name.split('.').pop()})
               </Anchor>
             )}
-            {app.cv_variant && (
+            {app.cv_snapshot ? (
+              <Text size="xs" c="dimmed">
+                снимок <Anchor component={Link} to={`/cv/snapshots/${app.cv_snapshot.id}`} size="xs">{app.cv_snapshot.name}</Anchor>
+                {app.cv_variant && (
+                  <> варианта <Anchor component={Link} to={`/cv/${app.cv_variant.id}`} size="xs">{app.cv_variant.name}</Anchor></>
+                )}
+              </Text>
+            ) : app.cv_variant ? (
               <Text size="xs" c="dimmed">
                 снимок варианта <Anchor component={Link} to={`/cv/${app.cv_variant.id}`} size="xs">{app.cv_variant.name}</Anchor>
+              </Text>
+            ) : null}
+            {app.cv_file && (
+              <Text size="xs" c="dimmed">
+                файл <Anchor component={Link} to={`/cv/files/${app.cv_file.id}`} size="xs">{app.cv_file.name}</Anchor> в библиотеке
               </Text>
             )}
           </Group>

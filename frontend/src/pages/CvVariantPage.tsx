@@ -1,18 +1,21 @@
 import { Accordion, ActionIcon, Alert, Anchor, Badge, Button, Card, Center, Checkbox, Group, Loader, MultiSelect, NumberInput, Pill, SegmentedControl, Select, Stack, Switch, Text, TextInput, Tooltip } from '@mantine/core'
 import { modals } from '@mantine/modals'
-import { IconArrowBackUp, IconChevronDown, IconChevronRight, IconCode, IconDownload, IconExternalLink, IconLinkOff, IconPencil } from '@tabler/icons-react'
+import { IconArrowBackUp, IconCamera, IconChevronDown, IconChevronRight, IconCode, IconCopy, IconDownload, IconExternalLink, IconHistory, IconLinkOff, IconPencil } from '@tabler/icons-react'
 import { type ReactNode, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
-import { useCvProfile, useCvMatches, useCvTemplates, useCvVacancySkills, useCvVariant, useCvVariants, usePatchCvVariant, useSkills } from '../api/hooks'
+import { useCvProfile, useCvMatches, useCvTemplates, useCvVacancySkills, useCvVariant, useCvVariants, usePatchCvVariant, useSkills, useVariantDivergence } from '../api/hooks'
 import type { CvCompany, CvEngine, CvOverrides, CvProfileDocument, CvText, CvVacancySkill, CvVariantDetail } from '../api/types'
 import { BiText, FilenameHint, ItemActions, SubstitutionsHint } from '../components/cv/fields'
 import { CvPreview } from '../components/cv/Preview'
 import { SortableSkills } from '../components/cv/SortableSkills'
+import { CopyVariantModal } from '../components/cv/CopyVariantModal'
+import { RebaseModal } from '../components/cv/Divergence'
 import { PageHeader } from '../components/PageHeader'
 import { MatchBadge } from '../components/MatchBadge'
 import { SplitView } from '../components/SplitView'
 import { LANGS, LEVELS, getPath, isEmptyText, merge, moved, setPath, textOf } from '../lib/cv'
+import { formatDate } from '../lib/format'
 import { skillKey } from '../lib/skills'
 
 type Ctx = {
@@ -38,7 +41,7 @@ export function CvVariantPage() {
   const v = variant.data
   const ctx: Ctx = {
     variant: v,
-    profile: profile.data.document,
+    profile: v.profile ?? profile.data.document, // a pinned variant — its version (spec 017 §5.3)
     effective: merge(v.inherited, v.own),
     own: (path) => getPath(v.own, path),
     inheritedAt: (path) => getPath(v.inherited, path),
@@ -52,6 +55,7 @@ export function CvVariantPage() {
         <div className="vacancy-split-main" style={{ flex: 5 }}>
         <Stack gap="sm">
           <VariantHeader ctx={ctx} />
+          {v.profile_version && <PinnedBanner variant={v} />}
           <Issues ctx={ctx} />
           {v.vacancy && <VacancySkills ctx={ctx} />}
           <Accordion multiple variant="separated" defaultValue={['experience', 'skills']}>
@@ -128,11 +132,33 @@ function Reset({ ctx, path }: { ctx: Ctx; path: string[] }) {
   )
 }
 
+/** A pinned variant: built on an old profile version, with «Перенести» (spec 017 §5.3, §6). */
+function PinnedBanner({ variant }: { variant: CvVariantDetail }) {
+  const divergence = useVariantDivergence(variant.id)
+  const [rebasing, setRebasing] = useState(false)
+  const version = variant.profile_version!
+  const count = divergence.data?.count
+  return (
+    <Alert color="yellow" p="sm" icon={<IconHistory size={18} />}>
+      <Group justify="space-between" gap="xs">
+        <Text size="sm">
+          Построен на профиле версии {version.number} от {formatDate(version.created_at)}
+          {variant.root_id !== variant.id ? ' (как его корень)' : ''} — правки профиля сюда не попадают.
+          {count === undefined ? '' : count ? ` В текущем профиле изменений для этого резюме: ${count}.` : ' Резюме на текущем профиле будет таким же.'}
+        </Text>
+        <Button size="xs" variant="light" color="yellow" onClick={() => setRebasing(true)}>Перенести на текущий профиль</Button>
+      </Group>
+      <RebaseModal variantId={variant.id} opened={rebasing} onClose={() => setRebasing(false)} />
+    </Alert>
+  )
+}
+
 function VariantHeader({ ctx }: { ctx: Ctx }) {
   const v = ctx.variant
   const patch = usePatchCvVariant(v.id)
   const variants = useCvVariants().data ?? []
   const navigate = useNavigate()
+  const [copying, setCopying] = useState(false)
   const [name, setName] = useState(v.name)
   const [savedName, setSavedName] = useState(v.name)
   if (savedName !== v.name) {
@@ -158,10 +184,25 @@ function VariantHeader({ ctx }: { ctx: Ctx }) {
         <Group gap="xs" align="flex-end">
           <TextInput label="Название" value={name} onChange={(e) => setName(e.currentTarget.value)} style={{ flex: 1 }}
             onBlur={() => name.trim() && name !== v.name && patch.mutate({ name })} />
-          <Select label="Родитель" value={v.parent_id ? String(v.parent_id) : 'profile'} allowDeselect={false} w={240}
-            data={[{ value: 'profile', label: 'Профиль' }, ...variants.filter((x) => !descendants.has(x.id)).map((x) => ({ value: String(x.id), label: x.name }))]}
-            onChange={(p) => patch.mutate({ parent_id: p === 'profile' || !p ? null : Number(p) })} />
-          {v.parent_id && <Tooltip label="Отвязать от родителя"><ActionIcon variant="default" size="lg" onClick={detach}><IconLinkOff size={16} /></ActionIcon></Tooltip>}
+          <Select label="Родитель" allowDeselect={false} w={240}
+            value={v.parent_id ? String(v.parent_id) : v.parent_snapshot ? `s:${v.parent_snapshot.id}` : 'profile'}
+            data={[
+              ...(v.parent_snapshot ? [{ value: `s:${v.parent_snapshot.id}`, label: `Снимок «${v.parent_snapshot.name}»` }] : []),
+              { value: 'profile', label: 'Профиль' },
+              ...variants.filter((x) => !descendants.has(x.id)).map((x) => ({ value: String(x.id), label: x.name })),
+            ]}
+            onChange={(p) => {
+              if (p?.startsWith('s:')) return
+              const change = () => patch.mutate({ parent_id: p === 'profile' || !p ? null : Number(p) })
+              if (!v.parent_snapshot && !v.profile_version) return change()
+              modals.openConfirmModal({
+                title: 'Сменить основу?',
+                children: <Text size="sm">Вариант перестанет наследовать снимок и будет строиться на текущем профиле — резюме может измениться. Сохранить результат — «Отвязать».</Text>,
+                labels: { confirm: 'Сменить', cancel: 'Отмена' },
+                onConfirm: change,
+              })
+            }} />
+          {(v.parent_id || v.parent_snapshot) && <Tooltip label="Отвязать от родителя"><ActionIcon variant="default" size="lg" onClick={detach}><IconLinkOff size={16} /></ActionIcon></Tooltip>}
         </Group>
         <Group gap="md" align="center">
           <Group gap={4}>
@@ -192,7 +233,11 @@ function VariantHeader({ ctx }: { ctx: Ctx }) {
             <Text size="sm" c="dimmed">не привязана (привязать — «Резюме под вакансию» в карточке вакансии)</Text>
           )}
           <Text size="sm" c="dimmed" ml="auto">Файл: {v.resolution.cv.layout.filename}</Text>
-          <Button size="compact-xs" variant="subtle" onClick={() => navigate('/cv')}>Все варианты</Button>
+          <Button size="compact-xs" variant="subtle" leftSection={<IconCopy size={12} />} onClick={() => setCopying(true)}>Копировать</Button>
+          <Button size="compact-xs" variant="subtle" leftSection={<IconCamera size={12} />} component={Link}
+            to={`/cv?view=list&kinds=snapshot&base_id=${v.id}`}>Снимки</Button>
+          <Button size="compact-xs" variant="subtle" onClick={() => navigate('/cv')}>Все резюме</Button>
+          <CopyVariantModal source={{ id: v.id, name: v.name }} opened={copying} onClose={() => setCopying(false)} />
         </Group>
       </Stack>
     </Card>

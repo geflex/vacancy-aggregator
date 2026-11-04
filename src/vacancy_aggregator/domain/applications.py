@@ -3,7 +3,7 @@
 import contextlib
 import uuid
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from sqlalchemy import func, or_, select
@@ -82,6 +82,24 @@ class StoredFile:
     path: str  # relative to the uploads dir
 
 
+@dataclass
+class Released:
+    """What deleted applications let go of: their files and library items (spec 016 §10)."""
+
+    paths: list[str] = field(default_factory=list)
+    snapshot_ids: set[int] = field(default_factory=set)
+    file_ids: set[int] = field(default_factory=set)
+    count: int = 0  # applications
+
+    def add(self, application: Application) -> None:
+        self.count += 1
+        self.paths += [p for p in (application.resume_path, application.resume_source_path) if p]
+        if application.cv_snapshot_id is not None:
+            self.snapshot_ids.add(application.cv_snapshot_id)
+        if application.cv_file_id is not None:
+            self.file_ids.add(application.cv_file_id)
+
+
 class ResumeStore:
     """Resume files in `VA_DATA_DIR/uploads/` under random names (spec 002 §3 p.6)."""
 
@@ -136,8 +154,12 @@ async def apply(
     cover_letter: str,
     cv_variant_id: int | None = None,
     source: StoredFile | None = None,
+    *,
+    cv_snapshot_id: int | None = None,
+    cv_file_id: int | None = None,
 ) -> Application:
-    """`source` — what a variant's snapshot was built from (spec 010 §4)."""
+    """`source` — what a variant's snapshot was built from (spec 010 §4); the resume is a
+    library item, a snapshot or a file (spec 016)."""
     if await get_application(session, vacancy_id) is not None:
         raise ApplicationError(409, ALREADY_APPLIED)
     application = Application(
@@ -152,6 +174,8 @@ async def apply(
         resume_source_type=source.content_type if source else None,
         resume_source_path=source.path if source else None,
         cv_variant_id=cv_variant_id,
+        cv_snapshot_id=cv_snapshot_id,
+        cv_file_id=cv_file_id,
     )
     session.add(application)
     await session.flush()
@@ -204,16 +228,16 @@ async def set_outcome(
     await session.flush()
 
 
-async def cancel(session: AsyncSession, vacancy_id: int) -> list[str]:
-    """Undo a mistaken application while nothing happened after it; returns the paths of its
-    files (the resume and a snapshot's source)."""
+async def cancel(session: AsyncSession, vacancy_id: int) -> Released:
+    """Undo a mistaken application while nothing happened after it; returns what it held."""
     application = await _existing(session, vacancy_id)
     count = await session.scalar(
         select(func.count()).where(ApplicationEvent.application_id == application.id)
     )
     if (count or 0) > 1:
         raise ApplicationError(409, "отклик нельзя отменить: после него уже были изменения")
-    paths = [p for p in (application.resume_path, application.resume_source_path) if p]
+    released = Released()
+    released.add(application)
     await session.delete(application)
     await session.flush()
-    return paths
+    return released

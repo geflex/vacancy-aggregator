@@ -429,6 +429,8 @@ class ApplicationOut(BaseModel):
     cover_letter: str
     resume: ResumeOut
     cv_variant: "CvVariantRef | None" = None  # the resume file is a snapshot of it (spec 009 §7)
+    cv_snapshot: "CvVariantRef | None" = None  # the library item (spec 016 §9)
+    cv_file: "CvVariantRef | None" = None
     events: list[ApplicationEventOut]
     can_cancel: bool
 
@@ -579,17 +581,110 @@ class CvVariantMatch(BaseModel):
     match: Match | None
 
 
+class CvSnapshotMatch(BaseModel):
+    snapshot_id: int
+    match: Match | None
+
+
 class CvMatchesOut(BaseModel):
-    """The profile and every variant against one vacancy (spec 011 §6.6)."""
+    """The profile, every variant and snapshot against one vacancy (spec 011 §6.6, 016 §8)."""
 
     profile: Match | None
     variants: list[CvVariantMatch]
+    snapshots: list[CvSnapshotMatch] = []
+
+
+class CvCopyIn(BaseModel):
+    """Spec 016 §7; `parent_id` left out — the same parent as the copied variant."""
+
+    name: str | None = None
+    parent_id: int | None = None
+    vacancy_id: int | None = None
+
+
+class CvLibraryApplication(BaseModel):
+    vacancy_id: int
+    title: str
+    company: str | None
+    stage: str
+    outcome: str | None
+    applied_at: datetime
+
+
+class CvVersionRef(BaseModel):
+    id: int
+    number: int
+    created_at: datetime
+
+
+class CvSnapshotOut(BaseModel):
+    """Spec 016 §3."""
+
+    id: int
+    name: str
+    variant: CvVariantRef | None
+    lang: str | None
+    level: str | None
+    pdf_name: str
+    pdf_size: int
+    source_name: str | None
+    has_markdown: bool
+    has_text: bool
+    errors: int
+    warnings: int
+    has_extra_skills: bool
+    created_at: datetime
+    updated_at: datetime
+    applications: list[CvLibraryApplication]
+    has_base: bool = False  # spec 017 §4: can be copied / inherited from
+    profile_version: CvVersionRef | None = None
+    children: list[CvVariantRef] = []
+
+
+class CvSnapshotCopy(BaseModel):
+    """Spec 017 §5.2: `base` — «как в снимке» (`snapshot`) or the current profile."""
+
+    name: str | None = None
+    vacancy_id: int | None = None
+    base: Literal["snapshot", "current"] = "snapshot"
+
+
+class CvFileOut(BaseModel):
+    """Spec 016 §4."""
+
+    id: int
+    name: str
+    filename: str
+    content_type: str
+    size: int
+    lang: str | None
+    level: str | None
+    note: str
+    origin: str
+    created_at: datetime
+    updated_at: datetime
+    applications: list[CvLibraryApplication]
+
+
+class CvRename(BaseModel):
+    name: str
+
+
+class CvFilePatch(BaseModel):
+    name: str | None = None
+    lang: str | None = None
+    level: str | None = None
+    note: str | None = None
 
 
 class CvVariantDetail(CvVariantOut):
     own: dict[str, Any]  # the variant's overrides
-    inherited: dict[str, Any]  # the merged overrides of its ancestors
+    inherited: dict[str, Any]  # the merged overrides of its ancestors (and a snapshot's base)
     resolution: dict[str, Any]  # cv, issues, elements (`cv.resolve.Resolution`)
+    parent_snapshot: "CvVariantRef | None" = None  # spec 017 §5.4 (at the chain's root)
+    root_id: int = 0  # the chain's root: pinning and «Перенести» are its (spec 017 §5.3)
+    profile_version: CvVersionRef | None = None  # pinned
+    profile: dict[str, Any] | None = None  # the pinned version's document, for the editor
 
 
 class CvVariantCreate(BaseModel):

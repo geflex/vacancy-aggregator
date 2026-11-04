@@ -1,5 +1,6 @@
 """FastAPI application: JSON API under /api, the built frontend (if any) at /."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -8,7 +9,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from vacancy_aggregator.api.deps import get_store
+from vacancy_aggregator.api.deps import get_resumes, get_store
 from vacancy_aggregator.api.routes import (
     applications,
     cv,
@@ -24,9 +25,13 @@ from vacancy_aggregator.api.routes import (
 )
 from vacancy_aggregator.cv.pdf import get_renderer
 from vacancy_aggregator.db.session import get_sessionmaker
+from vacancy_aggregator.domain.cv_library import backfill
 from vacancy_aggregator.domain.generations import stop_stale
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.stats import record_history
+from vacancy_aggregator.skills import get_skill_store
+
+log = logging.getLogger(__name__)
 
 FRONTEND_DIST = Path(__file__).parents[3] / "frontend" / "dist"
 
@@ -38,6 +43,13 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await sync_sources(session, settings)
         await record_history(session, settings)  # spec 014 §2.1
         await stop_stale(session)  # spec 015: streams cut off by a restart
+    try:  # spec 016 §3.4, §4.2: applications made before the library
+        async with get_sessionmaker().begin() as session:
+            moved = await backfill(session, get_resumes(), get_skill_store().load())
+        if moved:
+            log.info("moved %d applications into the resume library", moved)
+    except Exception:
+        log.exception("could not move applications into the resume library")
     yield
     await get_renderer().close()
 
