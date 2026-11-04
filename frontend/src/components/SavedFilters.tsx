@@ -70,12 +70,12 @@ export function SavedFilters() {
                   </Group>
                 </UnstyledButton>
                 <Tooltip label="Переименовать">
-                  <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => (setOpened(false), setDialog({ mode: 'rename', item }))}>
+                  <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Переименовать «${item.name}»`} onClick={() => (setOpened(false), setDialog({ mode: 'rename', item }))}>
                     <IconPencil size={14} />
                   </ActionIcon>
                 </Tooltip>
                 <Tooltip label="Удалить">
-                  <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => remove(item)}><IconTrash size={14} /></ActionIcon>
+                  <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Удалить «${item.name}»`} onClick={() => remove(item)}><IconTrash size={14} /></ActionIcon>
                 </Tooltip>
               </Group>
             ))}
