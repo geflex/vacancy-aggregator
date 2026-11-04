@@ -361,6 +361,16 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
             ]}
           />
           <SegmentedField
+            label="Откликался в компанию"
+            value={filters.applied_to_company === undefined ? 'any' : String(filters.applied_to_company)}
+            onChange={(v) => set({ applied_to_company: v === 'any' ? undefined : v === 'true' })}
+            data={[
+              { value: 'any', label: 'Все' },
+              { value: 'true', label: 'Да' },
+              { value: 'false', label: 'Нет' },
+            ]}
+          />
+          <SegmentedField
             label="Слинкована"
             value={filters.linked === undefined ? 'any' : String(filters.linked)}
             onChange={(v) => set({ linked: v === 'any' ? undefined : v === 'pending' ? v : v === 'true' })}

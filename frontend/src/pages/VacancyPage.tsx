@@ -45,6 +45,7 @@ import { api } from '../api/client'
 import { keys, useDeleteVacancy, useFields, useInvalidateVacancies, useSettings, useSimilar, useVacancy } from '../api/hooks'
 import type { FieldOut, VacancyDetail } from '../api/types'
 import { ApplicationBadges, ApplicationBlock, NotesEditor, PrioritySelect } from '../components/Application'
+import { CompanyBlock } from '../components/Company'
 import { confirmDeleteVacancy } from '../components/DeleteVacancy'
 import { HideModal } from '../components/HideModal'
 import { MetadataTable } from '../components/MetadataTable'
@@ -209,7 +210,7 @@ function SimilarBlock({ vacancy, onLink }: { vacancy: VacancyDetail; onLink: (ot
             <Stack gap={0} style={{ minWidth: 0 }}>
               <Anchor component={Link} to={`/vacancies/${v.id}`} size="sm" lineClamp={1}>{v.title}</Anchor>
               <Text size="xs" c="dimmed" lineClamp={1}>
-                {[v.source_name, v.metadata.company, asList(v.metadata.location).join(', '), formatSalary(v.metadata)]
+                {[v.source_name, v.company, asList(v.metadata.location).join(', '), formatSalary(v.metadata)]
                   .filter(Boolean).join(' · ')}
                 {v.group_size > 1 ? ` · в группе из ${v.group_size}` : ''}
                 {v.hidden && <HiddenMark />}
@@ -464,7 +465,7 @@ function VacancyCard() {
             <TitleEditor key={v.id} vacancy={v} onSave={(t) => setField('title', t)} onReset={() => resetField('title')} />
           </PageHeader>
           <Group gap="xs">
-            {v.metadata.company ? <Text fw={600}>{String(v.metadata.company)}</Text> : null}
+            {v.company ? <Text fw={600}>{v.company}</Text> : null}
             {salary && <Text c="green.7" fw={600}>{salary}</Text>}
             <MetaBadges md={v.metadata} />
             {v.is_archived && <Badge color="gray">архив</Badge>}
@@ -500,6 +501,7 @@ function VacancyCard() {
         <Stack gap="md">
           <ApplicationBlock vacancy={v} />
           <NotesEditor key={v.notes} vacancy={v} />
+          <CompanyBlock vacancy={v} />
           <GroupBlock
             vacancy={v}
             onUnlink={(memberId, keep) => groupAction(`/vacancies/${memberId}/group?keep_values=${keep}`, 'DELETE')}

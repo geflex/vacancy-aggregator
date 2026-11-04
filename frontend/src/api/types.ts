@@ -34,6 +34,48 @@ export interface VacancyItem {
   link_score: number | null
   group_pending: boolean
   followed_platform: string | null // spec 005: data taken from this platform's page
+  // Spec 021: the company of the registry (the position's; the vacancy's own in the card).
+  company: string | null // canonical name, or the spelling if not in the registry yet
+  company_id: number | null
+  company_raw: string | null // the spelling of the metadata
+  company_notes: string
+  company_applications: number // applications to other positions of the company
+  company_last_application: CompanyApplication | null
+}
+
+/** An application to a vacancy of the company (spec 021 §4.3). */
+export interface CompanyApplication {
+  vacancy_id: number
+  title: string
+  applied_at: string
+  stage: string
+  outcome: string | null
+}
+
+export interface CompanyName {
+  id: number
+  name: string
+  origin: 'auto' | 'manual' // attached by key / by the user (spec 021 §2)
+  vacancies: number
+}
+
+export interface Company {
+  id: number
+  name: string
+  notes: string
+  names: CompanyName[]
+  vacancies: number
+  applications: number
+}
+
+export interface CompanyDetail extends Company {
+  applications_list: CompanyApplication[]
+}
+
+export interface CompanyDuplicate {
+  a: Company
+  b: Company
+  reason: 'translit' | 'prefix' | 'similar'
 }
 
 /** Spec 011 §6.2: the score 0…100, required skills I lack, skills with fewer years than asked. */
@@ -84,6 +126,9 @@ export interface VacancyDetail extends VacancyItem {
   source_metadata: Metadata
   manual_metadata: Metadata
   position_metadata: Metadata // `metadata` here is the vacancy's own (spec 006 §3.4)
+  // The company block (spec 021 §4.3): its spellings, applications to its other positions.
+  company_names: string[]
+  company_applications_list: CompanyApplication[]
   metadata_origin: Record<string, string>
   platform_title: string
   platform_description_html: string | null
@@ -338,6 +383,7 @@ export interface FeedFilters {
   has_contacts?: boolean
   priority?: number[]
   has_application?: boolean
+  applied_to_company?: boolean // another position of the company has an application (spec 021 §4.3)
   stage?: string[]
   outcome?: string[] // 'none': applied, no outcome yet
   published_from?: string

@@ -22,13 +22,14 @@ import { IconCamera, IconFileCv, IconFileText, IconFileTypography, IconNote, Ico
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
-import { useApplicationMutation, useCvDocuments, useCvFiles, useCvMatches, useCvSnapshots, useCvVariants } from '../api/hooks'
+import { useApplicationMutation, useCvDocuments, useCvFiles, useCvMatches, useCvSnapshots, useCvVariants, useVacancy } from '../api/hooks'
 import type { ApplicationEvent, SkillMatch, VacancyDetail, VacancyItem } from '../api/types'
 import { OUTCOME_COLORS, STAGE_COLORS, priorityColor, useLabels } from '../lib/applications'
 import { formatDate } from '../lib/format'
 import { CreateDocumentModal, type DocumentSource } from './cv/CreateDocumentModal'
 import { CreateVariantModal } from './cv/CreateVariantModal'
 import { CoverLetterGenerator } from './llm/CoverLetterGenerator'
+import { CompanyWarning } from './Company'
 import { SubmitButton } from './SubmitButton'
 import { matchHint } from '../lib/match'
 import { MatchBadge } from './MatchBadge'
@@ -55,7 +56,7 @@ export function ApplicationBadges({ v }: { v: VacancyItem }) {
  * Notes over the feed card (spec 002 §4.2): not a modal; any action except a click on the text
  * closes it — a click elsewhere, scrolling, Esc, leaving the page.
  */
-export function NotesPopover({ notes }: { notes: string }) {
+export function NotesPopover({ notes, label = 'Заметки' }: { notes: string; label?: string }) {
   const [opened, setOpened] = useState(false)
   useEffect(() => {
     if (!opened) return
@@ -70,7 +71,7 @@ export function NotesPopover({ notes }: { notes: string }) {
   return (
     <Popover opened={opened} onChange={setOpened} width={360} position="bottom-end" shadow="md" withArrow closeOnEscape closeOnClickOutside>
       <Popover.Target>
-        <Tooltip label="Заметки" disabled={opened}>
+        <Tooltip label={label} disabled={opened}>
           <ActionIcon size="sm" variant="subtle" color="yellow" onClick={() => setOpened((o) => !o)}>
             <IconNote size={16} />
           </ActionIcon>
@@ -123,6 +124,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
   const documentsQuery = useCvDocuments(opened)
   const documents = documentsQuery.data ?? []
   const matchesQuery = useCvMatches(vacancyId, opened)
+  const vacancy = useVacancy(vacancyId).data // for the warning about the company (spec 021 §4.3)
   const matches = matchesQuery.data
   const matchOf = new Map<string, SkillMatch | null>([
     ...(matches?.variants.map((m) => [`v:${m.variant_id}`, m.match] as const) ?? []),
@@ -197,6 +199,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
   return (
     <Modal opened={opened} onClose={onClose} title="Отклик" size="lg">
       <Stack gap="sm">
+        {vacancy && <CompanyWarning vacancy={vacancy} />}
         {hasCv && (
           <SegmentedControl size="xs" value={source} onChange={(v) => setSource(v as 'variant' | 'file')}
             data={[{ value: 'variant', label: 'Вариант резюме' }, { value: 'file', label: 'Файл' }]} />
@@ -383,7 +386,7 @@ export function ApplicationBlock({ vacancy }: { vacancy: VacancyDetail }) {
   const [creatingCv, setCreatingCv] = useState(false)
   const [change, setChange] = useState<ChangeRequest | null>(null)
   const app = vacancy.application
-  const company = typeof vacancy.metadata.company === 'string' ? vacancy.metadata.company : null
+  const company = vacancy.company ?? (typeof vacancy.metadata.company === 'string' ? vacancy.metadata.company : null)
   const base = `/vacancies/${vacancy.id}/application`
 
   const confirmCancel = () =>

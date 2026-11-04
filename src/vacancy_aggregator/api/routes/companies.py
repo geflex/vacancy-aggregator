@@ -103,11 +103,16 @@ async def list_companies(session: SessionDep) -> list[CompanyOut]:
 async def duplicates(session: SessionDep) -> list[CompanyDuplicate]:
     pairs = await registry.duplicates(session)
     companies = {c.id: c for c in await _companies(session, {i for p in pairs for i in p[:2]})}
-    return [
-        CompanyDuplicate(a=companies[a], b=companies[b], reason=reason)  # type: ignore[arg-type]
-        for a, b, reason in pairs
-        if a in companies and b in companies
-    ]
+    order = {"translit": 0, "prefix": 1, "similar": 2}
+    out = []
+    for a, b, reason in pairs:
+        if a not in companies or b not in companies:
+            continue
+        first, second = sorted((companies[a], companies[b]), key=lambda c: -c.vacancies)
+        out.append(CompanyDuplicate(a=first, b=second, reason=reason))  # type: ignore[arg-type]
+    # Surest hints first, then the biggest companies.
+    out.sort(key=lambda d: (order[d.reason], -(d.a.vacancies + d.b.vacancies), d.a.name))
+    return out
 
 
 @router.post("/companies/distinct", status_code=204)

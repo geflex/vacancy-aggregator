@@ -6,6 +6,9 @@ import type {
   ApplicationCatalog,
   Area,
   BoardItem,
+  Company,
+  CompanyDetail,
+  CompanyDuplicate,
   CompareOut,
   CvDocumentOrigin,
   CvDocumentOut,
@@ -67,6 +70,9 @@ export const keys = {
   skills: ['skills'] as const,
   unknownSkills: ['skills', 'unknown'] as const,
   specializations: ['specializations'] as const,
+  companies: ['companies'] as const,
+  companyDuplicates: ['companies', 'duplicates'] as const,
+  company: (id: number) => ['companies', id] as const,
   unmatchedTitles: ['specializations', 'unmatched'] as const,
   today: ['stats', 'today'] as const,
   daily: (start?: string, end?: string) => ['stats', 'daily', start, end] as const,
@@ -333,6 +339,52 @@ export function useEditSkill() {
       qc.setQueryData(keys.skills, data)
       qc.invalidateQueries({ queryKey: keys.unknownSkills })
     },
+  })
+}
+
+/** The company registry (spec 021). */
+export function useCompanies() {
+  return useQuery({ queryKey: keys.companies, queryFn: () => api<Company[]>('/companies') })
+}
+
+export function useCompanyDuplicates() {
+  return useQuery({ queryKey: keys.companyDuplicates, queryFn: () => api<CompanyDuplicate[]>('/companies/duplicates') })
+}
+
+export function useCompany(id: number | null) {
+  return useQuery({
+    enabled: id !== null,
+    queryKey: keys.company(id ?? 0),
+    queryFn: () => api<CompanyDetail>(`/companies/${id}`),
+  })
+}
+
+export type CompanyEdit =
+  | { op: 'patch'; id: number; name?: string; notes?: string }
+  | { op: 'merge'; id: number; from_id: number }
+  | { op: 'split'; name_id: number }
+  | { op: 'distinct'; a_id: number; b_id: number }
+
+/** Every registry edit changes how vacancies show their company: feeds, cards, the board, facets. */
+export function useEditCompany() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (edit: CompanyEdit): Promise<CompanyDetail | null> => {
+      switch (edit.op) {
+        case 'patch':
+          return api<CompanyDetail>(`/companies/${edit.id}`, { method: 'PATCH', json: { name: edit.name, notes: edit.notes } })
+        case 'merge':
+          return api<CompanyDetail>(`/companies/${edit.id}/merge`, { method: 'POST', json: { from_id: edit.from_id } })
+        case 'split':
+          return api<CompanyDetail>(`/companies/names/${edit.name_id}/split`, { method: 'POST' })
+        case 'distinct':
+          return api<null>('/companies/distinct', { method: 'POST', json: { a_id: edit.a_id, b_id: edit.b_id } })
+      }
+    },
+    onSuccess: () =>
+      Promise.all(
+        ['companies', 'vacancy', 'feed', 'board', 'facets'].map((k) => qc.invalidateQueries({ queryKey: [k] })),
+      ),
   })
 }
 
