@@ -608,7 +608,38 @@ function SkillsSection({ ctx }: { ctx: Ctx }) {
     const same = field === 'alias' ? (was as string | undefined ?? '').trim() === value : !!was === value
     ctx.set(['skills', optionKey(v.own.skills, skill) ?? skill, field], same ? undefined : value)
   }
-  const groups = v.resolution.cv.skills
+  // «Порядок в группах» with the hidden skills too, greyed like in the stacks (spec 018 §6.2): the
+  // profile's groups over the stacks of the variant's companies (as edited by it) and its skills
+  // without experience; the order — the variant's, then the group's.
+  const optionsOf = (s: string) => skillOptions(s, ctx.profile.skill_options, v.inherited.skills, v.own.skills)
+  const included = new Set(v.resolution.cv.companies.map((c) => c.id))
+  const members = new Map<string, string>()
+  for (const c of ctx.profile.companies) {
+    if (!included.has(c.id)) continue
+    const changes = ctx.effective.companies?.[c.id]?.stack ?? {}
+    const off = new Set(Object.entries(changes).filter(([, on]) => !on).map(([k]) => skillKey(k)))
+    for (const s of [...c.stack, ...Object.keys(changes).filter((k) => changes[k])]) {
+      if (!off.has(skillKey(s)) && !members.has(skillKey(s))) members.set(skillKey(s), s)
+    }
+  }
+  const extra = new Set(v.resolution.cv.extra_skills.map(skillKey))
+  v.resolution.cv.extra_skills.forEach((s) => !members.has(skillKey(s)) && members.set(skillKey(s), s))
+  const lang = ctx.effective.lang ?? 'ru'
+  const groups = ctx.profile.skill_categories
+    .map((cat) => {
+      const first = new Map((ctx.effective.skill_order?.[cat.id] ?? []).map((s, i) => [skillKey(s), i]))
+      const at = new Map(cat.skills.map((s, i) => [skillKey(s), i]))
+      const skills = [...at.keys()]
+        .filter((k) => members.has(k))
+        .sort((a, b) => (first.get(a) ?? 1e9) - (first.get(b) ?? 1e9) || at.get(a)! - at.get(b)!)
+        .map((k) => members.get(k)!)
+      return { id: cat.id, name: cat.name[lang] || cat.name.ru || cat.id, skills }
+    })
+    .filter((g) => g.skills.length)
+  const hiddenInSkills = (s: string) => {
+    const o = optionsOf(s)
+    return !!o.exclude || (!!o.hide_in_skills && !extra.has(skillKey(s)))
+  }
   return (
     <Stack gap="sm">
       <div>
@@ -635,11 +666,15 @@ function SkillsSection({ ctx }: { ctx: Ctx }) {
       <Text size="sm" fw={500}>Порядок в группах</Text>
       <Text size="xs" c="dimmed" mt={-8}>Перетащите навык, чтобы поменять порядок</Text>
       {groups.map((g) => (
-        <div key={g.category}>
-          <Group gap={4}><Text size="sm" c="dimmed">{g.name}</Text><Reset ctx={ctx} path={['skill_order', g.category]} /></Group>
-          <SortableSkills skills={g.names} onReorder={(next) => ctx.set(['skill_order', g.category], next)}
-            label={(s) => g.skills[g.names.indexOf(s)] ?? s}
-            color={(s) => (v.resolution.cv.extra_skills.some((x) => skillKey(x) === skillKey(s)) ? 'yellow.8' : undefined)} />
+        <div key={g.id}>
+          <Group gap={4}><Text size="sm" c="dimmed">{g.name}</Text><Reset ctx={ctx} path={['skill_order', g.id]} /></Group>
+          <SortableSkills skills={g.skills} onReorder={(next) => ctx.set(['skill_order', g.id], next)}
+            label={(s) => {
+              const o = optionsOf(s)
+              const mark = o.exclude ? ' (исключён)' : hiddenInSkills(s) ? ' (скрыт в навыках)' : ''
+              return `${shownName(s, o)}${mark}`
+            }}
+            color={(s) => (hiddenInSkills(s) ? 'dimmed' : extra.has(skillKey(s)) ? 'yellow.8' : undefined)} />
         </div>
       ))}
     </Stack>
