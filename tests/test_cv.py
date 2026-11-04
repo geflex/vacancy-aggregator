@@ -268,7 +268,7 @@ def test_inclusion_and_order() -> None:
 
 
 def test_years_and_my_skills() -> None:
-    assert years_of_experience(PROFILE, TODAY) == 5
+    assert years_of_experience(PROFILE.companies, TODAY) == 5
     skills = {s.name: s for s in my_skills(PROFILE, TODAY)}
     # 2021-06..2024-03 (34 months) + 2024-04..2026-10 (31 months), no overlap.
     assert skills["FastAPI"].months == 65 and skills["FastAPI"].years == 5.4
@@ -343,6 +343,9 @@ def test_filename() -> None:
 def test_grade() -> None:
     res = run({"about": T("{grade} с {years} годами"), "level": "lead"})
     assert res.cv.about == "Lead с 5 годами" and res.cv.grade == "Lead"
+    # A company taken out of the variant doesn't count (2021-06..2024-03 is left).
+    res = run({"about": T("{years}"), "companies": {"acme": {"include": False}}})
+    assert res.cv.about == "2"
     profile = PROFILE.model_copy(deep=True)
     profile.levels["lead"].grade = Text(ru="Тимлид", en="Team Lead")
     res = resolve(profile, clean({"level": "lead"}), REGISTRY, TODAY)

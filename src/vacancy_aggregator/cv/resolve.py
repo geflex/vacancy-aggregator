@@ -185,9 +185,9 @@ def experience_months(companies: Iterable[Company], today: date) -> int:
     return union_months(_interval(c, today) for c in companies)
 
 
-def years_of_experience(profile: Profile, today: date) -> int:
-    """`{years}`: the whole experience in full years (spec §3.1)."""
-    return experience_months(profile.companies, today) // 12
+def years_of_experience(companies: Iterable[Company], today: date) -> int:
+    """`{years}`: the experience at the resume's companies in full years (spec 009 §3.1)."""
+    return experience_months(companies, today) // 12
 
 
 def _format_month(value: str, fmt: str, lang: Lang) -> str:
@@ -238,7 +238,8 @@ class _Resolver:
         self.registry = registry
         self.lang: Lang = self.o.lang or DEFAULT_LANG
         self.level: Level = self.o.level or DEFAULT_LEVEL
-        self.years = str(years_of_experience(profile, today))
+        included = [c for c in profile.companies if self.company_override(c).include is not False]
+        self.years = str(years_of_experience(included, today))
         own_grade = profile.levels[self.level].grade
         self.grade = (own_grade and own_grade.get(self.lang)) or GRADES[self.level]
         self.today = today
