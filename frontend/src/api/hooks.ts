@@ -33,7 +33,6 @@ import type {
   SettingsDocument,
   SettingsOut,
   SimilarItem,
-  SkillCategory,
   SkillEntry,
   SkillsOut,
   SourceOut,
@@ -312,17 +311,6 @@ export type SkillEdit =
   | { op: 'delete'; name: string }
 
 /** The whole category list; `renames` {old: new | null} follows in the skills (spec 007 §4). */
-export function useSetCategories() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (body: { categories: SkillCategory[]; renames: Record<string, string | null> }) => {
-      const version = qc.getQueryData<SkillsOut>(keys.skills)?.version
-      return api<SkillsOut>('/skill-categories', { method: 'PUT', json: { ...body, version } })
-    },
-    onSuccess: (data) => qc.setQueryData(keys.skills, data),
-  })
-}
-
 /** Every edit is saved to skills.yaml at once; vacancies are re-extracted in the background. */
 export function useEditSkill() {
   const qc = useQueryClient()

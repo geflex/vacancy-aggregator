@@ -9,11 +9,13 @@ import { IconX } from '@tabler/icons-react'
  * A group's skills in a line, comma separated, like in the resume (spec 011 §3.1): dragged to
  * reorder (mouse; keyboard — focus, space, arrows, space), optionally removed and added.
  */
-export function SortableSkills({ skills, onReorder, color, removeLabel, onRemove, addOptions, onAdd }: {
+export function SortableSkills({ skills, onReorder, color, label, removeLabel, onRemove, addOptions, onAdd }: {
   skills: string[]
   onReorder: (next: string[]) => void
   /** The text color of a skill (dimmed, highlighted). */
   color?: (skill: string) => string | undefined
+  /** What is shown for a skill (an alias, a mark); default — the skill. */
+  label?: (skill: string) => string
   removeLabel?: string
   onRemove?: (skill: string) => void
   addOptions?: { group: string; items: string[] }[]
@@ -33,7 +35,7 @@ export function SortableSkills({ skills, onReorder, color, removeLabel, onRemove
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={skills} strategy={rectSortingStrategy}>
           {skills.map((s, i) => (
-            <Skill key={s} skill={s} last={i === skills.length - 1} color={color?.(s)}
+            <Skill key={s} skill={s} text={label?.(s) ?? s} last={i === skills.length - 1} color={color?.(s)}
               removeLabel={removeLabel} onRemove={onRemove && (() => onRemove(s))} />
           ))}
         </SortableContext>
@@ -46,8 +48,9 @@ export function SortableSkills({ skills, onReorder, color, removeLabel, onRemove
   )
 }
 
-function Skill({ skill, last, color, removeLabel, onRemove }: {
+function Skill({ skill, text, last, color, removeLabel, onRemove }: {
   skill: string
+  text: string
   last: boolean
   color?: string
   removeLabel?: string
@@ -57,7 +60,7 @@ function Skill({ skill, last, color, removeLabel, onRemove }: {
   return (
     <span ref={setNodeRef} className="cv-sortable-skill" {...attributes} {...listeners}
       style={{ transform: CSS.Translate.toString(transform), transition, opacity: isDragging ? 0.5 : 1, zIndex: isDragging ? 1 : undefined }}>
-      <Text span fz="11pt" c={color}>{skill}</Text>
+      <Text span fz="11pt" c={color}>{text}</Text>
       {onRemove && (
         <Tooltip label={removeLabel}>
           <ActionIcon size={14} variant="subtle" color="gray" className="cv-sortable-skill-remove"
