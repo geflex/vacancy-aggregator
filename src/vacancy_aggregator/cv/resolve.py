@@ -281,8 +281,11 @@ class _Resolver:
         return {k: SkillOptions(**v) for k, v in out.items()}
 
     def option(self, skill: str, field: str) -> bool:
+        """`exclude` implies both hiding flags (spec 018 §3.1)."""
         options = self.options.get(key(skill))
-        return bool(options and getattr(options, field))
+        if options is None:
+            return False
+        return bool(getattr(options, field) or (field.startswith("hide_") and options.exclude))
 
     def label(self, skill: str) -> str:
         options = self.options.get(key(skill))
@@ -380,7 +383,7 @@ class _Resolver:
 
         stack_keys = {key(s) for s in stack}
         removed = {key(s) for s in company.stack} - stack_keys
-        hidden_by = removed | {key(s) for s in stack if self.option(s, "hide_achievements")}
+        hidden_by = removed | {key(s) for s in stack if self.option(s, "exclude")}
         by_id = {a.id: a for a in company.achievements}
         order = [by_id[i] for i in dict.fromkeys(override.achievement_order or []) if i in by_id]
         order += [a for a in company.achievements if a not in order]
@@ -423,7 +426,7 @@ class _Resolver:
             ungrouped=[a for a in achievements if a.project not in shown],
             stack=[self.label(s) for s in stack if not self.option(s, "hide_in_stacks")],
             page_break=override.page_break is True,
-            skills=[s for s in stack if not self.option(s, "exclude_from_match")],
+            skills=[s for s in stack if not self.option(s, "exclude")],
         )
 
     def skills(self, stacks: list[list[str]]) -> tuple[list[RSkillGroup], list[str]]:
@@ -434,7 +437,7 @@ class _Resolver:
         experienced = set(names)
         extra = []
         for skill, on in (self.o.extra_skills or {}).items():
-            if on and key(skill) not in experienced:
+            if on and key(skill) not in experienced and not self.option(skill, "exclude"):
                 names.setdefault(key(skill), skill)
                 extra.append(skill)
                 self.issue("warning", f"skills.{skill}", f"навык «{skill}» без опыта")
@@ -589,7 +592,7 @@ class _Resolver:
             skills=skills,
             extra_skills=extra,
             core_skills=[n for k, n in core_names.items() if k in core],
-            excluded_from_match=[k for k, o in self.options.items() if o.exclude_from_match],
+            excluded_from_match=[k for k, o in self.options.items() if o.exclude],
             labels=labels,
             layout=RLayout(
                 justify=not (layout and layout.justify is False),

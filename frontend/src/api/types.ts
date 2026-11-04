@@ -476,7 +476,7 @@ export interface CvProfileDocument {
   skill_categories: CvSkillCategory[]
   /** By canonical skill name (spec 018 §3). */
   skill_options: Record<string, CvSkillOptions>
-  /** The specialization: count for ranking, not shown by themselves (spec 010 §6). */
+  /** Skills without a mention: in the match with the whole experience (spec 018 §3.6). */
   core_skills: string[]
 }
 
@@ -486,13 +486,12 @@ export interface CvSkillCategory { id: string; name: CvText; skills: string[] }
 export interface CvSkillOptions {
   hide_in_skills?: boolean
   hide_in_stacks?: boolean
-  hide_achievements?: boolean
-  /** Not in the experience, match and ranking, wherever shown (spec 018 §3.2). */
-  exclude_from_match?: boolean
+  /** Nowhere in the text, not in the match; its own achievements off (spec 018 §3.1). */
+  exclude?: boolean
   alias?: string
 }
 
-export const SKILL_FLAGS = ['hide_in_skills', 'hide_in_stacks', 'hide_achievements', 'exclude_from_match'] as const
+export const SKILL_FLAGS = ['hide_in_skills', 'hide_in_stacks', 'exclude'] as const
 export type CvSkillFlag = (typeof SKILL_FLAGS)[number]
 
 export interface CvProfileOut {

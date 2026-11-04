@@ -207,14 +207,7 @@ async def test_upgrade_documents(db) -> None:
         assert version.document_hash == domain.document_hash(row.document)
         variant = await s.scalar(select(CvVariant))
         assert variant is not None and variant.overrides == {
-            "skills": {
-                "FastAPI": {
-                    "hide_in_skills": True,
-                    "hide_in_stacks": True,
-                    "hide_achievements": True,
-                    "exclude_from_match": True,
-                }
-            }
+            "skills": {"FastAPI": {"exclude": True}}
         }
 
 

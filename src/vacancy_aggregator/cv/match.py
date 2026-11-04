@@ -41,7 +41,7 @@ def _canonical_key(name: str, registry: Registry) -> str:
 def profile_experience(profile: Profile, registry: Registry, today: date) -> Experience:
     """«My skills» of the profile: stacks with their experience and the core skills."""
     out: Experience = {}
-    excluded = {key(s) for s, o in profile.skill_options.items() if o.exclude_from_match}
+    excluded = {key(s) for s, o in profile.skill_options.items() if o.exclude}
     for skill in my_skills(profile, today):
         if key(skill.name) in excluded:  # spec 018 §3.2
             continue

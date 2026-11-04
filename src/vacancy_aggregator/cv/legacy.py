@@ -2,14 +2,12 @@
 
 - profile `hidden_skills` → `skill_options.<skill>.hide_in_skills`;
 - profile `skill_order` + the registry's categories → `skill_categories`;
-- overrides `excluded_skills` → all four flags, `hidden_skills` → `hide_in_skills`.
+- overrides `excluded_skills` → `exclude`, `hidden_skills` → `hide_in_skills`.
 """
 
 from typing import Any
 
 from vacancy_aggregator.skills.registry import key
-
-HIDE_ALL = ("hide_in_skills", "hide_in_stacks", "hide_achievements", "exclude_from_match")
 
 
 def registry_categories(data: Any) -> list[dict[str, Any]]:
@@ -84,7 +82,7 @@ def upgrade_overrides(doc: dict[str, Any]) -> dict[str, Any]:
         return skills.setdefault(own, {})
 
     for skill, on in excluded.items():
-        entry(skill).update(dict.fromkeys(HIDE_ALL, bool(on)))
+        entry(skill)["exclude"] = bool(on)
     excluded_on = {key(s) for s, on in excluded.items() if on}
     for skill, on in hidden.items():
         if key(skill) not in excluded_on:

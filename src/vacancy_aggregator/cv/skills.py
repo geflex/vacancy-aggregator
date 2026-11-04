@@ -57,8 +57,9 @@ type SkillStatus = Literal["in_cv", "extra", "hidden", "core", "in_profile", "no
 class VacancySkill(BaseModel):
     name: str  # the vacancy's (canonical if the registry knows it)
     status: SkillStatus
-    reasons: list[str] = []  # for `hidden`: hidden / stack_hidden / removed / no_category;
-    # any status: excluded (from the match, spec 018 §3.2)
+    # for `hidden`: excluded / hidden / stack_hidden / removed / no_category; `core` (no mention,
+    # spec 018 §3.6) may be `excluded` too
+    reasons: list[str] = []
 
 
 def vacancy_skills(
@@ -104,7 +105,7 @@ def vacancy_skills(
         if not k or k in seen:
             continue
         seen.add(k)
-        excluded = ["excluded"] if options.get(k, {}).get("exclude_from_match") else []
+        excluded = ["excluded"] if options.get(k, {}).get("exclude") else []
         if k in extra:
             out.append(VacancySkill(name=name, status="extra", reasons=excluded))
         elif k in shown:
@@ -112,17 +113,17 @@ def vacancy_skills(
         elif k in core:
             out.append(VacancySkill(name=name, status="core", reasons=excluded))
         elif k in included_stack:
-            reasons = []
+            reasons = list(excluded)
             own = options.get(k, {})
-            if own.get("hide_in_skills"):
+            if not excluded and own.get("hide_in_skills"):
                 reasons.append("hidden")
-            if own.get("hide_in_stacks"):
+            if not excluded and own.get("hide_in_stacks"):
                 reasons.append("stack_hidden")
-            elif k not in in_stacks:
+            elif not excluded and k not in in_stacks:
                 reasons.append("removed")
             if k not in in_category:
                 reasons.append("no_category")
-            out.append(VacancySkill(name=name, status="hidden", reasons=reasons + excluded))
+            out.append(VacancySkill(name=name, status="hidden", reasons=reasons))
         elif k in profile_stack:
             out.append(VacancySkill(name=name, status="in_profile", reasons=excluded))
         else:

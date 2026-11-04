@@ -154,7 +154,7 @@ const CONTEXT: [string, string][] = [
   ['cv.languages[]', 'name, level'],
   ['cv.labels.*', 'подписи разделов: experience, education, skills, languages, project, projects, achievements, stack, present'],
   ['cv.layout.*', 'justify, date_format, section_breaks{experience…}, filename, group_by_project (группировать по проектам)'],
-  ['cv.core_skills[], cv.extra_skills[]', 'основные навыки варианта; навыки без опыта'],
+  ['cv.core_skills[], cv.extra_skills[]', 'навыки без упоминания (только для мэтча); навыки без опыта'],
 ]
 
 function ContextHelp({ engine }: { engine: CvTemplate['engine'] }) {

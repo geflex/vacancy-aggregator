@@ -450,7 +450,11 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
       else delete map[k]
       return { ...d, skill_options: map }
     })
-  const optionRows = [...stackSkills, ...Object.keys(doc.skill_options).filter((s) => !inStacks.has(skillKey(s)))]
+  const optionRows = [...new Map(
+    [...stackSkills, ...doc.core_skills, ...Object.keys(doc.skill_options)].map((s) => [skillKey(s), s]),
+  ).values()]
+  // Skills without a mention (the former core skills, spec 018 §3.6).
+  const setCore = (core_skills: string[]) => update((d) => ({ ...d, core_skills }))
   return (
     <Stack>
       <Card withBorder>
@@ -476,10 +480,6 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
           Группы раздела «Навыки» и порядок навыков в них — для всех вариантов (вариант может поменять порядок внутри
           группы). Навык не из группы в «Навыках» не показывается. Серым — скрытые в «Навыках» и навыки не из стеков.
         </Text>
-        <MultiSelect label="Основные навыки" searchable mb="md"
-          description="Специализация (Python): учитываются в ранжировании вакансий и в «Навыках вакансии», в тексте резюме сами не появляются; опыт — по стекам, а если в стеках нет — весь стаж. Вариант может дополнить или снять"
-          data={[...new Set([...registryNames, ...doc.core_skills])]}
-          value={doc.core_skills} onChange={(core_skills) => update((d) => ({ ...d, core_skills }))} />
         <Text size="xs" c="dimmed" mb="xs">Перетащите навык, чтобы поменять порядок.</Text>
         <Stack gap="md">
           {categories.map((cat, i) => {
@@ -496,7 +496,7 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
                 </Group>
                 <SortableSkills skills={cat.skills} onReorder={(skills) => setCategory(i, { skills })}
                   label={(s) => (optionsOf(s).alias?.trim() ? `${s} → ${optionsOf(s).alias!.trim()}` : s)}
-                  color={(s) => (optionsOf(s).hide_in_skills || !inStacks.has(skillKey(s)) ? 'dimmed' : undefined)}
+                  color={(s) => (optionsOf(s).hide_in_skills || optionsOf(s).exclude || !inStacks.has(skillKey(s)) ? 'dimmed' : undefined)}
                   removeLabel={`Убрать из группы «${cat.name.ru ?? ''}»`}
                   onRemove={(s) => setCategory(i, { skills: cat.skills.filter((x) => x !== s) })}
                   addOptions={[
@@ -519,7 +519,11 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
       <Card withBorder>
         <Title order={5}>Настройки навыков</Title>
         <Text size="sm" c="dimmed" mb="sm">По умолчанию для всех вариантов; вариант может переопределить каждую настройку.</Text>
-        <SkillOptionsTable skills={optionRows} value={optionsOf} onChange={setOption} />
+        <SkillOptionsTable skills={optionRows} value={optionsOf} onChange={setOption}
+          unmentioned={(s) => !inStacks.has(skillKey(s)) && has(doc.core_skills, s)}
+          addOptions={registryNames.filter((s) => !inStacks.has(skillKey(s)) && !has(doc.core_skills, s))}
+          onAdd={(s) => setCore([...doc.core_skills, s])}
+          onRemove={(s) => setCore(doc.core_skills.filter((x) => skillKey(x) !== skillKey(s)))} />
       </Card>
       <Card withBorder>
         <Title order={5} mb="sm">Подписи шаблона</Title>
