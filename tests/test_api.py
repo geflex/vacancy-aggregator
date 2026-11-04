@@ -734,6 +734,27 @@ async def test_bulk_delete_whole_groups(client) -> None:
     assert (await client.get(f"/api/vacancies/{hh}")).status_code == 404
 
 
+async def test_bulk_hide(client) -> None:
+    hh = await vid(client, "Senior Python Developer", "hh")
+    tg = await vid(client, "Senior Python Developer", "tg")
+    java = await vid(client, "Java разработчик", "hh")
+    await client.post(f"/api/vacancies/{tg}/links", json={"other_id": hh})
+    body = {"filters": {"source_id": "hh", "q": "senior"}, "dry_run": True}
+    assert (await client.post("/api/vacancies/hide", json=body)).json()["count"] == 1
+    r = await client.post("/api/vacancies/hide", json=body | {"dry_run": False})
+    assert r.json()["count"] == 1
+    # The whole position is hidden: in the other source's feed too (spec §8.3).
+    for v in (hh, tg):
+        detail = (await client.get(f"/api/vacancies/{v}")).json()
+        assert detail["hidden"] is True
+    assert (await client.get(f"/api/vacancies/{java}")).json()["hidden"] is False
+    # Hidden ones are not counted again, even when shown.
+    shown = {"filters": {"q": "senior", "show_hidden": True}, "dry_run": True}
+    assert (await client.post("/api/vacancies/hide", json=shown)).json()["count"] == 0
+    bad = {"filters": {"q": "(senior"}, "dry_run": True}
+    assert (await client.post("/api/vacancies/hide", json=bad)).status_code == 422
+
+
 async def test_board_candidates(client) -> None:
     py = await vid(client, "Senior Python Developer", "hh")
     java = await vid(client, "Java разработчик", "hh")

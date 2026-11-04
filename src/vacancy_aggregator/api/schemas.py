@@ -323,6 +323,13 @@ class BulkDeleteRequest(BaseModel):
     whole_groups: bool = False  # deduplicated feed: whole groups of the matching vacancies (§5.4)
 
 
+class BulkHideRequest(BaseModel):
+    """Hide the positions of the vacancies matching the filters (spec §8.3)."""
+
+    filters: FeedQuery = FeedQuery()
+    dry_run: bool = True
+
+
 class CountResult(BaseModel):
     count: int
     applications: int = 0  # bulk deletion: how many of them have an application (spec 002 §3)
