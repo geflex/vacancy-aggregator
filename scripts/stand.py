@@ -340,6 +340,7 @@ class Stand:
         env["DATABASE_URL"] = urlunsplit(url._replace(path=f"/{self.db}"))
         env["VA_CONFIG_PATH"] = str(self.dir / "config" / "settings.yaml")
         env["VA_DATA_DIR"] = str(self.dir / "data")
+        env["VA_DB_BACKUP"] = "0"  # спека 019: база стенда одноразовая
         if not notify:  # воркер стенда не должен дублировать уведомления в Telegram
             env.pop("TELEGRAM_BOT_TOKEN", None)
         return env

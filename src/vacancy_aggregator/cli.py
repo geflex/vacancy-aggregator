@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import logging
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 from alembic import command
@@ -21,6 +21,9 @@ notify_app = typer.Typer(help="Notifications", no_args_is_help=True)
 app.add_typer(notify_app, name="notify")
 app.add_typer(db_app, name="db")
 app.add_typer(tg_app, name="tg")
+
+if TYPE_CHECKING:
+    from alembic.script import ScriptDirectory
 
 MIGRATIONS_DIR = Path(__file__).parent / "db" / "migrations"
 
@@ -76,16 +79,144 @@ def alembic_config() -> Config:
     return cfg
 
 
+async def _current_revisions(database_url: str) -> tuple[str, ...]:
+    from alembic.runtime.migration import MigrationContext
+    from sqlalchemy import pool
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    engine = create_async_engine(database_url, poolclass=pool.NullPool)
+    try:
+        async with engine.connect() as conn:
+            return await conn.run_sync(lambda c: MigrationContext.configure(c).get_current_heads())
+    finally:
+        await engine.dispose()
+
+
+def migration_steps(
+    script: "ScriptDirectory", current: tuple[str, ...], target: str, *, up: bool
+) -> list[str] | None:
+    """Revisions an upgrade (`up`) or a downgrade to `target` would apply; None if that cannot be
+    told (e.g. a relative target) — then a backup is taken anyway (spec 019 §2.1)."""
+    lower: str | tuple[str, ...] | None = current or None
+    try:
+        if up:
+            revisions = script.iterate_revisions(target, lower)
+        else:
+            revisions = script.iterate_revisions(lower, target)
+        return [r.revision for r in revisions]
+    except Exception:  # alembic raises a variety of errors here
+        return None
+
+
+def _backup_before_migration(target: str, *, up: bool) -> None:
+    """Spec 019: a backup before a migration that changes the revision; none if nothing to do."""
+    from alembic.script import ScriptDirectory
+
+    from vacancy_aggregator.db.backup import BackupError, backups_dir, dump
+
+    env = get_env()
+    if not env.db_backup:
+        return
+    current = asyncio.run(_current_revisions(env.database_url))
+    steps = migration_steps(ScriptDirectory.from_config(alembic_config()), current, target, up=up)
+    if steps == []:
+        return
+    # an upgrade names the newest revision it applies (newest first), a downgrade its target
+    to = steps[0] if up and steps else target
+    reason = f"alembic-{'+'.join(current) or 'base'}-{to}"
+    try:
+        path = dump(env.database_url, backups_dir(env.data_dir), _safe(reason))
+    except BackupError as exc:
+        typer.secho(f"✗ no backup, migration not applied: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"backup: {path}")
+
+
+def _safe(reason: str) -> str:
+    return "".join(c if c.isalnum() or c in "-_+." else "_" for c in reason)
+
+
 @db_app.command("upgrade")
 def db_upgrade(revision: str = "head") -> None:
-    """Apply migrations."""
+    """Apply migrations (after a backup, spec 019)."""
+    _backup_before_migration(revision, up=True)
     command.upgrade(alembic_config(), revision)
 
 
 @db_app.command("downgrade")
 def db_downgrade(revision: str) -> None:
-    """Revert migrations down to REVISION."""
+    """Revert migrations down to REVISION (after a backup, spec 019)."""
+    _backup_before_migration(revision, up=False)
     command.downgrade(alembic_config(), revision)
+
+
+@db_app.command("backup")
+def db_backup() -> None:
+    """Back the database up now (kept until deleted by hand)."""
+    from vacancy_aggregator.db.backup import MANUAL, BackupError, backups_dir, dump
+
+    env = get_env()
+    try:
+        typer.echo(dump(env.database_url, backups_dir(env.data_dir), MANUAL))
+    except BackupError as exc:
+        typer.secho(f"✗ {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from exc
+
+
+@db_app.command("backups")
+def db_backups() -> None:
+    """List database backups, oldest first."""
+    from vacancy_aggregator.db.backup import backups_dir, list_backups
+
+    directory = backups_dir(get_env().data_dir)
+    items = list_backups(directory)
+    if not items:
+        typer.echo(f"no backups in {directory}")
+    for item in items:
+        size = f"{item.size / 1024 / 1024:.1f} MB"
+        typer.echo(f"{item.created:%Y-%m-%d %H:%M:%S}  {size:>9}  {item.path}")
+
+
+@db_app.command("restore")
+def db_restore(
+    file: Path,
+    yes: Annotated[bool, typer.Option("--yes", help="Do not ask for confirmation")] = False,
+) -> None:
+    """Recreate the database from a backup (a backup of the current state is taken first)."""
+    from sqlalchemy.engine import make_url
+
+    from vacancy_aggregator.db.backup import (
+        PRE_RESTORE,
+        BackupError,
+        backups_dir,
+        connections,
+        dump,
+        restore,
+    )
+
+    env = get_env()
+    if not file.is_file():
+        typer.secho(f"✗ {file}: no such file", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
+    if busy := asyncio.run(connections(env.database_url)):
+        typer.secho(
+            f"✗ {busy} connection(s) to the database: stop the API and the worker first "
+            "(docker compose stop api worker)",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(1)
+    database = make_url(env.database_url).database
+    if not yes and not typer.confirm(f"Replace database {database!r} with {file}?"):
+        raise typer.Exit(1)
+    try:
+        before = dump(env.database_url, backups_dir(env.data_dir), PRE_RESTORE)
+        typer.echo(f"backup of the current state: {before}")
+        restore(env.database_url, file)
+    except BackupError as exc:
+        typer.secho(f"✗ {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from exc
+    typer.secho(f"✓ database {database!r} restored from {file}", fg=typer.colors.GREEN)
 
 
 @db_app.command("revision")

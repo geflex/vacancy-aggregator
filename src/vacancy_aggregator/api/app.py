@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.api.deps import get_resumes, get_store
 from vacancy_aggregator.api.routes import (
@@ -25,6 +26,7 @@ from vacancy_aggregator.api.routes import (
 )
 from vacancy_aggregator.config.env import get_env
 from vacancy_aggregator.cv.pdf import get_renderer
+from vacancy_aggregator.db.backup import BackupError, StartupBackup
 from vacancy_aggregator.db.session import get_sessionmaker
 from vacancy_aggregator.domain.cv import legacy_categories, upgrade_documents
 from vacancy_aggregator.domain.cv_library import backfill
@@ -38,6 +40,37 @@ log = logging.getLogger(__name__)
 FRONTEND_DIST = Path(__file__).parents[3] / "frontend" / "dist"
 
 
+async def startup_migrations(
+    sessionmaker: async_sessionmaker[AsyncSession], backup: StartupBackup
+) -> None:
+    """Data migrations on start (spec 019 §2.2): each counts its changes in an open transaction
+    and, if there are any, the database is backed up before the commit. A failed backup rolls
+    the step back and stops the start (`BackupError` propagates); other errors are logged."""
+    try:  # spec 018 §4.1: documents written before the skill options
+        async with sessionmaker.begin() as session:
+            categories = legacy_categories(get_env().skills_path)
+            upgraded = await upgrade_documents(session, categories)
+            if upgraded:
+                await backup.ensure()
+        if upgraded:
+            log.info("brought %d resume documents to the spec 018 format", upgraded)
+    except BackupError:
+        raise
+    except Exception:
+        log.exception("could not bring resume documents to the spec 018 format")
+    try:  # spec 016 §3.4, §4.2: applications made before the library
+        async with sessionmaker.begin() as session:
+            moved = await backfill(session, get_resumes(), get_skill_store().load())
+            if moved:
+                await backup.ensure()
+        if moved:
+            log.info("moved %d applications into the resume library", moved)
+    except BackupError:
+        raise
+    except Exception:
+        log.exception("could not move applications into the resume library")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     async with get_sessionmaker().begin() as session:
@@ -45,21 +78,9 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await sync_sources(session, settings)
         await record_history(session, settings)  # spec 014 §2.1
         await stop_stale(session)  # spec 015: streams cut off by a restart
-    try:  # spec 018 §4.1: documents written before the skill options
-        async with get_sessionmaker().begin() as session:
-            categories = legacy_categories(get_env().skills_path)
-            upgraded = await upgrade_documents(session, categories)
-        if upgraded:
-            log.info("brought %d resume documents to the spec 018 format", upgraded)
-    except Exception:
-        log.exception("could not bring resume documents to the spec 018 format")
-    try:  # spec 016 §3.4, §4.2: applications made before the library
-        async with get_sessionmaker().begin() as session:
-            moved = await backfill(session, get_resumes(), get_skill_store().load())
-        if moved:
-            log.info("moved %d applications into the resume library", moved)
-    except Exception:
-        log.exception("could not move applications into the resume library")
+    env = get_env()
+    backup = StartupBackup(env.database_url, env.data_dir, enabled=env.db_backup)
+    await startup_migrations(get_sessionmaker(), backup)
     yield
     await get_renderer().close()
 
