@@ -39,6 +39,7 @@ import {
   IconDownload,
   IconFileCv,
   IconFileText,
+  IconFileTypography,
   IconFilter,
   IconGitBranch,
   IconListTree,
@@ -54,21 +55,25 @@ import {
   IconX,
 } from '@tabler/icons-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 
 import { api } from '../api/client'
 import {
+  useCreateCvDocument,
   useCvLibrary,
   useCvVariants,
+  useDeleteCvDocument,
   useDeleteCvFile,
   useDeleteCvSnapshot,
   useDeleteCvVariant,
   useImportCv,
   useImportCvArchive,
+  useUploadCvDocument,
   useUploadCvFile,
 } from '../api/hooks'
 import type { CvLibraryItem, CvLibraryKind, CvLibraryQuery } from '../api/types'
 import { CopyVariantModal } from '../components/cv/CopyVariantModal'
+import { CreateDocumentModal, type DocumentSource } from '../components/cv/CreateDocumentModal'
 import { SnapshotCopyModal } from '../components/cv/Divergence'
 import { CreateVariantModal } from '../components/cv/CreateVariantModal'
 import { PageHeader } from '../components/PageHeader'
@@ -80,6 +85,7 @@ const SAVED_QUERY = 'cv-library-query'
 const COLLAPSED = 'cv-library-collapsed'
 const KINDS: { value: CvLibraryKind; label: string }[] = [
   { value: 'variant', label: 'Варианты' },
+  { value: 'document', label: 'TeX-документы' },
   { value: 'snapshot', label: 'Снимки' },
   { value: 'file', label: 'Файлы' },
 ]
@@ -116,6 +122,7 @@ function parseQuery(sp: URLSearchParams): CvLibraryQuery {
   q.date_to = str('date_to')
   q.errors = sp.get('errors') === 'true' || undefined
   q.extra_skills = sp.get('extra_skills') === 'true' || undefined
+  q.build_errors = sp.get('build_errors') === 'true' || undefined
   q.sort = (str('sort') as CvLibraryQuery['sort']) ?? undefined
   q.order = (str('order') as CvLibraryQuery['order']) ?? undefined
   q.view = (str('view') as CvLibraryQuery['view']) ?? undefined
@@ -136,8 +143,11 @@ function toSearch(q: CvLibraryQuery): URLSearchParams {
 const hasFilters = (q: CvLibraryQuery) =>
   Object.entries(q).some(([k, v]) => !PRESENTATION.has(k) && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length))
 
-const itemPath = (item: { kind: CvLibraryKind; id: number }) =>
-  item.kind === 'variant' ? `/cv/${item.id}` : item.kind === 'snapshot' ? `/cv/snapshots/${item.id}` : `/cv/files/${item.id}`
+const PATHS: Record<CvLibraryKind, string> = { variant: '/cv', document: '/cv/documents', snapshot: '/cv/snapshots', file: '/cv/files' }
+const itemPath = (item: { kind: CvLibraryKind; id: number }) => `${PATHS[item.kind]}/${item.id}`
+
+/** Rows' actions open the «Править как TeX» dialog through this (spec 020 §3.2). */
+type RowActions = { onCopy: (v: { id: number; name: string }) => void; onTex: (source: DocumentSource) => void }
 
 /** «Резюме»: the library of variants, snapshots and files (spec 016 §5, §6; 009 §10). */
 export function CvListPage() {
@@ -159,6 +169,8 @@ export function CvListPage() {
   const [creating, setCreating] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [copying, setCopying] = useState<{ id: number; name: string } | null>(null)
+  const [tex, setTex] = useState<DocumentSource | null>(null)
+  const actions: RowActions = { onCopy: setCopying, onTex: setTex }
 
   return (
     <Stack maw={1200}>
@@ -169,6 +181,7 @@ export function CvListPage() {
           <Button component={Link} to="/cv/templates" variant="default" leftSection={<IconTemplate size={16} />}>Шаблоны</Button>
           <Button leftSection={<IconPlus size={16} />} onClick={() => setCreating(true)}>Новый вариант</Button>
           <Button variant="light" leftSection={<IconUpload size={16} />} onClick={() => setUploading(true)}>Загрузить файл</Button>
+          <NewDocumentMenu />
         </Group>
         <Group gap="xs">
           <ExportButton />
@@ -194,9 +207,9 @@ export function CvListPage() {
             {hasFilters(query) ? 'Ничего не найдено — измените фильтры.' : 'Резюме пока нет. Заполните профиль и создайте первый вариант.'}
           </Text>
         ) : view === 'tree' ? (
-          <TreeView items={page.data.items} expandSnapshots={hasFilters(query)} onCopy={setCopying} />
+          <TreeView items={page.data.items} expandSnapshots={hasFilters(query)} actions={actions} />
         ) : (
-          <ListView items={page.data.items} query={query} setQuery={setQuery} onCopy={setCopying} />
+          <ListView items={page.data.items} query={query} setQuery={setQuery} actions={actions} />
         )}
       </Card>
       {page.data && page.data.pages > 1 && (
@@ -207,7 +220,31 @@ export function CvListPage() {
       <CreateVariantModal opened={creating} onClose={() => setCreating(false)} />
       <UploadFileModal opened={uploading} onClose={() => setUploading(false)} />
       <CopyVariantModal source={copying} opened={copying !== null} onClose={() => setCopying(null)} />
+      <CreateDocumentModal opened={tex !== null} source={tex} onClose={() => setTex(null)} />
     </Stack>
+  )
+}
+
+/** «TeX-документ»: an empty one or an uploaded `.tex` (spec 020 §3.2). */
+function NewDocumentMenu() {
+  const create = useCreateCvDocument()
+  const upload = useUploadCvDocument()
+  const navigate = useNavigate()
+  const open = (made: { id: number }) => navigate(`/cv/documents/${made.id}`)
+  return (
+    <Menu position="bottom-start" withinPortal>
+      <Menu.Target>
+        <Button variant="light" color="violet" leftSection={<IconFileTypography size={16} />} rightSection={<IconChevronDown size={14} />}
+          loading={create.isPending || upload.isPending}>TeX-документ</Button>
+      </Menu.Target>
+      <Menu.Dropdown>
+        <Menu.Item leftSection={<IconPlus size={14} />} onClick={() => create.mutate({ origin: 'empty' }, { onSuccess: open })}>Пустой</Menu.Item>
+        <FileButton accept=".tex" onChange={(file) => file && upload.mutate(file, { onSuccess: open })}>
+          {(props) => <Menu.Item {...props} leftSection={<IconUpload size={14} />}>Загрузить .tex</Menu.Item>}
+        </FileButton>
+        <Menu.Label>Из варианта или снимка — «Править как TeX» в его меню</Menu.Label>
+      </Menu.Dropdown>
+    </Menu>
   )
 }
 
@@ -222,7 +259,7 @@ function Filters({ query, setQuery }: { query: CvLibraryQuery; setQuery: (p: Par
     if ((debounced || undefined) !== query.q) setQuery({ q: debounced || undefined })
   }, [debounced]) // eslint-disable-line react-hooks/exhaustive-deps
   const [more, setMore] = useState(() =>
-    Boolean(query.langs || query.levels || query.base_id || query.applied !== undefined || query.stages || query.outcomes || query.date_from || query.date_to || query.errors || query.extra_skills),
+    Boolean(query.langs || query.levels || query.base_id || query.applied !== undefined || query.stages || query.outcomes || query.date_from || query.date_to || query.errors || query.extra_skills || query.build_errors),
   )
   const order = query.order ?? (query.sort === 'name' ? 'asc' : 'desc')
   const reset = () => {
@@ -230,7 +267,7 @@ function Filters({ query, setQuery }: { query: CvLibraryQuery; setQuery: (p: Par
     setQuery({
       q: undefined, kinds: undefined, langs: undefined, levels: undefined, base_id: undefined, applied: undefined,
       stages: undefined, outcomes: undefined, date_field: undefined, date_from: undefined, date_to: undefined,
-      errors: undefined, extra_skills: undefined,
+      errors: undefined, extra_skills: undefined, build_errors: undefined,
     })
   }
   return (
@@ -283,6 +320,8 @@ function Filters({ query, setQuery }: { query: CvLibraryQuery; setQuery: (p: Par
             <Checkbox label="есть ошибки" checked={!!query.errors} onChange={(e) => setQuery({ errors: e.currentTarget.checked || undefined })} mb={8} />
             <Checkbox label="навыки без опыта" checked={!!query.extra_skills}
               onChange={(e) => setQuery({ extra_skills: e.currentTarget.checked || undefined })} mb={8} />
+            <Checkbox label="не собирается (TeX)" checked={!!query.build_errors}
+              onChange={(e) => setQuery({ build_errors: e.currentTarget.checked || undefined })} mb={8} />
           </Group>
         </Collapse>
       </Stack>
@@ -295,6 +334,7 @@ function Filters({ query, setQuery }: { query: CvLibraryQuery; setQuery: (p: Par
 function KindIcon({ kind }: { kind: CvLibraryKind }) {
   if (kind === 'variant') return <Tooltip label="Вариант"><IconFileCv size={16} color="var(--mantine-color-blue-6)" /></Tooltip>
   if (kind === 'snapshot') return <Tooltip label="Снимок — не меняется"><IconCamera size={16} color="var(--mantine-color-teal-6)" /></Tooltip>
+  if (kind === 'document') return <Tooltip label="TeX-документ — свёрстан вручную"><IconFileTypography size={16} color="var(--mantine-color-violet-6)" /></Tooltip>
   return <Tooltip label="Файл"><IconFileText size={16} color="var(--mantine-color-gray-6)" /></Tooltip>
 }
 
@@ -347,6 +387,7 @@ function Badges({ item }: { item: CvLibraryItem }) {
       {item.lang && <Badge size="sm" variant="light">{item.lang.toUpperCase()}</Badge>}
       {item.level && <Badge size="sm" variant="light" color="grape">{levelLabel(item.level)}</Badge>}
       {item.errors > 0 && <Badge size="sm" color="red">ошибок: {item.errors}</Badge>}
+      {item.build_failed && <Badge size="sm" color="red">не собирается</Badge>}
       {item.has_extra_skills && (
         <Tooltip label="В «Навыках» есть навыки без опыта">
           <Badge size="sm" color="yellow" leftSection={<IconAlertTriangle size={12} />}>без опыта</Badge>
@@ -356,12 +397,18 @@ function Badges({ item }: { item: CvLibraryItem }) {
   )
 }
 
-function Actions({ item, onCopy }: { item: CvLibraryItem; onCopy: (v: { id: number; name: string }) => void }) {
+function Actions({ item, actions }: { item: CvLibraryItem; actions: RowActions }) {
+  const { onCopy, onTex } = actions
   const [snapshotCopy, setSnapshotCopy] = useState<'copy' | 'child' | null>(null)
   const variants = useCvVariants().data ?? []
   const removeVariant = useDeleteCvVariant()
   const removeSnapshot = useDeleteCvSnapshot()
   const removeFile = useDeleteCvFile()
+  const removeDocument = useDeleteCvDocument()
+  const copyDocument = useCreateCvDocument()
+  const navigate = useNavigate()
+  // A snapshot of a TeX document has no profile base: no copy or child (spec 020 §6).
+  const ofDocument = item.kind === 'snapshot' && !!item.parent_key?.startsWith('d:')
   const used = item.applications_count
     ? `Используется в ${item.applications_count} ${plural(item.applications_count, 'отклике', 'откликах', 'откликах')} — файлы в откликах останутся.`
     : 'Откликов с ним нет.'
@@ -383,6 +430,16 @@ function Actions({ item, onCopy }: { item: CvLibraryItem; onCopy: (v: { id: numb
       })
       return
     }
+    if (item.kind === 'document') {
+      modals.openConfirmModal({
+        title: `Удалить TeX-документ «${item.name}»?`,
+        children: <Text size="sm">{item.snapshots_count ? 'Его снимки и отклики останутся.' : 'Откликов с ним нет.'}</Text>,
+        labels: { confirm: 'Удалить', cancel: 'Отмена' },
+        confirmProps: { color: 'red' },
+        onConfirm: () => removeDocument.mutate(item.id),
+      })
+      return
+    }
     modals.openConfirmModal({
       title: `Удалить ${item.kind === 'snapshot' ? 'снимок' : 'файл'} «${item.name}» из библиотеки?`,
       children: <Text size="sm">{used}</Text>,
@@ -391,8 +448,12 @@ function Actions({ item, onCopy }: { item: CvLibraryItem; onCopy: (v: { id: numb
       onConfirm: () => (item.kind === 'snapshot' ? removeSnapshot : removeFile).mutate(item.id),
     })
   }
-  const download =
-    item.kind === 'snapshot' ? `/api/cv/snapshots/${item.id}/pdf` : item.kind === 'file' ? `/api/cv/files/${item.id}/download` : `/api/cv/variants/${item.id}/pdf`
+  const download = {
+    variant: `/api/cv/variants/${item.id}/pdf`,
+    document: `/api/cv/documents/${item.id}/pdf`,
+    snapshot: `/api/cv/snapshots/${item.id}/pdf`,
+    file: `/api/cv/files/${item.id}/download`,
+  }[item.kind]
   return (
     <Menu position="bottom-end" withinPortal>
       <Menu.Target>
@@ -402,13 +463,26 @@ function Actions({ item, onCopy }: { item: CvLibraryItem; onCopy: (v: { id: numb
         {item.kind === 'variant' && (
           <Menu.Item leftSection={<IconCopy size={14} />} onClick={() => onCopy({ id: item.id, name: item.name })}>Копировать</Menu.Item>
         )}
-        {item.kind === 'snapshot' && (
+        {item.kind === 'snapshot' && !ofDocument && (
           <>
             <Menu.Item leftSection={<IconCopy size={14} />} onClick={() => setSnapshotCopy('copy')}>Копировать</Menu.Item>
             <Menu.Item leftSection={<IconGitBranch size={14} />} onClick={() => setSnapshotCopy('child')}>Создать наследника</Menu.Item>
           </>
         )}
-        <Menu.Item leftSection={<IconDownload size={14} />} component="a" href={download} disabled={item.kind === 'variant' && item.errors > 0}>
+        {item.kind === 'document' && (
+          <Menu.Item leftSection={<IconCopy size={14} />}
+            onClick={() => copyDocument.mutate({ origin: 'document', source_id: item.id }, { onSuccess: (made) => navigate(`/cv/documents/${made.id}`) })}>
+            Копировать
+          </Menu.Item>
+        )}
+        {(item.kind === 'variant' || item.kind === 'snapshot') && (
+          <Menu.Item leftSection={<IconFileTypography size={14} />} disabled={item.kind === 'variant' && item.errors > 0}
+            onClick={() => onTex({ origin: item.kind as 'variant' | 'snapshot', id: item.id, name: item.name })}>
+            Править как TeX
+          </Menu.Item>
+        )}
+        <Menu.Item leftSection={<IconDownload size={14} />} component="a" href={download}
+          disabled={(item.kind === 'variant' && item.errors > 0) || item.build_failed}>
           Скачать {item.kind === 'file' ? 'файл' : 'PDF'}
         </Menu.Item>
         <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={confirmDelete}>Удалить</Menu.Item>
@@ -419,7 +493,7 @@ function Actions({ item, onCopy }: { item: CvLibraryItem; onCopy: (v: { id: numb
   )
 }
 
-function Row({ item, depth, lead, onCopy }: { item: CvLibraryItem; depth: number; lead?: ReactNode; onCopy: (v: { id: number; name: string }) => void }) {
+function Row({ item, depth, lead, actions }: { item: CvLibraryItem; depth: number; lead?: ReactNode; actions: RowActions }) {
   return (
     <Group justify="space-between" py={6} pr="md" pl={12 + depth * 24} wrap="nowrap"
       style={{ borderBottom: '1px solid var(--mantine-color-default-border)', opacity: item.matched ? 1 : 0.45 }}>
@@ -437,18 +511,20 @@ function Row({ item, depth, lead, onCopy }: { item: CvLibraryItem; depth: number
       </Group>
       <Group gap="xs" wrap="nowrap">
         <Applications item={item} />
-        <Tooltip label={item.kind === 'variant' ? 'Правка' : 'Создан'}>
-          <Text size="xs" c="dimmed" ta="right" style={{ whiteSpace: 'nowrap' }}>{formatDate(item.kind === 'variant' ? item.updated_at : item.created_at)}</Text>
+        <Tooltip label={editable(item) ? 'Правка' : 'Создан'}>
+          <Text size="xs" c="dimmed" ta="right" style={{ whiteSpace: 'nowrap' }}>{formatDate(editable(item) ? item.updated_at : item.created_at)}</Text>
         </Tooltip>
-        <Actions item={item} onCopy={onCopy} />
+        <Actions item={item} actions={actions} />
       </Group>
     </Group>
   )
 }
 
+const editable = (item: CvLibraryItem) => item.kind === 'variant' || item.kind === 'document'
+
 // --- tree (spec 016 §6.1) ------------------------------------------------------------------------
 
-function TreeView({ items, expandSnapshots, onCopy }: { items: CvLibraryItem[]; expandSnapshots: boolean; onCopy: (v: { id: number; name: string }) => void }) {
+function TreeView({ items, expandSnapshots, actions }: { items: CvLibraryItem[]; expandSnapshots: boolean; actions: RowActions }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(
     () => new Set(storage(() => JSON.parse(localStorage.getItem(COLLAPSED) ?? '[]') as string[], [])),
   )
@@ -467,14 +543,30 @@ function TreeView({ items, expandSnapshots, onCopy }: { items: CvLibraryItem[]; 
     const kids = children.get(item.key) ?? []
     const variants = kids.filter((k) => k.kind === 'variant')
     const snapshots = kids.filter((k) => k.kind === 'snapshot')
+    const documents = kids.filter((k) => k.kind === 'document')
     const isCollapsed = collapsed.has(item.key)
-    const snapshotsOpen = expandSnapshots ? !openSnapshots.has(item.key) : openSnapshots.has(item.key)
-    const toggleSnapshots = () => {
+    const isOpen = (key: string) => (expandSnapshots ? !openSnapshots.has(key) : openSnapshots.has(key))
+    const toggleOpen = (key: string) => {
       const next = new Set(openSnapshots)
-      if (next.has(item.key)) next.delete(item.key)
-      else next.add(item.key)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
       setOpenSnapshots(next)
     }
+    // A folded group of children: «снимки: N», «TeX: N» (spec 016 §6.1, 020 §4.2).
+    const group = (key: string, icon: ReactNode, label: string, list: CvLibraryItem[]) =>
+      list.length > 0 && (
+        <>
+          <UnstyledButton onClick={() => toggleOpen(key)} w="100%"
+            style={{ borderBottom: '1px solid var(--mantine-color-default-border)', padding: `4px 12px 4px ${12 + (depth + 1) * 24}px` }}>
+            <Group gap={6}>
+              {isOpen(key) ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
+              {icon}
+              <Text size="sm" c="dimmed">{label}: {list.length}</Text>
+            </Group>
+          </UnstyledButton>
+          {isOpen(key) && list.map((k) => node(k, depth + 2))}
+        </>
+      )
     const lead = kids.length ? (
       <UnstyledButton onClick={() => toggle(item.key)} aria-label={isCollapsed ? 'Развернуть' : 'Свернуть'}>
         {isCollapsed ? <IconChevronRight size={16} /> : <IconChevronDown size={16} />}
@@ -482,23 +574,12 @@ function TreeView({ items, expandSnapshots, onCopy }: { items: CvLibraryItem[]; 
     ) : null
     return (
       <div key={item.key}>
-        <Row item={item} depth={depth} lead={lead} onCopy={onCopy} />
+        <Row item={item} depth={depth} lead={lead} actions={actions} />
         {!isCollapsed && (
           <>
             {variants.map((k) => node(k, depth + 1))}
-            {snapshots.length > 0 && (
-              <>
-                <UnstyledButton onClick={toggleSnapshots} w="100%"
-                  style={{ borderBottom: '1px solid var(--mantine-color-default-border)', padding: `4px 12px 4px ${12 + (depth + 1) * 24}px` }}>
-                  <Group gap={6}>
-                    {snapshotsOpen ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
-                    <IconCamera size={14} color="var(--mantine-color-teal-6)" />
-                    <Text size="sm" c="dimmed">снимки: {snapshots.length}</Text>
-                  </Group>
-                </UnstyledButton>
-                {snapshotsOpen && snapshots.map((k) => node(k, depth + 2))}
-              </>
-            )}
+            {group(`tex:${item.key}`, <IconFileTypography size={14} color="var(--mantine-color-violet-6)" />, 'TeX', documents)}
+            {group(item.key, <IconCamera size={14} color="var(--mantine-color-teal-6)" />, 'снимки', snapshots)}
           </>
         )}
       </div>
@@ -517,6 +598,7 @@ function TreeView({ items, expandSnapshots, onCopy }: { items: CvLibraryItem[]; 
   return (
     <div>
       {roots.filter((r) => r.kind === 'variant').map((item) => node(item, 0))}
+      {section('TeX-документы', roots.filter((r) => r.kind === 'document'))}
       {section('Снимки без варианта', roots.filter((r) => r.kind === 'snapshot'))}
       {section('Файлы', roots.filter((r) => r.kind === 'file'))}
     </div>
@@ -525,11 +607,11 @@ function TreeView({ items, expandSnapshots, onCopy }: { items: CvLibraryItem[]; 
 
 // --- list (spec 016 §6.2) ------------------------------------------------------------------------
 
-function ListView({ items, query, setQuery, onCopy }: {
+function ListView({ items, query, setQuery, actions }: {
   items: CvLibraryItem[]
   query: CvLibraryQuery
   setQuery: (p: Partial<CvLibraryQuery>) => void
-  onCopy: (v: { id: number; name: string }) => void
+  actions: RowActions
 }) {
   const sort = query.sort ?? 'updated'
   const order = query.order ?? (sort === 'name' ? 'asc' : 'desc')
@@ -567,6 +649,7 @@ function ListView({ items, query, setQuery, onCopy }: {
                   <KindIcon kind={item.kind} />
                   <Text component={Link} to={itemPath(item)} size="sm" fw={item.kind === 'variant' ? 500 : 400} truncate>{item.name}</Text>
                   {item.errors > 0 && <Badge size="xs" color="red">ошибок: {item.errors}</Badge>}
+                  {item.build_failed && <Badge size="xs" color="red">не собирается</Badge>}
                   {item.has_extra_skills && <Badge size="xs" color="yellow">без опыта</Badge>}
                 </Group>
                 {item.vacancy && (
@@ -581,7 +664,7 @@ function ListView({ items, query, setQuery, onCopy }: {
               <Table.Td><Applications item={item} compact /></Table.Td>
               <Table.Td><Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>{item.last_applied_at ? formatDate(item.last_applied_at) : '—'}</Text></Table.Td>
               <Table.Td><Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>{formatDate(item.updated_at)}</Text></Table.Td>
-              <Table.Td><Actions item={item} onCopy={onCopy} /></Table.Td>
+              <Table.Td><Actions item={item} actions={actions} /></Table.Td>
             </Table.Tr>
           ))}
         </Table.Tbody>

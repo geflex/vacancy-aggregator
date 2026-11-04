@@ -17,7 +17,10 @@ export interface ResumeChoice {
   variantLang: 'ru' | 'en' | null
   variantErrors: boolean
   file: File | null
-  mode: 'variant' | 'file'
+  mode: 'variant' | 'file' | 'document'
+  /** A TeX document: its PDF goes like a PDF file (spec 020 §5.2). */
+  documentId?: string | null
+  documentBroken?: boolean
   /** Why the chosen resume cannot be sent to the model (a library snapshot or file). */
   unsupported?: string | null
 }
@@ -83,6 +86,9 @@ function Generator({ vacancyId, resume, letter, setLetter, onGeneration, onBusy,
     if (resume.mode === 'variant') {
       if (!resume.variantId) return 'выберите вариант резюме'
       if (resume.variantErrors) return 'в варианте резюме есть ошибки'
+    } else if (resume.mode === 'document') {
+      if (!resume.documentId) return 'выберите TeX-документ'
+      if (resume.documentBroken) return 'TeX-документ не собирается'
     } else {
       if (!resume.file) return 'выберите файл резюме'
       return fileProblem(resume.file)
@@ -97,6 +103,7 @@ function Generator({ vacancyId, resume, letter, setLetter, onGeneration, onBusy,
     body.append('preset_id', preset.id)
     if (changed) body.append('overrides', JSON.stringify(draft))
     if (resume.mode === 'variant') body.append('cv_variant_id', resume.variantId!)
+    else if (resume.mode === 'document') body.append('cv_document_id', resume.documentId!)
     else body.append('resume', resume.file!)
     const controller = new AbortController()
     abort.current = controller
@@ -201,6 +208,9 @@ function Generator({ vacancyId, resume, letter, setLetter, onGeneration, onBusy,
       )}
       {resume.mode === 'file' && resume.file && !fileProblem(resume.file) && (
         <Text size="xs" c="orange">Файл уходит в LLM целиком, вместе с контактами.</Text>
+      )}
+      {resume.mode === 'document' && resume.documentId && !resume.documentBroken && (
+        <Text size="xs" c="orange">PDF TeX-документа уходит в LLM целиком, вместе с контактами.</Text>
       )}
       <Collapse expanded={showParams}>
         <Card withBorder p="sm">

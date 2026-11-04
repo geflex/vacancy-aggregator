@@ -48,6 +48,7 @@ export interface CvMatches {
   profile: SkillMatch | null
   variants: { variant_id: number; match: SkillMatch | null }[]
   snapshots: { snapshot_id: number; match: SkillMatch | null }[] // spec 016 §8
+  documents: { document_id: number; match: SkillMatch | null }[] // spec 020 §5.1
 }
 
 export interface FeedPage {
@@ -116,6 +117,8 @@ export interface ApplicationOut {
   /** The library item the resume is (spec 016 §9). */
   cv_snapshot: CvVariantRef | null
   cv_file: CvVariantRef | null
+  /** The TeX document its snapshot was made from (spec 020 §6). */
+  cv_document: CvVariantRef | null
   events: ApplicationEvent[]
   can_cancel: boolean
 }
@@ -352,6 +355,7 @@ export interface FeedFilters {
   sort?: 'match' | 'published' | 'first_seen' | 'relevance' | 'priority'
   order?: 'asc' // the sort direction; none — descending (spec 001 §8.1)
   rank_by?: number // a resume variant to rank by; none — the profile (spec 011 §6.3)
+  rank_document?: number // a TeX document to rank by, instead of a variant (spec 020 §5.1)
   expired_on?: string // positions expired that day without an application (spec 014 §5.2)
 }
 
@@ -747,7 +751,7 @@ export interface GenerationSummaryRow {
 
 // --- The resume library (spec 016; api/schemas.py, domain/cv_library.py) ---
 
-export type CvLibraryKind = 'variant' | 'snapshot' | 'file'
+export type CvLibraryKind = 'variant' | 'document' | 'snapshot' | 'file'
 
 export interface CvLibraryApplication {
   vacancy_id: number
@@ -759,7 +763,7 @@ export interface CvLibraryApplication {
 }
 
 export interface CvLibraryItem {
-  key: string // "v:1", "s:1", "f:1"
+  key: string // "v:1", "d:1", "s:1", "f:1"
   kind: CvLibraryKind
   id: number
   name: string
@@ -782,6 +786,8 @@ export interface CvLibraryItem {
   snapshots_count: number
   matched: boolean // false: only an ancestor of a matching one (tree)
   origin: string | null
+  build_failed: boolean // a TeX document that does not build (spec 020 §7)
+  build_pages: number | null
 }
 
 export interface CvLibraryQuery {
@@ -798,6 +804,7 @@ export interface CvLibraryQuery {
   date_to?: string | null
   errors?: boolean
   extra_skills?: boolean
+  build_errors?: boolean // spec 020 §7
   sort?: 'updated' | 'applied' | 'name' | 'applications'
   order?: 'asc' | 'desc'
   view?: 'tree' | 'list'
@@ -829,9 +836,44 @@ export interface CvSnapshotOut {
   created_at: string
   updated_at: string
   applications: CvLibraryApplication[]
+  document: CvVariantRef | null // a TeX document's snapshot (spec 020 §6)
   has_base: boolean // spec 017 §4: can be copied / inherited from
   profile_version: CvVersionRef | null
   children: CvVariantRef[]
+}
+
+// --- TeX documents (spec 020; api/schemas.py CvDocument*) ---
+
+export interface CvDocumentOut {
+  id: number
+  name: string
+  lang: string | null
+  level: string | null
+  note: string | null
+  vacancy: { id: number; title: string; company: string | null } | null
+  source_variant: CvVariantRef | null
+  source_snapshot: CvVariantRef | null
+  skills: Record<string, number> // skill → years (§5.1)
+  build_ok: boolean | null
+  build_pages: number | null
+  build_error: string | null
+  version: number
+  created_at: string
+  updated_at: string
+  applications: CvLibraryApplication[]
+  snapshots: CvVariantRef[]
+  body: string | null // only for one document, not in lists
+}
+
+export type CvDocumentOrigin = 'empty' | 'variant' | 'snapshot' | 'document'
+
+export type CvDocumentPatch = {
+  name?: string
+  lang?: string | null
+  level?: string | null
+  note?: string | null
+  vacancy_id?: number | null
+  skills?: Record<string, number>
 }
 
 // --- Divergence report (spec 017 §7; cv/divergence.py) ---

@@ -5,7 +5,7 @@ import type { FeedFilters } from '../api/types'
 
 const LIST_KEYS = ['company', 'location', 'work_format', 'employment', 'seniority', 'specialization', 'skills', 'tags', 'stage', 'outcome', 'extra', 'missing', 'strict', 'exclude', 'confirmed'] as const
 const NUMBER_LIST_KEYS = ['priority'] as const
-const NUMBER_KEYS = ['salary_min', 'salary_max', 'experience_min', 'experience_max', 'rank_by'] as const
+const NUMBER_KEYS = ['salary_min', 'salary_max', 'experience_min', 'experience_max', 'rank_by', 'rank_document'] as const
 const BOOL_KEYS = ['has_contacts', 'has_application', 'only_overrides', 'show_hidden', 'show_archived', 'dedup'] as const
 const STRING_KEYS = ['q', 'currency', 'english_min', 'published_to', 'sort', 'order', 'expired_on'] as const
 // «Опубликовано с» cleared on purpose: no limit instead of the default period (spec 011 §6.5).
@@ -59,7 +59,7 @@ export function useFeedFilters(defaultFrom?: string): [FeedFilters, (next: FeedF
   // their own; neither does the default period.
   const active = Object.entries(filters).filter(
     ([k, v]) =>
-      !['sort', 'order', 'q', 'strict', 'exclude', 'confirmed', 'rank_by', 'published_from'].includes(k) ||
+      !['sort', 'order', 'q', 'strict', 'exclude', 'confirmed', 'rank_by', 'rank_document', 'published_from'].includes(k) ||
       (k === 'published_from' && params.has(k) && v !== defaultFrom),
   ).length
   return [filters, setFilters, active]

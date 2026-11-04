@@ -18,14 +18,15 @@ import {
   Tooltip,
 } from '@mantine/core'
 import { modals } from '@mantine/modals'
-import { IconCamera, IconFileCv, IconFileText, IconNote, IconPlus, IconSend } from '@tabler/icons-react'
+import { IconCamera, IconFileCv, IconFileText, IconFileTypography, IconNote, IconPlus, IconSend } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
-import { useApplicationMutation, useCvFiles, useCvMatches, useCvSnapshots, useCvVariants } from '../api/hooks'
+import { useApplicationMutation, useCvDocuments, useCvFiles, useCvMatches, useCvSnapshots, useCvVariants } from '../api/hooks'
 import type { ApplicationEvent, SkillMatch, VacancyDetail, VacancyItem } from '../api/types'
 import { OUTCOME_COLORS, STAGE_COLORS, priorityColor, useLabels } from '../lib/applications'
 import { formatDate } from '../lib/format'
+import { CreateDocumentModal, type DocumentSource } from './cv/CreateDocumentModal'
 import { CreateVariantModal } from './cv/CreateVariantModal'
 import { CoverLetterGenerator } from './llm/CoverLetterGenerator'
 import { SubmitButton } from './SubmitButton'
@@ -113,22 +114,42 @@ type ApplyProps = {
 
 const LIBRARY_LLM = 'генерация письма по снимку или файлу из библиотеки пока не поддерживается — выберите вариант или загрузите файл'
 
-/** The resume is a variant (a snapshot of it goes to the library), an existing snapshot, a new
- * file or a library file (spec 016 §8). */
+/** The resume is a variant or a TeX document (a snapshot of it goes to the library), an existing
+ * snapshot, a new file or a library file (spec 016 §8, 020 §6). */
 export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: ApplyProps) {
   const allVariants = useCvVariants().data ?? []
   const snapshots = useCvSnapshots(opened).data ?? []
   const files = useCvFiles(opened).data ?? []
-  const matches = useCvMatches(vacancyId, opened).data
+  const documentsQuery = useCvDocuments(opened)
+  const documents = documentsQuery.data ?? []
+  const matchesQuery = useCvMatches(vacancyId, opened)
+  const matches = matchesQuery.data
   const matchOf = new Map<string, SkillMatch | null>([
     ...(matches?.variants.map((m) => [`v:${m.variant_id}`, m.match] as const) ?? []),
+    ...(matches?.documents.map((m) => [`d:${m.document_id}`, m.match] as const) ?? []),
     ...(matches?.snapshots.map((m) => [`s:${m.snapshot_id}`, m.match] as const) ?? []),
   ])
+  // A document edited in another tab («Поправить TeX…»): the list follows on return (spec 020 §6).
+  const { refetch: refetchDocuments } = documentsQuery
+  const { refetch: refetchMatches } = matchesQuery
+  useEffect(() => {
+    if (!opened) return
+    const refresh = () => {
+      refetchDocuments()
+      refetchMatches()
+    }
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [opened, refetchDocuments, refetchMatches])
   // Best match first, unscored last; equal ones keep the list's order (spec 011 §6.6).
   const score = (key: string) => matchOf.get(key)?.score ?? -1
   const variants = [...allVariants].sort((a, b) => score(`v:${b.id}`) - score(`v:${a.id}`))
   const sortedSnapshots = [...snapshots].sort((a, b) => score(`s:${b.id}`) - score(`s:${a.id}`))
-  const hasCv = variants.length > 0 || snapshots.length > 0
+  const sortedDocuments = [...documents].sort((a, b) => score(`d:${b.id}`) - score(`d:${a.id}`))
+  const hasCv = variants.length > 0 || snapshots.length > 0 || documents.length > 0
+  // A fresh edit for this vacancy beats the variant it came from (spec 020 §6); newest first.
+  const boundDocument = documents.find((d) => d.vacancy?.id === vacancyId)
+  const [tex, setTex] = useState<DocumentSource | null>(null)
   const [source, setSource] = useState<'variant' | 'file'>('variant')
   const [fileMode, setFileMode] = useState<'new' | 'library'>('new')
   const [choice, setChoice] = useState<string | null>(null)
@@ -138,17 +159,24 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
   const [generationId, setGenerationId] = useState<number | null>(null)
   const [generating, setGenerating] = useState(false)
   const mutate = useApplicationMutation()
-  const chosen = choice ?? (variantId ? `v:${variantId}` : null)
+  const chosen = choice ?? (boundDocument ? `d:${boundDocument.id}` : variantId ? `v:${variantId}` : null)
   const useCv = source === 'variant' && hasCv
   const chosenVariant = chosen?.startsWith('v:') ? variants.find((v) => `v:${v.id}` === chosen) : undefined
   const chosenSnapshot = chosen?.startsWith('s:') ? snapshots.find((s) => `s:${s.id}` === chosen) : undefined
+  const chosenDocument = chosen?.startsWith('d:') ? documents.find((d) => `d:${d.id}` === chosen) : undefined
+  const texSource: DocumentSource | null = chosenVariant && !chosenVariant.errors
+    ? { origin: 'variant', id: chosenVariant.id, name: chosenVariant.name }
+    : chosenSnapshot?.source_name?.endsWith('.tex')
+      ? { origin: 'snapshot', id: chosenSnapshot.id, name: chosenSnapshot.name }
+      : null
   const chosenMatch = chosen ? (matchOf.get(chosen) ?? null) : null
   const fromLibrary = !useCv && fileMode === 'library' && files.length > 0
-  const ready = useCv ? !!(chosenVariant || chosenSnapshot) : fromLibrary ? !!libraryFile : !!resume
+  const ready = useCv ? !!(chosenVariant || chosenSnapshot || (chosenDocument && chosenDocument.build_ok !== false)) : fromLibrary ? !!libraryFile : !!resume
   const submit = () => {
     const body = new FormData()
     if (useCv && chosenVariant) body.append('cv_variant_id', String(chosenVariant.id))
     else if (useCv && chosenSnapshot) body.append('cv_snapshot_id', String(chosenSnapshot.id))
+    else if (useCv && chosenDocument) body.append('cv_document_id', String(chosenDocument.id))
     else if (fromLibrary) body.append('cv_file_id', libraryFile!)
     else body.append('resume', resume!)
     body.append('cover_letter', letter)
@@ -174,15 +202,26 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
             data={[{ value: 'variant', label: 'Вариант резюме' }, { value: 'file', label: 'Файл' }]} />
         )}
         {useCv ? (
+          <Group gap="xs" align="flex-end" wrap="nowrap">
           <Select label="Резюме" required searchable limit={200} value={chosen} onChange={setChoice} leftSection={<IconFileCv size={16} />}
+            style={{ flex: 1 }}
             description={chosenSnapshot
               ? 'Снимок отправится как есть — таким, каким он сохранён в библиотеке'
-              : 'К отклику сохранится снимок варианта (в библиотеке резюме) — дальнейшие правки варианта его не изменят'}
+              : chosenDocument
+                ? 'К отклику сохранится снимок TeX-документа — дальнейшие правки документа его не изменят'
+                : 'К отклику сохранится снимок варианта (в библиотеке резюме) — дальнейшие правки варианта его не изменят'}
             data={[
               {
                 group: 'Варианты',
                 items: variants.map((v) => option(`v:${v.id}`, `${v.name} (${v.lang.toUpperCase()})${v.errors ? ' — есть ошибки' : ''}`, v.errors > 0)),
               },
+              ...(sortedDocuments.length
+                ? [{
+                    group: 'TeX-документы',
+                    items: sortedDocuments.map((d) =>
+                      option(`d:${d.id}`, `${d.name}${d.lang ? ` (${d.lang.toUpperCase()})` : ''}${d.build_ok === false ? ' — не собирается' : ''}`, d.build_ok === false)),
+                  }]
+                : []),
               ...(sortedSnapshots.length
                 ? [{
                     group: 'Снимки',
@@ -195,11 +234,17 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
               <Group gap="xs" wrap="nowrap" justify="space-between" w="100%">
                 <Group gap={6} wrap="nowrap">
                   {o.value.startsWith('s:') && <IconCamera size={14} color="var(--mantine-color-teal-6)" />}
+                  {o.value.startsWith('d:') && <IconFileTypography size={14} color="var(--mantine-color-violet-6)" />}
                   <Text size="sm">{o.label}</Text>
                 </Group>
                 <MatchBadge match={matchOf.get(o.value) ?? null} tooltip={false} />
               </Group>
             )} />
+          <Tooltip label={texSource ? 'Создать TeX-документ под эту вакансию и открыть его в новой вкладке' : 'Выберите вариант без ошибок или снимок с исходником LaTeX'}>
+            <Button variant="light" color="violet" leftSection={<IconFileTypography size={16} />} disabled={!texSource}
+              onClick={() => setTex(texSource)}>Поправить TeX…</Button>
+          </Tooltip>
+          </Group>
         ) : (
           <Stack gap={6}>
             {files.length > 0 && (
@@ -239,9 +284,11 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
           {opened && (
             <CoverLetterGenerator vacancyId={vacancyId} letter={letter} setLetter={setLetter} onGeneration={setGenerationId} onBusy={setGenerating}
               resume={{
-                mode: useCv ? 'variant' : 'file',
+                mode: useCv ? (chosenDocument ? 'document' : 'variant') : 'file',
                 variantId: chosenVariant ? String(chosenVariant.id) : null,
-                variantLang: chosenVariant ? (chosenVariant.lang as 'ru' | 'en') : null,
+                variantLang: chosenVariant ? (chosenVariant.lang as 'ru' | 'en') : (chosenDocument?.lang as 'ru' | 'en' | null) ?? null,
+                documentId: chosenDocument ? String(chosenDocument.id) : null,
+                documentBroken: chosenDocument?.build_ok === false,
                 variantErrors: !!chosenVariant && chosenVariant.errors > 0,
                 file: useCv || fromLibrary ? null : resume,
                 unsupported: chosenSnapshot && useCv ? LIBRARY_LLM : fromLibrary ? LIBRARY_LLM : null,
@@ -255,6 +302,9 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
           <SubmitButton disabled={!ready || generating} loading={mutate.isPending} onClick={submit}>Откликнуться</SubmitButton>
         </Group>
       </Stack>
+      <CreateDocumentModal opened={tex !== null} source={tex} newTab onClose={() => setTex(null)}
+        vacancy={tex ? { id: vacancyId, name: `${tex.name} (TeX)` } : undefined}
+        onCreated={(made) => setChoice(`d:${made.id}`)} />
     </Modal>
   )
 }
@@ -390,6 +440,9 @@ export function ApplicationBlock({ vacancy }: { vacancy: VacancyDetail }) {
                 снимок <Anchor component={Link} to={`/cv/snapshots/${app.cv_snapshot.id}`} size="xs">{app.cv_snapshot.name}</Anchor>
                 {app.cv_variant && (
                   <> варианта <Anchor component={Link} to={`/cv/${app.cv_variant.id}`} size="xs">{app.cv_variant.name}</Anchor></>
+                )}
+                {app.cv_document && (
+                  <> TeX-документа <Anchor component={Link} to={`/cv/documents/${app.cv_document.id}`} size="xs">{app.cv_document.name}</Anchor></>
                 )}
               </Text>
             ) : app.cv_variant ? (
