@@ -353,6 +353,7 @@ export interface FieldOut {
 
 export interface Facets {
   values: Record<string, [string, number][]>
+  companies: [number, string, number][] // the company filter: id, canonical name, vacancies (spec 021 §4.1)
   extra_keys: string[]
 }
 

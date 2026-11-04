@@ -105,17 +105,17 @@ async def test_registry_and_merge(client: httpx.AsyncClient, ids: list[int]) -> 
     ]
 
     # The filter and the facet by company (§9 p.2).
-    feed = (
-        await client.get("/vacancies", params={"company": "ЗАО Водород", "dedup": False})
-    ).json()
+    feed = (await client.get("/vacancies", params={"company": water["id"], "dedup": False})).json()
     assert {i["id"] for i in feed["items"]} == set(ids[:3])
     r = await client.post(f"/companies/{water['id']}/merge", json={"from_id": vadarod["id"]})
     assert r.status_code == 200 and r.json()["vacancies"] == 4
-    feed = (await client.get("/vacancies", params={"company": "Водород", "dedup": False})).json()
+    feed = (await client.get("/vacancies", params={"company": water["id"], "dedup": False})).json()
     assert {i["id"] for i in feed["items"]} == set(ids[:4])
     assert {i["company"] for i in feed["items"]} == {"Водород"}
-    facets = (await client.get("/metadata/facets")).json()["values"]["company"]
-    assert ["Водород", 4] in facets and not [f for f in facets if f[0] == "VADAROD"]
+    facets = (await client.get("/metadata/facets")).json()
+    assert [water["id"], "Водород", 4] in facets["companies"]
+    assert not [f for f in facets["companies"] if f[1] == "VADAROD"]
+    assert ["Водород", 4] in facets["values"]["company"]
 
     # Search by any name finds every vacancy of the company (§9 p.6).
     found = (await client.get("/vacancies", params={"q": "VADAROD", "dedup": False})).json()

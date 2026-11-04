@@ -310,7 +310,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
 
       <Collapse expanded={opened}>
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} mt="sm" spacing="sm">
-          <MultiSelect {...listLabel('Компания', 'company', false)} searchable limit={100} {...listProps('company', options(fv.company))} />
+          <MultiSelect {...listLabel('Компания', 'company', false)} searchable limit={100} {...listProps('company', (facets.data?.companies ?? []).map(([id, name, n]) => ({ value: String(id), label: `${name} (${n})` })))} />
           <MultiSelect {...listLabel('Локация', 'location')} searchable {...listProps('location', options(fv.location))} />
           <MultiSelect {...listLabel('Формат', 'work_format')} {...listProps('work_format', enumOptions('work_format', fv.work_format))} />
           <MultiSelect {...listLabel('Грейд', 'seniority')} {...listProps('seniority', enumOptions('seniority', fv.seniority))} />

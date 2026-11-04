@@ -21,7 +21,6 @@ from sqlalchemy import (
     select,
     true,
     tuple_,
-    union,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import aliased
@@ -37,7 +36,6 @@ from vacancy_aggregator.companies.registry import (
 )
 from vacancy_aggregator.db.models import (
     Application,
-    Company,
     CompanyName,
     Source,
     Vacancy,
@@ -118,7 +116,7 @@ class FeedFilters:
     platform: str | None = None
     dedup: bool | None = None  # default: on for the common feed, off for a source feed
     q: str | None = None
-    company: list[str] = field(default_factory=list)  # exact, case- and edge-space-insensitive
+    company: list[int] = field(default_factory=list)  # company ids of the registry (spec 021)
     salary_min: float | None = None
     salary_max: float | None = None
     currency: str | None = None
@@ -174,17 +172,9 @@ def _exactly(md: Any, key: str, values: list[str]) -> ColumnElement[bool]:
     return and_(have.op("@>")(want), have.op("<@")(want))
 
 
-def _company_in(md: Any, values: list[str]) -> ColumnElement[bool]:
-    """The position's company is one of the named ones: by canonical name or any spelling,
-    every spelling of it matches (spec 021 §4.1); a spelling not in the registry yet — itself."""
-    vals = [v.strip() for v in values if v.strip()]
-    wanted = select(norm_of(func.unnest(cast(vals, ARRAY(Text)))))
-    ids = union(
-        select(CompanyName.company_id).where(CompanyName.norm.in_(wanted)),
-        select(Company.id).where(func.lower(Company.name).in_([v.lower() for v in vals])),
-    )
-    norm = norm_of(company_text(md))
-    return or_(norm.in_(norms_of_companies(ids)), norm.in_(wanted))
+def _company_in(md: Any, company_ids: list[int]) -> ColumnElement[bool]:
+    """The position's company is one of these: every spelling of it matches (spec 021 §4.1)."""
+    return norm_of(company_text(md)).in_(norms_of_companies(company_ids))
 
 
 def _company_named(query: str) -> ColumnElement[bool]:

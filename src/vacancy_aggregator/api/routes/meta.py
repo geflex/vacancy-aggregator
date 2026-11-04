@@ -83,7 +83,9 @@ async def facets(session: SessionDep, source_id: str | None = None) -> Facets:
         )
         if k not in FIELDS
     )
-    result = Facets(values=values, extra_keys=extra_keys)
+    result = Facets(
+        values=values, extra_keys=extra_keys, companies=await _companies(session, where)
+    )
     _CACHE[source_id] = (time.monotonic(), result)
     return result
 
@@ -102,6 +104,20 @@ async def _company_facet(session: AsyncSession, where: list[Any]) -> list[tuple[
         .order_by(func.count().desc(), name)
     )
     return [(v, n) for v, n in (await session.execute(stmt)).all() if v]
+
+
+async def _companies(session: AsyncSession, where: list[Any]) -> list[tuple[int, str, int]]:
+    """Companies of the registry with their vacancies, for the feed filter (spec 021 §4.1)."""
+    stmt = (
+        select(Company.id, Company.name, func.count())
+        .select_from(Vacancy)
+        .join(CompanyName, CompanyName.norm == vacancy_norm())
+        .join(Company, Company.id == CompanyName.company_id)
+        .where(*where)
+        .group_by(Company.id, Company.name)
+        .order_by(func.count().desc(), Company.name)
+    )
+    return [(i, n, c) for i, n, c in (await session.execute(stmt)).all()]
 
 
 @router.post("/extract", response_model=ExtractOut)

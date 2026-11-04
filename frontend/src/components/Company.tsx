@@ -85,7 +85,7 @@ export function CompanyBlock({ vacancy }: { vacancy: VacancyDetail }) {
       <Group justify="space-between" mb="xs" wrap="nowrap">
         <Group gap="xs" wrap="nowrap">
           <Title order={5}>Компания</Title>
-          <Anchor component={Link} to={`/?company=${encodeURIComponent(vacancy.company)}`} size="sm" fw={500}>
+          <Anchor component={Link} to={`/?company=${vacancy.company_id}`} size="sm" fw={500}>
             {vacancy.company}
           </Anchor>
         </Group>

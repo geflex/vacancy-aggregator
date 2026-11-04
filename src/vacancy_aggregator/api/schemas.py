@@ -23,7 +23,7 @@ class FeedQuery(BaseModel):
     platform: str | None = None
     dedup: bool | None = None
     q: str | None = None
-    company: list[str] = []
+    company: list[int] = []  # company ids (spec 021 §4.1)
     salary_min: float | None = None
     salary_max: float | None = None
     currency: str | None = None
@@ -449,6 +449,8 @@ class ExtractOut(BaseModel):
 
 class Facets(BaseModel):
     values: dict[str, list[tuple[str, int]]]
+    # The company filter (spec 021 §4.1): [id, canonical name, vacancies].
+    companies: list[tuple[int, str, int]] = []
     extra_keys: list[str]
 
 

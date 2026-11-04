@@ -23,6 +23,9 @@ export function useFeedFilters(defaultFrom?: string): [FeedFilters, (next: FeedF
   const filters = useMemo(() => {
     const f: Record<string, unknown> = {}
     for (const k of LIST_KEYS) if (params.getAll(k).length) f[k] = params.getAll(k)
+    // Companies are ids (spec 021 §4.1): a link with a name, made before the registry, is dropped.
+    if (f.company) f.company = (f.company as string[]).filter((c) => /^\d+$/.test(c))
+    if (!(f.company as string[] | undefined)?.length) delete f.company
     for (const k of NUMBER_LIST_KEYS) if (params.getAll(k).length) f[k] = params.getAll(k).map(Number)
     for (const k of NUMBER_KEYS) if (params.get(k)) f[k] = Number(params.get(k))
     for (const k of BOOL_KEYS) if (params.get(k)) f[k] = params.get(k) === 'true'

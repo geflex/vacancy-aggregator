@@ -39,7 +39,7 @@ const REASONS: Record<CompanyDuplicate['reason'], string> = {
 type Sort = 'name' | 'vacancies' | 'applications'
 
 const lower = (s: string) => s.toLowerCase().replaceAll('ё', 'е')
-const feedLink = (c: Company) => `/?company=${encodeURIComponent(c.name)}`
+const feedLink = (c: Company) => `/?company=${c.id}`
 
 /** Settings → «Компании»: the registry, duplicate hints (spec 021 §5). */
 export function CompaniesTab() {
