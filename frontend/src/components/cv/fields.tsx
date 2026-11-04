@@ -89,7 +89,7 @@ export function ItemActions({ index, count, onMove, onDelete }: {
   )
 }
 
-const YEARS = '«{years}» — общий стаж в полных годах по датам компаний, округление вниз: 5 лет 11 мес. → 5'
+const YEARS = '«{years}» — общий стаж в полных годах по датам компаний резюме, округление вниз: 5 лет 11 мес. → 5'
 const GRADE = '«{grade}» — грейд уровня варианта (Junior, Middle, Senior, Lead; задаётся в «Справочниках»)'
 
 /** Substitutions in texts (spec 009 §3.1, spec 010 §7.1). */
