@@ -406,6 +406,14 @@ export interface FeedFilters {
   expired_on?: string // positions expired that day without an application (spec 014 §5.2)
 }
 
+/** A saved filter set: the feed's URL query without the source (spec 001 §8.2, B58). */
+export interface SavedFilter {
+  id: number
+  name: string
+  query: string
+  updated_at: string
+}
+
 // --- spec 006: positions, comparison ---------------------------------------------------------
 
 export interface CompareVacancy {

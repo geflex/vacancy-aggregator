@@ -114,7 +114,8 @@ export function FeedPage() {
   const { sourceId } = useParams()
   const today = useToday()
   // «Опубликовано с» by default — the apply deadline back from today (spec 014 §3.2).
-  const [urlFilters, setFilters, activeCount] = useFeedFilters(deadlinePeriodStart(today.data))
+  const defaultFrom = deadlinePeriodStart(today.data)
+  const [urlFilters, setFilters, activeCount] = useFeedFilters(defaultFrom)
   const filters: FeedFilters = { ...urlFilters, source_id: sourceId }
   const feed = useFeed(filters, !today.isPending)
   const sources = useSources()
@@ -193,7 +194,7 @@ export function FeedPage() {
         </Alert>
       )}
 
-      <FiltersPanel filters={urlFilters} onChange={setFilters} activeCount={activeCount} sourceId={sourceId} />
+      <FiltersPanel filters={urlFilters} onChange={setFilters} activeCount={activeCount} sourceId={sourceId} defaultFrom={defaultFrom} />
 
       {feed.isError && <Alert color="red">{feed.error.message}</Alert>}
       {feed.isPending && (

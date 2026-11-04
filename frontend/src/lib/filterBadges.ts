@@ -1,0 +1,140 @@
+// Badges of the active feed filters (spec 001 §8.2, B59). The «Фильтры» counter is their number.
+
+import type { FeedFilters } from '../api/types'
+import { VALUE_LABELS } from './format'
+
+export interface FilterBadge {
+  /** A panel field: lights it up in the open panel. */
+  field: string
+  label: string
+  /** The filters without this one (values, «не задано» and the modes of the field). */
+  clear: (filters: FeedFilters) => FeedFilters
+}
+
+export interface BadgeLabels {
+  priority: (v: number) => string
+  stage: (v: string) => string
+  outcome: (v: string) => string
+  /** The company filter holds ids of the registry (spec 021 §4.1). */
+  company?: (id: string) => string
+}
+
+const PLAIN: BadgeLabels = { priority: String, stage: String, outcome: String }
+
+// List filters: [filter key, label, field in missing/strict/exclude/confirmed].
+const LISTS: [keyof FeedFilters, string, string][] = [
+  ['company', 'Компания', 'company'],
+  ['location', 'Локация', 'location'],
+  ['work_format', 'Формат', 'work_format'],
+  ['seniority', 'Грейд', 'seniority'],
+  ['employment', 'Занятость', 'employment'],
+  ['specialization', 'Специализация', 'specialization'],
+  ['skills', 'Навыки', 'skills'],
+  ['tags', 'Теги', 'tags'],
+  ['priority', 'Приоритет', 'priority'],
+]
+
+const SEGMENTS: [keyof FeedFilters, string, Record<string, string>][] = [
+  ['has_contacts', 'Контакты', { true: 'есть', false: 'нет' }],
+  ['has_application', 'Отклик', { true: 'есть', false: 'нет' }],
+  ['applied_to_company', 'Откликался в компанию', { true: 'да', false: 'нет' }],
+  ['linked', 'Слинкована', { true: 'да', false: 'нет', pending: 'подтвердить' }],
+]
+
+const num = (v: number) => v.toLocaleString('ru-RU')
+const day = (v: string) => new Date(v).toLocaleDateString('ru-RU')
+
+function range(from?: string, to?: string): string {
+  if (from && to) return `${from} – ${to}`
+  return from ? `от ${from}` : `до ${to}`
+}
+
+/** Remove `field` from the mode lists; `keys` set to undefined. */
+function without(field: string, keys: (keyof FeedFilters)[]) {
+  return (f: FeedFilters): FeedFilters => {
+    const next: FeedFilters = { ...f }
+    for (const k of keys) (next as Record<string, unknown>)[k] = undefined
+    for (const mode of ['missing', 'strict', 'exclude', 'confirmed'] as const) {
+      const list = f[mode]?.filter((x) => x !== field)
+      next[mode] = list?.length ? list : undefined
+    }
+    return next
+  }
+}
+
+/**
+ * `defaultFrom` — the feed's default «Опубликовано с» (spec 014 §3.2): no badge while it stands;
+ * cleared on purpose — a badge «за всё время» that brings it back.
+ */
+export function filterBadges(f: FeedFilters, defaultFrom?: string, labels: BadgeLabels = PLAIN): FilterBadge[] {
+  const badges: FilterBadge[] = []
+  const missing = new Set(f.missing ?? [])
+  const modes = (field: string, withConfirmed = true) => {
+    const extra = [f.strict?.includes(field) && 'строго', withConfirmed && f.confirmed?.includes(field) && 'подтверждённые']
+      .filter(Boolean)
+      .join(', ')
+    return `${f.exclude?.includes(field) ? ' — кроме' : ''}${extra ? ` (${extra})` : ''}`
+  }
+
+  for (const [key, label, field] of LISTS) {
+    const values = ((f[key] as (string | number)[] | undefined) ?? []).map((v) =>
+      key === 'priority'
+        ? labels.priority(Number(v))
+        : key === 'company' && labels.company
+          ? labels.company(String(v))
+          : (VALUE_LABELS[field]?.[String(v)] ?? String(v)),
+    )
+    if (missing.has(field)) values.unshift('не задано')
+    if (!values.length) continue
+    badges.push({ field, label: `${label}${modes(field, key !== 'priority')}: ${values.join(', ')}`, clear: without(field, [key]) })
+  }
+
+  // Text and range filters: «не задано» replaces the value.
+  const scalar = (field: string, label: string, keys: (keyof FeedFilters)[], value: string | undefined) => {
+    const text = missing.has(field) ? 'не задано' : value
+    if (text) badges.push({ field, label: `${label}${modes(field)}: ${text}`, clear: without(field, keys) })
+  }
+  const salary = f.salary_min !== undefined || f.salary_max !== undefined
+  scalar('salary', 'Зарплата', ['salary_min', 'salary_max'],
+    salary ? range(f.salary_min === undefined ? undefined : num(f.salary_min), f.salary_max === undefined ? undefined : num(f.salary_max)) : undefined)
+  scalar('salary_currency', 'Валюта', ['currency'], f.currency)
+  scalar('english_level', 'Английский', ['english_min'], f.english_min && `от ${f.english_min}`)
+  const experience = f.experience_min !== undefined || f.experience_max !== undefined
+  scalar('experience_min', 'Опыт, лет', ['experience_min', 'experience_max'],
+    experience ? range(f.experience_min?.toString(), f.experience_max?.toString()) : undefined)
+
+  // «Опубликовано»: the default period is not a filter of its own.
+  const from = f.published_from && f.published_from !== defaultFrom ? day(f.published_from) : undefined
+  const to = f.published_to ? day(f.published_to) : undefined
+  const anyTime = !!defaultFrom && !f.published_from && !to
+  const published = missing.has('published_at')
+    ? 'не задано'
+    : from && to ? `${from} – ${to}` : from ? `с ${from}` : to ? `по ${to}` : anyTime ? 'за всё время' : undefined
+  if (published) {
+    badges.push({
+      field: 'published_at',
+      label: `Опубликовано: ${published}`,
+      clear: (x) => ({ ...without('published_at', ['published_to'])(x), published_from: defaultFrom }),
+    })
+  }
+
+  if (f.extra?.length) badges.push({ field: 'extra', label: `Доп. поля: ${f.extra.join(', ')}`, clear: (x) => ({ ...x, extra: undefined }) })
+  for (const [key, label, values] of SEGMENTS) {
+    const v = f[key]
+    if (v !== undefined) badges.push({ field: key, label: `${label}: ${values[String(v)] ?? String(v)}`, clear: (x) => ({ ...x, [key]: undefined }) })
+  }
+  if (f.expired_on) badges.push({ field: 'expired_on', label: `Истекли в день: ${day(f.expired_on)}`, clear: (x) => ({ ...x, expired_on: undefined }) })
+  if (f.stage?.length) badges.push({ field: 'stage', label: `Этап: ${f.stage.map(labels.stage).join(', ')}`, clear: (x) => ({ ...x, stage: undefined }) })
+  if (f.outcome?.length) {
+    const names = f.outcome.map((v) => (v === 'none' ? 'итога нет' : labels.outcome(v)))
+    badges.push({ field: 'outcome', label: `Итог: ${names.join(', ')}`, clear: (x) => ({ ...x, outcome: undefined }) })
+  }
+  const flag = (key: keyof FeedFilters, on: boolean, label: string) => {
+    if (on) badges.push({ field: key, label, clear: (x) => ({ ...x, [key]: undefined }) })
+  }
+  flag('only_overrides', !!f.only_overrides, 'Только с ручными правками')
+  flag('show_hidden', !!f.show_hidden, 'Показывать скрытые')
+  flag('show_archived', f.show_archived === false, 'Скрыть архивные')
+  flag('dedup', f.dedup === false, 'Без дедупликации')
+  return badges
+}

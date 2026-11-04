@@ -435,6 +435,18 @@ class FeedView(Base):
     last_viewed_at: Mapped[datetime]
 
 
+class SavedFilter(Base):
+    """A named feed state: the URL query without the source (spec §8.2, B58)."""
+
+    __tablename__ = "saved_filters"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    name: Mapped[str] = mapped_column(Text, unique=True)
+    query: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+
+
 class CvProfile(Base):
     """The resume profile, one document (spec 009 §3, §9); created empty on first read."""
 

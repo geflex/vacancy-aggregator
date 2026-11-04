@@ -1,7 +1,9 @@
 import {
   ActionIcon,
+  Badge,
   Button,
   Checkbox,
+  CloseButton,
   Collapse,
   Group,
   Input,
@@ -28,7 +30,9 @@ import { useEffect, useState } from 'react'
 import { useCvDocuments, useCvProfile, useCvVariants, useFacets } from '../api/hooks'
 import type { FeedFilters } from '../api/types'
 import { useLabels } from '../lib/applications'
+import { filterBadges } from '../lib/filterBadges'
 import { VALUE_LABELS } from '../lib/format'
+import { SavedFilters } from './SavedFilters'
 
 const QUERY_HELP = (
   <Text size="sm">
@@ -151,9 +155,9 @@ function RangeWrapper({ children, ...wrapper }: InputWrapperProps) {
 }
 
 /** A segmented switch in the grid: labelled and as tall as an input, so the row stays level. */
-function SegmentedField({ label, ...props }: SegmentedControlProps & { label: string }) {
+function SegmentedField({ label, className, ...props }: SegmentedControlProps & { label: string }) {
   return (
-    <Input.Wrapper label={label}>
+    <Input.Wrapper label={label} className={className}>
       <Group h={36} align="center"><SegmentedControl fullWidth size="xs" w="100%" {...props} /></Group>
     </Input.Wrapper>
   )
@@ -204,15 +208,22 @@ interface Props {
   onChange: (next: FeedFilters) => void
   activeCount: number
   sourceId?: string
+  /** The feed's default «Опубликовано с» (spec 014 §3.2): not a filter of its own. */
+  defaultFrom?: string
 }
 
-export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props) {
+export function FiltersPanel({ filters, onChange, activeCount, sourceId, defaultFrom }: Props) {
   const [opened, { toggle }] = useDisclosure(activeCount > 0)
   const [q, setQ] = useState(filters.q ?? '')
   const facets = useFacets(sourceId)
   const fv = facets.data?.values ?? {}
   const labels = useLabels()
   const catalog = labels.catalog
+  // Badges of the active filters; their fields are lit in the open panel (spec §8.2, B59).
+  const companyNames = new Map((facets.data?.companies ?? []).map(([id, name]) => [String(id), name]))
+  const badges = filterBadges(filters, defaultFrom, { ...labels, company: (id) => companyNames.get(id) ?? id })
+  const lit = new Set(badges.map((b) => b.field))
+  const hl = (field: string) => (lit.has(field) ? 'va-filter-set' : undefined)
 
   useEffect(() => setQ(filters.q ?? ''), [filters.q])
 
@@ -231,6 +242,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
     ),
     labelElement: 'div' as const,
     labelProps: { style: { width: '100%' } },
+    className: hl(field),
   })
   // List filters: «не задано» is an item ORed with the selected values.
   const listProps = (key: keyof FeedFilters, data: { value: string; label: string }[], field: string = key) => ({
@@ -256,6 +268,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
     styles: exclude.includes(field) ? { pill: { background: 'var(--mantine-color-red-light)', color: 'var(--mantine-color-red-light-color)' } } : undefined,
     labelElement: 'div' as const,
     labelProps: { style: { width: '100%' } },
+    className: hl(field),
   })
   const date = (value: string | null) => (value ? new Date(value).toISOString() : undefined)
 
@@ -296,17 +309,28 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
           </ActionIcon>
         </Tooltip>
         {(filters.sort ?? 'match') === 'match' && <RankBy value={{ rank_by: filters.rank_by, rank_document: filters.rank_document }} onChange={set} />}
+        <SavedFilters />
         <Button variant={opened ? 'light' : 'default'} leftSection={<IconAdjustments size={16} />} onClick={toggle}>
           Фильтры{activeCount ? ` (${activeCount})` : ''}
         </Button>
         {activeCount > 0 && (
           <Tooltip label="Сбросить фильтры">
-            <ActionIcon variant="subtle" size="lg" onClick={() => onChange({ q: filters.q, sort: filters.sort, order: filters.order, rank_by: filters.rank_by, rank_document: filters.rank_document })}>
+            <ActionIcon variant="subtle" size="lg" onClick={() => onChange({ q: filters.q, sort: filters.sort, order: filters.order, rank_by: filters.rank_by, rank_document: filters.rank_document, published_from: defaultFrom })}>
               <IconX size={18} />
             </ActionIcon>
           </Tooltip>
         )}
       </Group>
+      {badges.length > 0 && (
+        <Group gap={6} mt="xs">
+          {badges.map((b) => (
+            <Badge key={b.field} variant="light" size="lg" maw="100%" styles={{ label: { textTransform: 'none', fontWeight: 500 } }}
+              rightSection={<CloseButton size="xs" variant="transparent" aria-label={`Сбросить: ${b.label}`} onClick={() => onChange(b.clear(filters))} />}>
+              {b.label}
+            </Badge>
+          ))}
+        </Group>
+      )}
 
       <Collapse expanded={opened}>
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} mt="sm" spacing="sm">
@@ -333,6 +357,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
             <DateInput placeholder="по" disabled={missing.includes('published_at')} clearable valueFormat="DD.MM.YYYY" value={filters.published_to ? new Date(filters.published_to) : null} onChange={(v) => set({ published_to: date(v as string | null) })} />
           </RangeWrapper>
           <TagsInput
+            className={hl('extra')}
             label="Доп. поля"
             description="ключ:значение, напр. hh.schedule:FIVE"
             data={(facets.data?.extra_keys ?? []).map((k) => `${k}:`)}
@@ -340,6 +365,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
             onChange={(v) => set({ extra: v.filter((x) => x.includes(':') && !x.endsWith(':')) })}
           />
           <SegmentedField
+            className={hl('has_contacts')}
             label="Контакты"
             value={filters.has_contacts === undefined ? 'any' : String(filters.has_contacts)}
             onChange={(v) => set({ has_contacts: v === 'any' ? undefined : v === 'true' })}
@@ -351,6 +377,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
           />
           <MultiSelect {...listLabel('Приоритет', 'priority', false)} {...listProps('priority', (catalog?.priorities ?? []).map((p) => ({ value: String(p.value), label: p.label })))} />
           <SegmentedField
+            className={hl('has_application')}
             label="Отклик"
             value={filters.has_application === undefined ? 'any' : String(filters.has_application)}
             onChange={(v) => set({ has_application: v === 'any' ? undefined : v === 'true' })}
@@ -361,6 +388,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
             ]}
           />
           <SegmentedField
+            className={hl('applied_to_company')}
             label="Откликался в компанию"
             value={filters.applied_to_company === undefined ? 'any' : String(filters.applied_to_company)}
             onChange={(v) => set({ applied_to_company: v === 'any' ? undefined : v === 'true' })}
@@ -371,6 +399,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
             ]}
           />
           <SegmentedField
+            className={hl('linked')}
             label="Слинкована"
             value={filters.linked === undefined ? 'any' : String(filters.linked)}
             onChange={(v) => set({ linked: v === 'any' ? undefined : v === 'pending' ? v : v === 'true' })}
@@ -381,10 +410,10 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
               { value: 'pending', label: 'Подтвердить' },
             ]}
           />
-          <DateInput label="Истекли в день" description="Без отклика к концу последнего дня" clearable valueFormat="DD.MM.YYYY"
+          <DateInput className={hl('expired_on')} label="Истекли в день" description="Без отклика к концу последнего дня" clearable valueFormat="DD.MM.YYYY"
             value={filters.expired_on ?? null} onChange={(v) => set({ expired_on: v ?? undefined })} />
-          <MultiSelect label="Этап" data={catalog?.stages ?? []} value={filters.stage ?? []} onChange={(v) => set({ stage: v })} />
-          <MultiSelect label="Итог" data={[...(catalog?.outcomes ?? []), { value: 'none', label: 'итога нет' }]}
+          <MultiSelect className={hl('stage')} label="Этап" data={catalog?.stages ?? []} value={filters.stage ?? []} onChange={(v) => set({ stage: v })} />
+          <MultiSelect className={hl('outcome')} label="Итог" data={[...(catalog?.outcomes ?? []), { value: 'none', label: 'итога нет' }]}
             value={filters.outcome ?? []} onChange={(v) => set({ outcome: v })} />
           <Group gap="lg" style={{ gridColumn: '1 / -1' }}>
             <Switch label="Только с ручными правками" checked={!!filters.only_overrides} onChange={(e) => set({ only_overrides: e.currentTarget.checked || undefined })} />
