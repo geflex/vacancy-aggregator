@@ -22,6 +22,7 @@ from vacancy_aggregator.cv.render import TemplateError, render
 from vacancy_aggregator.cv.resolve import Issue, ResolvedCv, resolve
 from vacancy_aggregator.db.models import (
     Application,
+    CvDocument,
     CvFile,
     CvProfileVersion,
     CvSnapshot,
@@ -29,11 +30,13 @@ from vacancy_aggregator.db.models import (
     Vacancy,
 )
 from vacancy_aggregator.domain import cv as cv_domain
+from vacancy_aggregator.domain import cv_documents
 from vacancy_aggregator.domain.applications import Released, ResumeStore, StoredFile
 from vacancy_aggregator.domain.cv import CvError
+from vacancy_aggregator.llm.resume import ResumeFileError, pdf_text
 from vacancy_aggregator.skills.registry import Registry
 
-Kind = Literal["variant", "snapshot", "file"]
+Kind = Literal["variant", "document", "snapshot", "file"]
 LEVELS = ("junior", "middle", "senior", "lead")
 PAGE_SIZE = 100
 RECENT_APPLICATIONS = 20  # listed in a row's tooltip (spec 016 §5.3)
@@ -104,6 +107,50 @@ async def snapshot_of(
         has_extra_skills=bool(resolution.cv.extra_skills),
         overrides=base.merged,
         profile_version_id=version.id,
+    )
+    session.add(snapshot)
+    await session.flush()
+    return snapshot, [pdf.path, source.path]
+
+
+async def snapshot_of_document(
+    session: AsyncSession, resumes: ResumeStore, document: CvDocument, registry: Registry
+) -> tuple[CvSnapshot, list[str]]:
+    """A TeX document's snapshot for an application (spec 020 §6): the same text as an earlier
+    snapshot of it — that one. Its TXT is the text of the PDF (for a cover letter, §5.2)."""
+    content_hash = sha256_of(document.body.encode())
+    existing = await session.scalar(
+        select(CvSnapshot)
+        .where(CvSnapshot.document_id == document.id, CvSnapshot.content_hash == content_hash)
+        .order_by(CvSnapshot.id)
+        .limit(1)
+    )
+    if existing is not None:
+        return existing, []
+    pdf_bytes, _ = await cv_documents.build(document.body)  # a LaTeX error refuses it
+    try:
+        text = pdf_text(pdf_bytes)
+    except ResumeFileError:
+        text = None
+    pdf = await resumes.save_bytes(cv_documents.pdf_name(document), "application/pdf", pdf_bytes)
+    source = await resumes.save_bytes(
+        cv_documents.source_name(document), cv_documents.SOURCE_TYPE, document.body.encode()
+    )
+    snapshot = CvSnapshot(
+        name=document.name,
+        document_id=document.id,
+        lang=document.lang,
+        level=document.level,
+        content_hash=content_hash,
+        pdf_name=pdf.name,
+        pdf_path=pdf.path,
+        pdf_size=pdf.size,
+        source_name=source.name,
+        source_type=source.content_type,
+        source_path=source.path,
+        plain_text=text,
+        experience=cv_documents.experience(document, registry),
+        has_extra_skills=any(not y for y in (document.experience or {}).values()),
     )
     session.add(snapshot)
     await session.flush()
@@ -419,7 +466,12 @@ async def copy_variant(
 NO_BASE = "снимок сделан до версий профиля — копировать его и наследоваться от него нельзя"
 
 
+NO_BASE_DOCUMENT = "снимок TeX-документа не основан на профиле — копировать его можно как TeX"
+
+
 def _require_base(snapshot: CvSnapshot) -> int:
+    if snapshot.document_id is not None:
+        raise CvError(409, NO_BASE_DOCUMENT)
     if snapshot.overrides is None or snapshot.profile_version_id is None:
         raise CvError(409, NO_BASE)
     return snapshot.profile_version_id
@@ -616,14 +668,15 @@ class LibraryFileInfo(BaseModel):
 
 
 class LibraryItem(BaseModel):
-    key: str  # "v:1", "s:1", "f:1"
+    key: str  # "v:1", "d:1", "s:1", "f:1"
     kind: Kind
     id: int
     name: str
     lang: str | None
     level: str | None
-    parent_key: str | None  # in the tree: a variant's parent, a snapshot's variant
-    base: str | None  # the name of the parent variant / the snapshot's variant
+    # In the tree: a variant's parent, a snapshot's variant or document, a document's base.
+    parent_key: str | None
+    base: str | None  # the name of the parent variant / the snapshot's variant or document
     vacancy: LibraryVacancy | None  # bound to a variant
     applications: list[LibraryApplication]  # the most recent ones
     applications_count: int
@@ -639,6 +692,8 @@ class LibraryItem(BaseModel):
     snapshots_count: int = 0
     matched: bool = True  # false: shown only as an ancestor of a matching one (tree)
     origin: str | None = None
+    build_failed: bool = False  # a TeX document whose saved text does not build (spec 020 §7)
+    build_pages: int | None = None
 
 
 class LibraryQuery(BaseModel):
@@ -655,6 +710,7 @@ class LibraryQuery(BaseModel):
     date_to: date | None = None
     errors: bool = False
     extra_skills: bool = False
+    build_errors: bool = False  # TeX documents that do not build (spec 020 §7)
     sort: Literal["updated", "applied", "name", "applications"] = "updated"
     order: Literal["asc", "desc"] = "desc"
     view: Literal["tree", "list"] = "tree"
@@ -699,6 +755,7 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
         )
     )
     files = list(await session.scalars(select(CvFile)))
+    documents = await cv_documents.all_documents(session)
     company = Vacancy.effective_metadata["company"].astext
     rows = (
         await session.execute(
@@ -734,17 +791,22 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
         ):
             if key is not None:
                 target.setdefault(key, []).append(a)
+    of_document: dict[int, list[LibraryApplication]] = {}
+    for s in snapshots:
+        if s.document_id is not None:
+            of_document.setdefault(s.document_id, []).extend(of_snapshot.get(s.id, []))
     bound_ids = {v.vacancy_id for v in variants if v.vacancy_id}
+    bound_ids |= {d.vacancy_id for d in documents if d.vacancy_id}
     bound: dict[int, LibraryVacancy] = {}
     if bound_ids:
         for vid, title, comp in await session.execute(
             select(Vacancy.id, Vacancy.effective_title, company).where(Vacancy.id.in_(bound_ids))
         ):
             bound[vid] = LibraryVacancy(id=vid, title=title, company=comp or None)
-    snapshot_counts: dict[int, int] = {}
+    snapshot_counts: dict[str, int] = {}
     for s in snapshots:
-        if s.cv_variant_id is not None:
-            snapshot_counts[s.cv_variant_id] = snapshot_counts.get(s.cv_variant_id, 0) + 1
+        if (owner := _snapshot_owner(s)) is not None:
+            snapshot_counts[owner] = snapshot_counts.get(owner, 0) + 1
 
     out: list[LibraryItem] = []
     bases = await cv_domain.Bases(session).load()
@@ -772,11 +834,42 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "warnings": len(resolution.issues) - len(resolution.errors),
             "has_extra_skills": bool(resolution.cv.extra_skills),
             "file": None,
-            "snapshots_count": snapshot_counts.get(v.id, 0),
+            "snapshots_count": snapshot_counts.get(f"v:{v.id}", 0),
         }
         out.append(LibraryItem(**_with_applications(item, of_variant.get(v.id, []))))
+    docs_by_id = {d.id: d for d in documents}
+    for d in documents:
+        parent_key = base_name = None
+        if d.source_variant_id in by_id:
+            parent_key, base_name = f"v:{d.source_variant_id}", by_id[d.source_variant_id].name
+        elif d.source_snapshot_id in snapshot_names:
+            parent_key = f"s:{d.source_snapshot_id}"
+            base_name = f"снимок «{snapshot_names[d.source_snapshot_id]}»"
+        item = {
+            "key": f"d:{d.id}",
+            "kind": "document",
+            "id": d.id,
+            "name": d.name,
+            "lang": d.lang,
+            "level": d.level,
+            "parent_key": parent_key,
+            "base": base_name,
+            "vacancy": bound.get(d.vacancy_id) if d.vacancy_id else None,
+            "created_at": d.created_at,
+            "updated_at": d.updated_at,
+            "errors": 0,
+            "warnings": 0,
+            "has_extra_skills": any(not y for y in (d.experience or {}).values()),
+            "file": None,
+            "snapshots_count": snapshot_counts.get(f"d:{d.id}", 0),
+            "build_failed": d.build_ok is False,
+            "build_pages": d.build_pages,
+        }
+        out.append(LibraryItem(**_with_applications(item, of_document.get(d.id, []))))
     for s in snapshots:
         variant = by_id.get(s.cv_variant_id) if s.cv_variant_id else None
+        document = docs_by_id.get(s.document_id) if s.document_id else None
+        owner = variant or document
         item = {
             "key": f"s:{s.id}",
             "kind": "snapshot",
@@ -784,8 +877,8 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "name": s.name,
             "lang": s.lang,
             "level": s.level,
-            "parent_key": f"v:{variant.id}" if variant else None,
-            "base": variant.name if variant else None,
+            "parent_key": _snapshot_owner(s) if owner else None,
+            "base": owner.name if owner else None,
             "vacancy": None,
             "created_at": s.created_at,
             "updated_at": s.updated_at,
@@ -818,6 +911,14 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
         }
         out.append(LibraryItem(**_with_applications(item, of_file.get(f.id, []))))
     return out
+
+
+def _snapshot_owner(snapshot: CvSnapshot) -> str | None:
+    if snapshot.cv_variant_id is not None:
+        return f"v:{snapshot.cv_variant_id}"
+    if snapshot.document_id is not None:
+        return f"d:{snapshot.document_id}"
+    return None
 
 
 def _descendants(items: list[LibraryItem], base_key: str) -> set[str]:
@@ -864,6 +965,8 @@ def _matches(
     if q.errors and not item.errors:
         return False
     if q.extra_skills and not item.has_extra_skills:
+        return False
+    if q.build_errors and not item.build_failed:
         return False
     if needle := q.q.strip().lower():
         haystack = [item.name]
@@ -936,7 +1039,7 @@ async def library(session: AsyncSession, registry: Registry, q: LibraryQuery) ->
     children: dict[str | None, list[LibraryItem]] = {}
     for i in shown:
         children.setdefault(i.parent_key, []).append(i)
-    rank = {"variant": 0, "snapshot": 1, "file": 2}
+    rank = {"variant": 0, "document": 1, "snapshot": 2, "file": 3}
     roots = sorted(_sorted(children.get(None, []), q), key=lambda i: rank[i.kind])
     chunk_roots = roots[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]
     out: list[LibraryItem] = []
@@ -972,6 +1075,7 @@ async def export_archive(session: AsyncSession, resumes: ResumeStore) -> bytes:
             "id": s.id,
             "name": s.name,
             "cv_variant_id": s.cv_variant_id,
+            "document_id": s.document_id,
             "lang": s.lang,
             "level": s.level,
             "content_hash": s.content_hash,
@@ -1071,6 +1175,11 @@ async def import_archive(session: AsyncSession, resumes: ResumeStore, content: b
         pdf = read(s.get("pdf"))
         if s.get("content_hash") and s["content_hash"] in hashes:
             snapshot_ids[s.get("id")] = hashes[s["content_hash"]]
+            document_id = imported.documents.get(s.get("document_id"))
+            if document_id is not None:  # documents were replaced: link the one it came from
+                existing = await session.get(CvSnapshot, hashes[s["content_hash"]])
+                if existing is not None and existing.cv_variant_id is None:
+                    existing.document_id = document_id
             continue
         if pdf is None:
             continue
@@ -1086,6 +1195,7 @@ async def import_archive(session: AsyncSession, resumes: ResumeStore, content: b
         created = CvSnapshot(
             name=str(s.get("name") or stored_pdf.name),
             cv_variant_id=new_ids.get(s.get("cv_variant_id")),
+            document_id=imported.documents.get(s.get("document_id")),
             lang=s.get("lang"),
             level=s.get("level"),
             content_hash=s.get("content_hash"),
@@ -1111,6 +1221,12 @@ async def import_archive(session: AsyncSession, resumes: ResumeStore, content: b
         snapshot_ids[s.get("id")] = created.id
         if s.get("content_hash"):
             hashes[s["content_hash"]] = created.id
+    # Documents made from a snapshot get it back (spec 020 §8).
+    for document_id, old_snapshot in imported.document_snapshots.items():
+        if old_snapshot in snapshot_ids:
+            document = await session.get(CvDocument, document_id)
+            if document is not None:
+                document.source_snapshot_id = snapshot_ids[old_snapshot]
     # Snapshot children flattened by the JSON part get their snapshot back (spec 017 §8).
     for variant_id, (old_snapshot, own) in imported.flattened.items():
         if old_snapshot in snapshot_ids:

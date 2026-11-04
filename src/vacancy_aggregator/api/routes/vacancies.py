@@ -15,6 +15,7 @@ from vacancy_aggregator.api.routes.applications import application_out
 from vacancy_aggregator.api.schemas import (
     BulkDeleteRequest,
     CountResult,
+    CvDocumentMatch,
     CvMatchesOut,
     CvSnapshotMatch,
     CvVariantMatch,
@@ -215,7 +216,7 @@ async def feed(
 ) -> FeedPage:
     filters = await _filters(session, settings, query)
     registry = store.load()
-    mine = await ranking_experience(session, registry, query.rank_by)
+    mine = await ranking_experience(session, registry, query.rank_by, query.rank_document)
     sort = query.sort
     if sort == "match" and not mine:  # an empty profile: nothing to rank by (spec 011 §6.3)
         sort = "published"
@@ -395,6 +396,7 @@ async def get_cv_matches(
             )
             for sid, experience in snapshots
         ],
+        documents=[CvDocumentMatch(document_id=k, match=m) for k, m in found.documents.items()],
     )
 
 

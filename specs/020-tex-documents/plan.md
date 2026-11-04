@@ -6,8 +6,8 @@
 
 - `cv_documents`: `name`, `body` (текст LaTeX), `initial_body` (исходный текст, §8), `lang`,
   `level`, `note`, `vacancy_id` (FK `SET NULL`), `source_variant_id` / `source_snapshot_id`
-  (FK `SET NULL`; check — не обе), `experience` (JSONB `{ключ навыка: годы}` — тот же формат
-  `Experience`, что у снимков и `cv/match.py`), `build_ok` (bool, nullable — ещё не собирался),
+  (FK `SET NULL`; check — не обе), `experience` (JSONB `{название навыка: годы}`; ключи для
+  мэтча — на лету, как `Experience` в `cv/match.py`), `build_ok` (bool, nullable — ещё не собирался),
   `build_pages`, `build_error`, `version` (счётчик для 409 при PUT, как у профиля),
   `created_at`, `updated_at`.
 - `cv_snapshots`: + `document_id` (FK `SET NULL`); check — не оба `cv_variant_id` и `document_id`;
@@ -33,11 +33,10 @@
   `resolved/markdown/overrides/profile_version_id` — пусто. Копия/наследник снимка (017) уже
   отказывает снимку без основы (409) — сообщение уточнить для снимка документа.
 - **Мэтч:** `cv_matches` → + `documents: {id: Match}` по `document.experience`;
-  `ranking_experience` принимает `variant:{id}` / `document:{id}`; параметр ленты `rank_by` —
-  строка, голое число = вариант (старые закладки работают).
+  `ranking_experience` принимает и документ; параметр ленты `rank_document` рядом с `rank_by`.
 - **Письмо (015):** `POST /cover-letter` — + `cv_document_id`: собрать PDF (из кэша) → тот же путь,
-  что у PDF-файла (`pdf_input` → файлом, иначе `pdf_text`); в записи генерации —
-  `resume_mode = document`, `cv_document_id`.
+  что у PDF-файла (`pdf_input` → файлом, иначе `pdf_text`); в записи генерации — как файл
+  (`resume_filename` = PDF документа, `resume_sha256`).
 - **Отклик:** `routes/applications.py` — + `cv_document_id` (ровно одно из пяти); документ, который
   не собирается, → 422.
 - **Библиотека** (`cv_library._items`/`_matches`): тип `document`, ключ `document:{id}`, родитель
@@ -79,4 +78,3 @@
   шаблонов.
 - **Текст из PDF для письма** — качество извлечения pypdf у LaTeX-вёрстки (лигатуры, колонки) может
   быть хуже TXT варианта — проверить вживую на своём резюме.
-- `rank_by` int → строка: проверить, что старые закладки (`rank_by=12`) работают.

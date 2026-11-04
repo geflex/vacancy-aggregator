@@ -14,6 +14,11 @@ from sqlalchemy.orm import defer
 from vacancy_aggregator.api.deps import ResumesDep, SessionDep, SkillStoreDep
 from vacancy_aggregator.api.schemas import (
     CvCopyIn,
+    CvDocumentCreate,
+    CvDocumentOut,
+    CvDocumentPatch,
+    CvDocumentPreview,
+    CvDocumentSave,
     CvFileOut,
     CvFilePatch,
     CvLibraryApplication,
@@ -45,6 +50,7 @@ from vacancy_aggregator.cv.resolve import Resolution
 from vacancy_aggregator.cv.skills import MySkill, VacancySkill, my_skills, vacancy_skills
 from vacancy_aggregator.db.models import (
     Application,
+    CvDocument,
     CvFile,
     CvProfileVersion,
     CvSnapshot,
@@ -52,6 +58,7 @@ from vacancy_aggregator.db.models import (
     Vacancy,
 )
 from vacancy_aggregator.domain import cv as domain
+from vacancy_aggregator.domain import cv_documents as documents
 from vacancy_aggregator.domain import cv_library as library
 from vacancy_aggregator.domain.applications import ApplicationError
 from vacancy_aggregator.domain.cv import CvError
@@ -457,11 +464,15 @@ async def copy_variant(
 
 
 async def _applications(session: AsyncSession, column: Any, item_id: int) -> list[Any]:
+    return await _applications_where(session, column == item_id)
+
+
+async def _applications_where(session: AsyncSession, clause: Any) -> list[Any]:
     company = Vacancy.effective_metadata["company"].astext
     rows = await session.execute(
         select(Application, Vacancy.effective_title, company)
         .join(Vacancy, Vacancy.id == Application.vacancy_id)
-        .where(column == item_id)
+        .where(clause)
         .order_by(Application.applied_at.desc())
     )
     return [
@@ -513,6 +524,9 @@ async def _snapshot_detail(session: AsyncSession, snapshot: CvSnapshot) -> CvSna
     )
     applications = await _applications(session, Application.cv_snapshot_id, snapshot.id)
     out = _snapshot_out(snapshot, variant, applications, full=True)
+    if snapshot.document_id is not None:
+        document = await session.get(CvDocument, snapshot.document_id)
+        out.document = CvVariantRef(id=document.id, name=document.name) if document else None
     version = (
         await session.get(CvProfileVersion, snapshot.profile_version_id)
         if snapshot.profile_version_id
@@ -598,10 +612,16 @@ async def list_snapshots(session: SessionDep) -> list[CvSnapshotOut]:
         .order_by(CvSnapshot.created_at.desc(), CvSnapshot.id.desc())
     )
     variants = {v.id: v for v in await domain.all_variants(session)}
-    return [
-        _snapshot_out(s, variants.get(s.cv_variant_id) if s.cv_variant_id else None, [], full=False)
-        for s in rows
-    ]
+    docs = {d.id: d for d in await documents.all_documents(session)}
+    out = []
+    for s in rows:
+        item = _snapshot_out(
+            s, variants.get(s.cv_variant_id) if s.cv_variant_id else None, [], full=False
+        )
+        if (doc := docs.get(s.document_id) if s.document_id else None) is not None:
+            item.document = CvVariantRef(id=doc.id, name=doc.name)
+        out.append(item)
+    return out
 
 
 @router.get("/snapshots/{snapshot_id}", response_model=CvSnapshotOut)
@@ -770,3 +790,148 @@ async def download_file(
 ) -> Response:
     item = await _lib(library.get_file(session, file_id))
     return _stored(resumes, item.path, item.content_type, item.filename, download)
+
+
+# --- TeX documents (spec 020) --------------------------------------------------------------------
+
+
+async def _document_out(
+    session: AsyncSession, document: CvDocument, *, full: bool = True
+) -> CvDocumentOut:
+    async def ref(model: Any, item_id: int | None) -> CvVariantRef | None:
+        item = await session.get(model, item_id) if item_id else None
+        return CvVariantRef(id=item.id, name=item.name) if item else None
+
+    vacancies = await _vacancy_refs(
+        session, {document.vacancy_id} if document.vacancy_id else set()
+    )
+    out = CvDocumentOut(
+        id=document.id,
+        name=document.name,
+        lang=document.lang,
+        level=document.level,
+        note=document.note,
+        vacancy=vacancies.get(document.vacancy_id) if document.vacancy_id else None,
+        source_variant=await ref(CvVariant, document.source_variant_id),
+        source_snapshot=await ref(CvSnapshot, document.source_snapshot_id),
+        skills=document.experience or {},
+        build_ok=document.build_ok,
+        build_pages=document.build_pages,
+        build_error=document.build_error,
+        version=document.version,
+        created_at=document.created_at,
+        updated_at=document.updated_at,
+    )
+    if full:
+        snapshots = list(
+            await session.scalars(
+                select(CvSnapshot)
+                .where(CvSnapshot.document_id == document.id)
+                .order_by(CvSnapshot.created_at.desc())
+            )
+        )
+        out.snapshots = [CvVariantRef(id=s.id, name=s.name) for s in snapshots]
+        out.applications = await _applications_where(
+            session, Application.cv_snapshot_id.in_([s.id for s in snapshots])
+        )
+        out.body = document.body
+    return out
+
+
+@router.get("/documents", response_model=list[CvDocumentOut])
+async def list_documents(session: SessionDep) -> list[CvDocumentOut]:
+    """For the application dialog and «Ранжировать по» (spec 020 §6): newest edits first."""
+    rows = sorted(await documents.all_documents(session), key=lambda d: d.updated_at, reverse=True)
+    return [await _document_out(session, d, full=False) for d in rows]
+
+
+@router.post("/documents", response_model=CvDocumentOut, status_code=201)
+async def create_document(
+    session: SessionDep, resumes: ResumesDep, store: SkillStoreDep, body: CvDocumentCreate
+) -> CvDocumentOut:
+    document = await _lib(
+        documents.create(
+            session,
+            resumes,
+            store.load(),
+            origin=body.origin,
+            source_id=body.source_id,
+            name=body.name,
+            vacancy_id=body.vacancy_id,
+        )
+    )
+    return await _document_out(session, document)
+
+
+@router.post("/documents/upload", response_model=CvDocumentOut, status_code=201)
+async def upload_document(
+    session: SessionDep,
+    file: Annotated[UploadFile, File()],
+    vacancy_id: Annotated[int | None, Form()] = None,
+) -> CvDocumentOut:
+    content = await file.read(documents.MAX_UPLOAD_BYTES + 1)
+    document = await _lib(
+        documents.upload(session, file.filename or "", content, vacancy_id=vacancy_id)
+    )
+    return await _document_out(session, document)
+
+
+@router.post("/documents/preview")
+async def preview_document(body: CvDocumentPreview) -> Response:
+    """A text (an unsaved one too) as its PDF, or the LaTeX error (spec 020 §4.1)."""
+    pdf, cached = await _lib(documents.build(body.body))
+    response = _file(pdf, "application/pdf", "preview.pdf", download=False)
+    response.headers["X-Cv-Cache"] = "hit" if cached else "miss"
+    return response
+
+
+@router.get("/documents/{document_id}", response_model=CvDocumentOut)
+async def get_document(session: SessionDep, document_id: int) -> CvDocumentOut:
+    return await _document_out(session, await _lib(documents.get(session, document_id)))
+
+
+@router.put("/documents/{document_id}", response_model=CvDocumentOut)
+async def save_document(
+    session: SessionDep, document_id: int, body: CvDocumentSave
+) -> CvDocumentOut:
+    document = await _lib(documents.save_body(session, document_id, body.body, body.version))
+    return await _document_out(session, document)
+
+
+@router.patch("/documents/{document_id}", response_model=CvDocumentOut)
+async def patch_document(
+    session: SessionDep, store: SkillStoreDep, document_id: int, body: CvDocumentPatch
+) -> CvDocumentOut:
+    fields = body.model_fields_set
+    optional = {k: getattr(body, k) for k in ("lang", "level", "note", "vacancy_id") if k in fields}
+    for k in ("lang", "level"):
+        if k in optional:
+            optional[k] = optional[k] or None
+    document = await _lib(
+        documents.update(
+            session, document_id, store.load(), name=body.name, skills=body.skills, **optional
+        )
+    )
+    return await _document_out(session, document)
+
+
+@router.delete("/documents/{document_id}", status_code=204)
+async def delete_document(session: SessionDep, document_id: int) -> None:
+    await _lib(documents.delete(session, document_id))
+
+
+@router.get("/documents/{document_id}/pdf")
+async def document_pdf(session: SessionDep, document_id: int, download: bool = True) -> Response:
+    document = await _lib(documents.get(session, document_id))
+    pdf, cached = await _lib(documents.build(document.body))
+    response = _file(pdf, "application/pdf", documents.pdf_name(document), download=download)
+    response.headers["X-Cv-Cache"] = "hit" if cached else "miss"
+    return response
+
+
+@router.get("/documents/{document_id}/source")
+async def document_source(session: SessionDep, document_id: int) -> Response:
+    document = await _lib(documents.get(session, document_id))
+    return _file(
+        document.body, documents.SOURCE_TYPE, documents.source_name(document), download=True
+    )

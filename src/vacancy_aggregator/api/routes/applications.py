@@ -24,6 +24,7 @@ from vacancy_aggregator.api.schemas import (
 from vacancy_aggregator.db.models import (
     Application,
     ApplicationEvent,
+    CvDocument,
     CvFile,
     CvSnapshot,
     CvVariant,
@@ -31,8 +32,8 @@ from vacancy_aggregator.db.models import (
     VacancyGroup,
 )
 from vacancy_aggregator.domain import applications as domain
+from vacancy_aggregator.domain import cv_documents, generations
 from vacancy_aggregator.domain import cv_library as library
-from vacancy_aggregator.domain import generations
 from vacancy_aggregator.domain.applications import ApplicationError
 from vacancy_aggregator.domain.cv import CvError
 from vacancy_aggregator.domain.feed import group_application, is_group_representative
@@ -59,6 +60,11 @@ async def application_out(session: AsyncSession, vacancy_id: int) -> Application
         else None
     )
     item = await session.get(CvFile, application.cv_file_id) if application.cv_file_id else None
+    document = (
+        await session.get(CvDocument, snapshot.document_id)
+        if snapshot is not None and snapshot.document_id
+        else None
+    )
     return ApplicationOut(
         vacancy_id=application.vacancy_id,  # the member it was made through
         applied_at=application.applied_at,
@@ -74,12 +80,13 @@ async def application_out(session: AsyncSession, vacancy_id: int) -> Application
         cv_variant=CvVariantRef(id=variant.id, name=variant.name) if variant else None,
         cv_snapshot=_ref(snapshot),
         cv_file=_ref(item),
+        cv_document=_ref(document),
         events=[ApplicationEventOut.model_validate(e, from_attributes=True) for e in events],
         can_cancel=len(events) <= 1,
     )
 
 
-def _ref(item: CvSnapshot | CvFile | None) -> CvVariantRef | None:
+def _ref(item: CvSnapshot | CvFile | CvDocument | None) -> CvVariantRef | None:
     return CvVariantRef(id=item.id, name=item.name) if item else None
 
 
@@ -121,15 +128,18 @@ async def apply(
     cv_variant_id: Annotated[int | None, Form()] = None,
     cv_snapshot_id: Annotated[int | None, Form()] = None,
     cv_file_id: Annotated[int | None, Form()] = None,
+    cv_document_id: Annotated[int | None, Form()] = None,
     cover_letter: Annotated[str, Form()] = "",
     generation_id: Annotated[int | None, Form()] = None,
 ) -> ApplicationOut:
-    """The resume is a variant (its snapshot goes to the library), an existing snapshot, a new
-    file or a library file (spec 016 §3.2, §4.2)."""
+    """The resume is a variant or a TeX document (their snapshot goes to the library), an
+    existing snapshot, a new file or a library file (spec 016 §3.2, §4.2; 020 §6)."""
     await _vacancy(session, vacancy_id)
-    given = [x is not None for x in (resume, cv_variant_id, cv_snapshot_id, cv_file_id)]
+    given = [
+        x is not None for x in (resume, cv_variant_id, cv_snapshot_id, cv_file_id, cv_document_id)
+    ]
     if sum(given) != 1:
-        raise HTTPException(422, "резюме: нужен файл, вариант или снимок резюме")
+        raise HTTPException(422, "резюме: нужен файл, вариант, TeX-документ или снимок резюме")
 
     async def chunks():
         assert resume is not None
@@ -150,6 +160,13 @@ async def apply(
                     raise ApplicationError(422, "вариант резюме не найден")
                 snapshot, written = await library.snapshot_of(
                     session, resumes, variant, skill_store.load()
+                )
+                stored, source = library.snapshot_files(snapshot)
+                snapshot_id = snapshot.id
+            elif cv_document_id is not None:
+                document = await cv_documents.get(session, cv_document_id)
+                snapshot, written = await library.snapshot_of_document(
+                    session, resumes, document, skill_store.load()
                 )
                 stored, source = library.snapshot_files(snapshot)
                 snapshot_id = snapshot.id

@@ -489,7 +489,13 @@ class CvSnapshot(Base):
     """An unchangeable copy of a variant's resume made by an application (spec 016 §3)."""
 
     __tablename__ = "cv_snapshots"
-    __table_args__ = (Index("ix_cv_snapshots_variant_hash", "cv_variant_id", "content_hash"),)
+    __table_args__ = (
+        Index("ix_cv_snapshots_variant_hash", "cv_variant_id", "content_hash"),
+        Index("ix_cv_snapshots_document_hash", "document_id", "content_hash"),
+        CheckConstraint(
+            "cv_variant_id IS NULL OR document_id IS NULL", name="ck_cv_snapshots_one_origin"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     name: Mapped[str] = mapped_column(Text)
@@ -518,6 +524,47 @@ class CvSnapshot(Base):
         ForeignKey("cv_profile_versions.id", ondelete="RESTRICT")
     )
     overrides: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # A snapshot of a TeX document (spec 020 §6) has no variant, base, Markdown or resolved CV.
+    document_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cv_documents.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+
+
+class CvDocument(Base):
+    """A hand-edited LaTeX resume (spec 020): built like a variant, not tied to the profile."""
+
+    __tablename__ = "cv_documents"
+    __table_args__ = (
+        CheckConstraint(
+            "source_variant_id IS NULL OR source_snapshot_id IS NULL",
+            name="ck_cv_documents_one_source",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    initial_body: Mapped[str] = mapped_column(Text)  # the text it was created with (backlog B57)
+    lang: Mapped[str | None] = mapped_column(Text)
+    level: Mapped[str | None] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
+    vacancy_id: Mapped[int | None] = mapped_column(
+        ForeignKey("vacancies.id", ondelete="SET NULL"), index=True
+    )
+    source_variant_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cv_variants.id", ondelete="SET NULL")
+    )
+    source_snapshot_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cv_snapshots.id", ondelete="SET NULL")
+    )
+    experience: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # The last build of the saved text (§4.1): none — not built yet.
+    build_ok: Mapped[bool | None] = mapped_column(Boolean)
+    build_pages: Mapped[int | None] = mapped_column(Integer)
+    build_error: Mapped[str | None] = mapped_column(Text)
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
 
