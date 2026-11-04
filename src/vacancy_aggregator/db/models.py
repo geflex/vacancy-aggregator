@@ -34,6 +34,9 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, rela
 EFFECTIVE_METADATA_SQL = "source_metadata || manual_metadata"
 EFFECTIVE_TITLE_SQL = "coalesce(manual_metadata ->> 'title', title)"
 EFFECTIVE_DESCRIPTION_SQL = "coalesce(manual_metadata ->> 'description_text', description_text, '')"
+# The company's raw value: the vacancy's effective one, the position's merged one (spec 021).
+COMPANY_OF_VACANCY_SQL = "effective_metadata ->> 'company'"
+COMPANY_OF_GROUP_SQL = "metadata ->> 'company'"
 _COMPANY_SQL = "coalesce((source_metadata || manual_metadata) ->> 'company', '')"
 _HEAD_SQL = f"{EFFECTIVE_TITLE_SQL} || ' ' || {_COMPANY_SQL}"
 SEARCH_VECTOR_SQL = (
@@ -81,6 +84,7 @@ class VacancyGroup(Base):
             postgresql_ops={"metadata": "jsonb_path_ops"},
         ),
         Index("ix_vacancy_groups_priority", text("coalesce(priority, 0) DESC")),
+        Index("ix_vacancy_groups_company_norm", text(f"va_company_norm({COMPANY_OF_GROUP_SQL})")),
         CheckConstraint("priority BETWEEN 1 AND 5", name="ck_vacancy_groups_priority"),
     )
 
@@ -133,6 +137,8 @@ class Vacancy(Base):
             "ix_vacancies_source_published", "source_id", text("published_at DESC"), text("id DESC")
         ),
         Index("ix_vacancies_published", text("published_at DESC"), text("id DESC")),
+        # The company the vacancy belongs to (spec 021, plan §1).
+        Index("ix_vacancies_company_norm", text(f"va_company_norm({COMPANY_OF_VACANCY_SQL})")),
         Index("ix_vacancies_group_id", "group_id"),
     )
 
@@ -194,6 +200,11 @@ class Vacancy(Base):
 _MERGED_VACANCY_ATTRS = ("source_metadata", "manual_metadata", "metadata_origin", "link_pending")
 _MERGED_GROUP_ATTRS = ("resolutions", "canonical_vacancy_id")
 _TOUCHED = "touched_positions"
+_COMPANIES = "touched_companies"
+
+
+def _company_of(vacancy: "Vacancy") -> Any:
+    return {**(vacancy.source_metadata or {}), **(vacancy.manual_metadata or {})}.get("company")
 
 
 @event.listens_for(Session, "before_flush")
@@ -203,9 +214,11 @@ def _track_positions(session: Session, _context: Any, _instances: Any) -> None:
     from vacancy_aggregator.domain.merge import member_of, merge
 
     touched: set[int] = session.info.setdefault(_TOUCHED, set())
+    companies: list[Any] = session.info.setdefault(_COMPANIES, [])
     for obj in list(session.new):
         if not isinstance(obj, Vacancy):
             continue
+        companies.append(_company_of(obj))  # spec 021 §3.1
         if obj.group_id is None and obj.group is None:
             merged = merge([member_of(obj)])
             obj.group = VacancyGroup(
@@ -218,6 +231,7 @@ def _track_positions(session: Session, _context: Any, _instances: Any) -> None:
         if isinstance(obj, Vacancy):
             if any(state.attrs[a].history.has_changes() for a in _MERGED_VACANCY_ATTRS):
                 touched.add(obj.group_id)
+                companies.append(_company_of(obj))
             for attr in ("group_id", "group"):
                 added, _, deleted = state.attrs[attr].history
                 for value in [*(added or ()), *(deleted or ())]:
@@ -233,10 +247,17 @@ def _track_positions(session: Session, _context: Any, _instances: Any) -> None:
 
 @event.listens_for(Session, "after_flush_postexec")
 def _refresh_positions(session: Session, _context: Any) -> None:
+    from vacancy_aggregator.companies.registry import ensure_sync
     from vacancy_aggregator.domain.groups import refresh_sync
 
+    companies: list[Any] = session.info.pop(_COMPANIES, [])
     for group_id in session.info.pop(_TOUCHED, set()) - {None}:
-        refresh_sync(session, group_id)
+        merged = refresh_sync(session, group_id)
+        if merged is not None:
+            companies.append(merged.metadata.get("company"))
+    # Spellings new to the company registry are attached (spec 021 §3.1).
+    if any(isinstance(c, str) and c.strip() for c in companies):
+        ensure_sync(session, companies)
 
 
 class VacancyLsh(Base):
@@ -628,3 +649,50 @@ class LlmGeneration(Base):
     rating: Mapped[int | None] = mapped_column(SmallInteger)
     note: Mapped[str] = mapped_column(Text, server_default=text("''"))
     applied: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+
+
+class Company(Base):
+    """A company of the registry (spec 021 §2): its canonical name and the user's notes."""
+
+    __tablename__ = "companies"
+    __table_args__ = (Index("uq_companies_name", text("lower(name)"), unique=True),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    notes: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    created_at: Mapped[datetime] = _now()
+
+
+class CompanyName(Base):
+    """One spelling of a company (spec 021 §2). `norm` is `va_company_norm(name)`: vacancies
+    belong to the company of the name with their company's norm (plan §1)."""
+
+    __tablename__ = "company_names"
+    __table_args__ = (
+        CheckConstraint("origin IN ('auto', 'manual')", name="ck_company_names_origin"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    company_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(Text)
+    norm: Mapped[str] = mapped_column(Text, unique=True)
+    key: Mapped[str] = mapped_column(Text, index=True)
+    origin: Mapped[str] = mapped_column(Text)  # auto | manual
+    created_at: Mapped[datetime] = _now()
+
+
+class CompanyDistinctPair(Base):
+    """Two companies the user marked different: not offered as duplicates (spec 021 §3.2)."""
+
+    __tablename__ = "company_distinct_pairs"
+    __table_args__ = (CheckConstraint("a_id < b_id", name="ck_company_distinct_pairs_order"),)
+
+    a_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), primary_key=True
+    )
+    b_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = _now()
