@@ -2,14 +2,14 @@
 
 - profile `hidden_skills` → `skill_options.<skill>.hide_in_skills`;
 - profile `skill_order` + the registry's categories → `skill_categories`;
-- overrides `excluded_skills` → all three `hide_*` flags, `hidden_skills` → `hide_in_skills`.
+- overrides `excluded_skills` → all four flags, `hidden_skills` → `hide_in_skills`.
 """
 
 from typing import Any
 
 from vacancy_aggregator.skills.registry import key
 
-HIDE_ALL = ("hide_in_skills", "hide_in_stacks", "hide_achievements")
+HIDE_ALL = ("hide_in_skills", "hide_in_stacks", "hide_achievements", "exclude_from_match")
 
 
 def registry_categories(data: Any) -> list[dict[str, Any]]:

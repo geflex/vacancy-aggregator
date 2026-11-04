@@ -57,7 +57,8 @@ type SkillStatus = Literal["in_cv", "extra", "hidden", "core", "in_profile", "no
 class VacancySkill(BaseModel):
     name: str  # the vacancy's (canonical if the registry knows it)
     status: SkillStatus
-    reasons: list[str] = []  # for `hidden`: hidden / stack_hidden / removed / no_category
+    reasons: list[str] = []  # for `hidden`: hidden / stack_hidden / removed / no_category;
+    # any status: excluded (from the match, spec 018 §3.2)
 
 
 def vacancy_skills(
@@ -103,12 +104,13 @@ def vacancy_skills(
         if not k or k in seen:
             continue
         seen.add(k)
+        excluded = ["excluded"] if options.get(k, {}).get("exclude_from_match") else []
         if k in extra:
-            out.append(VacancySkill(name=name, status="extra"))
+            out.append(VacancySkill(name=name, status="extra", reasons=excluded))
         elif k in shown:
-            out.append(VacancySkill(name=name, status="in_cv"))
+            out.append(VacancySkill(name=name, status="in_cv", reasons=excluded))
         elif k in core:
-            out.append(VacancySkill(name=name, status="core"))
+            out.append(VacancySkill(name=name, status="core", reasons=excluded))
         elif k in included_stack:
             reasons = []
             own = options.get(k, {})
@@ -120,9 +122,9 @@ def vacancy_skills(
                 reasons.append("removed")
             if k not in in_category:
                 reasons.append("no_category")
-            out.append(VacancySkill(name=name, status="hidden", reasons=reasons))
+            out.append(VacancySkill(name=name, status="hidden", reasons=reasons + excluded))
         elif k in profile_stack:
-            out.append(VacancySkill(name=name, status="in_profile"))
+            out.append(VacancySkill(name=name, status="in_profile", reasons=excluded))
         else:
-            out.append(VacancySkill(name=name, status="none"))
+            out.append(VacancySkill(name=name, status="none", reasons=excluded))
     return out

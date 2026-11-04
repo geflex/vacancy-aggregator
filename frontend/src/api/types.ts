@@ -487,10 +487,12 @@ export interface CvSkillOptions {
   hide_in_skills?: boolean
   hide_in_stacks?: boolean
   hide_achievements?: boolean
+  /** Not in the experience, match and ranking, wherever shown (spec 018 §3.2). */
+  exclude_from_match?: boolean
   alias?: string
 }
 
-export const SKILL_FLAGS = ['hide_in_skills', 'hide_in_stacks', 'hide_achievements'] as const
+export const SKILL_FLAGS = ['hide_in_skills', 'hide_in_stacks', 'hide_achievements', 'exclude_from_match'] as const
 export type CvSkillFlag = (typeof SKILL_FLAGS)[number]
 
 export interface CvProfileOut {
@@ -612,7 +614,7 @@ export type CvVacancySkillStatus = 'in_cv' | 'extra' | 'hidden' | 'core' | 'in_p
 export interface CvVacancySkill {
   name: string
   status: CvVacancySkillStatus
-  reasons: ('hidden' | 'stack_hidden' | 'removed' | 'no_category')[]
+  reasons: ('hidden' | 'stack_hidden' | 'removed' | 'no_category' | 'excluded')[]
 }
 
 // --- spec 014: apply deadline, daily goal, stats ---------------------------------------------

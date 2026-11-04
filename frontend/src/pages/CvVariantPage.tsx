@@ -288,6 +288,7 @@ const REASONS: Record<string, string> = {
   stack_hidden: 'скрыт в стеках',
   removed: 'убран из стека',
   no_category: 'нет группы в профиле',
+  excluded: 'исключён из мэтча',
 }
 
 function VacancySkills({ ctx }: { ctx: Ctx }) {

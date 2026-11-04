@@ -41,7 +41,10 @@ def _canonical_key(name: str, registry: Registry) -> str:
 def profile_experience(profile: Profile, registry: Registry, today: date) -> Experience:
     """«My skills» of the profile: stacks with their experience and the core skills."""
     out: Experience = {}
+    excluded = {key(s) for s, o in profile.skill_options.items() if o.exclude_from_match}
     for skill in my_skills(profile, today):
+        if key(skill.name) in excluded:  # spec 018 §3.2
+            continue
         k = _canonical_key(skill.name, registry)
         out[k] = max(out.get(k, 0.0), skill.months / 12)
     return out
@@ -70,6 +73,8 @@ def variant_experience(
         out.setdefault(_canonical_key(skill, registry), union_months(everything) / 12)
     for skill in cv.extra_skills:
         out.setdefault(_canonical_key(skill, registry), 0.0)
+    for skill in cv.excluded_from_match:  # spec 018 §3.2
+        out.pop(_canonical_key(skill, registry), None)
     return out
 
 

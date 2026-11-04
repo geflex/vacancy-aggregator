@@ -170,6 +170,7 @@ class SkillOptions(_Model):
     hide_in_skills: bool | None = None
     hide_in_stacks: bool | None = None
     hide_achievements: bool | None = None
+    exclude_from_match: bool | None = None  # not in the experience, match, ranking (§3.2)
     alias: str | None = None  # "" — none (over an inherited one)
 
     @model_serializer(mode="wrap")

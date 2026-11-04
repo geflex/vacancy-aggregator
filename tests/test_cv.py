@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
-from vacancy_aggregator.cv.legacy import registry_categories, upgrade_profile
+from vacancy_aggregator.cv.legacy import HIDE_ALL, registry_categories, upgrade_profile
 from vacancy_aggregator.cv.model import Profile, Text, clean, merge
 from vacancy_aggregator.cv.refs import rename_in_overrides, rename_in_profile
 from vacancy_aggregator.cv.resolve import filename, resolve, years_of_experience
@@ -142,8 +142,8 @@ def test_merge_chain_and_clean() -> None:
         {"excluded_skills": {"React": True, "Jira": False}, "hidden_skills": {"Go": True}}
     ) == {
         "skills": {
-            "React": {"hide_in_skills": True, "hide_in_stacks": True, "hide_achievements": True},
-            "Jira": {"hide_in_skills": False, "hide_in_stacks": False, "hide_achievements": False},
+            "React": dict.fromkeys(HIDE_ALL, True),
+            "Jira": dict.fromkeys(HIDE_ALL, False),
             "Go": {"hide_in_skills": True},
         }
     }
@@ -290,7 +290,7 @@ def test_vacancy_skills() -> None:
     )
     assert [(s.name, s.status, s.reasons) for s in out] == [
         ("PostgreSQL", "in_cv", []),
-        ("React", "hidden", ["hidden", "stack_hidden"]),
+        ("React", "hidden", ["hidden", "stack_hidden", "excluded"]),
         ("Pytest", "hidden", ["hidden"]),
         ("Go", "extra", []),
         ("Rust", "none", []),
@@ -503,11 +503,44 @@ def test_hidden_everywhere_and_vacancy_skills() -> None:
     assert "React" not in res.cv.companies[0].stack
     assert "React" not in _skills(res)["Фреймворки"]
     assert "ui" in achievements(res)  # achievements are a separate flag
-    assert "react" not in variant_experience(PROFILE, res, REGISTRY, TODAY)
+    assert "react" in variant_experience(PROFILE, res, REGISTRY, TODAY)  # hidden, still claimed
     out = vacancy_skills(
         ["React"], profile=PROFILE, overrides=overrides, resolution=res, registry=REGISTRY
     )
     assert [(s.status, s.reasons) for s in out] == [("hidden", ["hidden", "stack_hidden"])]
+
+
+def test_exclude_from_match() -> None:
+    from vacancy_aggregator.cv.match import profile_experience, variant_experience
+    from vacancy_aggregator.cv.model import SkillOptions
+
+    # Shown everywhere, but not claimed (spec 018 §3.2); core skills too.
+    profile = PROFILE.model_copy(deep=True)
+    profile.core_skills = ["Python"]
+    overrides = clean(
+        {
+            "skills": {
+                "Redis": {"exclude_from_match": True},
+                "python": {"exclude_from_match": True},
+            },
+            "extra_skills": {"Go": True},
+        }
+    )
+    res = resolve(profile, overrides, REGISTRY, TODAY)
+    assert "Redis" in res.cv.companies[0].stack and "Redis" in _skills(res)["СУБД"]
+    claimed = variant_experience(profile, res, REGISTRY, TODAY)
+    assert "redis" not in claimed and "python" not in claimed and "fastapi" in claimed
+    out = vacancy_skills(
+        ["Redis", "Python"], profile=profile, overrides=overrides, resolution=res, registry=REGISTRY
+    )
+    assert [(s.status, s.reasons) for s in out] == [
+        ("in_cv", ["excluded"]),
+        ("core", ["excluded"]),
+    ]
+    # The profile's own flag: the ranking by the profile.
+    profile.skill_options["Kafka"] = SkillOptions(exclude_from_match=True)
+    mine = profile_experience(profile, REGISTRY, TODAY)
+    assert "kafka" not in mine and "redis" in mine
 
 
 def test_hide_achievements_only() -> None:

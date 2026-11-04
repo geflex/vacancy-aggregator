@@ -212,6 +212,7 @@ async def test_upgrade_documents(db) -> None:
                     "hide_in_skills": True,
                     "hide_in_stacks": True,
                     "hide_achievements": True,
+                    "exclude_from_match": True,
                 }
             }
         }

@@ -9,12 +9,14 @@ const FLAG_LABELS: Record<CvSkillFlag, string> = {
   hide_in_skills: 'Скрыть в «Навыках»',
   hide_in_stacks: 'Скрыть в стеках',
   hide_achievements: 'Скрыть достижения',
+  exclude_from_match: 'Исключить из мэтча',
 }
 
 const FLAG_HINTS: Record<CvSkillFlag, string> = {
   hide_in_skills: 'Нет в разделе «Навыки»; навык без опыта показывается всё равно',
   hide_in_stacks: 'Нет в строках «Стек» мест работы',
   hide_achievements: 'Достижения, все технологии которых скрыты так, по умолчанию не включаются',
+  exclude_from_match: 'Не учитывается в опыте, мэтче с вакансиями и ранжировании, даже если показан',
 }
 
 /** «Настройки навыков»: hide in «Навыки» / stacks / achievements, alias (spec 018 §6.1, §6.2).
@@ -41,13 +43,16 @@ export function SkillOptionsTable({ skills, value, own, onChange, onReset, note 
         <TextInput size="xs" placeholder="Поиск навыка" value={q} onChange={(e) => setQ(e.currentTarget.value)} w={220} />
         <Switch size="xs" label="Только настроенные" checked={onlySet} onChange={(e) => setOnlySet(e.currentTarget.checked)} />
       </Group>
-      <Table verticalSpacing={2} highlightOnHover>
+      {/* Its own scroll with a sticky header: in a long list the columns stay named (spec 018 §6.1);
+          a page-level sticky header would not work inside a Card (overflow: hidden). */}
+      <div style={{ maxHeight: '60vh', overflowY: 'auto', overscrollBehavior: 'contain' }}>
+      <Table verticalSpacing={2} highlightOnHover stickyHeader stickyHeaderOffset={0}>
         <Table.Thead>
           <Table.Tr>
             <Table.Th>Навык</Table.Th>
             <Table.Th w={180}>Псевдоним</Table.Th>
             {SKILL_FLAGS.map((f) => (
-              <Table.Th key={f} w={110} ta="center">
+              <Table.Th key={f} w={100} ta="center">
                 <Tooltip label={FLAG_HINTS[f]} multiline w={240}><Text size="xs" fw={600}>{FLAG_LABELS[f]}</Text></Tooltip>
               </Table.Th>
             ))}
@@ -72,9 +77,11 @@ export function SkillOptionsTable({ skills, value, own, onChange, onReset, note 
                 </Table.Td>
                 {SKILL_FLAGS.map((f) => (
                   <Table.Td key={f}>
-                    <Checkbox size="xs" mx="auto" w="fit-content" checked={!!options[f]}
-                      color={mine?.[f] !== undefined ? 'orange' : undefined}
-                      onChange={(e) => onChange(s, f, e.currentTarget.checked)} />
+                    <Tooltip label={`${FLAG_LABELS[f]}: ${s}`} openDelay={300}>
+                      <Checkbox size="xs" mx="auto" w="fit-content" checked={!!options[f]} aria-label={FLAG_LABELS[f]}
+                        color={mine?.[f] !== undefined ? 'orange' : undefined}
+                        onChange={(e) => onChange(s, f, e.currentTarget.checked)} />
+                    </Tooltip>
                   </Table.Td>
                 ))}
                 {onReset && (
@@ -93,6 +100,7 @@ export function SkillOptionsTable({ skills, value, own, onChange, onReset, note 
           })}
         </Table.Tbody>
       </Table>
+      </div>
       {!rows.length && <Text size="sm" c="dimmed" mt="xs">Нет навыков.</Text>}
     </div>
   )

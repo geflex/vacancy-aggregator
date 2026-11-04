@@ -79,7 +79,7 @@ class RCompany(BaseModel):
     ungrouped: list[RItem]  # achievements without a shown project
     stack: list[str]  # shown, by their shown names (spec 018 §3.3)
     page_break: bool
-    skills: list[str] = []  # canonical, shown in «Навыки» or the stack: the experience (018 §3.2)
+    skills: list[str] = []  # canonical, not excluded from the match: the experience (018 §3.2)
 
 
 class RSkillGroup(BaseModel):
@@ -137,6 +137,7 @@ class ResolvedCv(BaseModel):
     skills: list[RSkillGroup]
     extra_skills: list[str]  # shown without experience (spec §4.2)
     core_skills: list[str]  # not shown by themselves (spec 010 §6)
+    excluded_from_match: list[str] = []  # canonical; not claimed whatever is shown (spec 018 §3.2)
     labels: dict[str, str]
     layout: RLayout
 
@@ -422,11 +423,7 @@ class _Resolver:
             ungrouped=[a for a in achievements if a.project not in shown],
             stack=[self.label(s) for s in stack if not self.option(s, "hide_in_stacks")],
             page_break=override.page_break is True,
-            skills=[
-                s
-                for s in stack
-                if not (self.option(s, "hide_in_stacks") and self.option(s, "hide_in_skills"))
-            ],
+            skills=[s for s in stack if not self.option(s, "exclude_from_match")],
         )
 
     def skills(self, stacks: list[list[str]]) -> tuple[list[RSkillGroup], list[str]]:
@@ -592,6 +589,7 @@ class _Resolver:
             skills=skills,
             extra_skills=extra,
             core_skills=[n for k, n in core_names.items() if k in core],
+            excluded_from_match=[k for k, o in self.options.items() if o.exclude_from_match],
             labels=labels,
             layout=RLayout(
                 justify=not (layout and layout.justify is False),
