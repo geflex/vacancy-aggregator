@@ -207,7 +207,7 @@ export function CvListPage() {
             {hasFilters(query) ? 'Ничего не найдено — измените фильтры.' : 'Резюме пока нет. Заполните профиль и создайте первый вариант.'}
           </Text>
         ) : view === 'tree' ? (
-          <TreeView items={page.data.items} expandSnapshots={hasFilters(query)} actions={actions} />
+          <TreeView items={page.data.items} expandAll={hasFilters(query)} actions={actions} />
         ) : (
           <ListView items={page.data.items} query={query} setQuery={setQuery} actions={actions} />
         )}
@@ -524,11 +524,13 @@ const editable = (item: CvLibraryItem) => item.kind === 'variant' || item.kind =
 
 // --- tree (spec 016 §6.1) ------------------------------------------------------------------------
 
-function TreeView({ items, expandSnapshots, actions }: { items: CvLibraryItem[]; expandSnapshots: boolean; actions: RowActions }) {
+/** Children right under their parent — variants, then TeX documents, then snapshots (the server's
+ * order); the kind shows by the icon, no «снимки: N» / «TeX: N» rows (spec 016 §6.1, 020 §4.2).
+ * With filters on, every node is open, so the matches are seen. */
+function TreeView({ items, expandAll, actions }: { items: CvLibraryItem[]; expandAll: boolean; actions: RowActions }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(
     () => new Set(storage(() => JSON.parse(localStorage.getItem(COLLAPSED) ?? '[]') as string[], [])),
   )
-  const [openSnapshots, setOpenSnapshots] = useState<Set<string>>(new Set())
   const toggle = (key: string) => {
     const next = new Set(collapsed)
     if (next.has(key)) next.delete(key)
@@ -541,33 +543,8 @@ function TreeView({ items, expandSnapshots, actions }: { items: CvLibraryItem[];
 
   const node = (item: CvLibraryItem, depth: number): ReactNode => {
     const kids = children.get(item.key) ?? []
-    const variants = kids.filter((k) => k.kind === 'variant')
-    const snapshots = kids.filter((k) => k.kind === 'snapshot')
-    const documents = kids.filter((k) => k.kind === 'document')
-    const isCollapsed = collapsed.has(item.key)
-    const isOpen = (key: string) => (expandSnapshots ? !openSnapshots.has(key) : openSnapshots.has(key))
-    const toggleOpen = (key: string) => {
-      const next = new Set(openSnapshots)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
-      setOpenSnapshots(next)
-    }
-    // A folded group of children: «снимки: N», «TeX: N» (spec 016 §6.1, 020 §4.2).
-    const group = (key: string, icon: ReactNode, label: string, list: CvLibraryItem[]) =>
-      list.length > 0 && (
-        <>
-          <UnstyledButton onClick={() => toggleOpen(key)} w="100%"
-            style={{ borderBottom: '1px solid var(--mantine-color-default-border)', padding: `4px 12px 4px ${12 + (depth + 1) * 24}px` }}>
-            <Group gap={6}>
-              {isOpen(key) ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
-              {icon}
-              <Text size="sm" c="dimmed">{label}: {list.length}</Text>
-            </Group>
-          </UnstyledButton>
-          {isOpen(key) && list.map((k) => node(k, depth + 2))}
-        </>
-      )
-    const lead = kids.length ? (
+    const isCollapsed = !expandAll && collapsed.has(item.key)
+    const lead = kids.length && !expandAll ? (
       <UnstyledButton onClick={() => toggle(item.key)} aria-label={isCollapsed ? 'Развернуть' : 'Свернуть'}>
         {isCollapsed ? <IconChevronRight size={16} /> : <IconChevronDown size={16} />}
       </UnstyledButton>
@@ -575,13 +552,7 @@ function TreeView({ items, expandSnapshots, actions }: { items: CvLibraryItem[];
     return (
       <div key={item.key}>
         <Row item={item} depth={depth} lead={lead} actions={actions} />
-        {!isCollapsed && (
-          <>
-            {variants.map((k) => node(k, depth + 1))}
-            {group(`tex:${item.key}`, <IconFileTypography size={14} color="var(--mantine-color-violet-6)" />, 'TeX', documents)}
-            {group(item.key, <IconCamera size={14} color="var(--mantine-color-teal-6)" />, 'снимки', snapshots)}
-          </>
-        )}
+        {!isCollapsed && kids.map((k) => node(k, depth + 1))}
       </div>
     )
   }
