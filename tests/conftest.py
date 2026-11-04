@@ -12,6 +12,9 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+# No backups before migrations in tests (spec 019 §3); tests of backups turn them on themselves.
+os.environ.setdefault("VA_DB_BACKUP", "0")
+
 POSTGRES_IMAGE = "postgres:17-alpine"
 
 

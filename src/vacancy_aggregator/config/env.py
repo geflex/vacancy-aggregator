@@ -15,6 +15,8 @@ class EnvSettings(BaseSettings):
     database_url: str = "postgresql+asyncpg://va:va@localhost:5434/va"
     config_path: Path = Field(Path("config/settings.yaml"), validation_alias="VA_CONFIG_PATH")
     data_dir: Path = Field(Path("data"), validation_alias="VA_DATA_DIR")
+    # A backup before every migration (spec 019 §3); off in tests and on branch stands.
+    db_backup: bool = Field(True, validation_alias="VA_DB_BACKUP")
     # The skills registry (spec 007 §2); default: skills.yaml next to settings.yaml.
     skills_path_override: Path | None = Field(None, validation_alias="VA_SKILLS_PATH")
     # The specializations registry (spec 013 §2); default: next to settings.yaml.
