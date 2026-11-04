@@ -5,15 +5,25 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
+from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from vacancy_aggregator.config.env import get_env
 from vacancy_aggregator.cv import latex
 from vacancy_aggregator.cv.cache import get_cache
+from vacancy_aggregator.cv.legacy import (
+    overrides_are_legacy,
+    profile_is_legacy,
+    registry_categories,
+    upgrade_profile,
+)
 from vacancy_aggregator.cv.match import (
     Experience,
     Match,
@@ -638,6 +648,48 @@ async def rename_skill(session: AsyncSession, old: str, new: str) -> None:
     await session.flush()
 
 
+def legacy_categories(path: Path) -> list[dict[str, Any]]:
+    """The categories `skills.yaml` held before spec 018; [] if none or unreadable."""
+    try:
+        data = YAML(typ="safe").load(path.read_text(encoding="utf-8")) if path.is_file() else None
+    except (OSError, YAMLError):
+        return []
+    return registry_categories(data)
+
+
+async def upgrade_documents(session: AsyncSession, categories: list[dict[str, Any]]) -> int:
+    """Documents written before spec 018 are rewritten in its format (§4.1): the profile and its
+    versions (the profile's number does not change), variants and snapshot bases. Idempotent;
+    returns how many were rewritten."""
+    done = 0
+
+    def profile_doc(document: dict[str, Any]) -> dict[str, Any]:
+        return Profile.model_validate(upgrade_profile(document, categories)).model_dump(mode="json")
+
+    row = await get_profile(session)
+    if profile_is_legacy(row.document):
+        row.document = profile_doc(row.document)
+        done += 1
+    for version in await session.scalars(select(CvProfileVersion)):
+        if profile_is_legacy(version.document):
+            version.document = profile_doc(version.document)
+            version.document_hash = document_hash(version.document)
+            done += 1
+    for variant in await all_variants(session):
+        if overrides_are_legacy(variant.overrides):
+            variant.overrides = clean(variant.overrides)
+            done += 1
+    for snapshot in await session.scalars(
+        select(CvSnapshot).where(CvSnapshot.overrides.is_not(None))
+    ):
+        assert snapshot.overrides is not None
+        if overrides_are_legacy(snapshot.overrides):
+            snapshot.overrides = clean(snapshot.overrides)
+            done += 1
+    await session.flush()
+    return done
+
+
 def version_out(version: CvProfileVersion) -> dict[str, Any]:
     return {
         "id": version.id,
@@ -712,14 +764,22 @@ class Imported:
     flattened: dict[int, tuple[Any, dict[str, Any]]] = field(default_factory=dict)
 
 
-async def import_versions(session: AsyncSession, versions: list[Any], into: dict[Any, int]) -> None:
-    """Profile versions of an export; one with the same document here is reused."""
+async def import_versions(
+    session: AsyncSession,
+    versions: list[Any],
+    into: dict[Any, int],
+    categories: list[dict[str, Any]] | None = None,
+) -> None:
+    """Profile versions of an export; one with the same document here is reused. `categories` —
+    for documents written before spec 018 (`legacy.registry_categories`)."""
     for item in versions:
         if not isinstance(item, dict) or not isinstance(item.get("document"), dict):
             continue
         if item.get("id") in into:
             continue
-        document = parse_profile(item["document"]).model_dump(mode="json")
+        document = parse_profile(upgrade_profile(item["document"], categories)).model_dump(
+            mode="json"
+        )
         digest = document_hash(document)
         existing = await session.scalar(
             select(CvProfileVersion.id).where(CvProfileVersion.document_hash == digest).limit(1)
@@ -734,11 +794,17 @@ async def import_versions(session: AsyncSession, versions: list[Any], into: dict
         into[item.get("id")] = existing
 
 
-async def import_all(session: AsyncSession, data: dict[str, Any]) -> Imported:
+async def import_all(
+    session: AsyncSession, data: dict[str, Any], categories: list[dict[str, Any]] | None = None
+) -> Imported:
     """Replaces the profile, every variant and own template; ids are reassigned, parents and
     chosen templates follow; a vacancy that does not exist here is dropped. Snapshots in
     applications stay (their link is reset); a snapshot's child is flattened onto its base."""
-    profile = parse_profile(data.get("profile") or {})
+    if (
+        categories is None
+    ):  # an export made before spec 018 still has its categories in the registry
+        categories = legacy_categories(get_env().skills_path)
+    profile = parse_profile(upgrade_profile(data.get("profile") or {}, categories))
     variants = data.get("variants") or []
     templates = data.get("templates") or []
     for t in templates:
@@ -767,7 +833,7 @@ async def import_all(session: AsyncSession, data: dict[str, Any]) -> Imported:
     await session.flush()
 
     result = Imported()
-    await import_versions(session, data.get("profile_versions") or [], result.versions)
+    await import_versions(session, data.get("profile_versions") or [], result.versions, categories)
     template_ids = result.templates
     for t in templates:
         created_template = CvTemplate(

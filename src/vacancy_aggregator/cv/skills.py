@@ -35,7 +35,7 @@ def my_skills(profile: Profile, today: date) -> list[MySkill]:
         if key(skill) not in names:
             names[key(skill)] = skill
             periods[key(skill)] = everything
-    hidden = {key(s) for s in profile.hidden_skills}
+    hidden = {key(s) for s, o in profile.skill_options.items() if o.hide_in_skills}
     out = []
     for k, name in names.items():
         months = union_months(periods[k])
@@ -57,7 +57,7 @@ type SkillStatus = Literal["in_cv", "extra", "hidden", "core", "in_profile", "no
 class VacancySkill(BaseModel):
     name: str  # the vacancy's (canonical if the registry knows it)
     status: SkillStatus
-    reasons: list[str] = []  # for `hidden`: excluded / hidden / no_category / removed
+    reasons: list[str] = []  # for `hidden`: hidden / stack_hidden / removed / no_category
 
 
 def vacancy_skills(
@@ -72,7 +72,7 @@ def vacancy_skills(
     without experience / in the experience but not shown / in the profile only / no experience."""
     o = Overrides.model_validate(overrides)
     cv = resolution.cv
-    shown = {key(s) for group in cv.skills for s in group.skills}
+    shown = {key(s) for group in cv.skills for s in group.names}
     extra = {key(s) for s in cv.extra_skills}
     included_ids = {c.id for c in cv.companies}
     included_stack: set[str] = set()
@@ -84,11 +84,12 @@ def vacancy_skills(
             own = (o.companies or {}).get(company.id)
             changes = (own.stack if own else None) or {}
             included_stack |= stack | {key(s) for s, on in changes.items() if on}
-    excluded = {key(s) for s, on in (o.excluded_skills or {}).items() if on}
-    hidden = {key(s) for s in profile.hidden_skills}
-    for skill, on in (o.hidden_skills or {}).items():
-        (hidden.add if on else hidden.discard)(key(skill))
-    in_stacks = {key(s) for c in cv.companies for s in c.stack}
+    options: dict[str, dict[str, bool | str]] = {}
+    for values in (profile.skill_options, o.skills or {}):
+        for skill, own in values.items():
+            options.setdefault(key(skill), {}).update(own.model_dump(exclude_none=True))
+    in_stacks = {key(s) for c in cv.companies for s in c.skills}  # before hiding
+    in_category = {key(s) for c in profile.skill_categories for s in c.skills}
     core = {key(s) for s in cv.core_skills}
 
     out: list[VacancySkill] = []
@@ -110,14 +111,14 @@ def vacancy_skills(
             out.append(VacancySkill(name=name, status="core"))
         elif k in included_stack:
             reasons = []
-            if k in excluded:
-                reasons.append("excluded")
+            own = options.get(k, {})
+            if own.get("hide_in_skills"):
+                reasons.append("hidden")
+            if own.get("hide_in_stacks"):
+                reasons.append("stack_hidden")
             elif k not in in_stacks:
                 reasons.append("removed")
-            if k in hidden:
-                reasons.append("hidden")
-            entry = registry.entry(name)
-            if entry is None or not entry.categories:
+            if k not in in_category:
                 reasons.append("no_category")
             out.append(VacancySkill(name=name, status="hidden", reasons=reasons))
         elif k in profile_stack:

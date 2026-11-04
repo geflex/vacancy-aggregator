@@ -5,6 +5,7 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
+from vacancy_aggregator.cv.legacy import registry_categories, upgrade_profile
 from vacancy_aggregator.cv.model import Profile, Text, clean, merge
 from vacancy_aggregator.cv.refs import rename_in_overrides, rename_in_profile
 from vacancy_aggregator.cv.resolve import filename, resolve, years_of_experience
@@ -13,27 +14,27 @@ from vacancy_aggregator.skills.registry import parse_registry
 
 TODAY = date(2026, 10, 30)
 
-REGISTRY = parse_registry(
-    {
-        "categories": [
-            {"name": "Фреймворки", "en": "Frameworks"},
-            {"name": "СУБД", "en": "Databases"},
-            {"name": "Брокеры", "en": "Brokers"},
-        ],
-        "skills": [
-            {"name": "FastAPI", "categories": ["Фреймворки"]},
-            {"name": "React", "categories": ["Фреймворки"]},
-            {"name": "Pytest", "categories": ["Фреймворки"]},
-            {"name": "aiohttp", "categories": ["Фреймворки"]},
-            {"name": "PostgreSQL", "synonyms": ["postgres"], "categories": ["СУБД"]},
-            {"name": "Redis", "categories": ["СУБД", "Брокеры"]},
-            {"name": "Kafka", "categories": ["Брокеры"]},
-            {"name": "Jira"},
-            {"name": "Go"},
-            {"name": "Английский язык", "not_skill": True},
-        ],
-    }
-)
+# Categories as the registry held them before spec 018: the profile gets them by `upgrade_profile`.
+REGISTRY_DATA = {
+    "categories": [
+        {"name": "Фреймворки", "en": "Frameworks"},
+        {"name": "СУБД", "en": "Databases"},
+        {"name": "Брокеры", "en": "Brokers"},
+    ],
+    "skills": [
+        {"name": "FastAPI", "categories": ["Фреймворки"]},
+        {"name": "React", "categories": ["Фреймворки"]},
+        {"name": "Pytest", "categories": ["Фреймворки"]},
+        {"name": "aiohttp", "categories": ["Фреймворки"]},
+        {"name": "PostgreSQL", "synonyms": ["postgres"], "categories": ["СУБД"]},
+        {"name": "Redis", "categories": ["СУБД", "Брокеры"]},
+        {"name": "Kafka", "categories": ["Брокеры"]},
+        {"name": "Jira"},
+        {"name": "Go"},
+        {"name": "Английский язык", "not_skill": True},
+    ],
+}
+REGISTRY = parse_registry(REGISTRY_DATA)
 
 
 def T(ru: str | None, en: str | None = None) -> dict:
@@ -41,72 +42,75 @@ def T(ru: str | None, en: str | None = None) -> dict:
 
 
 PROFILE = Profile.model_validate(
-    {
-        "name": T("Иван Петров", "Ivan Petrov"),
-        "location": "msk",
-        "locations": [
-            {"id": "msk", "name": T("Москва", "Moscow")},
-            {"id": "rem", "name": T("Удалённо", "Remote")},
-        ],
-        "contacts": [
-            {"id": "tg", "kind": "telegram", "label": "@ivan", "url": "https://t.me/ivan"}
-        ],
-        "about": T("Разработчик с {years}-летним опытом, {{x}}", "Engineer, {years} years"),
-        "companies": [
-            {
-                "id": "acme",
-                "name": "Acme",
-                "location": "rem",
-                "start": "2024-04",
-                "end": None,
-                "positions": [
-                    {"level": "lead", "title": None},
-                    {
-                        "level": "senior",
-                        "title": T("Senior Python-разработчик", "Senior Python Engineer"),
-                    },
-                    {"level": "middle", "title": T("Python-разработчик", "Python Engineer")},
-                ],
-                "stack": ["FastAPI", "React", "PostgreSQL", "Redis", "Jira"],
-                "projects": [{"id": "p1", "text": T("Платформа", "Platform")}],
-                "achievements": [
-                    {
-                        "id": "lead",
-                        "text": T("Возглавил переработку", "Led a rewrite"),
-                        "levels": ["lead"],
-                    },
-                    {
-                        "id": "mid",
-                        "text": T("Переработал алгоритм", "Rewrote"),
-                        "levels": ["middle", "senior"],
-                    },
-                    {
-                        "id": "ui",
-                        "text": T("Ускорил таблицу", "Faster grid"),
-                        "skills": ["React"],
-                        "project": "p1",
-                    },
-                    {"id": "cache", "text": T("Внедрил кэш", None), "skills": ["Redis"]},
-                ],
-            },
-            {
-                "id": "old",
-                "name": "OldCo",
-                "location": "msk",
-                "start": "2021-06",
-                "end": "2024-03",
-                "positions": [{"level": "middle"}],
-                "stack": ["FastAPI", "Pytest", "Kafka", "PostgreSQL"],
-                "achievements": [{"id": "tests", "text": T("Покрыл тестами", "Tests")}],
-            },
-        ],
-        "education": [
-            {"id": "uni", "name": T("Университет", "University"), "end": 2022, "start": 2018}
-        ],
-        "languages": [{"id": "en", "name": T("Английский", "English"), "level": T("B1", "B1")}],
-        "hidden_skills": ["Pytest"],
-        "skill_order": ["PostgreSQL", "Redis", "FastAPI"],
-    }
+    upgrade_profile(
+        {
+            "name": T("Иван Петров", "Ivan Petrov"),
+            "location": "msk",
+            "locations": [
+                {"id": "msk", "name": T("Москва", "Moscow")},
+                {"id": "rem", "name": T("Удалённо", "Remote")},
+            ],
+            "contacts": [
+                {"id": "tg", "kind": "telegram", "label": "@ivan", "url": "https://t.me/ivan"}
+            ],
+            "about": T("Разработчик с {years}-летним опытом, {{x}}", "Engineer, {years} years"),
+            "companies": [
+                {
+                    "id": "acme",
+                    "name": "Acme",
+                    "location": "rem",
+                    "start": "2024-04",
+                    "end": None,
+                    "positions": [
+                        {"level": "lead", "title": None},
+                        {
+                            "level": "senior",
+                            "title": T("Senior Python-разработчик", "Senior Python Engineer"),
+                        },
+                        {"level": "middle", "title": T("Python-разработчик", "Python Engineer")},
+                    ],
+                    "stack": ["FastAPI", "React", "PostgreSQL", "Redis", "Jira"],
+                    "projects": [{"id": "p1", "text": T("Платформа", "Platform")}],
+                    "achievements": [
+                        {
+                            "id": "lead",
+                            "text": T("Возглавил переработку", "Led a rewrite"),
+                            "levels": ["lead"],
+                        },
+                        {
+                            "id": "mid",
+                            "text": T("Переработал алгоритм", "Rewrote"),
+                            "levels": ["middle", "senior"],
+                        },
+                        {
+                            "id": "ui",
+                            "text": T("Ускорил таблицу", "Faster grid"),
+                            "skills": ["React"],
+                            "project": "p1",
+                        },
+                        {"id": "cache", "text": T("Внедрил кэш", None), "skills": ["Redis"]},
+                    ],
+                },
+                {
+                    "id": "old",
+                    "name": "OldCo",
+                    "location": "msk",
+                    "start": "2021-06",
+                    "end": "2024-03",
+                    "positions": [{"level": "middle"}],
+                    "stack": ["FastAPI", "Pytest", "Kafka", "PostgreSQL"],
+                    "achievements": [{"id": "tests", "text": T("Покрыл тестами", "Tests")}],
+                },
+            ],
+            "education": [
+                {"id": "uni", "name": T("Университет", "University"), "end": 2022, "start": 2018}
+            ],
+            "languages": [{"id": "en", "name": T("Английский", "English"), "level": T("B1", "B1")}],
+            "hidden_skills": ["Pytest"],
+            "skill_order": ["PostgreSQL", "Redis", "FastAPI"],
+        },
+        registry_categories(REGISTRY_DATA),
+    )
 )
 
 
@@ -120,13 +124,29 @@ def achievements(res, company: str = "acme") -> list[str]:
 
 def test_merge_chain_and_clean() -> None:
     parent = clean(
-        {"lang": "en", "about": T("о себе", "about"), "excluded_skills": {"React": True}}
+        {
+            "lang": "en",
+            "about": T("о себе", "about"),
+            "skills": {"React": {"hide_in_skills": True, "alias": "R"}},
+        }
     )
-    child = clean({"about": {"en": "mine"}, "excluded_skills": {"React": False, "Jira": True}})
+    child = clean(
+        {"about": {"en": "mine"}, "skills": {"React": {"hide_in_skills": False, "alias": None}}}
+    )
     merged = merge(parent, child)
     assert merged["lang"] == "en"
     assert merged["about"] == {"ru": "о себе", "en": "mine"}
-    assert merged["excluded_skills"] == {"React": False, "Jira": True}
+    assert merged["skills"] == {"React": {"hide_in_skills": False, "alias": "R"}}
+    # Overrides before spec 018: excluded → all three flags; hidden → «Навыки» only.
+    assert clean(
+        {"excluded_skills": {"React": True, "Jira": False}, "hidden_skills": {"Go": True}}
+    ) == {
+        "skills": {
+            "React": {"hide_in_skills": True, "hide_in_stacks": True, "hide_achievements": True},
+            "Jira": {"hide_in_skills": False, "hide_in_stacks": False, "hide_achievements": False},
+            "Go": {"hide_in_skills": True},
+        }
+    }
     assert clean({"companies": {"acme": {"include": None}}, "title": None}) == {}
     with pytest.raises(ValidationError):
         clean({"unknown": 1})
@@ -270,7 +290,7 @@ def test_vacancy_skills() -> None:
     )
     assert [(s.name, s.status, s.reasons) for s in out] == [
         ("PostgreSQL", "in_cv", []),
-        ("React", "hidden", ["excluded"]),
+        ("React", "hidden", ["hidden", "stack_hidden"]),
         ("Pytest", "hidden", ["hidden"]),
         ("Go", "extra", []),
         ("Rust", "none", []),
@@ -290,14 +310,17 @@ def test_rename_skill() -> None:
     assert "Redis Cluster" in acme["stack"] and acme["achievements"][3]["skills"] == [
         "Redis Cluster"
     ]
-    assert renamed["skill_order"] == ["PostgreSQL", "Redis Cluster", "FastAPI"]
+    categories = {c["id"]: c["skills"] for c in renamed["skill_categories"]}
+    assert categories["СУБД"] == ["PostgreSQL", "Redis Cluster"]
+    options = rename_in_profile({"skill_options": {"redis": {"alias": "R"}}}, "Redis", "KeyDB")
+    assert options == {"skill_options": {"KeyDB": {"alias": "R"}}}
     overrides = {
-        "companies": {"acme": {"stack": {"Redis": False}}},
-        "hidden_skills": {"Redis": True},
+        "companies": {"acme": {"stack": {"Redis": False}, "stack_order": ["Redis", "Kafka"]}},
+        "skills": {"Redis": {"hide_in_skills": True}},
     }
     assert rename_in_overrides(overrides, "Redis", "R") == {
-        "companies": {"acme": {"stack": {"R": False}}},
-        "hidden_skills": {"R": True},
+        "companies": {"acme": {"stack": {"R": False}, "stack_order": ["R", "Kafka"]}},
+        "skills": {"R": {"hide_in_skills": True}},
     }
 
 
@@ -452,3 +475,99 @@ def test_profile_and_variant_experience() -> None:
     # Excluded technologies are not claimed.
     res = resolve(profile, clean({"excluded_skills": {"Redis": True}}), REGISTRY, TODAY)
     assert "redis" not in variant_experience(profile, res, REGISTRY, TODAY)
+
+
+# --- spec 018: skill options, stack order, categories in the profile ------------------------------
+
+
+def _skills(res) -> dict[str, list[str]]:
+    return {g.category: g.skills for g in res.cv.skills}
+
+
+def test_hide_in_stacks_only() -> None:
+    from vacancy_aggregator.cv.match import variant_experience
+
+    res = run({"skills": {"Pytest": {"hide_in_stacks": True, "hide_in_skills": False}}})
+    assert "Pytest" not in res.cv.companies[1].stack
+    assert "Pytest" in _skills(res)["Фреймворки"]
+    assert "tests" in achievements(res, "old")  # achievements stay
+    assert not res.errors
+    assert "pytest" in variant_experience(PROFILE, res, REGISTRY, TODAY)  # still claimed
+
+
+def test_hidden_everywhere_and_vacancy_skills() -> None:
+    from vacancy_aggregator.cv.match import variant_experience
+
+    overrides = clean({"skills": {"React": {"hide_in_skills": True, "hide_in_stacks": True}}})
+    res = resolve(PROFILE, overrides, REGISTRY, TODAY)
+    assert "React" not in res.cv.companies[0].stack
+    assert "React" not in _skills(res)["Фреймворки"]
+    assert "ui" in achievements(res)  # achievements are a separate flag
+    assert "react" not in variant_experience(PROFILE, res, REGISTRY, TODAY)
+    out = vacancy_skills(
+        ["React"], profile=PROFILE, overrides=overrides, resolution=res, registry=REGISTRY
+    )
+    assert [(s.status, s.reasons) for s in out] == [("hidden", ["hidden", "stack_hidden"])]
+
+
+def test_hide_achievements_only() -> None:
+    res = run({"skills": {"React": {"hide_achievements": True}}})
+    assert "React" in res.cv.companies[0].stack and "React" in _skills(res)["Фреймворки"]
+    assert "ui" not in achievements(res)
+    assert res.elements["companies.acme.achievements.ui"].auto is False
+    forced = run(
+        {
+            "skills": {"React": {"hide_achievements": True}},
+            "companies": {"acme": {"achievements": {"ui": {"include": True}}}},
+        }
+    )
+    assert "ui" in achievements(forced)
+
+
+def test_alias() -> None:
+    from vacancy_aggregator.cv.match import variant_experience
+    from vacancy_aggregator.cv.model import SkillOptions
+
+    profile = PROFILE.model_copy(deep=True)
+    profile.skill_options["PostgreSQL"] = SkillOptions(alias="Postgres")
+    res = resolve(profile, {}, REGISTRY, TODAY)
+    assert "Postgres" in res.cv.companies[0].stack
+    db = next(g for g in res.cv.skills if g.category == "СУБД")
+    assert db.skills[0] == "Postgres" and db.names[0] == "PostgreSQL"
+    assert "postgresql" in variant_experience(profile, res, REGISTRY, TODAY)
+    out = vacancy_skills(
+        ["postgres"], profile=profile, overrides={}, resolution=res, registry=REGISTRY
+    )
+    assert out[0].status == "in_cv"
+    # A variant takes it back.
+    back = resolve(profile, clean({"skills": {"PostgreSQL": {"alias": ""}}}), REGISTRY, TODAY)
+    assert "PostgreSQL" in back.cv.companies[0].stack
+    # Two shown skills with the same shown name: a warning.
+    same = resolve(profile, clean({"skills": {"Redis": {"alias": "postgres"}}}), REGISTRY, TODAY)
+    assert any("показываются одинаково" in i.message for i in same.issues)
+
+
+def test_stack_order() -> None:
+    res = run({"companies": {"old": {"stack_order": ["PostgreSQL", "Kafka"]}}})
+    assert res.cv.companies[1].stack == ["PostgreSQL", "Kafka", "FastAPI", "Pytest"]
+    # Added by the variant: after the profile's, unless ordered.
+    res = run({"companies": {"old": {"stack": {"aiohttp": True}, "stack_order": ["Kafka"]}}})
+    assert res.cv.companies[1].stack == ["Kafka", "FastAPI", "Pytest", "PostgreSQL", "aiohttp"]
+
+
+def test_profile_categories() -> None:
+    profile = PROFILE.model_copy(deep=True)
+    db = next(c for c in profile.skill_categories if c.id == "СУБД")
+    db.skills = ["Redis", "PostgreSQL"]
+    db.name = Text(ru="Базы", en=None)
+    res = resolve(profile, {"lang": "en"}, REGISTRY, TODAY)
+    group = next(g for g in res.cv.skills if g.category == "СУБД")
+    assert group.skills == ["Redis", "PostgreSQL"] and group.name == "Базы"  # no en: ru
+    # A skill outside every category is not shown; without experience — a warning.
+    res = resolve(profile, clean({"extra_skills": {"Go": True}}), REGISTRY, TODAY)
+    assert all("Go" not in g.skills for g in res.cv.skills)
+    assert any("нет категории" in i.message for i in res.issues)
+    with pytest.raises(ValidationError):
+        Profile.model_validate(
+            {"skill_categories": [{"id": "a", "name": T("A")}, {"id": "a", "name": T("B")}]}
+        )

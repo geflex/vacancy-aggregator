@@ -8,7 +8,16 @@ add and take back. The chain is resolved by a deep merge of the overrides, root 
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
+
+from vacancy_aggregator.cv.legacy import upgrade_overrides, upgrade_profile
 
 type Level = Literal["junior", "middle", "senior", "lead"]
 type Lang = Literal["ru", "en"]
@@ -155,6 +164,27 @@ class Language(_Model):
     level: Text
 
 
+class SkillOptions(_Model):
+    """How a skill is shown (spec 018 §3); None — inherited (from the parent or the profile)."""
+
+    hide_in_skills: bool | None = None
+    hide_in_stacks: bool | None = None
+    hide_achievements: bool | None = None
+    alias: str | None = None  # "" — none (over an inherited one)
+
+    @model_serializer(mode="wrap")
+    def _set_only(self, handler: Any) -> dict[str, Any]:
+        return {k: v for k, v in handler(self).items() if v is not None}
+
+
+class SkillCategory(_Model):
+    """A group of «Навыки» (spec 018 §3.5); `skills` in the resume's order."""
+
+    id: str
+    name: Text
+    skills: list[str] = []
+
+
 class Profile(_Model):
     name: Text = Text()
     location: str | None = None
@@ -167,9 +197,14 @@ class Profile(_Model):
     companies: list[Company] = []
     education: list[Education] = []
     languages: list[Language] = []
-    skill_order: list[str] = []  # the default order of skills inside a category
-    hidden_skills: list[str] = []  # not shown in «Навыки» by default (still in the stacks)
+    skill_categories: list[SkillCategory] = []  # spec 018 §3.5
+    skill_options: dict[str, SkillOptions] = {}  # spec 018 §3
     core_skills: list[str] = []  # the specialization; not shown by themselves (spec 010 §6)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy(cls, data: Any) -> Any:
+        return upgrade_profile(data, None) if isinstance(data, dict) else data
 
     @field_validator("levels")
     @classmethod
@@ -196,6 +231,9 @@ class Profile(_Model):
                 if item.id in seen:
                     raise ValueError(f"повторяется id {item.id!r}")
                 seen.add(item.id)
+        categories = [c.id for c in self.skill_categories]
+        if len(set(categories)) != len(categories):
+            raise ValueError("повторяется id категории")
         return self
 
 
@@ -219,6 +257,7 @@ class CompanyOverride(_Model):
     achievements: dict[str, AchievementOverride] | None = None
     achievement_order: list[str] | None = None
     stack: dict[str, bool] | None = None  # True — added to the stack, False — removed
+    stack_order: list[str] | None = None  # skills first (spec 018 §3.4)
 
 
 class LanguageOverride(_Model):
@@ -248,15 +287,19 @@ class Overrides(_Model):
     show_projects: bool | None = None
     company_order: list[str] | None = None
     companies: dict[str, CompanyOverride] | None = None
-    excluded_skills: dict[str, bool] | None = None  # removed everywhere
-    hidden_skills: dict[str, bool] | None = None  # only from «Навыки»
+    skills: dict[str, SkillOptions] | None = None  # over the profile's (spec 018 §3)
     extra_skills: dict[str, bool] | None = None  # in «Навыки» without experience
     core_skills: dict[str, bool] | None = None  # over the profile's (spec 010 §6)
-    skill_order: dict[str, list[str]] | None = None  # {category: skills first}
+    skill_order: dict[str, list[str]] | None = None  # {category id: skills first}
     education: dict[str, Include] | None = None
     languages: dict[str, LanguageOverride] | None = None
     contacts: dict[str, Include] | None = None
     layout: Layout | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy(cls, data: Any) -> Any:
+        return upgrade_overrides(data) if isinstance(data, dict) else data
 
 
 def clean(overrides: dict[str, Any]) -> dict[str, Any]:

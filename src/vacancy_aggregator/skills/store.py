@@ -22,7 +22,6 @@ from vacancy_aggregator.config.store import (
     write_atomic,
 )
 from vacancy_aggregator.skills.registry import (
-    Category,
     Registry,
     RegistryError,
     SkillEntry,
@@ -41,10 +40,6 @@ def _node(entry: SkillEntry) -> CommentedMap:
     node = CommentedMap(name=entry.name, synonyms=synonyms)
     if entry.not_skill:
         node["not_skill"] = True
-    if entry.categories:
-        categories = CommentedSeq(entry.categories)
-        categories.fa.set_flow_style()
-        node["categories"] = categories
     return node
 
 
@@ -172,33 +167,6 @@ class SkillStore(RegistryStore[Registry, SkillEntry]):
 
     def _node(self, entry: SkillEntry) -> CommentedMap:
         return _node(entry)
-
-    def set_categories(
-        self, categories: list[Category], renames: dict[str, str | None] | None = None
-    ) -> Registry:
-        """The whole category list (order, English names); `renames` {old: new | None} renames
-        or removes the category in the skills' `categories` (spec 007 §4)."""
-        renames = {key(old): new for old, new in (renames or {}).items()}
-
-        def change(doc: CommentedMap) -> None:
-            seq = CommentedSeq(CommentedMap(c.as_dict()) for c in categories)
-            if "categories" in doc:
-                doc["categories"] = seq
-            else:
-                doc.insert(0, "categories", seq)  # before the (long) skills list
-            for item in doc["skills"]:
-                own = item.get("categories") if isinstance(item, dict) else None
-                if not isinstance(own, list) or not any(key(str(c)) in renames for c in own):
-                    continue
-                new = [renames.get(key(str(c)), c) for c in own]
-                new = list(dict.fromkeys(c for c in new if c))
-                if new:
-                    item["categories"] = CommentedSeq(new)
-                    item["categories"].fa.set_flow_style()
-                else:
-                    del item["categories"]
-
-        return self._edit(change, whole=True)
 
 
 @lru_cache

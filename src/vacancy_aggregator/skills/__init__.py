@@ -2,7 +2,6 @@
 
 from vacancy_aggregator.skills.registry import (
     NOT_SKILL,
-    Category,
     Registry,
     RegistryError,
     SkillEntry,
@@ -11,7 +10,6 @@ from vacancy_aggregator.skills.store import SkillStore, current_registry, get_sk
 
 __all__ = [
     "NOT_SKILL",
-    "Category",
     "Registry",
     "RegistryError",
     "SkillEntry",

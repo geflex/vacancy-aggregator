@@ -15,6 +15,15 @@ def _rename_keys(values: dict[str, Any], old: str, new: str) -> dict[str, Any]:
     return {new if key(k) == key(old) else k: v for k, v in values.items()}
 
 
+def _rename_company(company: dict[str, Any], old: str, new: str) -> dict[str, Any]:
+    company = dict(company)
+    if "stack" in company:
+        company["stack"] = _rename_keys(company["stack"], old, new)
+    if "stack_order" in company:
+        company["stack_order"] = _rename_list(company["stack_order"], old, new)
+    return company
+
+
 def rename_in_profile(doc: dict[str, Any], old: str, new: str) -> dict[str, Any]:
     doc = dict(doc)
     companies = []
@@ -28,9 +37,15 @@ def rename_in_profile(doc: dict[str, Any], old: str, new: str) -> dict[str, Any]
         companies.append(company)
     if "companies" in doc:
         doc["companies"] = companies
-    for field in ("skill_order", "hidden_skills", "core_skills"):
-        if field in doc:
-            doc[field] = _rename_list(doc[field] or [], old, new)
+    if "core_skills" in doc:
+        doc["core_skills"] = _rename_list(doc["core_skills"] or [], old, new)
+    if "skill_categories" in doc:
+        doc["skill_categories"] = [
+            {**c, "skills": _rename_list(c.get("skills") or [], old, new)}
+            for c in doc["skill_categories"] or []
+        ]
+    if "skill_options" in doc:
+        doc["skill_options"] = _rename_keys(doc["skill_options"] or {}, old, new)
     return doc
 
 
@@ -38,10 +53,9 @@ def rename_in_overrides(doc: dict[str, Any], old: str, new: str) -> dict[str, An
     doc = dict(doc)
     if "companies" in doc:
         doc["companies"] = {
-            cid: {**c, "stack": _rename_keys(c["stack"], old, new)} if "stack" in c else c
-            for cid, c in doc["companies"].items()
+            cid: _rename_company(c, old, new) for cid, c in doc["companies"].items()
         }
-    for field in ("excluded_skills", "hidden_skills", "extra_skills", "core_skills"):
+    for field in ("skills", "extra_skills", "core_skills"):
         if field in doc:
             doc[field] = _rename_keys(doc[field], old, new)
     if "skill_order" in doc:

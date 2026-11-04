@@ -9,17 +9,7 @@ from vacancy_aggregator.cv.resolve import resolve
 from vacancy_aggregator.skills.registry import parse_registry
 
 REGISTRY = parse_registry(
-    {
-        "categories": [
-            {"name": "Фреймворки", "en": "Frameworks"},
-            {"name": "СУБД", "en": "Databases"},
-        ],
-        "skills": [
-            {"name": "FastAPI", "categories": ["Фреймворки"]},
-            {"name": "Django", "categories": ["Фреймворки"]},
-            {"name": "PostgreSQL", "categories": ["СУБД"]},
-        ],
-    }
+    {"skills": [{"name": "FastAPI"}, {"name": "Django"}, {"name": "PostgreSQL"}]}
 )
 TODAY = date(2026, 11, 3)
 
@@ -30,6 +20,10 @@ def T(ru, en=None):
 
 BASE = {
     "name": T("Иван"),
+    "skill_categories": [
+        {"id": "fw", "name": T("Фреймворки", "Frameworks"), "skills": ["FastAPI", "Django"]},
+        {"id": "db", "name": T("СУБД", "Databases"), "skills": ["PostgreSQL"]},
+    ],
     "companies": [
         {
             "id": "acme",

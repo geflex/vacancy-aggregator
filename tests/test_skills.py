@@ -181,42 +181,35 @@ def test_mentions_every_occurrence() -> None:
     ]
 
 
-def test_categories() -> None:
+def test_old_categories_are_ignored() -> None:
+    """Categories moved into the resume profile (spec 018 §3.5): an old file still loads."""
     registry = parse_registry(
         {
-            "categories": [{"name": "СУБД", "en": "Databases"}, {"name": "Брокеры"}],
+            "categories": [{"name": "СУБД", "en": "Databases"}],
             "skills": [
-                {"name": "Redis", "synonyms": [], "categories": ["СУБД", "брокеры"]},
+                {"name": "Redis", "synonyms": [], "categories": ["СУБД", "Cloud"]},
                 {"name": "Jira", "synonyms": []},
             ],
         }
     )
-    assert [c.name for c in registry.categories] == ["СУБД", "Брокеры"]
-    assert registry.entry("redis").categories == ("СУБД", "брокеры")
-    # Categories do not change what is matched: no re-extraction.
     plain = parse_registry({"skills": [{"name": "Redis"}, {"name": "Jira"}]})
     assert registry.version == plain.version
-    with pytest.raises(RegistryError, match="неизвестная категория «Cloud»"):
-        parse_registry({"skills": [{"name": "AWS", "categories": ["Cloud"]}]})
-    with pytest.raises(RegistryError, match="категория «субд» уже есть"):
-        parse_registry({"categories": [{"name": "СУБД"}, {"name": "субд"}]})
+    assert registry.entry("redis").as_dict() == {"name": "Redis", "synonyms": []}
 
 
-def test_store_categories(tmp_path: Path) -> None:
-    from vacancy_aggregator.skills import Category
+def test_registry_categories() -> None:
+    from vacancy_aggregator.cv.legacy import registry_categories
 
-    path = tmp_path / "skills.yaml"
-    path.write_text("# header\nskills:\n  - name: Redis\n    synonyms: []\n", encoding="utf-8")
-    store = SkillStore(path)
-    store.set_categories([Category("СУБД", "Databases"), Category("Брокеры", "Brokers")])
-    store.update("Redis", SkillEntry("Redis", (), False, ("СУБД", "Брокеры")))
-    text = path.read_text(encoding="utf-8")
-    assert text.startswith("# header\ncategories:")
-    assert "categories: [СУБД, Брокеры]" in text
-    store.set_categories(
-        [Category("Базы данных", "Databases")], {"СУБД": "Базы данных", "Брокеры": None}
-    )
-    assert store.registry.entry("Redis").categories == ("Базы данных",)
-    store.set_categories([], {"Базы данных": None})
-    assert store.registry.entry("Redis").categories == ()
-    assert "    categories" not in path.read_text(encoding="utf-8")
+    data = {
+        "categories": [{"name": "СУБД", "en": "Databases"}, {"name": "Брокеры"}, "junk"],
+        "skills": [
+            {"name": "Redis", "categories": ["субд", "Брокеры"]},
+            {"name": "PostgreSQL", "categories": ["СУБД"]},
+            {"name": "Jira"},
+        ],
+    }
+    assert registry_categories(data) == [
+        {"name": "СУБД", "en": "Databases", "skills": ["Redis", "PostgreSQL"]},
+        {"name": "Брокеры", "en": None, "skills": ["Redis"]},
+    ]
+    assert registry_categories(None) == [] and registry_categories({"skills": []}) == []

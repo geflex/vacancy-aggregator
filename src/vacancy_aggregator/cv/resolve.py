@@ -23,6 +23,7 @@ from vacancy_aggregator.cv.model import (
     Overrides,
     Profile,
     Severity,
+    SkillOptions,
     Text,
 )
 from vacancy_aggregator.skills.registry import Registry, key
@@ -76,14 +77,16 @@ class RCompany(BaseModel):
     achievements: list[RItem]
     groups: list[RProjectGroup]
     ungrouped: list[RItem]  # achievements without a shown project
-    stack: list[str]
+    stack: list[str]  # shown, by their shown names (spec 018 §3.3)
     page_break: bool
+    skills: list[str] = []  # canonical, shown in «Навыки» or the stack: the experience (018 §3.2)
 
 
 class RSkillGroup(BaseModel):
-    category: str  # the registry's name
+    category: str  # the profile category's id (spec 018 §3.5)
     name: str  # in the resume's language
-    skills: list[str]
+    skills: list[str]  # shown names
+    names: list[str] = []  # canonical, as `skills`
 
 
 class REducation(BaseModel):
@@ -267,6 +270,23 @@ class _Resolver:
 
     # --- skills ---
 
+    def skill_options(self) -> dict[str, SkillOptions]:
+        """Effective options by `key`: the profile's, then the variant's, field by field."""
+        out: dict[str, dict[str, Any]] = {}
+        for values in (self.p.skill_options, self.o.skills or {}):
+            for skill, options in values.items():
+                own = out.setdefault(key(skill), {})
+                own.update(options.model_dump(exclude_none=True))
+        return {k: SkillOptions(**v) for k, v in out.items()}
+
+    def option(self, skill: str, field: str) -> bool:
+        options = self.options.get(key(skill))
+        return bool(options and getattr(options, field))
+
+    def label(self, skill: str) -> str:
+        options = self.options.get(key(skill))
+        return (options and options.alias and options.alias.strip()) or skill
+
     @staticmethod
     def flags(values: dict[str, bool] | None, base: Iterable[str] = ()) -> set[str]:
         """A {skill: bool} override over a base set, by `key`."""
@@ -287,14 +307,15 @@ class _Resolver:
         out: dict[str, str] = {}
         for skill in stack:
             out.setdefault(key(skill), skill)  # no repeats
-        return list(out.values())
+        first = {key(s): i for i, s in enumerate(self.company_override(company).stack_order or [])}
+        return sorted(out.values(), key=lambda s: first.get(key(s), len(first)))
 
     def company_override(self, company: Company) -> CompanyOverride:
         return (self.o.companies or {}).get(company.id) or CompanyOverride()
 
     # --- sections ---
 
-    def companies(self, excluded: set[str]) -> list[tuple[Company, list[str]]]:
+    def companies(self) -> list[tuple[Company, list[str]]]:
         by_id = {c.id: c for c in self.p.companies}
         order = [by_id[i] for i in dict.fromkeys(self.o.company_order or []) if i in by_id]
         rest = [c for c in self.p.companies if c not in order]
@@ -306,8 +327,7 @@ class _Resolver:
             self.elements[ref] = ElementState(included=include is not False, auto=True)
             if include is False:
                 continue
-            stack = [s for s in self.stack(company) if key(s) not in excluded]
-            out.append((company, stack))
+            out.append((company, self.stack(company)))
         return out
 
     def position(self, company: Company, ref: str) -> str:
@@ -333,7 +353,7 @@ class _Resolver:
             return False
         return not (achievement.skills and all(key(s) in hidden_by for s in achievement.skills))
 
-    def company(self, company: Company, stack: list[str], excluded: set[str]) -> RCompany:
+    def company(self, company: Company, stack: list[str]) -> RCompany:
         ref = f"companies.{company.id}"
         override = self.company_override(company)
         date_format = (self.o.layout and self.o.layout.date_format) or "YYYY.MM"
@@ -358,8 +378,8 @@ class _Resolver:
                 projects.append(RItem(id=project.id, text=self.t(project.text, pref, "проект")))
 
         stack_keys = {key(s) for s in stack}
-        removed = {key(s) for s in company.stack} - {key(s) for s in self.stack(company)}
-        hidden_by = excluded | removed
+        removed = {key(s) for s in company.stack} - stack_keys
+        hidden_by = removed | {key(s) for s in stack if self.option(s, "hide_achievements")}
         by_id = {a.id: a for a in company.achievements}
         order = [by_id[i] for i in dict.fromkeys(override.achievement_order or []) if i in by_id]
         order += [a for a in company.achievements if a not in order]
@@ -400,56 +420,63 @@ class _Resolver:
             achievements=achievements,
             groups=groups,
             ungrouped=[a for a in achievements if a.project not in shown],
-            stack=stack,
+            stack=[self.label(s) for s in stack if not self.option(s, "hide_in_stacks")],
             page_break=override.page_break is True,
+            skills=[
+                s
+                for s in stack
+                if not (self.option(s, "hide_in_stacks") and self.option(s, "hide_in_skills"))
+            ],
         )
 
-    def skills(
-        self, stacks: list[list[str]], excluded: set[str]
-    ) -> tuple[list[RSkillGroup], list[str]]:
+    def skills(self, stacks: list[list[str]]) -> tuple[list[RSkillGroup], list[str]]:
         names: dict[str, str] = {}
         for stack in stacks:
             for skill in stack:
                 names.setdefault(key(skill), skill)
         experienced = set(names)
-        hidden = self.flags(self.o.hidden_skills, self.p.hidden_skills)
         extra = []
         for skill, on in (self.o.extra_skills or {}).items():
-            if on and key(skill) not in excluded and key(skill) not in experienced:
+            if on and key(skill) not in experienced:
                 names.setdefault(key(skill), skill)
                 extra.append(skill)
                 self.issue("warning", f"skills.{skill}", f"навык «{skill}» без опыта")
-        shown = [
-            n for k, n in names.items() if k not in excluded and (k not in hidden or n in extra)
-        ]
-        by_category: dict[str, list[str]] = {key(c.name): [] for c in self.registry.categories}
-        for skill in shown:
-            entry = self.registry.entry(skill)
-            if entry is None:
-                self.issue("warning", f"skills.{skill}", f"навыка «{skill}» нет в реестре")
-                continue
-            if not entry.categories and skill in extra:
+        shown: dict[str, str] = {}
+        for k, skill in names.items():
+            if skill in extra or not self.option(skill, "hide_in_skills"):
+                entry = self.registry.entry(skill)
+                if entry is None:
+                    self.issue("warning", f"skills.{skill}", f"навыка «{skill}» нет в реестре")
+                shown[k] = entry.name if entry else skill
+        in_category = {key(s) for c in self.p.skill_categories for s in c.skills}
+        for skill in extra:
+            if key(skill) not in in_category:
                 self.issue("warning", f"skills.{skill}", f"у навыка «{skill}» нет категории")
-            for category in entry.categories:
-                by_category[key(category)].append(entry.name)
-        global_order = {key(s): i for i, s in enumerate(self.p.skill_order)}
         groups = []
-        for category in self.registry.categories:
-            skills = by_category[key(category.name)]
-            if not skills:
-                continue
-            first = {
-                key(s): i for i, s in enumerate((self.o.skill_order or {}).get(category.name, []))
-            }
-            skills.sort(
-                key=lambda s: (
-                    first.get(key(s), len(first)),
-                    global_order.get(key(s), len(global_order)),
-                    s.casefold(),
-                )
+        seen: dict[str, str] = {}  # shown name → skill, for repeats
+        for category in self.p.skill_categories:
+            at = {key(s): i for i, s in enumerate(category.skills)}
+            own = (self.o.skill_order or {}).get(category.id, [])
+            first = {key(s): i for i, s in enumerate(own)}
+            members = sorted(
+                (shown[k] for k in at if k in shown),
+                key=lambda s: (first.get(key(s), len(first)), at[key(s)]),
             )
-            name = category.name if self.lang == "ru" else (category.en or category.name)
-            groups.append(RSkillGroup(category=category.name, name=name, skills=skills))
+            if not members:
+                continue
+            labels = [self.label(s) for s in members]
+            for skill, shown_name in zip(members, labels, strict=True):
+                other = seen.setdefault(key(shown_name), skill)
+                if key(other) != key(skill):
+                    self.issue(
+                        "warning",
+                        f"skills.{skill}",
+                        f"«{other}» и «{skill}» показываются одинаково: «{shown_name}»",
+                    )
+            name = category.name.get(self.lang) or category.name.get("ru") or category.id
+            groups.append(
+                RSkillGroup(category=category.id, name=name, skills=labels, names=members)
+            )
         return groups, extra
 
     def orphans(self) -> None:
@@ -485,12 +512,12 @@ class _Resolver:
 
     def resolve(self) -> Resolution:
         self.orphans()
-        excluded = self.flags(self.o.excluded_skills)
-        included = self.companies(excluded)
-        companies = [self.company(c, stack, excluded) for c, stack in included]
+        self.options = self.skill_options()
+        included = self.companies()
+        companies = [self.company(c, stack) for c, stack in included]
         if not companies:
             self.issue("warning", "companies", "в резюме нет опыта")
-        skills, extra = self.skills([stack for _, stack in included], excluded)
+        skills, extra = self.skills([stack for _, stack in included])
 
         education = []
         for item in self.p.education:

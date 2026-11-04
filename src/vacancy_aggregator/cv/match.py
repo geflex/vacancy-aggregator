@@ -63,7 +63,7 @@ def variant_experience(
             continue
         interval = _interval(company, today)
         everything.append(interval)
-        for skill in shown.stack:
+        for skill in shown.skills:
             periods.setdefault(_canonical_key(skill, registry), []).append(interval)
     out: Experience = {k: union_months(v) / 12 for k, v in periods.items()}
     for skill in cv.core_skills:
