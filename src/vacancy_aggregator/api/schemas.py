@@ -23,7 +23,7 @@ class FeedQuery(BaseModel):
     platform: str | None = None
     dedup: bool | None = None
     q: str | None = None
-    company: list[str] = []
+    company: list[int] = []  # company ids (spec 021 §4.1)
     salary_min: float | None = None
     salary_max: float | None = None
     currency: str | None = None
@@ -40,6 +40,7 @@ class FeedQuery(BaseModel):
     has_contacts: bool | None = None
     priority: list[int] = []
     has_application: bool | None = None
+    applied_to_company: bool | None = None
     stage: list[str] = []
     outcome: list[str] = []  # "none": no outcome yet
     published_from: datetime | None = None
@@ -69,6 +70,16 @@ class FeedPageQuery(FeedQuery):
     rank_document: int | None = None  # a TeX document, instead of a variant (spec 020 §5.1)
     cursor: str | None = None
     limit: int = Field(30, ge=1, le=100)
+
+
+class CompanyApplication(BaseModel):
+    """An application to a vacancy of the company (spec 021 §4.3)."""
+
+    vacancy_id: int
+    title: str
+    applied_at: datetime
+    stage: str
+    outcome: str | None
 
 
 class VacancyItem(BaseModel):
@@ -103,6 +114,13 @@ class VacancyItem(BaseModel):
     link_score: float | None = None
     group_pending: bool = False
     followed_platform: str | None = None  # spec 005: data taken from this platform's page
+    # Spec 021: the company of the registry (the position's; the vacancy's own in the card).
+    company: str | None = None  # canonical name, or the spelling if not in the registry yet
+    company_id: int | None = None
+    company_raw: str | None = None  # the spelling of the metadata
+    company_notes: str = ""
+    company_applications: int = 0  # applications to other positions of the company
+    company_last_application: CompanyApplication | None = None
 
 
 class FeedPage(BaseModel):
@@ -202,12 +220,55 @@ class DedupPreview(BaseModel):
     vacancies: int
 
 
+class CompanyNameOut(BaseModel):
+    id: int
+    name: str
+    origin: str  # auto | manual (spec 021 §2)
+    vacancies: int = 0
+
+
+class CompanyOut(BaseModel):
+    id: int
+    name: str
+    notes: str
+    names: list[CompanyNameOut]
+    vacancies: int
+    applications: int
+
+
+class CompanyDetail(CompanyOut):
+    applications_list: list[CompanyApplication]
+
+
+class CompanyPatch(BaseModel):
+    name: str | None = None
+    notes: str | None = None
+
+
+class CompanyMerge(BaseModel):
+    from_id: int
+
+
+class CompanyDistinct(BaseModel):
+    a_id: int
+    b_id: int
+
+
+class CompanyDuplicate(BaseModel):
+    a: CompanyOut
+    b: CompanyOut
+    reason: Literal["translit", "prefix", "similar"]
+
+
 class VacancyDetail(VacancyItem):
     description_html: str | None
     description_text: str
     source_metadata: dict[str, Any]
     manual_metadata: dict[str, Any]
     position_metadata: dict[str, Any]  # `metadata` here is the vacancy's own (spec 006 §3.4)
+    # The vacancy's company block (spec 021 §4.3): other spellings and every application to it.
+    company_names: list[str] = []
+    company_applications_list: list[CompanyApplication] = []
     metadata_origin: dict[str, str]
     platform_title: str
     # The platform's description when it is overridden by hand (spec §8.3: "show the original").
@@ -388,6 +449,8 @@ class ExtractOut(BaseModel):
 
 class Facets(BaseModel):
     values: dict[str, list[tuple[str, int]]]
+    # The company filter (spec 021 §4.1): [id, canonical name, vacancies].
+    companies: list[tuple[int, str, int]] = []
     extra_keys: list[str]
 
 

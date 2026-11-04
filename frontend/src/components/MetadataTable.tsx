@@ -130,6 +130,9 @@ export function Editor({ type, values, field, initial, onSave, onCancel }: {
       case 'skill_list':
         return <SkillsEditor value={(value as Skill[]) ?? []} onChange={setValue} suggestions={values} />
       default:
+        // The company: canonical names of the registry (spec 021 §4.1).
+        if (field === 'company' && values.length)
+          return <Autocomplete ref={selected} size="xs" data={values} limit={20} value={String(value ?? '')} onChange={setValue} />
         return <TextInput ref={selected} size="xs" value={String(value ?? '')} onChange={(e) => setValue(e.currentTarget.value)} />
     }
   })()
@@ -170,6 +173,7 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onPatch }: Props
   // Free-form lists autocomplete from the field's catalog and values already seen in the database;
   // skills — canonical names of the registry first (spec 007 §3.2).
   function suggestions(f: FieldOut): string[] {
+    if (f.name === 'company') return (facets.data?.values.company ?? []).map(([v]) => v)
     if (f.type !== 'string_list' && f.type !== 'skill_list' && f.name !== 'salary_currency') return f.values
     const seen = (facets.data?.values[f.name] ?? []).map(([v]) => v)
     const canonical = f.type === 'skill_list' ? (registry ?? []).filter((s) => !s.not_skill).map((s) => s.name) : []

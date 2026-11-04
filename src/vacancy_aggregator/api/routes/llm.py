@@ -36,6 +36,7 @@ from vacancy_aggregator.api.schemas import (
     LlmPresetIO,
     LlmProviderIO,
 )
+from vacancy_aggregator.companies import registry
 from vacancy_aggregator.config.store import StaleConfigError
 from vacancy_aggregator.cv.model import LANGS
 from vacancy_aggregator.db.models import CvVariant, LlmGeneration, Vacancy
@@ -220,10 +221,12 @@ def _effective_preset(config: LlmConfig, preset_id: str | None, overrides: str |
         raise HTTPException(422, {"message": "параметры генерации", "errors": errors}) from exc
 
 
-def _vacancy_input(vacancy: Vacancy) -> VacancyInput:
+async def _vacancy_input(session: AsyncSession, vacancy: Vacancy) -> VacancyInput:
     md = vacancy.effective_metadata or {}
     skills = md.get("skills") if isinstance(md.get("skills"), list) else []
     company = md.get("company")
+    if ref := (await registry.refs_of(session, [company])).get(company):
+        company = ref.name  # the canonical name (spec 021 §4.1)
     grade = md.get("seniority")
     return VacancyInput(
         title=vacancy.effective_title,
@@ -384,7 +387,7 @@ async def cover_letter(
             raise HTTPException(422, f"резюме: {exc}") from exc
 
     system = preset.system_prompt.strip() or DEFAULT_SYSTEM_PROMPT
-    user = user_prompt(_vacancy_input(vacancy), text, lang)  # type: ignore[arg-type]
+    user = user_prompt(await _vacancy_input(session, vacancy), text, lang)  # type: ignore[arg-type]
     request = build_request(provider, found[0], preset.model, preset.params, system, user, pdf)
     record |= {
         "preset_id": preset_id,

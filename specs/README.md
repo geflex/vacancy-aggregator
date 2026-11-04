@@ -51,3 +51,4 @@ specs/
 | 018 | [Навыки в резюме: настройки навыка, порядок в стеке, категории в профиле](018-cv-skill-options/spec.md) | Implemented |
 | 019 | [Бэкап базы перед миграциями](019-db-backups/spec.md) | Implemented |
 | 020 | [TeX-документы: резюме, свёрстанное вручную](020-tex-documents/spec.md) | Implemented |
+| 021 | [Реестр компаний](021-company-registry/spec.md) | Implemented |

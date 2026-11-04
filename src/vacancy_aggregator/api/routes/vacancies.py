@@ -14,6 +14,7 @@ from vacancy_aggregator.api.deps import ResumesDep, SessionDep, SettingsDep, Ski
 from vacancy_aggregator.api.routes.applications import application_out
 from vacancy_aggregator.api.schemas import (
     BulkDeleteRequest,
+    CompanyApplication,
     CountResult,
     CvDocumentMatch,
     CvMatchesOut,
@@ -35,12 +36,14 @@ from vacancy_aggregator.api.schemas import (
     VacancyItem,
     VacancyPatch,
 )
+from vacancy_aggregator.companies import registry
 from vacancy_aggregator.config.models import MANUAL_SOURCE_ID, Settings
 from vacancy_aggregator.connectors.base import NormalizedVacancy
 from vacancy_aggregator.connectors.registry import platform_of
 from vacancy_aggregator.cv.match import Experience, Match, match
 from vacancy_aggregator.db.models import (
     Application,
+    CompanyName,
     CvSnapshot,
     CvVariant,
     FeedView,
@@ -107,6 +110,43 @@ def _as_list(value: Any) -> list[str]:
     return [str(v) for v in values if v not in (None, "")]
 
 
+def _application_out(row: registry.ApplicationRow) -> CompanyApplication:
+    return CompanyApplication(
+        vacancy_id=row.vacancy_id,
+        title=row.title,
+        applied_at=row.applied_at,
+        stage=row.stage,
+        outcome=row.outcome,
+    )
+
+
+async def company_fields(
+    session: AsyncSession, entries: list[tuple[Any, int]]
+) -> tuple[list[dict[str, Any]], dict[int, list[registry.ApplicationRow]]]:
+    """Company fields of `(raw company, group id)` entries (spec 021 §4.3): applications to
+    the company count without the entry's own position's. Also applications by company."""
+    refs = await registry.refs_of(session, [raw for raw, _ in entries])
+    by_company: dict[int, list[registry.ApplicationRow]] = {}
+    for row in await registry.applications_of(session, {r.id for r in refs.values()}):
+        by_company.setdefault(row.company_id, []).append(row)
+    fields = []
+    for raw, group_id in entries:
+        text = _as_text(raw) if isinstance(raw, str) else None
+        ref = refs.get(raw) if text else None
+        others = [a for a in by_company.get(ref.id, []) if a.group_id != group_id] if ref else []
+        fields.append(
+            {
+                "company": ref.name if ref else text,
+                "company_id": ref.id if ref else None,
+                "company_raw": text,
+                "company_notes": ref.notes if ref else "",
+                "company_applications": len(others),
+                "company_last_application": _application_out(others[0]) if others else None,
+            }
+        )
+    return fields, by_company
+
+
 async def _sources(session: AsyncSession) -> dict[str, Source]:
     return {s.id: s for s in await session.scalars(select(Source))}
 
@@ -147,8 +187,11 @@ async def _items(
         seen_at = await session.scalar(
             select(FeedView.last_viewed_at).where(FeedView.feed_key == feed_key)
         )
+    companies, _ = await company_fields(
+        session, [(positions[v.group_id].merged.get("company"), v.group_id) for v in vacancies]
+    )
     items = []
-    for v in vacancies:
+    for v, company in zip(vacancies, companies, strict=True):
         source = sources[v.source_id]
         description = v.effective_description or ""
         application = by_group.get(v.group_id)
@@ -184,6 +227,7 @@ async def _items(
                 link_score=v.link_score,
                 group_pending=v.group_id in pending_groups,
                 followed_platform=platform_of(v.followed_url),
+                **company,
             )
         )
     return items
@@ -344,11 +388,30 @@ async def _detail(session: AsyncSession, vacancy: Vacancy) -> VacancyDetail:
                     link_score=m.link_score,
                 )
             )
+    # The card's company is the vacancy's own (spec 021 §4.3), like its metadata (006 §3.4).
+    (company,), by_company = await company_fields(
+        session, [(vacancy.effective_metadata.get("company"), vacancy.group_id)]
+    )
+    company_names = []
+    if company["company_id"] is not None:
+        company_names = list(
+            await session.scalars(
+                select(CompanyName.name)
+                .where(CompanyName.company_id == company["company_id"])
+                .order_by(CompanyName.id)
+            )
+        )
     manual_html = "description_text" in vacancy.manual_metadata
     # The card shows and edits the vacancy's own values; the position's — next to them (006 §3.4).
     return VacancyDetail(
-        **(item.model_dump() | {"metadata": vacancy.effective_metadata}),
+        **(item.model_dump() | {"metadata": vacancy.effective_metadata} | company),
         position_metadata=group.merged,
+        company_names=company_names,
+        company_applications_list=[
+            _application_out(a)
+            for a in by_company.get(company["company_id"] or 0, [])
+            if a.group_id != vacancy.group_id
+        ],
         description_html=None if manual_html else sanitize_html(vacancy.description_html),
         description_text=vacancy.effective_description,
         source_metadata=vacancy.source_metadata,

@@ -290,6 +290,20 @@ def extract(
 
 
 @app.command()
+def companies() -> None:
+    """Attach company spellings missing from the registry, drop unused companies (spec 021)."""
+    from vacancy_aggregator.companies.registry import sync_all
+    from vacancy_aggregator.db.session import get_sessionmaker
+
+    async def _run() -> tuple[int, int]:
+        async with get_sessionmaker().begin() as session:
+            return await sync_all(session)
+
+    added, dropped = asyncio.run(_run())
+    typer.echo(f"added {added} company names, dropped {dropped} unused companies")
+
+
+@app.command()
 def dedup(path: ConfigPath = None) -> None:
     """Recompute stale similar pairs and run auto-linking (the worker does it by itself)."""
     from vacancy_aggregator.db.session import get_sessionmaker

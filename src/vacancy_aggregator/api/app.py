@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from vacancy_aggregator.api.deps import get_resumes, get_store
 from vacancy_aggregator.api.routes import (
     applications,
+    companies,
     cv,
     llm,
     meta,
@@ -24,6 +25,7 @@ from vacancy_aggregator.api.routes import (
     stats,
     vacancies,
 )
+from vacancy_aggregator.companies.registry import sync_all as sync_companies
 from vacancy_aggregator.config.env import get_env
 from vacancy_aggregator.cv.pdf import get_renderer
 from vacancy_aggregator.db.backup import BackupError, StartupBackup
@@ -81,6 +83,13 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     env = get_env()
     backup = StartupBackup(env.database_url, env.data_dir, enabled=env.db_backup)
     await startup_migrations(get_sessionmaker(), backup)
+    try:  # spec 021 §6: the registry is filled from the vacancies' companies
+        async with get_sessionmaker().begin() as session:
+            added, dropped = await sync_companies(session)
+        if added or dropped:
+            log.info("company registry: %d names added, %d companies dropped", added, dropped)
+    except Exception:
+        log.exception("could not sync the company registry")
     yield
     await get_renderer().close()
 
@@ -91,6 +100,7 @@ def create_app(
     app = FastAPI(title="Vacancy aggregator", lifespan=lifespan if sync_on_start else None)
     routes = (
         vacancies,
+        companies,
         positions,
         applications,
         cv,

@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from vacancy_aggregator.companies import registry
 from vacancy_aggregator.config import EnvSettings, Settings, get_env
 from vacancy_aggregator.connectors.base import (
     DEFAULT_OPTIONS,
@@ -133,11 +134,14 @@ async def _process_batch(
         if upserted.status == "created":
             result.created += 1
             metadata = {**extracted, **item.metadata}
+            company = metadata.get("company")
+            if ref := (await registry.refs_of(session, [company])).get(company):
+                company = ref.name  # the canonical name (spec 021 §4.1)
             result.new.append(
                 NewVacancy(
                     id=upserted.vacancy_id,
                     title=item.title,
-                    company=metadata.get("company"),
+                    company=company,
                     salary=format_salary(metadata),
                     url=item.url,
                 )

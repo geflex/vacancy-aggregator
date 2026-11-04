@@ -79,6 +79,12 @@ export function formatDate(value: string | null | undefined): string {
   return dayjs(value).format('D MMM YYYY, HH:mm')
 }
 
+/** A date without the time: «5 нояб. 2026». */
+export function formatDay(value: string | null | undefined): string {
+  if (!value) return '—'
+  return dayjs(value).format('D MMM YYYY')
+}
+
 export function fromNow(value: string | null | undefined): string {
   return value ? dayjs(value).fromNow() : '—'
 }

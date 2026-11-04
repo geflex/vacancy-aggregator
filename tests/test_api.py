@@ -112,6 +112,12 @@ async def ids(client: httpx.AsyncClient, **params) -> list[str]:
     return [i["title"] + "@" + i["source_id"] for i in r.json()["items"]]
 
 
+async def company(client: httpx.AsyncClient, name: str) -> int:
+    """The id of a company of the registry: the feed filters by it (spec 021 §4.1)."""
+    r = await client.get("/api/companies")
+    return next(c["id"] for c in r.json() if c["name"] == name)
+
+
 async def vid(client: httpx.AsyncClient, title: str, source: str) -> int:
     r = await client.get("/api/vacancies", params={"source_id": source, "limit": 100})
     return next(i["id"] for i in r.json()["items"] if i["title"] == title)
@@ -127,9 +133,10 @@ async def test_feed_filters_search_and_paging(client) -> None:
     assert await ids(client, english_min="B1") == ["Java разработчик@hh"]
     assert await ids(client, salary_min=2000, currency="USD") == ["Senior Python Developer@hh"]
     assert await ids(client, has_contacts="true") == ["Senior Python Developer@tg"]
-    assert await ids(client, company=" ACME ") == ["Senior Python Developer@hh"]  # exact value
-    assert await ids(client, company="acm") == []
-    assert await ids(client, company=["Acme", "Globex"]) == [
+    acme, globex = await company(client, "Acme"), await company(client, "Globex")
+    assert await ids(client, company=acme) == ["Senior Python Developer@hh"]
+    assert await ids(client, company=0) == []
+    assert await ids(client, company=[acme, globex]) == [
         "Senior Python Developer@hh",
         "Java разработчик@hh",
     ]
@@ -169,7 +176,8 @@ async def test_feed_filters_search_and_paging(client) -> None:
 async def test_missing_field_filters(client) -> None:
     no_company = ["Senior Python Developer@tg", "Старый Python стажёр@tg"]
     assert await ids(client, missing="company") == no_company
-    assert await ids(client, missing="company", company="acme") == [  # a list field: ORed
+    acme = await company(client, "Acme")
+    assert await ids(client, missing="company", company=acme) == [  # a list field: ORed
         "Senior Python Developer@hh",
         *no_company,
     ]
@@ -209,7 +217,7 @@ async def test_exclude_list_filters(client) -> None:
         "Senior Python Developer@hh",
         "Java разработчик@hh",
     ]
-    assert await ids(client, company="acme", exclude="company") == not_py
+    assert await ids(client, company=await company(client, "Acme"), exclude="company") == not_py
     assert await ids(client, skills="Django", exclude="skills") == not_py
     await client.patch(f"/api/vacancies/{py}", json={"priority": 5})
     assert len(await ids(client, priority=5, exclude="priority")) == 3
@@ -258,12 +266,11 @@ async def test_confirmed_filters(client, db: async_sessionmaker[AsyncSession]) -
                 **dict.fromkeys(vacancy.source_metadata, "platform"),
                 **origin,
             }
-    assert await ids(client, company="acme") == ["Senior Python Developer@hh"]
-    assert await ids(client, company="acme", confirmed="company") == []
+    acme, globex = await company(client, "Acme"), await company(client, "Globex")
+    assert await ids(client, company=acme) == ["Senior Python Developer@hh"]
+    assert await ids(client, company=acme, confirmed="company") == []
     # «исключить» drops only confirmed values: the unconfirmed one stays.
-    assert await ids(
-        client, company=["acme", "globex"], exclude="company", confirmed="company"
-    ) == [
+    assert await ids(client, company=[acme, globex], exclude="company", confirmed="company") == [
         "Senior Python Developer@hh",
         "Senior Python Developer@tg",
         "Старый Python стажёр@tg",
@@ -280,7 +287,7 @@ async def test_confirmed_filters(client, db: async_sessionmaker[AsyncSession]) -
     assert await ids(client, salary_min=1000, confirmed="salary") == ["Senior Python Developer@hh"]
     r = await client.patch(f"/api/vacancies/{py}/metadata", json={"set": {"company": "Acme"}})
     assert r.status_code == 200, r.text
-    assert await ids(client, company="acme", confirmed="company") == ["Senior Python Developer@hh"]
+    assert await ids(client, company=acme, confirmed="company") == ["Senior Python Developer@hh"]
     r = await client.get("/api/vacancies", params={"confirmed": "priority"})
     assert r.status_code == 422
 
@@ -841,7 +848,8 @@ async def test_position_merges_metadata_and_feed_filters_by_it(client) -> None:
     r = await client.post(f"/api/vacancies/{hh}/links", json={"other_id": tg})
     assert r.status_code == 200, r.text
     # The tg vacancy is found by the position's values (spec 006 §3.4).
-    assert await ids(client, source_id="tg", company="acme") == ["Senior Python Developer@tg"]
+    acme = await company(client, "Acme")
+    assert await ids(client, source_id="tg", company=acme) == ["Senior Python Developer@tg"]
     assert await ids(client, source_id="hh", has_contacts="true") == ["Senior Python Developer@hh"]
     item = (await client.get("/api/vacancies", params={"source_id": "tg"})).json()["items"][0]
     assert item["metadata"]["company"] == "Acme" and item["group_size"] == 2
@@ -864,11 +872,13 @@ async def test_conflicts_resolved_by_side_and_value(client) -> None:
 
     r = await client.post(f"/api/groups/{group}/resolutions", json={"from": java})
     assert r.status_code == 204, r.text
-    assert await ids(client, company="globex") == ["Senior Python Developer@hh"]  # canonical
+    globex = await company(client, "Globex")
+    assert await ids(client, company=globex) == ["Senior Python Developer@hh"]  # canonical
     assert (await client.get(f"/api/vacancies/{hh}")).json()["group_conflicts"] == 0
     # A pointer follows the vacancy's value; a value is frozen.
     await client.patch(f"/api/vacancies/{java}/metadata", json={"set": {"company": "Initech"}})
-    assert await ids(client, company="initech") == ["Senior Python Developer@hh"]
+    initech = await company(client, "Initech")
+    assert await ids(client, company=initech) == ["Senior Python Developer@hh"]
     r = await client.put(f"/api/groups/{group}/resolutions/company", json={"value": "Umbrella"})
     assert r.status_code == 204, r.text
     r = await client.put(

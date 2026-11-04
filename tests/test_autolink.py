@@ -120,6 +120,16 @@ async def test_without_description_or_off_or_other_company(s) -> None:
     assert await linked(s, same)
 
 
+async def test_same_company_is_by_the_registry(s) -> None:
+    """`Водород` and `ЗАО Водород` are one company (spec 021 §9 p.5)."""
+    strict = DEDUP.model_copy(update={"auto_link_same_company_only": True})
+    await add(s, "1", "Senior Python Developer", company="Водород", dedup=strict)
+    same = await add(s, "2", "Senior Python Developer", company="ЗАО Водород", dedup=strict)
+    assert await linked(s, same)
+    other = await add(s, "3", "Senior Python Developer", company="VADAROD", dedup=strict)
+    assert not await linked(s, other)  # a transliteration is only a hint
+
+
 async def test_reject_restores_and_is_remembered_confirm_and_manual_link(s) -> None:
     a = await add(s, "1", "Senior Python Developer")
     b = await add(s, "2", "Senior Python Developer", source="tg")

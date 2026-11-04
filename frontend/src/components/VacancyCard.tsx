@@ -7,6 +7,7 @@ import { Link } from 'react-router'
 import { useDeleteVacancy, useSetHidden, useToday } from '../api/hooks'
 import { confirmDeleteVacancy } from './DeleteVacancy'
 import { ApplicationBadges, NotesPopover } from './Application'
+import { CompanyApplicationsBadge } from './Company'
 import { HideModal } from './HideModal'
 import { MatchBadge } from './MatchBadge'
 import type { VacancyItem } from '../api/types'
@@ -50,7 +51,7 @@ export function DeadlineText({ v }: { v: DeadlineSource }) {
 export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode }) {
   const salary = formatSalary(v.metadata)
   const location = asList(v.metadata.location).join(', ')
-  const company = v.metadata.company as string | undefined
+  const company = v.company ?? (v.metadata.company as string | undefined)
   const setHidden = useSetHidden()
   const [hiding, hidingHandlers] = useDisclosure()
   const remove = useDeleteVacancy()
@@ -99,7 +100,13 @@ export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode })
           </Group>
         </Group>
         <Group gap="xs">
-          {company && <Text size="sm" fw={500}>{company}</Text>}
+          {company && (
+            <Group gap={4} wrap="nowrap">
+              <Text size="sm" fw={500}>{company}</Text>
+              {v.company_notes.trim() && <NotesPopover notes={v.company_notes} label="Заметки о компании" />}
+              <CompanyApplicationsBadge v={v} />
+            </Group>
+          )}
           {salary && <Text size="sm" c="green.7" fw={600}>{salary}</Text>}
           {location && <Text size="sm" c="dimmed">{location}</Text>}
         </Group>

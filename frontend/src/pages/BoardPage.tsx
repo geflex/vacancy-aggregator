@@ -3,6 +3,7 @@ import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, use
 import type { DragEndEvent, UniqueIdentifier } from '@dnd-kit/core'
 import { IconSearch } from '@tabler/icons-react'
 import { useState } from 'react'
+import { CompanyApplicationsBadge } from '../components/Company'
 import { Link } from 'react-router'
 
 import { notifications } from '@mantine/notifications'
@@ -36,9 +37,10 @@ function CardBody({ v, applied }: { v: VacancyItem; applied?: BoardItem }) {
       <Stack gap={4}>
         <Anchor component={Link} to={`/vacancies/${v.id}`} size="sm" fw={600} lineClamp={2}>{v.title}</Anchor>
         <Text size="xs" c="dimmed" lineClamp={1}>
-          {[v.metadata.company as string | undefined, salary, v.source_name].filter(Boolean).join(' · ')}
+          {[v.company ?? (v.metadata.company as string | undefined), salary, v.source_name].filter(Boolean).join(' · ')}
         </Text>
         <Group gap={4}>
+          <CompanyApplicationsBadge v={v} />
           {v.priority != null && <Badge size="xs" variant="light" color={priorityColor(v.priority)}>{labels.priority(v.priority)}</Badge>}
           {v.outcome && <Badge size="xs" variant="outline" color={OUTCOME_COLORS[v.outcome] ?? 'gray'}>{labels.outcome(v.outcome)}</Badge>}
         </Group>

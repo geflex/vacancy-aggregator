@@ -4,7 +4,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, union
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.api.deps import ResumesDep, SessionDep, SkillStoreDep
@@ -21,9 +21,12 @@ from vacancy_aggregator.api.schemas import (
     StageChange,
     VacancyItem,
 )
+from vacancy_aggregator.companies.registry import norms_of_companies, vacancy_norm
 from vacancy_aggregator.db.models import (
     Application,
     ApplicationEvent,
+    Company,
+    CompanyName,
     CvDocument,
     CvFile,
     CvSnapshot,
@@ -290,6 +293,15 @@ def _board_filters(stmt: Any, source_id: str | None, priority: list[int], q: str
             or_(
                 Vacancy.effective_title.ilike(pattern),
                 Vacancy.effective_metadata["company"].astext.ilike(pattern),
+                # by the company's canonical name or any spelling (spec 021 §4.1)
+                vacancy_norm().in_(
+                    norms_of_companies(
+                        union(
+                            select(CompanyName.company_id).where(CompanyName.name.ilike(pattern)),
+                            select(Company.id).where(Company.name.ilike(pattern)),
+                        )
+                    )
+                ),
             )
         )
     return stmt

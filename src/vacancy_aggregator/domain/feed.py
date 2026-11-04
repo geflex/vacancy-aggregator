@@ -26,7 +26,21 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import aliased
 from sqlalchemy.types import Numeric, Text
 
-from vacancy_aggregator.db.models import Application, Source, Vacancy, VacancyGroup
+from vacancy_aggregator.companies.names import key as company_key
+from vacancy_aggregator.companies.registry import (
+    company_text,
+    group_norm,
+    norm_of,
+    norms_of_companies,
+    vacancy_norm,
+)
+from vacancy_aggregator.db.models import (
+    Application,
+    CompanyName,
+    Source,
+    Vacancy,
+    VacancyGroup,
+)
 from vacancy_aggregator.domain.fields import ENGLISH_LEVELS
 from vacancy_aggregator.matching.query import Node, compile_query, parse_query, rank_expression
 
@@ -102,7 +116,7 @@ class FeedFilters:
     platform: str | None = None
     dedup: bool | None = None  # default: on for the common feed, off for a source feed
     q: str | None = None
-    company: list[str] = field(default_factory=list)  # exact, case- and edge-space-insensitive
+    company: list[int] = field(default_factory=list)  # company ids of the registry (spec 021)
     salary_min: float | None = None
     salary_max: float | None = None
     currency: str | None = None
@@ -119,6 +133,7 @@ class FeedFilters:
     has_contacts: bool | None = None
     priority: list[int] = field(default_factory=list)
     has_application: bool | None = None
+    applied_to_company: bool | None = None  # spec 021 §4.3
     stage: list[str] = field(default_factory=list)
     outcome: list[str] = field(default_factory=list)  # "none": applied, no outcome yet
     published_from: datetime | None = None
@@ -157,9 +172,33 @@ def _exactly(md: Any, key: str, values: list[str]) -> ColumnElement[bool]:
     return and_(have.op("@>")(want), have.op("<@")(want))
 
 
-def _company_in(md: Any, values: list[str]) -> ColumnElement[bool]:
-    company = func.lower(func.btrim(md["company"].astext))
-    return company.in_([v.strip().lower() for v in values])
+def _company_in(md: Any, company_ids: list[int]) -> ColumnElement[bool]:
+    """The position's company is one of these: every spelling of it matches (spec 021 §4.1)."""
+    return norm_of(company_text(md)).in_(norms_of_companies(company_ids))
+
+
+def _company_named(query: str) -> ColumnElement[bool]:
+    """The position's company has a spelling with the query's key (search, spec 021 §4.1)."""
+    k = company_key(query)
+    if not k:
+        return false()
+    ids = select(CompanyName.company_id).where(CompanyName.key == k)
+    return group_norm().in_(norms_of_companies(ids))
+
+
+def applied_to_company() -> ColumnElement[bool]:
+    """Another position of the vacancy's company has an application (spec 021 §4.3)."""
+    owner = aliased(Vacancy)
+    theirs = aliased(CompanyName)
+    mine = aliased(CompanyName)
+    return (
+        select(Application.id)
+        .join(owner, owner.id == Application.vacancy_id)
+        .join(theirs, theirs.norm == vacancy_norm(owner))
+        .join(mine, mine.company_id == theirs.company_id)
+        .where(mine.norm == group_norm(), owner.group_id != Vacancy.group_id)
+        .exists()
+    )
 
 
 def _number(md: Any, key: str) -> ColumnElement[Any]:
@@ -291,7 +330,8 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
     if f.platform:
         c.append(Source.platform == f.platform)
     if (node := f.parsed_query()) is not None:
-        c.append(compile_query(node, Vacancy.search_vector))
+        found = compile_query(node, Vacancy.search_vector)
+        c.append(or_(found, _company_named(f.q)) if f.q else found)
     c.extend(_field_conditions(f))
     if f.has_contacts is not None:
         contacts = case(
@@ -302,6 +342,8 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
     application = group_application()
     if f.has_application is not None:
         c.append(application.exists() if f.has_application else ~application.exists())
+    if f.applied_to_company is not None:
+        c.append(applied_to_company() if f.applied_to_company else ~applied_to_company())
     if f.stage:
         c.append(application.where(Application.stage.in_(f.stage)).exists())
     if f.outcome:
