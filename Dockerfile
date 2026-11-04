@@ -40,6 +40,14 @@ RUN apt-get update \
     && patchright install --with-deps chrome \
     && rm -rf /var/lib/apt/lists/*
 
+# pg_dump/pg_restore for backups before migrations (spec 019 §5): the major version must not be
+# older than the server's (postgres:17); Ubuntu noble has only 16, so the PGDG repository.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-common \
+    && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+    && apt-get install -y --no-install-recommends postgresql-client-17 \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY src ./src
 RUN uv sync --frozen --no-dev
 COPY --from=frontend /frontend/dist ./frontend/dist

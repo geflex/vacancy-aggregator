@@ -57,7 +57,25 @@ hh.ru недоступен с не-российских IP: нужен сист�
 | `va extract [--source id]` | Перезапустить извлечение метаданных для сохранённых вакансий |
 | `va tg login [--phone]` | Вход в Telegram-аккаунт по QR-коду (или по телефону и коду) |
 | `va notify test` / `chat-id` | Тестовое уведомление / узнать chat_id |
-| `va db upgrade` | Миграции |
+| `va db upgrade` / `downgrade <рев>` | Миграции (перед ними — бэкап базы) |
+| `va db backup` / `backups` / `restore <файл>` | Бэкап вручную / список / восстановление |
+
+### Бэкапы
+
+Перед любой миграцией базы (`va db upgrade`/`downgrade`, перенос данных при старте API) делается
+полный `pg_dump` в `data/backups/va-<время>-<причина>.dump` (спека 019). Если базе нечего
+применять, бэкапа нет. Хранятся 10 последних автоматических, ручные (`va db backup`) не удаляются.
+Если бэкап не получился, миграция не выполняется и API не стартует. `VA_DB_BACKUP=0` выключает
+бэкапы (так в тестах и на стенде).
+
+Восстановление (база `va` пересоздаётся; перед этим снимается бэкап текущего состояния):
+
+```bash
+docker compose stop api worker
+docker compose run --rm api va db backups
+docker compose run --rm api va db restore data/backups/va-20261104-203103-startup.dump
+docker compose up -d
+```
 
 ## Разработка
 
