@@ -240,19 +240,10 @@ export interface SkillEntry {
   name: string
   synonyms: string[]
   not_skill: boolean
-  /** Names of `SkillsOut.categories` (spec 007 §2.1). */
-  categories?: string[]
-}
-
-/** A flat group of skills; `en` — its English name for resumes (spec 007 §2.1). */
-export interface SkillCategory {
-  name: string
-  en?: string | null
 }
 
 export interface SkillsOut {
   skills: (SkillEntry & { vacancies: number })[]
-  categories: SkillCategory[]
   version: string
   path: string
   /** Of skills.yaml on disk; the previous registry stays in use. */
@@ -481,11 +472,27 @@ export interface CvProfileDocument {
   companies: CvCompany[]
   education: CvEducation[]
   languages: CvLanguage[]
-  skill_order: string[]
-  hidden_skills: string[]
-  /** The specialization: count for ranking, not shown by themselves (spec 010 §6). */
+  /** Groups of «Навыки», skills in the resume's order (spec 018 §3.5). */
+  skill_categories: CvSkillCategory[]
+  /** By canonical skill name (spec 018 §3). */
+  skill_options: Record<string, CvSkillOptions>
+  /** Skills without a mention: in the match with the whole experience (spec 018 §3.6). */
   core_skills: string[]
 }
+
+export interface CvSkillCategory { id: string; name: CvText; skills: string[] }
+
+/** How a skill is shown; absent — inherited (spec 018 §3). `alias: ""` — none. */
+export interface CvSkillOptions {
+  hide_in_skills?: boolean
+  hide_in_stacks?: boolean
+  /** Nowhere in the text, not in the match; its own achievements off (spec 018 §3.1). */
+  exclude?: boolean
+  alias?: string
+}
+
+export const SKILL_FLAGS = ['hide_in_skills', 'hide_in_stacks', 'exclude'] as const
+export type CvSkillFlag = (typeof SKILL_FLAGS)[number]
 
 export interface CvProfileOut {
   document: CvProfileDocument
@@ -501,6 +508,8 @@ export interface CvCompanyOverride {
   achievements?: Record<string, { include?: boolean; text?: CvText }>
   achievement_order?: string[]
   stack?: Record<string, boolean>
+  /** Skills first (spec 018 §3.4). */
+  stack_order?: string[]
 }
 
 export type CvSection = 'experience' | 'education' | 'skills' | 'languages'
@@ -514,10 +523,10 @@ export interface CvOverrides {
   show_projects?: boolean
   company_order?: string[]
   companies?: Record<string, CvCompanyOverride>
-  excluded_skills?: Record<string, boolean>
-  hidden_skills?: Record<string, boolean>
+  skills?: Record<string, CvSkillOptions>
   extra_skills?: Record<string, boolean>
   core_skills?: Record<string, boolean>
+  /** {category id: skills first} */
   skill_order?: Record<string, string[]>
   education?: Record<string, { include?: boolean }>
   languages?: Record<string, { include?: boolean; level?: CvText }>
@@ -556,8 +565,10 @@ export interface CvResolved {
   grade: string
   name: string
   title: string
-  companies: { id: string; name: string; position: string; dates: string; stack: string[]; page_break: boolean }[]
-  skills: { category: string; name: string; skills: string[] }[]
+  /** `stack` — shown names; `skills` — canonical, shown somewhere (spec 018). */
+  companies: { id: string; name: string; position: string; dates: string; stack: string[]; skills: string[]; page_break: boolean }[]
+  /** `category` — the profile category's id; `skills` — shown names, `names` — canonical. */
+  skills: { category: string; name: string; skills: string[]; names: string[] }[]
   extra_skills: string[]
   core_skills: string[]
   layout: { filename: string; template: string; markdown_template: string; text_template: string; group_by_project: boolean }
@@ -602,7 +613,7 @@ export type CvVacancySkillStatus = 'in_cv' | 'extra' | 'hidden' | 'core' | 'in_p
 export interface CvVacancySkill {
   name: string
   status: CvVacancySkillStatus
-  reasons: ('excluded' | 'hidden' | 'no_category' | 'removed')[]
+  reasons: ('hidden' | 'stack_hidden' | 'removed' | 'no_category' | 'excluded')[]
 }
 
 // --- spec 014: apply deadline, daily goal, stats ---------------------------------------------

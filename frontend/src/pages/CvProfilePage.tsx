@@ -1,21 +1,20 @@
-import { ActionIcon, Button, Card, Center, Checkbox, Group, Loader, MultiSelect, Select, Stack, Tabs, TagsInput, Text, TextInput, Title } from '@mantine/core'
+import { ActionIcon, Button, Card, Center, Checkbox, Group, Loader, MultiSelect, Select, Stack, Tabs, Text, TextInput, Title } from '@mantine/core'
 import { modals } from '@mantine/modals'
-import { notifications } from '@mantine/notifications'
-import { useQueryClient } from '@tanstack/react-query'
 import { IconChevronDown, IconChevronRight, IconPlus } from '@tabler/icons-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useBlocker, useParams, useNavigate } from 'react-router'
 
-import { useCvProfile, useEditSkill, useSaveCvProfile, useSkills } from '../api/hooks'
-import type { CvAchievement, CvCompany, CvContactKind, CvLevel, CvProfileDocument, CvText } from '../api/types'
+import { useCvProfile, useSaveCvProfile, useSkills } from '../api/hooks'
+import type { CvAchievement, CvCompany, CvContactKind, CvLevel, CvProfileDocument, CvSkillCategory, CvSkillOptions, CvText } from '../api/types'
 import { BiText, ItemActions, SubstitutionsHint } from '../components/cv/fields'
+import { SkillOptionsTable } from '../components/cv/SkillOptionsTable'
 import { SortableSkills } from '../components/cv/SortableSkills'
 import { PageHeader } from '../components/PageHeader'
 import { SaveErrors } from '../components/SettingsForm'
 import { SubmitButton } from '../components/SubmitButton'
 import { LEVELS, isEmptyText, moved, newId, textOf } from '../lib/cv'
 import { plural } from '../lib/format'
-import { skillKey } from '../lib/skills'
+import { optionKey, skillKey, skillOptions } from '../lib/skills'
 
 const TABS = [
   { value: 'header', label: 'Шапка' },
@@ -295,8 +294,14 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
             })}
           </Stack>
         </div>
-        <TagsInput size="xs" label="Стек" data={skills} value={c.stack} onChange={(stack) => set({ stack })} clearable
-          description="Навыки реестра; порядок — как в строке «Стек» резюме" splitChars={[',']} acceptValueOnBlur />
+        <div>
+          <Text size="sm" fw={500}>Стек</Text>
+          <Text size="xs" c="dimmed" mb={4}>Навыки реестра; порядок — как в строке «Стек» резюме, перетащите навык, чтобы поменять</Text>
+          <SortableSkills skills={c.stack} onReorder={(stack) => set({ stack })} removeLabel="Убрать из стека"
+            onRemove={(s) => set({ stack: c.stack.filter((x) => x !== s) })}
+            addOptions={[{ group: 'Навыки реестра', items: skills.filter((s) => !c.stack.some((x) => skillKey(x) === skillKey(s))) }]}
+            onAdd={(s) => set({ stack: [...c.stack, s] })} />
+        </div>
         <div>
           <Text size="sm" fw={500} mb={4}>Проекты</Text>
           <Stack gap={6}>
@@ -418,34 +423,38 @@ function EducationTab({ doc, update }: { doc: Doc; update: Update }) {
 function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
   const registry = useSkills().data
   const setLocations = (locations: Doc['locations']) => update((d) => ({ ...d, locations }))
-  // Skills of every stack, by category; the order inside is the profile's `skill_order`.
+  // Skills of every stack, in the order of the companies.
   const stackSkills = useMemo(() => {
     const seen = new Map<string, string>()
     for (const c of doc.companies) for (const s of c.stack) if (!seen.has(skillKey(s))) seen.set(skillKey(s), s)
     return [...seen.values()]
   }, [doc.companies])
-  const order = (skills: string[]) => {
-    const at = new Map(doc.skill_order.map((s, i) => [skillKey(s), i]))
-    return [...skills].sort((a, b) => (at.get(skillKey(a)) ?? 1e9) - (at.get(skillKey(b)) ?? 1e9) || a.localeCompare(b))
-  }
-  const entryOf = (s: string) => registry?.skills.find((x) => skillKey(x.name) === skillKey(s))
-  const categoryOf = (s: string) => entryOf(s)?.categories ?? []
-  const reorder = (next: string[]) => {
-    // The category's new order goes first; the rest of the global order keeps its relative order.
-    const inList = new Set(next.map(skillKey))
-    update((d) => ({ ...d, skill_order: [...next, ...d.skill_order.filter((s) => !inList.has(skillKey(s)))] }))
-  }
-  // A skill's categories are the registry's: saved at once, not with the profile (spec 011 §3.3).
-  const editSkill = useEditSkill()
-  const qc = useQueryClient()
-  const setCategories = (name: string, categories: string[]) => {
-    const entry = entryOf(name)
-    const skill = { name: entry?.name ?? name, synonyms: entry?.synonyms ?? [], not_skill: entry?.not_skill ?? false, categories }
-    editSkill.mutate(entry ? { op: 'update', name: entry.name, skill } : { op: 'add', skill }, {
-      onSuccess: () => qc.invalidateQueries({ queryKey: ['cv'] }), // the variants' «Навыки» follow
-      onError: (e) => notifications.show({ color: 'red', message: `Реестр навыков: ${e.message}` }),
+  const inStacks = new Set(stackSkills.map(skillKey))
+  const registryNames = (registry?.skills ?? []).filter((s) => !s.not_skill).map((s) => s.name)
+  // «Навыки» groups and the order inside them are the profile's (spec 018 §3.5).
+  const categories = doc.skill_categories
+  const setCategories = (skill_categories: CvSkillCategory[]) => update((d) => ({ ...d, skill_categories }))
+  const setCategory = (i: number, patch: Partial<CvSkillCategory>) =>
+    setCategories(categories.map((c, j) => (j === i ? { ...c, ...patch } : c)))
+  const has = (list: string[], s: string) => list.some((x) => skillKey(x) === skillKey(s))
+  const inCategory = (s: string) => categories.some((c) => has(c.skills, s))
+  // Skill options: only what is on is stored (spec 018 §4).
+  const optionsOf = (s: string) => skillOptions(s, doc.skill_options)
+  const setOption = (skill: string, field: keyof CvSkillOptions, value: boolean | string) =>
+    update((d) => {
+      const map = { ...d.skill_options }
+      const k = optionKey(map, skill) ?? skill
+      const own: CvSkillOptions = { ...map[k], [field]: value || undefined }
+      for (const f of Object.keys(own) as (keyof CvSkillOptions)[]) if (own[f] === undefined) delete own[f]
+      if (Object.keys(own).length) map[k] = own
+      else delete map[k]
+      return { ...d, skill_options: map }
     })
-  }
+  const optionRows = [...new Map(
+    [...stackSkills, ...doc.core_skills, ...Object.keys(doc.skill_options)].map((s) => [skillKey(s), s]),
+  ).values()]
+  // Skills without a mention (the former core skills, spec 018 §3.6).
+  const setCore = (core_skills: string[]) => update((d) => ({ ...d, core_skills }))
   return (
     <Stack>
       <Card withBorder>
@@ -468,45 +477,53 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
       <Card withBorder>
         <Title order={5}>Навыки в резюме</Title>
         <Text size="sm" c="dimmed" mb="sm">
-          Группы — категории реестра навыков (Настройки → Навыки), без категории навык в «Навыках» не показывается.
-          Порядок внутри группы — по умолчанию для всех вариантов.
+          Группы раздела «Навыки» и порядок навыков в них — для всех вариантов (вариант может поменять порядок внутри
+          группы). Навык не из группы в «Навыках» не показывается. Серым — скрытые в «Навыках» и навыки не из стеков.
         </Text>
-        <MultiSelect label="Скрытые в «Навыках» по умолчанию" description="В стеках компаний остаются" data={stackSkills}
-          value={doc.hidden_skills} searchable mb="md" onChange={(hidden_skills) => update((d) => ({ ...d, hidden_skills }))} />
-        <MultiSelect label="Основные навыки" searchable mb="md"
-          description="Специализация (Python): учитываются в ранжировании вакансий и в «Навыках вакансии», в тексте резюме сами не появляются; опыт — по стекам, а если в стеках нет — весь стаж. Вариант может дополнить или снять"
-          data={[...new Set([...(registry?.skills ?? []).filter((s) => !s.not_skill).map((s) => s.name), ...doc.core_skills])]}
-          value={doc.core_skills} onChange={(core_skills) => update((d) => ({ ...d, core_skills }))} />
-        <Text size="xs" c="dimmed" mb="xs">
-          Перетащите навык, чтобы поменять порядок. «+ навык» и × меняют категории в реестре навыков сразу, без «Сохранить».
-        </Text>
+        <Text size="xs" c="dimmed" mb="xs">Перетащите навык, чтобы поменять порядок.</Text>
         <Stack gap="md">
-          {(registry?.categories ?? []).map((cat) => {
-            const inCat = (s: string) => categoryOf(s).some((c) => skillKey(c) === skillKey(cat.name))
-            const list = order(stackSkills.filter(inCat))
-            const others = stackSkills.filter((s) => !inCat(s))
+          {categories.map((cat, i) => {
+            const others = stackSkills.filter((s) => !has(cat.skills, s))
             return (
-              <div key={cat.name}>
-                <div className="cv-skill-group-title">
-                  {cat.name}{cat.en ? <Text span c="dimmed" fw={400} inherit>{` / ${cat.en}`}</Text> : ''}
-                </div>
-                <SortableSkills skills={list} onReorder={reorder}
-                  color={(s) => (doc.hidden_skills.some((h) => skillKey(h) === skillKey(s)) ? 'dimmed' : undefined)}
-                  removeLabel={`Убрать из «${cat.name}» (в реестре)`}
-                  onRemove={(s) => setCategories(s, categoryOf(s).filter((c) => skillKey(c) !== skillKey(cat.name)))}
+              <div key={cat.id}>
+                <Group gap="xs" wrap="nowrap" mb={4}>
+                  <TextInput size="xs" placeholder="Группа" value={cat.name.ru ?? ''} style={{ flex: 1 }}
+                    error={!cat.name.ru?.trim()} onChange={(e) => setCategory(i, { name: { ...cat.name, ru: e.currentTarget.value } })} />
+                  <TextInput size="xs" placeholder="English" value={cat.name.en ?? ''} style={{ flex: 1 }}
+                    onChange={(e) => setCategory(i, { name: { ...cat.name, en: e.currentTarget.value } })} />
+                  <ItemActions index={i} count={categories.length} onMove={(a, b) => setCategories(moved(categories, a, b))}
+                    onDelete={() => setCategories(categories.filter((_, j) => j !== i))} />
+                </Group>
+                <SortableSkills skills={cat.skills} onReorder={(skills) => setCategory(i, { skills })}
+                  label={(s) => (optionsOf(s).alias?.trim() ? `${s} → ${optionsOf(s).alias!.trim()}` : s)}
+                  color={(s) => (optionsOf(s).hide_in_skills || optionsOf(s).exclude || !inStacks.has(skillKey(s)) ? 'dimmed' : undefined)}
+                  removeLabel={`Убрать из группы «${cat.name.ru ?? ''}»`}
+                  onRemove={(s) => setCategory(i, { skills: cat.skills.filter((x) => x !== s) })}
                   addOptions={[
-                    { group: 'Без категории', items: others.filter((s) => !categoryOf(s).length) },
-                    { group: 'Из других групп', items: others.filter((s) => categoryOf(s).length) },
+                    { group: 'Без группы', items: others.filter((s) => !inCategory(s)) },
+                    { group: 'Из других групп', items: others.filter(inCategory) },
+                    { group: 'Не из стеков (для навыков без опыта)', items: registryNames.filter((s) => !inStacks.has(skillKey(s)) && !has(cat.skills, s)) },
                   ]}
-                  onAdd={(s) => setCategories(s, [...categoryOf(s), cat.name])} />
+                  onAdd={(s) => setCategory(i, { skills: [...cat.skills, s] })} />
               </div>
             )
           })}
         </Stack>
+        <Button size="xs" variant="subtle" w="fit-content" mt="xs" leftSection={<IconPlus size={14} />}
+          onClick={() => setCategories([...categories, { id: newId(), name: { ru: '', en: '' }, skills: [] }])}>Группа</Button>
         {(() => {
-          const none = stackSkills.filter((s) => !categoryOf(s).length)
-          return none.length ? <Text size="sm" c="dimmed" mt="sm">Без категории (не показываются): {none.join(', ')}</Text> : null
+          const none = stackSkills.filter((s) => !inCategory(s))
+          return none.length ? <Text size="sm" c="dimmed" mt="sm">Без группы (не показываются): {none.join(', ')}</Text> : null
         })()}
+      </Card>
+      <Card withBorder>
+        <Title order={5}>Настройки навыков</Title>
+        <Text size="sm" c="dimmed" mb="sm">По умолчанию для всех вариантов; вариант может переопределить каждую настройку.</Text>
+        <SkillOptionsTable skills={optionRows} value={optionsOf} onChange={setOption}
+          unmentioned={(s) => !inStacks.has(skillKey(s)) && has(doc.core_skills, s)}
+          addOptions={registryNames.filter((s) => !inStacks.has(skillKey(s)) && !has(doc.core_skills, s))}
+          onAdd={(s) => setCore([...doc.core_skills, s])}
+          onRemove={(s) => setCore(doc.core_skills.filter((x) => skillKey(x) !== skillKey(s)))} />
       </Card>
       <Card withBorder>
         <Title order={5} mb="sm">Подписи шаблона</Title>

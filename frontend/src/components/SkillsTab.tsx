@@ -1,15 +1,13 @@
-import { ActionIcon, Alert, Badge, Button, Card, Center, Group, Loader, Menu, Progress, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
+import { ActionIcon, Alert, Badge, Button, Card, Center, Group, Loader, Menu, Progress, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
 import { modals } from '@mantine/modals'
-import { IconCategory, IconDots, IconPencil, IconPlus, IconTrash } from '@tabler/icons-react'
+import { IconDots, IconPencil, IconPlus, IconTrash } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 
 import { useEditSkill, useInvalidateVacancies, useSkills, useUnknownSkills } from '../api/hooks'
 import type { SkillEntry } from '../api/types'
 import { SaveErrors } from './SettingsForm'
 import { skillEntry, skillKey } from '../lib/skills'
-import { CategoriesModal, SkillModal, SynonymModal } from './SkillDialogs'
-
-const NO_CATEGORY = '\0none'
+import { SkillModal, SynonymModal } from './SkillDialogs'
 
 const UNKNOWN_SHOWN = 50
 
@@ -20,8 +18,6 @@ export function SkillsTab() {
   const edit = useEditSkill()
   const invalidate = useInvalidateVacancies()
   const [q, setQ] = useState('')
-  const [category, setCategory] = useState<string | null>(null)
-  const [categoriesOpen, setCategoriesOpen] = useState(false)
   const [unknownLimit, setUnknownLimit] = useState(UNKNOWN_SHOWN)
   const [dialog, setDialog] = useState<
     { kind: 'skill'; editing?: SkillEntry; initial?: Partial<SkillEntry> } | { kind: 'synonym'; synonym: string } | null
@@ -39,11 +35,8 @@ export function SkillsTab() {
   if (!skills.data) return <SaveErrors error={skills.error} />
   const data = skills.data
   const needle = skillKey(q)
-  const inCategory = (s: SkillEntry) =>
-    !category ||
-    (category === NO_CATEGORY ? !s.categories?.length : !!s.categories?.some((c) => skillKey(c) === skillKey(category)))
   const shown = data.skills.filter(
-    (s) => inCategory(s) && (!needle || [s.name, ...s.synonyms].some((x) => skillKey(x).includes(needle))),
+    (s) => !needle || [s.name, ...s.synonyms].some((x) => skillKey(x).includes(needle)),
   )
   const remove = (s: SkillEntry) =>
     modals.openConfirmModal({
@@ -80,11 +73,6 @@ export function SkillsTab() {
           <Title order={5}>Навыки ({data.skills.length})</Title>
           <Group gap="xs">
             <TextInput size="xs" placeholder="Поиск по названию и синонимам" value={q} onChange={(e) => setQ(e.currentTarget.value)} w={260} />
-            <Select size="xs" placeholder="Категория" clearable w={180} value={category} onChange={setCategory}
-              data={[...data.categories.map((c) => c.name), { value: NO_CATEGORY, label: 'Без категории' }]} />
-            <Button size="xs" variant="default" leftSection={<IconCategory size={14} />} onClick={() => setCategoriesOpen(true)}>
-              Категории ({data.categories.length})
-            </Button>
             <Button size="xs" leftSection={<IconPlus size={14} />} onClick={() => setDialog({ kind: 'skill' })}>Навык</Button>
           </Group>
         </Group>
@@ -93,7 +81,6 @@ export function SkillsTab() {
             <Table.Tr>
               <Table.Th w={220}>Название</Table.Th>
               <Table.Th>Синонимы</Table.Th>
-              <Table.Th w={200}>Категории</Table.Th>
               <Table.Th w={90} ta="right">Вакансий</Table.Th>
               <Table.Th w={70} />
             </Table.Tr>
@@ -112,11 +99,6 @@ export function SkillsTab() {
                     {s.synonyms.map((x) => (
                       <Badge key={x} size="sm" variant="light" color={x.startsWith('/') ? 'grape' : 'blue'} tt="none">{x}</Badge>
                     ))}
-                  </Group>
-                </Table.Td>
-                <Table.Td>
-                  <Group gap={4}>
-                    {(s.categories ?? []).map((c) => <Badge key={c} size="sm" variant="outline" color="teal" tt="none">{c}</Badge>)}
                   </Group>
                 </Table.Td>
                 <Table.Td ta="right"><Text size="sm">{s.not_skill ? '—' : s.vacancies}</Text></Table.Td>
@@ -165,7 +147,6 @@ export function SkillsTab() {
       </Card>
       <SkillModal opened={dialog?.kind === 'skill'} onClose={() => setDialog(null)}
         editing={dialog?.kind === 'skill' ? dialog.editing : undefined} initial={dialog?.kind === 'skill' ? dialog.initial : undefined} />
-      <CategoriesModal opened={categoriesOpen} onClose={() => setCategoriesOpen(false)} />
       <SynonymModal opened={dialog?.kind === 'synonym'} onClose={() => setDialog(null)} synonym={dialog?.kind === 'synonym' ? dialog.synonym : ''} />
     </Stack>
   )

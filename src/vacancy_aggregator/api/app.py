@@ -23,8 +23,10 @@ from vacancy_aggregator.api.routes import (
     stats,
     vacancies,
 )
+from vacancy_aggregator.config.env import get_env
 from vacancy_aggregator.cv.pdf import get_renderer
 from vacancy_aggregator.db.session import get_sessionmaker
+from vacancy_aggregator.domain.cv import legacy_categories, upgrade_documents
 from vacancy_aggregator.domain.cv_library import backfill
 from vacancy_aggregator.domain.generations import stop_stale
 from vacancy_aggregator.domain.sources import sync_sources
@@ -43,6 +45,14 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await sync_sources(session, settings)
         await record_history(session, settings)  # spec 014 §2.1
         await stop_stale(session)  # spec 015: streams cut off by a restart
+    try:  # spec 018 §4.1: documents written before the skill options
+        async with get_sessionmaker().begin() as session:
+            categories = legacy_categories(get_env().skills_path)
+            upgraded = await upgrade_documents(session, categories)
+        if upgraded:
+            log.info("brought %d resume documents to the spec 018 format", upgraded)
+    except Exception:
+        log.exception("could not bring resume documents to the spec 018 format")
     try:  # spec 016 §3.4, §4.2: applications made before the library
         async with get_sessionmaker().begin() as session:
             moved = await backfill(session, get_resumes(), get_skill_store().load())

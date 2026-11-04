@@ -146,15 +146,15 @@ const CONTEXT: [string, string][] = [
   ['cv.name, cv.title, cv.location, cv.about', 'шапка и «О себе» — уже на языке варианта'],
   ['cv.contacts[]', 'id, kind (telegram, email, phone, linkedin, github, site, other), label, url'],
   ['icons[kind], icons.location', 'иконка контакта под движок: <svg> или \\cvicon{…} (TikZ); в Markdown и TXT — пустая строка'],
-  ['cv.companies[]', 'id, name, location, position, dates, stack[], page_break'],
+  ['cv.companies[]', 'id, name, location, position, dates, stack[] (показываемые: с псевдонимами, без скрытых в стеках), page_break'],
   ['company.projects[], company.achievements[]', 'плоские списки: id, text (у достижения — project)'],
   ['company.groups[], company.ungrouped[]', 'по проектам: {project, achievements[]}; достижения без показанного проекта'],
   ['cv.education[]', 'name, qualification, location, dates'],
-  ['cv.skills[]', 'группы навыков: name, skills[]'],
+  ['cv.skills[]', 'группы навыков профиля: name, skills[] (с псевдонимами), names[] (исходные названия)'],
   ['cv.languages[]', 'name, level'],
   ['cv.labels.*', 'подписи разделов: experience, education, skills, languages, project, projects, achievements, stack, present'],
   ['cv.layout.*', 'justify, date_format, section_breaks{experience…}, filename, group_by_project (группировать по проектам)'],
-  ['cv.core_skills[], cv.extra_skills[]', 'основные навыки варианта; навыки без опыта'],
+  ['cv.core_skills[], cv.extra_skills[]', 'навыки без упоминания (только для мэтча); навыки без опыта'],
 ]
 
 function ContextHelp({ engine }: { engine: CvTemplate['engine'] }) {

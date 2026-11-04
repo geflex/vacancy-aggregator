@@ -8,8 +8,6 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from vacancy_aggregator.api.deps import SessionDep, SkillStoreDep, SpecializationStoreDep
 from vacancy_aggregator.api.schemas import (
-    CategoriesWrite,
-    CategoryIn,
     SkillIn,
     SkillOut,
     SkillsOut,
@@ -21,7 +19,7 @@ from vacancy_aggregator.db.models import Vacancy
 from vacancy_aggregator.domain.cv import rename_skill
 from vacancy_aggregator.domain.vacancies import extraction_version, skills_stale
 from vacancy_aggregator.skills import Registry, RegistryError, SkillEntry, SkillStore
-from vacancy_aggregator.skills.registry import key, parse_category, parse_entry
+from vacancy_aggregator.skills.registry import key, parse_entry
 from vacancy_aggregator.skills.store import SkillNotFound
 from vacancy_aggregator.specializations import SpecializationStore
 
@@ -78,7 +76,6 @@ async def _out(
         skills=[
             SkillOut(**e.as_dict(), vacancies=counts.get(key(e.name), 0)) for e in registry.entries
         ],
-        categories=[CategoryIn(**c.as_dict()) for c in registry.categories],
         version=store.version(),
         path=str(store.path),
         errors=store.errors,
@@ -134,19 +131,6 @@ async def update_skill(
     if entry.name != name:
         await rename_skill(session, name, entry.name)  # the resumes follow (spec 009 §3.4)
     return out
-
-
-@router.put("/skill-categories", response_model=SkillsOut)
-async def set_categories(
-    session: SessionDep, store: SkillStoreDep, specs: SpecializationStoreDep, body: CategoriesWrite
-) -> SkillsOut:
-    try:
-        categories = [parse_category(c.model_dump()) for c in body.categories]
-    except RegistryError as exc:
-        raise _invalid(exc) from exc
-    return await _edit(
-        session, store, specs, body.version, lambda: store.set_categories(categories, body.renames)
-    )
 
 
 @router.delete("/skills/{name}", response_model=SkillsOut)

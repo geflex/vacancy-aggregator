@@ -16,12 +16,9 @@ SETTINGS = parse_config(
     "keywords: [python]\nsources:\n  - {id: hh, platform: hh}\n", Path("settings.yaml")
 ).settings
 SKILLS = """
-categories:
-  - {name: Фреймворки, en: Frameworks}
-  - {name: СУБД, en: Databases}
 skills:
-  - {name: FastAPI, synonyms: [], categories: [Фреймворки]}
-  - {name: PostgreSQL, synonyms: [postgres], categories: [СУБД]}
+  - {name: FastAPI, synonyms: []}
+  - {name: PostgreSQL, synonyms: [postgres]}
   - {name: Kafka, synonyms: []}
 """
 
@@ -32,6 +29,10 @@ def T(ru, en=None):
 
 PROFILE = {
     "name": T("Иван Петров", "Ivan Petrov"),
+    "skill_categories": [
+        {"id": "fw", "name": T("Фреймворки", "Frameworks"), "skills": ["FastAPI"]},
+        {"id": "db", "name": T("СУБД", "Databases"), "skills": ["PostgreSQL"]},
+    ],
     "companies": [
         {
             "id": "acme",
@@ -159,15 +160,55 @@ async def test_rename_skill_follows(client) -> None:
             json={"name": "x", "overrides": {"hidden_skills": {"FastAPI": True}}},
         )
     ).json()
-    r = await client.put(
-        "/api/skills/FastAPI", json={"skill": {"name": "Fast API", "categories": ["Фреймворки"]}}
-    )
+    r = await client.put("/api/skills/FastAPI", json={"skill": {"name": "Fast API"}})
     assert r.status_code == 200, r.text
     profile = (await client.get("/api/cv/profile")).json()["document"]
     assert profile["companies"][0]["stack"] == ["Fast API", "PostgreSQL"]
+    assert profile["skill_categories"][0]["skills"] == ["Fast API"]
     assert (await client.get(f"/api/cv/variants/{v['id']}")).json()["own"] == {
-        "hidden_skills": {"Fast API": True}
+        "skills": {"Fast API": {"hide_in_skills": True}}  # an old-format override, rewritten
     }
+
+
+async def test_upgrade_documents(db) -> None:
+    """Documents written before spec 018 are rewritten once at API start (§4.1)."""
+    from sqlalchemy import select
+
+    from vacancy_aggregator.cv.legacy import registry_categories
+    from vacancy_aggregator.db.models import CvProfile, CvProfileVersion, CvVariant
+    from vacancy_aggregator.domain import cv as domain
+
+    old = {**PROFILE, "hidden_skills": ["PostgreSQL"], "skill_order": ["PostgreSQL", "FastAPI"]}
+    del old["skill_categories"]
+    raw = {
+        "categories": [{"name": "Всё", "en": "All"}],
+        "skills": [
+            {"name": "FastAPI", "categories": ["Всё"]},
+            {"name": "PostgreSQL", "categories": ["Всё"]},
+        ],
+    }
+    async with db.begin() as s:
+        s.add(CvProfile(id=1, document=old, version=3))
+        s.add(CvProfileVersion(number=2, document=old, document_hash="x"))
+        s.add(CvVariant(name="A", overrides={"excluded_skills": {"FastAPI": True}}))
+        await s.flush()
+        assert await domain.upgrade_documents(s, registry_categories(raw)) == 3
+        assert await domain.upgrade_documents(s, registry_categories(raw)) == 0
+    async with db.begin() as s:
+        row = await s.get(CvProfile, 1)
+        assert row is not None and row.version == 3
+        assert row.document["skill_options"] == {"PostgreSQL": {"hide_in_skills": True}}
+        assert row.document["skill_categories"] == [
+            {"id": "Всё", "name": {"ru": "Всё", "en": "All"}, "skills": ["PostgreSQL", "FastAPI"]}
+        ]
+        assert "skill_order" not in row.document and "hidden_skills" not in row.document
+        version = await s.scalar(select(CvProfileVersion))
+        assert version is not None and version.document == row.document
+        assert version.document_hash == domain.document_hash(row.document)
+        variant = await s.scalar(select(CvVariant))
+        assert variant is not None and variant.overrides == {
+            "skills": {"FastAPI": {"exclude": True}}
+        }
 
 
 async def test_export_import(client) -> None:
