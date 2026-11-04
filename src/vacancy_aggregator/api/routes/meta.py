@@ -1,13 +1,16 @@
 """Field catalog, filter facets (spec §8.2), the extractor on a fragment (spec 008 §7)."""
 
 import time
+from typing import Any
 
 from fastapi import APIRouter
 from sqlalchemy import case, func, literal_column, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.api.deps import SessionDep, SpecializationStoreDep
 from vacancy_aggregator.api.schemas import ExtractIn, ExtractOut, Facets, FieldOut, MentionOut
-from vacancy_aggregator.db.models import Vacancy
+from vacancy_aggregator.companies.registry import company_text, vacancy_norm
+from vacancy_aggregator.db.models import Company, CompanyName, Vacancy
 from vacancy_aggregator.domain.feed import position_hidden
 from vacancy_aggregator.domain.fields import FIELDS
 from vacancy_aggregator.extract import extract_metadata
@@ -27,8 +30,7 @@ FACET_FIELDS = (
     "tags",
     "salary_currency",
 )
-FACET_LIMIT = 200
-UNLIMITED_FACETS = ("company",)
+FACET_LIMIT = 200  # but companies: the filter lists every one (spec §8.2)
 _CACHE: dict[str | None, tuple[float, Facets]] = {}
 _CACHE_TTL_S = 60
 
@@ -54,13 +56,16 @@ async def facets(session: SessionDep, source_id: str | None = None) -> Facets:
         where.append(Vacancy.source_id == source_id)
     values: dict[str, list[tuple[str, int]]] = {}
     for key in FACET_FIELDS:
+        if key == "company":  # canonical names of the registry (spec 021 §4.1)
+            values[key] = await _company_facet(session, where)
+            continue
         node = Vacancy.effective_metadata[key]
         if key == "skills":  # [{"name": ...}] -> names
             node = func.jsonb_path_query_array(node, literal_column("'$[*].name'"))
         elements = func.jsonb_array_elements_text(
             case((func.jsonb_typeof(node) == "array", node), else_=func.jsonb_build_array(node))
         ).table_valued("value")
-        value = func.btrim(elements.c.value) if key == "company" else elements.c.value
+        value = elements.c.value
         stmt = (
             select(value, func.count())
             .select_from(Vacancy)
@@ -68,9 +73,8 @@ async def facets(session: SessionDep, source_id: str | None = None) -> Facets:
             .where(*where, Vacancy.effective_metadata.has_key(key))
             .group_by(value)
             .order_by(func.count().desc(), value)
+            .limit(FACET_LIMIT)
         )
-        if key not in UNLIMITED_FACETS:  # the company filter lists every company (spec §8.2)
-            stmt = stmt.limit(FACET_LIMIT)
         values[key] = [(v, n) for v, n in (await session.execute(stmt)).all() if v]
     extra_keys = sorted(
         k
@@ -82,6 +86,22 @@ async def facets(session: SessionDep, source_id: str | None = None) -> Facets:
     result = Facets(values=values, extra_keys=extra_keys)
     _CACHE[source_id] = (time.monotonic(), result)
     return result
+
+
+async def _company_facet(session: AsyncSession, where: list[Any]) -> list[tuple[str, int]]:
+    """Every company with its vacancies; a spelling not in the registry yet — as it is."""
+    raw = func.btrim(company_text(Vacancy.effective_metadata))
+    name = func.coalesce(Company.name, raw).label("name")
+    stmt = (
+        select(name, func.count())
+        .select_from(Vacancy)
+        .outerjoin(CompanyName, CompanyName.norm == vacancy_norm())
+        .outerjoin(Company, Company.id == CompanyName.company_id)
+        .where(*where, vacancy_norm().is_not(None))
+        .group_by(name)
+        .order_by(func.count().desc(), name)
+    )
+    return [(v, n) for v, n in (await session.execute(stmt)).all() if v]
 
 
 @router.post("/extract", response_model=ExtractOut)

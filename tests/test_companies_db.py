@@ -10,6 +10,16 @@ from vacancy_aggregator.db.models import Company, CompanyName, Source, Vacancy
 pytestmark = pytest.mark.db
 
 
+@pytest.fixture(autouse=True)
+async def _empty(session: AsyncSession) -> None:
+    """Tests that commit (the API ones) leave data behind; this test's transaction is rolled
+    back, so it starts empty without touching them."""
+    from sqlalchemy import text
+
+    for table in ("vacancies", "vacancy_groups", "companies"):
+        await session.execute(text(f"DELETE FROM {table}"))
+
+
 async def _source(s: AsyncSession) -> None:
     if await s.get(Source, "src") is None:
         s.add(Source(id="src", platform="telegram", name="src"))

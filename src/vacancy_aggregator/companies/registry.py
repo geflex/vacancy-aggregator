@@ -18,6 +18,7 @@ from sqlalchemy import (
     delete,
     exists,
     func,
+    literal_column,
     or_,
     select,
     text,
@@ -54,14 +55,20 @@ def norm_of(raw: Any) -> ColumnElement[str]:
     return func.va_company_norm(raw)
 
 
+def company_text(metadata: Any) -> ColumnElement[str]:
+    """`<metadata> ->> 'company'` with the key inline, not a bound parameter: so the expression
+    indexes match and equal expressions are equal to Postgres (GROUP BY)."""
+    return metadata.op("->>", return_type=Text)(literal_column("'company'"))
+
+
 def vacancy_norm(vacancy: Any = Vacancy) -> ColumnElement[str]:
     """The norm of the vacancy's effective company (indexed: `ix_vacancies_company_norm`)."""
-    return norm_of(vacancy.effective_metadata["company"].astext)
+    return norm_of(company_text(vacancy.effective_metadata))
 
 
 def group_norm(group: Any = VacancyGroup) -> ColumnElement[str]:
     """The norm of the position's merged company (indexed: `ix_vacancy_groups_company_norm`)."""
-    return norm_of(group.merged["company"].astext)
+    return norm_of(company_text(group.merged))
 
 
 def company_id_of(norm: ColumnElement[str]) -> ColumnElement[int]:
@@ -156,10 +163,10 @@ def _missing_sync(session: Session) -> list[str]:
     """Company spellings of vacancies and positions not in the registry: the most frequent
     first, equal — without a legal form (spec §6: that one becomes the canonical name)."""
     raws = union_all(
-        select(func.btrim(Vacancy.effective_metadata["company"].astext).label("raw")).where(
+        select(func.btrim(company_text(Vacancy.effective_metadata)).label("raw")).where(
             vacancy_norm().is_not(None)
         ),
-        select(func.btrim(VacancyGroup.merged["company"].astext).label("raw")).where(
+        select(func.btrim(company_text(VacancyGroup.merged)).label("raw")).where(
             group_norm().is_not(None)
         ),
     ).subquery()
@@ -395,3 +402,41 @@ async def duplicates(session: AsyncSession) -> list[tuple[int, int, str]]:
         found = await asyncio.to_thread(find_duplicates, names, distinct)
         _DUPLICATES_CACHE.update(state=state, found=found)
     return [(a, b, reason) for (a, b), reason in _DUPLICATES_CACHE["found"].items()]
+
+
+@dataclass
+class ApplicationRow:
+    company_id: int
+    group_id: int
+    vacancy_id: int
+    title: str
+    applied_at: Any
+    stage: str
+    outcome: str | None
+
+
+async def applications_of(
+    session: AsyncSession, company_ids: Iterable[int]
+) -> list[ApplicationRow]:
+    """Applications to vacancies of the companies, the latest first (spec 021 §4.3)."""
+    from vacancy_aggregator.db.models import Application
+
+    ids = list(set(company_ids))
+    if not ids:
+        return []
+    rows = await session.execute(
+        select(
+            CompanyName.company_id,
+            Vacancy.group_id,
+            Vacancy.id,
+            Vacancy.effective_title,
+            Application.applied_at,
+            Application.stage,
+            Application.outcome,
+        )
+        .join(Vacancy, Vacancy.id == Application.vacancy_id)
+        .join(CompanyName, CompanyName.norm == vacancy_norm())
+        .where(CompanyName.company_id.in_(ids))
+        .order_by(Application.applied_at.desc(), Application.id.desc())
+    )
+    return [ApplicationRow(*r) for r in rows]

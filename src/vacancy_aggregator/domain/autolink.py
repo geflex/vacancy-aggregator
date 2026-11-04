@@ -8,10 +8,11 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import Text, cast, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
+from vacancy_aggregator.companies.registry import company_id_of, vacancy_norm
 from vacancy_aggregator.config.models import DedupSettings
 from vacancy_aggregator.db.models import DedupState, LinkRejection, Vacancy, VacancySimilarity
 from vacancy_aggregator.domain import groups
@@ -24,7 +25,10 @@ RECOMPUTE_BATCH = 20
 
 
 def _company(vacancy: Any) -> Any:
-    return func.lower(func.btrim(func.coalesce(vacancy.effective_metadata["company"].astext, "")))
+    """The vacancy's company of the registry (spec 021 §4.1): `Водород` and `ЗАО Водород` are
+    one; a spelling not in the registry yet — by itself; '' — no company."""
+    norm = vacancy_norm(vacancy)
+    return func.coalesce(cast(company_id_of(norm), Text), norm, "")
 
 
 def _has_description(vacancy: Any) -> Any:
@@ -133,7 +137,7 @@ async def _drop_unqualified(
             dedup.auto_link_threshold - 1e-6
         )
         if not drop and dedup.auto_link_same_company_only:
-            mine = (vacancy.effective_metadata.get("company") or "").strip().lower()
+            mine = await session.scalar(select(_company(Vacancy)).where(Vacancy.id == vacancy.id))
             others = await session.scalars(
                 select(_company(Vacancy)).where(
                     Vacancy.group_id == vacancy.group_id, Vacancy.id != vacancy.id

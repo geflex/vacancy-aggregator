@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from vacancy_aggregator.api.deps import get_resumes, get_store
 from vacancy_aggregator.api.routes import (
     applications,
+    companies,
     cv,
     llm,
     meta,
@@ -99,6 +100,7 @@ def create_app(
     app = FastAPI(title="Vacancy aggregator", lifespan=lifespan if sync_on_start else None)
     routes = (
         vacancies,
+        companies,
         positions,
         applications,
         cv,
