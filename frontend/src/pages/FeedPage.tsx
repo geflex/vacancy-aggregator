@@ -2,7 +2,7 @@ import { Alert, Anchor, Button, Center, Checkbox, Group, Loader, Stack, Text } f
 import { useIntersection } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
-import { IconPlayerPlay, IconTrash } from '@tabler/icons-react'
+import { IconEyeOff, IconPlayerPlay, IconTrash } from '@tabler/icons-react'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
@@ -110,17 +110,52 @@ function useBulkDelete(filters: FeedFilters) {
   }
 }
 
+/** «Скрыть отфильтрованные»: hides the positions of the matching vacancies (spec 001 §8.3). */
+function useBulkHide(filters: FeedFilters) {
+  const invalidate = useInvalidateVacancies()
+  const hide = (dry_run: boolean) => api<{ count: number }>('/vacancies/hide', { method: 'POST', json: { filters, dry_run } })
+  const confirm = useMutation({
+    mutationFn: () => hide(false),
+    onSuccess: (r) => {
+      notifications.show({ message: `Скрыто позиций: ${r.count}` })
+      invalidate()
+    },
+  })
+  const deduplicated = filters.dedup ?? !filters.source_id
+  return async () => {
+    const { count } = await hide(true)
+    if (!count) {
+      notifications.show({ message: 'Под фильтры не попадает ни одной нескрытой вакансии' })
+      return
+    }
+    modals.openConfirmModal({
+      title: 'Скрыть отфильтрованные вакансии?',
+      children: (
+        <Text size="sm">
+          Будет скрыто <b>{count}</b> позиций, подходящих под текущие фильтры. Вернуть — с фильтром «Показывать скрытые» и
+          «Показать в лентах».
+          {!deduplicated && <><br />Позиция скрывается целиком — и в других лентах.</>}
+        </Text>
+      ),
+      labels: { confirm: 'Скрыть', cancel: 'Отмена' },
+      onConfirm: () => confirm.mutate(),
+    })
+  }
+}
+
 export function FeedPage() {
   const { sourceId } = useParams()
   const today = useToday()
   // «Опубликовано с» by default — the apply deadline back from today (spec 014 §3.2).
-  const [urlFilters, setFilters, activeCount] = useFeedFilters(deadlinePeriodStart(today.data))
+  const defaultFrom = deadlinePeriodStart(today.data)
+  const [urlFilters, setFilters, activeCount] = useFeedFilters(defaultFrom)
   const filters: FeedFilters = { ...urlFilters, source_id: sourceId }
   const feed = useFeed(filters, !today.isPending)
   const sources = useSources()
   const run = useRunSources()
   const markSeen = useMarkSeen()
   const bulkDelete = useBulkDelete(filters)
+  const bulkHide = useBulkHide(filters)
   const source = sources.data?.find((s) => s.id === sourceId)
 
   // "New" badges are relative to the previous visit of this feed (spec §8.1).
@@ -181,6 +216,9 @@ export function FeedPage() {
               Обновить источник
             </Button>
           )}
+          <Button size="xs" variant="subtle" color="gray" leftSection={<IconEyeOff size={14} />} onClick={bulkHide}>
+            Скрыть отфильтрованные
+          </Button>
           <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={bulkDelete}>
             Удалить отфильтрованные
           </Button>
@@ -193,7 +231,7 @@ export function FeedPage() {
         </Alert>
       )}
 
-      <FiltersPanel filters={urlFilters} onChange={setFilters} activeCount={activeCount} sourceId={sourceId} />
+      <FiltersPanel filters={urlFilters} onChange={setFilters} activeCount={activeCount} sourceId={sourceId} defaultFrom={defaultFrom} />
 
       {feed.isError && <Alert color="red">{feed.error.message}</Alert>}
       {feed.isPending && (

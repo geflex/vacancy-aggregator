@@ -14,6 +14,7 @@ from vacancy_aggregator.api.deps import ResumesDep, SessionDep, SettingsDep, Ski
 from vacancy_aggregator.api.routes.applications import application_out
 from vacancy_aggregator.api.schemas import (
     BulkDeleteRequest,
+    BulkHideRequest,
     CompanyApplication,
     CountResult,
     CvDocumentMatch,
@@ -586,6 +587,29 @@ async def bulk_delete(
     count = await delete_vacancies(session, ids, exclude=body.exclude)
     tasks.add_task(_delete_files, resumes, await release(session, released))
     return CountResult(count=count, applications=released.count)
+
+
+@router.post("/vacancies/hide", response_model=CountResult)
+async def bulk_hide(
+    session: SessionDep, settings: SettingsDep, body: BulkHideRequest
+) -> CountResult:
+    """Hide the positions of everything matching the filters (spec §8.3); `dry_run` only counts.
+
+    Hiding belongs to the position, so a whole group is hidden; hidden ones are left as they are.
+    """
+    filters = await _filters(session, settings, body.filters)
+    try:
+        matched = base_select(filters, VacancyGroup.id).where(VacancyGroup.hidden.is_(False))
+        group_ids = list(await session.scalars(matched.distinct()))
+    except QuerySyntaxError as exc:
+        raise HTTPException(422, f"Ошибка в поисковом запросе: {exc}") from exc
+    if not body.dry_run and group_ids:
+        for group in await session.scalars(
+            select(VacancyGroup).where(VacancyGroup.id.in_(group_ids))
+        ):
+            groups.set_hidden(group, True)
+        await session.flush()
+    return CountResult(count=len(group_ids))
 
 
 @router.post("/vacancies/{vacancy_id}/refresh", response_model=RunOut, status_code=202)

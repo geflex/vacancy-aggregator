@@ -2,6 +2,7 @@ import { useCallback, useMemo } from 'react'
 import { useSearchParams } from 'react-router'
 
 import type { FeedFilters } from '../api/types'
+import { filterBadges } from './filterBadges'
 
 const LIST_KEYS = ['company', 'location', 'work_format', 'employment', 'seniority', 'specialization', 'skills', 'tags', 'stage', 'outcome', 'extra', 'missing', 'strict', 'exclude', 'confirmed'] as const
 const NUMBER_LIST_KEYS = ['priority'] as const
@@ -58,12 +59,7 @@ export function useFeedFilters(defaultFrom?: string): [FeedFilters, (next: FeedF
     [setParams, defaultFrom],
   )
 
-  // «строго», «исключить» and «только подтверждённые» only modify a filter, so they do not count on
-  // their own; neither does the default period.
-  const active = Object.entries(filters).filter(
-    ([k, v]) =>
-      !['sort', 'order', 'q', 'strict', 'exclude', 'confirmed', 'rank_by', 'rank_document', 'published_from'].includes(k) ||
-      (k === 'published_from' && params.has(k) && v !== defaultFrom),
-  ).length
+  // The counter on «Фильтры» is the number of badges (spec §8.2, B59).
+  const active = useMemo(() => filterBadges(filters, defaultFrom).length, [filters, defaultFrom])
   return [filters, setFilters, active]
 }

@@ -255,3 +255,11 @@ body {
 .cv-sortable-skill:hover .cv-sortable-skill-remove {
   visibility: visible;
 }
+
+/* A filter that is set: its label and border in the accent colour (spec 001 §8.2, B59). */
+.va-filter-set .mantine-InputWrapper-label {
+  color: var(--mantine-primary-color-filled);
+}
+.va-filter-set .mantine-Input-input {
+  border-color: var(--mantine-primary-color-filled);
+}
