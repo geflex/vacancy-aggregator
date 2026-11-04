@@ -8,6 +8,7 @@ import { useNavigate, useParams } from 'react-router'
 import { ApiError } from '../api/client'
 import { useCreateCvTemplate, useCvTemplates, useCvVariants, useDeleteCvTemplate, useSaveCvTemplate } from '../api/hooks'
 import type { CvTemplate } from '../api/types'
+import { CodeEditor } from '../components/cv/CodeEditor'
 import { CvPreview } from '../components/cv/Preview'
 import { PageHeader } from '../components/PageHeader'
 import { SplitView } from '../components/SplitView'
@@ -115,28 +116,6 @@ function TemplateEditor({ template, onCopy }: { template: CvTemplate; onCopy: ()
         <Text c="dimmed" style={{ flex: 6 }}>Нет вариантов для предпросмотра.</Text>
       )}
     </SplitView>
-    </div>
-  )
-}
-
-/** A monospace text with line numbers; lines do not wrap, so the numbers stay in step. */
-function CodeEditor({ value, readOnly, onChange, onKeyDown }: {
-  value: string
-  readOnly: boolean
-  onChange: (value: string) => void
-  onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void
-}) {
-  const lines = value.split('\n').length
-  const font: React.CSSProperties = { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 12, lineHeight: '18px' }
-  return (
-    // `flex-start`: a stretched textarea would take the box's (capped) height instead of its lines'.
-    <div style={{ display: 'flex', alignItems: 'flex-start', border: '1px solid var(--mantine-color-default-border)', borderRadius: 4, overflow: 'auto', maxHeight: '70vh' }}>
-      <pre style={{ ...font, margin: 0, padding: '8px 6px', textAlign: 'right', color: 'var(--mantine-color-dimmed)', userSelect: 'none', background: 'var(--mantine-color-default-hover)' }}>
-        {Array.from({ length: lines }, (_, i) => i + 1).join('\n')}
-      </pre>
-      <textarea value={value} readOnly={readOnly} spellCheck={false} wrap="off" rows={lines}
-        onChange={(e) => onChange(e.currentTarget.value)} onKeyDown={onKeyDown}
-        style={{ ...font, flex: 1, height: lines * 18 + 16, boxSizing: 'border-box', border: 0, outline: 'none', resize: 'none', padding: 8, background: 'transparent', color: 'inherit', overflow: 'hidden', whiteSpace: 'pre' }} />
     </div>
   )
 }

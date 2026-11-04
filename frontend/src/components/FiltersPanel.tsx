@@ -25,7 +25,7 @@ import { IconAdjustments, IconBan, IconSortAscending, IconSortDescending, IconEx
 import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
 
-import { useCvProfile, useCvVariants, useFacets } from '../api/hooks'
+import { useCvDocuments, useCvProfile, useCvVariants, useFacets } from '../api/hooks'
 import type { FeedFilters } from '../api/types'
 import { useLabels } from '../lib/applications'
 import { VALUE_LABELS } from '../lib/format'
@@ -162,24 +162,36 @@ function SegmentedField({ label, ...props }: SegmentedControlProps & { label: st
 const ENGLISH = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2', 'native'].map((v) => ({ value: v, label: `от ${v}` }))
 
 /** «Ранжировать по»: the profile or a resume variant (spec 011 §6.3). */
-function RankBy({ value, onChange }: { value?: number; onChange: (id: number | undefined) => void }) {
+/** A variant or a TeX document (spec 020 §5.1) to rank by; none — the profile. */
+type Ranked = { rank_by?: number; rank_document?: number }
+
+function RankBy({ value, onChange }: { value: Ranked; onChange: (next: Ranked) => void }) {
   const variants = useCvVariants().data ?? []
+  const documents = useCvDocuments().data ?? []
   const profile = useCvProfile().data?.document
   const empty = !!profile && !profile.core_skills.length && !profile.companies.some((c) => c.stack.length)
   if (empty) {
     return <Text size="xs" c="dimmed" maw={180}>Не по чему ранжировать — заполните профиль резюме; пока по дате</Text>
   }
-  // A variant that is gone ranks by the profile on the server: show it as the profile.
-  const known = value != null && variants.some((v) => v.id === value)
+  // A resume that is gone ranks by the profile on the server: show it as the profile.
+  const selected = value.rank_document != null && documents.some((d) => d.id === value.rank_document)
+    ? `d:${value.rank_document}`
+    : value.rank_by != null && variants.some((v) => v.id === value.rank_by)
+      ? String(value.rank_by)
+      : 'profile'
   return (
     <Select
       w={220}
       title="Ранжировать по"
-      value={known ? String(value) : 'profile'}
-      onChange={(v) => onChange(v && v !== 'profile' ? Number(v) : undefined)}
+      value={selected}
+      onChange={(v) =>
+        onChange(v?.startsWith('d:')
+          ? { rank_by: undefined, rank_document: Number(v.slice(2)) }
+          : { rank_by: v && v !== 'profile' ? Number(v) : undefined, rank_document: undefined })}
       data={[
         { value: 'profile', label: 'Ранжировать по профилю' },
         { group: 'Резюме', items: variants.map((v) => ({ value: String(v.id), label: v.name })) },
+        ...(documents.length ? [{ group: 'TeX-документы', items: documents.map((d) => ({ value: `d:${d.id}`, label: d.name })) }] : []),
       ]}
       allowDeselect={false}
       searchable
@@ -283,13 +295,13 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
             {filters.order === 'asc' ? <IconSortAscending size={18} /> : <IconSortDescending size={18} />}
           </ActionIcon>
         </Tooltip>
-        {(filters.sort ?? 'match') === 'match' && <RankBy value={filters.rank_by} onChange={(rank_by) => set({ rank_by })} />}
+        {(filters.sort ?? 'match') === 'match' && <RankBy value={{ rank_by: filters.rank_by, rank_document: filters.rank_document }} onChange={set} />}
         <Button variant={opened ? 'light' : 'default'} leftSection={<IconAdjustments size={16} />} onClick={toggle}>
           Фильтры{activeCount ? ` (${activeCount})` : ''}
         </Button>
         {activeCount > 0 && (
           <Tooltip label="Сбросить фильтры">
-            <ActionIcon variant="subtle" size="lg" onClick={() => onChange({ q: filters.q, sort: filters.sort, order: filters.order, rank_by: filters.rank_by })}>
+            <ActionIcon variant="subtle" size="lg" onClick={() => onChange({ q: filters.q, sort: filters.sort, order: filters.order, rank_by: filters.rank_by, rank_document: filters.rank_document })}>
               <IconX size={18} />
             </ActionIcon>
           </Tooltip>

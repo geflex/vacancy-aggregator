@@ -300,6 +300,26 @@ async def test_generate_by_file(client) -> None:
         assert r.status_code == 422 and message in r.text
 
 
+async def test_generate_by_document(client, monkeypatch) -> None:
+    """A TeX document's PDF goes like a PDF file (spec 020 §5.2)."""
+    from vacancy_aggregator.cv import latex
+
+    async def build(source: str, timeout_s: float = 0) -> bytes:
+        return _pdf("TeX resume: Python")
+
+    monkeypatch.setattr(latex, "build", build)
+    client.secrets.set("ds", "ds-key-1234")
+    doc = (await client.post("/api/cv/documents", json={"origin": "empty", "name": "Моё"})).json()
+    form = {"lang": "ru", "preset_id": "d", "cv_document_id": str(doc["id"])}
+    events = lines(await client.post("/api/vacancies/1/cover-letter", data=form))
+    user = client.provider.body()["messages"][-1]["content"]
+    assert "TeX resume: Python" in user
+    g = (await client.get(f"/api/llm/generations/{events[0]['generation_id']}")).json()
+    assert (g["resume_mode"], g["resume_filename"]) == ("text", "Моё.pdf")
+    both = {**form, "cv_variant_id": "1"}
+    assert (await client.post("/api/vacancies/1/cover-letter", data=both)).status_code == 422
+
+
 async def test_provider_error_is_kept(client) -> None:
     client.secrets.set("anthropic", "sk-ant-0000")
     client.provider.fail = "temperature: unsupported parameter"

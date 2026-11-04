@@ -66,6 +66,7 @@ class FeedPageQuery(FeedQuery):
     sort: Literal["published", "first_seen", "relevance", "priority", "match"] = "match"
     order: Literal["desc", "asc"] = "desc"  # the sort direction (spec §8.1)
     rank_by: int | None = None  # a resume variant; none — the profile (spec 011 §6.3)
+    rank_document: int | None = None  # a TeX document, instead of a variant (spec 020 §5.1)
     cursor: str | None = None
     limit: int = Field(30, ge=1, le=100)
 
@@ -416,6 +417,7 @@ class ApplicationOut(BaseModel):
     cv_variant: "CvVariantRef | None" = None  # the resume file is a snapshot of it (spec 009 §7)
     cv_snapshot: "CvVariantRef | None" = None  # the library item (spec 016 §9)
     cv_file: "CvVariantRef | None" = None
+    cv_document: "CvVariantRef | None" = None  # the TeX document of its snapshot (spec 020 §6)
     events: list[ApplicationEventOut]
     can_cancel: bool
 
@@ -571,12 +573,18 @@ class CvSnapshotMatch(BaseModel):
     match: Match | None
 
 
+class CvDocumentMatch(BaseModel):
+    document_id: int
+    match: Match | None
+
+
 class CvMatchesOut(BaseModel):
     """The profile, every variant and snapshot against one vacancy (spec 011 §6.6, 016 §8)."""
 
     profile: Match | None
     variants: list[CvVariantMatch]
     snapshots: list[CvSnapshotMatch] = []
+    documents: list["CvDocumentMatch"] = []  # spec 020 §5.1
 
 
 class CvCopyIn(BaseModel):
@@ -621,6 +629,7 @@ class CvSnapshotOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     applications: list[CvLibraryApplication]
+    document: CvVariantRef | None = None  # a TeX document's snapshot (spec 020 §6)
     has_base: bool = False  # spec 017 §4: can be copied / inherited from
     profile_version: CvVersionRef | None = None
     children: list[CvVariantRef] = []
@@ -649,6 +658,54 @@ class CvFileOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     applications: list[CvLibraryApplication]
+
+
+class CvDocumentOut(BaseModel):
+    """A TeX document (spec 020 §4); `body` — only for one document, not in lists."""
+
+    id: int
+    name: str
+    lang: str | None
+    level: str | None
+    note: str | None
+    vacancy: "CvVacancyRef | None"
+    source_variant: CvVariantRef | None
+    source_snapshot: CvVariantRef | None
+    skills: dict[str, float]  # skill → years (§5.1)
+    build_ok: bool | None
+    build_pages: int | None
+    build_error: str | None
+    version: int
+    created_at: datetime
+    updated_at: datetime
+    applications: list[CvLibraryApplication] = []
+    snapshots: list[CvVariantRef] = []
+    body: str | None = None
+
+
+class CvDocumentCreate(BaseModel):
+    origin: Literal["empty", "variant", "snapshot", "document"]
+    source_id: int | None = None
+    name: str | None = None
+    vacancy_id: int | None = None
+
+
+class CvDocumentSave(BaseModel):
+    body: str
+    version: int
+
+
+class CvDocumentPatch(BaseModel):
+    name: str | None = None
+    lang: str | None = None
+    level: str | None = None
+    note: str | None = None
+    vacancy_id: int | None = None
+    skills: dict[str, float] | None = None
+
+
+class CvDocumentPreview(BaseModel):
+    body: str
 
 
 class CvRename(BaseModel):

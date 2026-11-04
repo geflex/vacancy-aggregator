@@ -40,8 +40,9 @@ from vacancy_aggregator.config.store import StaleConfigError
 from vacancy_aggregator.cv.model import LANGS
 from vacancy_aggregator.db.models import CvVariant, LlmGeneration, Vacancy
 from vacancy_aggregator.domain import cv as cv_domain
-from vacancy_aggregator.domain import generations
+from vacancy_aggregator.domain import cv_documents, generations
 from vacancy_aggregator.domain.applications import RESUME_MAX_BYTES
+from vacancy_aggregator.domain.cv import CvError
 from vacancy_aggregator.llm import resume as resume_files
 from vacancy_aggregator.llm.client import stream
 from vacancy_aggregator.llm.config import (
@@ -321,6 +322,7 @@ async def cover_letter(
     preset_id: Annotated[str | None, Form()] = None,
     overrides: Annotated[str | None, Form()] = None,
     cv_variant_id: Annotated[int | None, Form()] = None,
+    cv_document_id: Annotated[int | None, Form()] = None,
     resume: Annotated[UploadFile | None, File()] = None,
 ) -> StreamingResponse:
     vacancy = await session.get(Vacancy, vacancy_id)
@@ -328,8 +330,8 @@ async def cover_letter(
         raise HTTPException(404, "вакансия не найдена")
     if lang not in LANGS:
         raise HTTPException(422, "язык письма: ru или en")
-    if (resume is None) == (cv_variant_id is None):
-        raise HTTPException(422, "резюме: нужен вариант или файл")
+    if sum(x is not None for x in (resume, cv_variant_id, cv_document_id)) != 1:
+        raise HTTPException(422, "резюме: нужен вариант, TeX-документ или файл")
     config = store.load()
     preset = _effective_preset(config, preset_id, overrides)
     provider = config.provider(preset.provider)
@@ -351,9 +353,17 @@ async def cover_letter(
         text = resume_text(resolution.cv)
         record["resume_mode"] = "variant"
     else:
-        assert resume is not None
-        name = resume.filename or "resume"
-        content = await _read_upload(resume)
+        if cv_document_id is not None:  # its PDF, like a PDF file (spec 020 §5.2)
+            try:
+                document = await cv_documents.get(session, cv_document_id)
+                content, _ = await cv_documents.build(document.body)
+            except CvError as exc:
+                raise HTTPException(422, f"TeX-документ: {exc}") from exc
+            name = cv_documents.pdf_name(document)
+        else:
+            assert resume is not None
+            name = resume.filename or "resume"
+            content = await _read_upload(resume)
         record |= {"resume_filename": name, "resume_sha256": hashlib.sha256(content).hexdigest()}
         kind = resume_files.kind(name)
         try:

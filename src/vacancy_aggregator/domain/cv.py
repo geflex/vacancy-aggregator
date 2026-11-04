@@ -1,10 +1,11 @@
 """Resumes in the database: the profile and its versions, variants and their chains
 (spec 009 §4, §9; 017)."""
 
+import contextlib
 import hashlib
 import json
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +32,7 @@ from vacancy_aggregator.cv.match import (
     profile_experience,
     variant_experience,
 )
-from vacancy_aggregator.cv.model import Profile, clean, merge
+from vacancy_aggregator.cv.model import LEVELS, Profile, clean, merge
 from vacancy_aggregator.cv.pdf import get_renderer, page_count
 from vacancy_aggregator.cv.refs import rename_in_overrides, rename_in_profile
 from vacancy_aggregator.cv.render import (
@@ -50,6 +51,7 @@ from vacancy_aggregator.cv.render import (
 )
 from vacancy_aggregator.cv.resolve import Issue, Resolution, resolve
 from vacancy_aggregator.db.models import (
+    CvDocument,
     CvProfile,
     CvProfileVersion,
     CvSnapshot,
@@ -383,11 +385,20 @@ async def resolve_variant(
 
 
 async def ranking_experience(
-    session: AsyncSession, registry: Registry, variant_id: int | None = None
+    session: AsyncSession,
+    registry: Registry,
+    variant_id: int | None = None,
+    document_id: int | None = None,
 ) -> Experience:
-    """«My skills» to rank vacancies by (spec 011 §6.1): a variant's, if it is still there, or
-    the profile's."""
+    """«My skills» to rank vacancies by (spec 011 §6.1): a TeX document's (spec 020 §5.1) or a
+    variant's, if it is still there, or the profile's."""
     today = date.today()
+    if document_id is not None:
+        from vacancy_aggregator.domain import cv_documents
+
+        document = await session.get(CvDocument, document_id)
+        if document is not None:
+            return cv_documents.experience(document, registry)
     variant = await session.get(CvVariant, variant_id) if variant_id is not None else None
     if variant is None:
         profile = Profile.model_validate((await get_profile(session)).document)
@@ -406,6 +417,7 @@ async def position_skills(session: AsyncSession, vacancy: Vacancy) -> Any:
 class CvMatches:
     profile: Match | None
     variants: dict[int, Match | None]  # variant id → its match
+    documents: dict[int, Match | None] = field(default_factory=dict)  # spec 020 §5.1
 
 
 async def cv_matches(session: AsyncSession, registry: Registry, skills: Any) -> CvMatches:
@@ -423,7 +435,17 @@ async def cv_matches(session: AsyncSession, registry: Registry, skills: Any) -> 
         base = await bases.of(variant)
         resolution = resolve(base.profile, base.merged, registry, today)
         out[variant.id] = score(variant_experience(base.profile, resolution, registry, today))
-    return CvMatches(profile=score(profile_experience(profile, registry, today)), variants=out)
+    from vacancy_aggregator.domain import cv_documents
+
+    documents = {
+        d.id: score(cv_documents.experience(d, registry))
+        for d in await cv_documents.all_documents(session)
+    }
+    return CvMatches(
+        profile=score(profile_experience(profile, registry, today)),
+        variants=out,
+        documents=documents,
+    )
 
 
 # --- templates (spec 010 §3) ---------------------------------------------------------------------
@@ -621,7 +643,8 @@ async def build_text(
 
 async def rename_skill(session: AsyncSession, old: str, new: str) -> None:
     """A registry skill was renamed: its references in the profile, its versions, variants and
-    snapshot bases follow (spec 017 §3); snapshot outputs never change."""
+    snapshot bases and TeX documents' skills follow (spec 017 §3, 020 §5.1); snapshot outputs
+    never change."""
     for version in await session.scalars(select(CvProfileVersion)):
         renamed = rename_in_profile(version.document, old, new)
         if renamed != version.document:
@@ -638,6 +661,10 @@ async def rename_skill(session: AsyncSession, old: str, new: str) -> None:
         overrides = rename_in_overrides(variant.overrides, old, new)
         if overrides != variant.overrides:
             variant.overrides = overrides
+    from vacancy_aggregator.domain import cv_documents  # it builds on this module
+
+    for document in await cv_documents.all_documents(session):  # spec 020 §5.1
+        cv_documents.rename_skill(document, old, new)
     row = await get_profile(session)
     document = rename_in_profile(row.document, old, new)
     if document != row.document:
@@ -741,10 +768,28 @@ async def export_all(session: AsyncSession) -> dict[str, Any]:
             out["snapshot_base"] = snapshot.overrides or {}
         return out
 
+    documents = await session.scalars(select(CvDocument).order_by(CvDocument.id))
     return {
         "profile": (await get_profile(session)).document,
         "profile_versions": [version_out(x) for x in versions],
         "variants": [variant_out(v) for v in variants],
+        "documents": [  # spec 020 §8
+            {
+                "id": d.id,
+                "name": d.name,
+                "body": d.body,
+                "initial_body": d.initial_body,
+                "lang": d.lang,
+                "level": d.level,
+                "note": d.note,
+                "vacancy_id": d.vacancy_id,
+                "source_variant_id": d.source_variant_id,
+                "source_snapshot_id": d.source_snapshot_id,
+                "experience": d.experience,
+                "created_at": d.created_at.isoformat(),
+            }
+            for d in documents
+        ],
         "templates": [
             t.model_dump(exclude={"builtin"})
             for t in await list_templates(session)
@@ -762,6 +807,9 @@ class Imported:
     versions: dict[Any, int] = field(default_factory=dict)
     templates: dict[str, str] = field(default_factory=dict)
     flattened: dict[int, tuple[Any, dict[str, Any]]] = field(default_factory=dict)
+    documents: dict[Any, int] = field(default_factory=dict)
+    # New document id → the exported snapshot it was made from, to link when snapshots come too.
+    document_snapshots: dict[int, Any] = field(default_factory=dict)
 
 
 async def import_versions(
@@ -822,6 +870,12 @@ async def import_all(
                 422, f"импорт: родитель {v['parent_id']} варианта «{v['name']}» не найден"
             )
         clean_overrides(v.get("overrides") or {})
+    documents = data.get("documents")  # absent in exports made before spec 020: keep ours
+    for d in documents or []:
+        if not isinstance(d, dict) or not str(d.get("name") or "").strip():
+            raise CvError(422, "импорт: у TeX-документа нет названия")
+        if not isinstance(d.get("body"), str):
+            raise CvError(422, f"импорт: у TeX-документа «{d['name']}» нет текста")
 
     row = await get_profile(session)
     row.document = profile.model_dump(mode="json")
@@ -889,6 +943,46 @@ async def import_all(
                 result.flattened[created.id] = (v["parent_snapshot_id"], own)
             pending.remove(v)
     result.variants = new_ids
+    if documents is not None:
+        await _import_documents(session, documents, result)
     await session.flush()
     await new_version(session, row)
     return result
+
+
+async def _import_documents(
+    session: AsyncSession, documents: list[dict[str, Any]], result: Imported
+) -> None:
+    """TeX documents are replaced like variants (spec 020 §8); their snapshots keep theirs."""
+    await session.execute(delete(CvDocument))
+    vacancy_ids = {d["vacancy_id"] for d in documents if isinstance(d.get("vacancy_id"), int)}
+    existing = (
+        set(await session.scalars(select(Vacancy.id).where(Vacancy.id.in_(vacancy_ids))))
+        if vacancy_ids
+        else set()
+    )
+    for d in documents:
+        experience = d.get("experience") if isinstance(d.get("experience"), dict) else {}
+        created = CvDocument(
+            name=str(d["name"]).strip(),
+            body=d["body"],
+            initial_body=d["initial_body"] if isinstance(d.get("initial_body"), str) else d["body"],
+            lang=d.get("lang") if d.get("lang") in ("ru", "en") else None,
+            level=d.get("level") if d.get("level") in LEVELS else None,
+            note=d.get("note") if isinstance(d.get("note"), str) else None,
+            vacancy_id=d.get("vacancy_id") if d.get("vacancy_id") in existing else None,
+            source_variant_id=result.variants.get(d.get("source_variant_id")),
+            experience={
+                str(k): float(v)
+                for k, v in experience.items()
+                if isinstance(v, int | float) and not isinstance(v, bool) and v >= 0
+            },
+        )
+        if isinstance(d.get("created_at"), str):
+            with contextlib.suppress(ValueError):
+                created.created_at = datetime.fromisoformat(d["created_at"])
+        session.add(created)
+        await session.flush()
+        result.documents[d.get("id")] = created.id
+        if d.get("source_snapshot_id") is not None and created.source_variant_id is None:
+            result.document_snapshots[created.id] = d["source_snapshot_id"]

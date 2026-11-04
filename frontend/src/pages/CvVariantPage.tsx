@@ -1,6 +1,6 @@
 import { Accordion, ActionIcon, Alert, Anchor, Badge, Button, Card, Center, Checkbox, Group, Loader, MultiSelect, NumberInput, SegmentedControl, Select, Stack, Switch, Text, TextInput, Tooltip } from '@mantine/core'
 import { modals } from '@mantine/modals'
-import { IconArrowBackUp, IconCamera, IconChevronDown, IconChevronRight, IconCode, IconCopy, IconDownload, IconExternalLink, IconHistory, IconLinkOff, IconPencil } from '@tabler/icons-react'
+import { IconArrowBackUp, IconCamera, IconChevronDown, IconChevronRight, IconCode, IconCopy, IconDownload, IconExternalLink, IconFileTypography, IconHistory, IconLinkOff, IconPencil } from '@tabler/icons-react'
 import { type ReactNode, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
@@ -11,6 +11,7 @@ import { CvPreview } from '../components/cv/Preview'
 import { SkillOptionsTable } from '../components/cv/SkillOptionsTable'
 import { SortableSkills } from '../components/cv/SortableSkills'
 import { CopyVariantModal } from '../components/cv/CopyVariantModal'
+import { CreateDocumentModal } from '../components/cv/CreateDocumentModal'
 import { RebaseModal } from '../components/cv/Divergence'
 import { PageHeader } from '../components/PageHeader'
 import { MatchBadge } from '../components/MatchBadge'
@@ -160,6 +161,7 @@ function VariantHeader({ ctx }: { ctx: Ctx }) {
   const variants = useCvVariants().data ?? []
   const navigate = useNavigate()
   const [copying, setCopying] = useState(false)
+  const [tex, setTex] = useState(false)
   const [name, setName] = useState(v.name)
   const [savedName, setSavedName] = useState(v.name)
   if (savedName !== v.name) {
@@ -235,10 +237,14 @@ function VariantHeader({ ctx }: { ctx: Ctx }) {
           )}
           <Text size="sm" c="dimmed" ml="auto">Файл: {v.resolution.cv.layout.filename}</Text>
           <Button size="compact-xs" variant="subtle" leftSection={<IconCopy size={12} />} onClick={() => setCopying(true)}>Копировать</Button>
+          <Button size="compact-xs" variant="subtle" color="violet" leftSection={<IconFileTypography size={12} />}
+            disabled={v.errors > 0} onClick={() => setTex(true)}>Править как TeX</Button>
           <Button size="compact-xs" variant="subtle" leftSection={<IconCamera size={12} />} component={Link}
             to={`/cv?view=list&kinds=snapshot&base_id=${v.id}`}>Снимки</Button>
           <Button size="compact-xs" variant="subtle" onClick={() => navigate('/cv')}>Все резюме</Button>
           <CopyVariantModal source={{ id: v.id, name: v.name }} opened={copying} onClose={() => setCopying(false)} />
+          <CreateDocumentModal source={{ origin: 'variant', id: v.id, name: v.name }} opened={tex} onClose={() => setTex(false)}
+            vacancy={v.vacancy ? { id: v.vacancy.id, name: `${v.name} (TeX)` } : undefined} />
         </Group>
       </Stack>
     </Card>

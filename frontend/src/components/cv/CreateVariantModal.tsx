@@ -7,6 +7,7 @@ import type { CvLang, CvLevel } from '../../api/types'
 import { LANGS, LEVELS } from '../../lib/cv'
 import { SubmitButton } from '../SubmitButton'
 import { CopyVariantForm } from './CopyVariantModal'
+import { CreateDocumentForm } from './CreateDocumentModal'
 
 const LAST_PARENT = 'cv-last-parent'
 const PROFILE = 'profile'
@@ -19,18 +20,20 @@ type Props = {
 }
 
 /** A new variant: a child of another variant or of the profile; for a vacancy — also a copy
- * of a variant (spec 016 §7). */
+ * of a variant (spec 016 §7) or a TeX document from a variant or a snapshot (spec 020 §3.2). */
 export function CreateVariantModal({ opened, onClose, vacancy }: Props) {
-  const [mode, setMode] = useState<'child' | 'copy'>('child')
+  const [mode, setMode] = useState<'child' | 'copy' | 'tex'>('child')
   return (
     <Modal opened={opened} onClose={onClose} title={vacancy ? 'Резюме под вакансию' : 'Новый вариант резюме'}>
       {opened && vacancy && (
-        <SegmentedControl fullWidth mb="sm" value={mode} onChange={(v) => setMode(v as 'child' | 'copy')}
-          data={[{ value: 'child', label: 'Наследник' }, { value: 'copy', label: 'Копия' }]} />
+        <SegmentedControl fullWidth mb="sm" value={mode} onChange={(v) => setMode(v as 'child' | 'copy' | 'tex')}
+          data={[{ value: 'child', label: 'Наследник' }, { value: 'copy', label: 'Копия' }, { value: 'tex', label: 'TeX-документ' }]} />
       )}
       {opened && (vacancy && mode === 'copy'
         ? <CopyVariantForm source={null} onClose={onClose} vacancy={vacancy} />
-        : <CreateVariantForm onClose={onClose} vacancy={vacancy} />)}
+        : vacancy && mode === 'tex'
+          ? <CreateDocumentForm onClose={onClose} vacancy={vacancy} />
+          : <CreateVariantForm onClose={onClose} vacancy={vacancy} />)}
     </Modal>
   )
 }

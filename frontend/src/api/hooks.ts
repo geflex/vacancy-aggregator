@@ -7,6 +7,9 @@ import type {
   Area,
   BoardItem,
   CompareOut,
+  CvDocumentOrigin,
+  CvDocumentOut,
+  CvDocumentPatch,
   CvFileOut,
   CvLibraryPage,
   CvLibraryQuery,
@@ -389,6 +392,8 @@ export const cvKeys = {
   snapshot: (id: number) => ['cv', 'snapshot', id] as const,
   files: ['cv', 'files'] as const,
   file: (id: number) => ['cv', 'file', id] as const,
+  documents: ['cv', 'documents'] as const,
+  document: (id: number) => ['cv', 'document', id] as const,
   snapshotDivergence: (id: number) => ['cv', 'snapshot-divergence', id] as const,
   variantDivergence: (id: number) => ['cv', 'variant-divergence', id] as const,
 }
@@ -666,5 +671,76 @@ export function useRebaseCvVariant() {
   return useMutation({
     mutationFn: (id: number) => api<CvVariantDetail>(`/cv/variants/${id}/rebase`, { method: 'POST' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['cv'] }),
+  })
+}
+
+// --- TeX documents (spec 020) ---
+
+/** For the application dialog and «Ранжировать по»: without texts. */
+export function useCvDocuments(enabled = true) {
+  return useQuery({ queryKey: cvKeys.documents, queryFn: () => api<CvDocumentOut[]>('/cv/documents'), enabled })
+}
+
+export function useCvDocument(id: number) {
+  return useQuery({ queryKey: cvKeys.document(id), queryFn: () => api<CvDocumentOut>(`/cv/documents/${id}`) })
+}
+
+function useDocumentSaved() {
+  const qc = useQueryClient()
+  return (data: CvDocumentOut) => {
+    qc.setQueryData(cvKeys.document(data.id), data)
+    qc.invalidateQueries({ queryKey: ['cv'], predicate: (q) => !(q.queryKey[1] === 'document' && q.queryKey[2] === data.id) && q.queryKey[1] !== 'profile' })
+    qc.invalidateQueries({ queryKey: ['vacancy'] })
+  }
+}
+
+export function useCreateCvDocument() {
+  const saved = useDocumentSaved()
+  return useMutation({
+    mutationFn: (body: { origin: CvDocumentOrigin; source_id?: number; name?: string; vacancy_id?: number | null }) =>
+      api<CvDocumentOut>('/cv/documents', { method: 'POST', json: body }),
+    onSuccess: saved,
+  })
+}
+
+export function useUploadCvDocument() {
+  const saved = useDocumentSaved()
+  return useMutation({
+    mutationFn: (file: File) => {
+      const body = new FormData()
+      body.append('file', file)
+      return api<CvDocumentOut>('/cv/documents/upload', { method: 'POST', body })
+    },
+    onSuccess: saved,
+  })
+}
+
+/** The text; a stale `version` (edited in another tab) — 409. */
+export function useSaveCvDocument(id: number) {
+  const saved = useDocumentSaved()
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: (body: { body: string; version: number }) =>
+      api<CvDocumentOut>(`/cv/documents/${id}`, { method: 'PUT', json: body }),
+    onSuccess: saved,
+  })
+}
+
+export function usePatchCvDocument(id: number) {
+  const saved = useDocumentSaved()
+  return useMutation({
+    mutationFn: (patch: CvDocumentPatch) => api<CvDocumentOut>(`/cv/documents/${id}`, { method: 'PATCH', json: patch }),
+    onSuccess: saved,
+  })
+}
+
+export function useDeleteCvDocument() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api<void>(`/cv/documents/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['cv'] })
+      qc.invalidateQueries({ queryKey: ['vacancy'] })
+    },
   })
 }

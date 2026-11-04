@@ -1,11 +1,12 @@
 import { Alert, Anchor, Badge, Button, Card, Center, Group, Loader, SegmentedControl, Select, Stack, Text, Textarea, TextInput, Tooltip } from '@mantine/core'
 import { modals } from '@mantine/modals'
-import { IconCamera, IconCode, IconCopy, IconDownload, IconExternalLink, IconFileText, IconGitBranch, IconTrash } from '@tabler/icons-react'
+import { IconCamera, IconCode, IconCopy, IconDownload, IconExternalLink, IconFileText, IconFileTypography, IconGitBranch, IconTrash } from '@tabler/icons-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { useCvFile, useCvSnapshot, useDeleteCvFile, useDeleteCvSnapshot, usePatchCvFile, useRenameCvSnapshot } from '../api/hooks'
 import type { CvLibraryApplication } from '../api/types'
+import { CreateDocumentModal } from '../components/cv/CreateDocumentModal'
 import { SnapshotCopyModal } from '../components/cv/Divergence'
 import { CvPreview } from '../components/cv/Preview'
 import { PageHeader } from '../components/PageHeader'
@@ -18,7 +19,7 @@ function formatSize(bytes: number): string {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} МБ` : `${Math.max(1, Math.round(bytes / 1024))} КБ`
 }
 
-function ApplicationsList({ applications }: { applications: CvLibraryApplication[] }) {
+export function ApplicationsList({ applications }: { applications: CvLibraryApplication[] }) {
   const labels = useLabels()
   if (!applications.length) return <Text size="sm" c="dimmed">Откликов нет.</Text>
   return (
@@ -44,7 +45,7 @@ function usedText(count: number): string {
 }
 
 /** Name input saved on blur. */
-function NameInput({ value, onSave }: { value: string; onSave: (name: string) => void }) {
+export function NameInput({ value, onSave }: { value: string; onSave: (name: string) => void }) {
   const [name, setName] = useState(value)
   const [saved, setSaved] = useState(value)
   if (saved !== value) {
@@ -72,6 +73,7 @@ export function CvSnapshotPage() {
   const navigate = useNavigate()
   const [mode, setMode] = useState('pdf')
   const [copying, setCopying] = useState<'copy' | 'child' | null>(null)
+  const [tex, setTex] = useState(false)
   if (snapshot.isPending) return <Center py="xl"><Loader /></Center>
   if (!snapshot.data) return <Alert color="red">Снимок не найден</Alert>
   const s = snapshot.data
@@ -105,11 +107,20 @@ export function CvSnapshotPage() {
                   {s.lang && <Badge variant="light">{s.lang.toUpperCase()}</Badge>}
                   {s.level && <Badge variant="light" color="grape">{levelLabel(s.level)}</Badge>}
                   {s.errors > 0 && <Badge color="red">ошибок: {s.errors}</Badge>}
-                  <Text size="sm" c="dimmed">Вариант:</Text>
-                  {s.variant ? (
-                    <Anchor component={Link} to={`/cv/${s.variant.id}`} size="sm">{s.variant.name}</Anchor>
+                  {s.document ? (
+                    <>
+                      <Text size="sm" c="dimmed">TeX-документ:</Text>
+                      <Anchor component={Link} to={`/cv/documents/${s.document.id}`} size="sm">{s.document.name}</Anchor>
+                    </>
                   ) : (
-                    <Text size="sm" c="dimmed">удалён</Text>
+                    <>
+                      <Text size="sm" c="dimmed">Вариант:</Text>
+                      {s.variant ? (
+                        <Anchor component={Link} to={`/cv/${s.variant.id}`} size="sm">{s.variant.name}</Anchor>
+                      ) : (
+                        <Text size="sm" c="dimmed">удалён</Text>
+                      )}
+                    </>
                   )}
                 </Group>
                 <Group gap="xs">
@@ -124,6 +135,12 @@ export function CvSnapshotPage() {
                   <Text size="xs" c="dimmed" ml="auto">{s.pdf_name} · {formatSize(s.pdf_size)}</Text>
                 </Group>
                 <Group gap="xs">
+                  {s.source_name?.endsWith('.tex') && (
+                    <Button size="xs" variant="light" color="violet" leftSection={<IconFileTypography size={14} />} onClick={() => setTex(true)}>
+                      Править как TeX
+                    </Button>
+                  )}
+                  {!s.document && <>
                   <Tooltip label="Снимок сделан до версий профиля — у него нет основы" disabled={s.has_base}>
                     <Button size="xs" variant="light" leftSection={<IconCopy size={14} />} disabled={!s.has_base}
                       onClick={() => setCopying('copy')}>Копировать</Button>
@@ -132,6 +149,7 @@ export function CvSnapshotPage() {
                     <Button size="xs" variant="light" leftSection={<IconGitBranch size={14} />} disabled={!s.has_base}
                       onClick={() => setCopying('child')}>Создать наследника</Button>
                   </Tooltip>
+                  </>}
                   {s.profile_version && (
                     <Text size="xs" c="dimmed" ml="auto">
                       профиль версии {s.profile_version.number} от {formatDate(s.profile_version.created_at)}
@@ -164,6 +182,7 @@ export function CvSnapshotPage() {
         </div>
       </SplitView>
       <SnapshotCopyModal snapshot={copying ? { id: s.id, name: s.name } : null} child={copying === 'child'} onClose={() => setCopying(null)} />
+      <CreateDocumentModal opened={tex} source={{ origin: 'snapshot', id: s.id, name: s.name }} onClose={() => setTex(false)} />
     </>
   )
 }
@@ -240,7 +259,7 @@ export function CvFilePage() {
   )
 }
 
-function NoteInput({ value, onSave }: { value: string; onSave: (note: string) => void }) {
+export function NoteInput({ value, onSave }: { value: string; onSave: (note: string) => void }) {
   const [note, setNote] = useState(value)
   const [saved, setSaved] = useState(value)
   if (saved !== value) {

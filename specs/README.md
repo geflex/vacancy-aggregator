@@ -31,10 +31,10 @@ specs/
 
 | #   | Название                                   | Статус |
 |-----|--------------------------------------------|--------|
-| 001 | [Агрегатор вакансий (MVP)](001-vacancy-aggregator/spec.md) | Approved, в работе |
-| 002 | [Работа с вакансией: отклики, этапы, приоритет](002-applications/spec.md) | Approved |
-| 003 | [Веб-коннекторы v2: пресеты, как пользователь](003-web-connectors-v2/spec.md) | Approved |
-| 004 | [Автоматическая линковка дублей](004-auto-linking/spec.md) | Approved |
+| 001 | [Агрегатор вакансий (MVP)](001-vacancy-aggregator/spec.md) | Implemented |
+| 002 | [Работа с вакансией: отклики, этапы, приоритет](002-applications/spec.md) | Implemented |
+| 003 | [Веб-коннекторы v2: пресеты, как пользователь](003-web-connectors-v2/spec.md) | Implemented |
+| 004 | [Автоматическая линковка дублей](004-auto-linking/spec.md) | Implemented |
 | 005 | [Данные вакансии по ссылке на площадку](005-follow-links/spec.md) | Implemented |
 | 006 | [Позиции: общий слой группы, слияние метаданных, сравнение](006-positions/spec.md) | Implemented |
 | 007 | [Реестр навыков](007-skills-registry/spec.md) | Implemented |
@@ -45,8 +45,9 @@ specs/
 | 012 | [Новые площадки: Хабр Карьера, GeekJob, getmatch](012-new-connectors/spec.md) | Implemented |
 | 013 | [Специализация из названия вакансии](013-specializations/spec.md) | Implemented |
 | 014 | [Срок отклика, дневная цель, статистика по дням](014-deadlines-goals/spec.md) | Implemented |
-| 015 | [Генерация сопроводительного письма LLM](015-llm-cover-letter/spec.md) | Approved |
+| 015 | [Генерация сопроводительного письма LLM](015-llm-cover-letter/spec.md) | Implemented |
 | 016 | [Библиотека резюме: снимки, файлы, фильтры, копирование](016-cv-library/spec.md) | Implemented |
 | 017 | [Версии профиля: копии и наследники снимков, отчёт о расхождении](017-snapshot-base/spec.md) | Implemented |
 | 018 | [Навыки в резюме: настройки навыка, порядок в стеке, категории в профиле](018-cv-skill-options/spec.md) | Implemented |
 | 019 | [Бэкап базы перед миграциями](019-db-backups/spec.md) | Implemented |
+| 020 | [TeX-документы: резюме, свёрстанное вручную](020-tex-documents/spec.md) | Implemented |
