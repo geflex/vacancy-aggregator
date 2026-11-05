@@ -20,7 +20,7 @@ function Applications({ row }: { row: DayStats }) {
       </Text>
       <Box flex={1} miw={0}>
         {row.goal !== null && (
-          <Progress size="sm" color={done ? 'green' : 'indigo'} value={Math.min(100, (row.applications / row.goal) * 100)} />
+          <Progress size="sm" color={done ? 'green' : undefined} value={Math.min(100, (row.applications / row.goal) * 100)} />
         )}
       </Box>
       <Box w={14} style={{ flexShrink: 0, display: 'flex' }}>

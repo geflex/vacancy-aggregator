@@ -3,7 +3,7 @@ import '@mantine/dates/styles.css'
 import '@mantine/notifications/styles.css'
 import './index.css'
 
-import { MantineProvider, createTheme } from '@mantine/core'
+import { type CSSVariablesResolver, MantineProvider, createTheme } from '@mantine/core'
 import { ModalsProvider } from '@mantine/modals'
 import { Notifications, notifications } from '@mantine/notifications'
 import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -77,24 +77,61 @@ const router = createBrowserRouter([
 
 // Hints go under the field: a row of inputs stays aligned whether or not a field has a hint.
 const belowHint = { defaultProps: { inputWrapperOrder: ['label', 'input', 'description', 'error'] } }
+// The «soft» look (spec 001 §8.0): violet accent, lavender page, borderless cards — see index.css.
 const theme = createTheme({
-  primaryColor: 'indigo',
-  // Dark scheme a step darker than Mantine's: body #1f1f1f, surfaces below it too (spec §8).
+  primaryColor: 'lavender',
+  primaryShade: { light: 6, dark: 5 },
   colors: {
-    dark: ['#C9C9C9', '#b8b8b8', '#828282', '#696969', '#3a3a3a', '#333333', '#282828', '#1f1f1f', '#1a1a1a', '#121212'],
+    lavender: ['#f0edfd', '#e0dafc', '#c3b8f9', '#a99cf7', '#8f7ff3', '#7c6af0', '#6d5ae6', '#5e4bd6', '#4c3bb3', '#3b2d8c'],
+    // Violet-graphite dark scale: body dark-7, cards dark-6, borders dark-4, text dark-0.
+    dark: ['#dddbeb', '#b9b6cc', '#8d8aa2', '#5f5c72', '#3a3847', '#2e2c39', '#211f2a', '#16151c', '#121117', '#0c0b10'],
   },
   defaultRadius: 'md',
-  components: Object.fromEntries(
-    ['Autocomplete', 'DateInput', 'FileInput', 'JsonInput', 'MultiSelect', 'NumberInput', 'Select', 'TagsInput', 'TextInput', 'Textarea', 'InputWrapper']
-      .map((name) => [name, belowHint]),
-  ),
+  radius: { xs: '4px', sm: '6px', md: '10px', lg: '16px', xl: '20px' },
+  spacing: { xs: '10px', sm: '14px', md: '20px', lg: '24px', xl: '32px' },
+  components: {
+    ...Object.fromEntries(
+      ['Autocomplete', 'DateInput', 'FileInput', 'JsonInput', 'MultiSelect', 'NumberInput', 'Select', 'TagsInput', 'TextInput', 'Textarea', 'InputWrapper']
+        .map((name) => [name, belowHint]),
+    ),
+    Button: { defaultProps: { radius: 1000 } },
+    Badge: { defaultProps: { tt: 'none' } },
+    Card: { defaultProps: { radius: 'lg' } },
+    Modal: { defaultProps: { radius: 'xl' } },
+  },
+})
+
+const cssVariablesResolver: CSSVariablesResolver = () => ({
+  variables: {},
+  light: {
+    '--mantine-color-body': '#f4f3fa',
+    '--mantine-color-text': '#1e1b2e',
+    '--mantine-color-dimmed': '#77738c',
+    '--mantine-color-placeholder': '#a29fb6',
+    '--mantine-color-default-border': '#dcd9e8',
+    '--mantine-color-default-hover': '#ebe9f5',
+    '--mantine-color-anchor': '#5a46d4',
+    '--va-surface': '#ffffff',
+    '--va-card-shadow': '0 1px 2px rgba(40, 30, 90, 0.05), 0 4px 14px rgba(40, 30, 90, 0.05)',
+    '--va-nav-active-bg': '#ffffff',
+    '--va-nav-active-color': '#5a46d4',
+    '--va-nav-active-shadow': '0 1px 3px rgba(40, 30, 90, 0.08)',
+  },
+  dark: {
+    '--mantine-color-anchor': '#a99cf7',
+    '--va-surface': 'var(--mantine-color-dark-6)',
+    '--va-card-shadow': '0 1px 2px rgba(0, 0, 0, 0.3)',
+    '--va-nav-active-bg': '#262433',
+    '--va-nav-active-color': '#b7abf9',
+    '--va-nav-active-shadow': 'none',
+  },
 })
 
 installDialogSubmit()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <MantineProvider theme={theme} defaultColorScheme="auto">
+    <MantineProvider theme={theme} cssVariablesResolver={cssVariablesResolver} defaultColorScheme="auto">
       <QueryClientProvider client={queryClient}>
         <ModalsProvider labels={{ confirm: 'Подтвердить', cancel: 'Отмена' }}>
           <Notifications position="top-right" />

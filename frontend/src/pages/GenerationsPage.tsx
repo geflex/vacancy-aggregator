@@ -145,7 +145,7 @@ export function GenerationsPage() {
                   <Table.Td>
                     <Group gap={4}>
                       <Badge size="xs" variant="light" color={STATUS_COLORS[g.status]}>{STATUS_LABELS[g.status]}</Badge>
-                      {g.applied && <Badge size="xs" variant="light" color="indigo">в отклике</Badge>}
+                      {g.applied && <Badge size="xs" variant="light">в отклике</Badge>}
                     </Group>
                   </Table.Td>
                   <Table.Td>{g.rating ? <Rating size="xs" value={g.rating} readOnly /> : <Text size="xs" c="dimmed">—</Text>}</Table.Td>
@@ -183,7 +183,7 @@ function DetailModal({ id, onClose }: { id: number | null; onClose: () => void }
         <Stack gap="sm">
           <Group gap="xs">
             <Badge variant="light" color={STATUS_COLORS[g.status]}>{STATUS_LABELS[g.status]}</Badge>
-            {g.applied && <Badge variant="light" color="indigo">в отклике</Badge>}
+            {g.applied && <Badge variant="light">в отклике</Badge>}
             <Text size="xs" c="dimmed">токены {g.input_tokens ?? '—'} / {g.output_tokens ?? '—'} · {seconds(g.duration_ms)} · {g.provider_id} ({g.protocol})</Text>
           </Group>
           {g.vacancy_id && <Anchor component={Link} to={`/vacancies/${g.vacancy_id}`} size="sm" onClick={onClose}>{g.vacancy_title}</Anchor>}
