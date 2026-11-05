@@ -1,4 +1,4 @@
-import { AppShell, Badge, Box, Burger, Button, Group, NavLink, RingProgress, ScrollArea, Text, Title, Tooltip, UnstyledButton } from '@mantine/core'
+import { AppShell, Box, Burger, Button, Group, NavLink, RingProgress, ScrollArea, Text, Title, Tooltip, UnstyledButton } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
 import { IconChartBar, IconFileCv, IconLayoutKanban, IconList, IconPlayerPlay, IconPlus, IconServer, IconSettings, IconSparkles } from '@tabler/icons-react'
@@ -18,9 +18,8 @@ function StatusDot({ source }: { source: SourceOut }) {
   const info = RUN_STATUS[status]
   return (
     <Tooltip label={source.last_run?.error ?? info.label} multiline maw={320}>
-      <Badge size="xs" circle color={info.color} variant="filled" style={{ flexShrink: 0 }}>
-        {' '}
-      </Badge>
+      {/* A plain 8px dot in the status colour (spec 001 §8.0). */}
+      <Box w={8} h={8} bg={`var(--mantine-color-${info.color}-filled)`} style={{ borderRadius: '50%', flexShrink: 0 }} />
     </Tooltip>
   )
 }

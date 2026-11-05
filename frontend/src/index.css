@@ -289,3 +289,43 @@ body {
 [data-mantine-color-scheme='dark'] .mantine-Input-input[data-variant='default'] {
   --input-bg: #1b1a23;
 }
+
+/* Feed card buttons (spec 001 §8.0): 22px icons, dimmed, a light plate on hover. */
+.va-card-action {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  min-height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: var(--mantine-color-dimmed);
+  background: transparent;
+}
+
+.va-card-action:hover {
+  background: var(--mantine-color-default-hover);
+  color: var(--mantine-color-text);
+}
+
+/* Board of applications: columns on an underlay, white cards with a shadow inside. */
+.board-column.mantine-Paper-root[data-with-border] {
+  background-color: var(--va-col-bg);
+  box-shadow: none;
+}
+
+.board-column .mantine-Card-root {
+  --card-radius: 12px;
+  border-radius: 12px;
+}
+
+/* Tooltips: deep violet-graphite, roomier. */
+.mantine-Tooltip-tooltip {
+  background-color: var(--va-tooltip-bg);
+  color: var(--va-tooltip-color);
+  padding: 8px 12px;
+  border-radius: var(--mantine-radius-md);
+  line-height: 1.45;
+  box-shadow: 0 4px 14px rgba(20, 15, 50, 0.18);
+}

@@ -56,7 +56,7 @@ export function ApplicationBadges({ v }: { v: VacancyItem }) {
  * Notes over the feed card (spec 002 §4.2): not a modal; any action except a click on the text
  * closes it — a click elsewhere, scrolling, Esc, leaving the page.
  */
-export function NotesPopover({ notes, label = 'Заметки' }: { notes: string; label?: string }) {
+export function NotesPopover({ notes, label = 'Заметки', className }: { notes: string; label?: string; className?: string }) {
   const [opened, setOpened] = useState(false)
   useEffect(() => {
     if (!opened) return
@@ -72,7 +72,7 @@ export function NotesPopover({ notes, label = 'Заметки' }: { notes: strin
     <Popover opened={opened} onChange={setOpened} width={360} position="bottom-end" shadow="md" withArrow closeOnEscape closeOnClickOutside>
       <Popover.Target>
         <Tooltip label={label} disabled={opened}>
-          <ActionIcon size="sm" variant="subtle" color="yellow" onClick={() => setOpened((o) => !o)}>
+          <ActionIcon size="sm" variant="subtle" color="yellow" className={className} onClick={() => setOpened((o) => !o)}>
             <IconNote size={16} />
           </ActionIcon>
         </Tooltip>

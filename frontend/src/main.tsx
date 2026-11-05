@@ -3,7 +3,7 @@ import '@mantine/dates/styles.css'
 import '@mantine/notifications/styles.css'
 import './index.css'
 
-import { type CSSVariablesResolver, MantineProvider, createTheme } from '@mantine/core'
+import { type CSSVariablesResolver, MantineProvider, type MantineTheme, createTheme } from '@mantine/core'
 import { ModalsProvider } from '@mantine/modals'
 import { Notifications, notifications } from '@mantine/notifications'
 import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -101,9 +101,37 @@ const theme = createTheme({
   },
 })
 
-const cssVariablesResolver: CSSVariablesResolver = () => ({
+/**
+ * «Light» variant (badges, light buttons, alerts) as in the mockup (spec 001 §8.0): the colour at
+ * ~13% (dark scheme ~19%) behind text of the same colour, darkened (lightened in the dark scheme).
+ */
+function lightVariant(theme: MantineTheme, scheme: 'light' | 'dark') {
+  const vars: Record<string, string> = {}
+  for (const [name, shades] of Object.entries(theme.colors)) {
+    if (name === 'dark') continue
+    const c = shades[6]
+    const [bg, hover] = scheme === 'light' ? [13, 18] : [19, 25]
+    vars[`--mantine-color-${name}-light`] = `color-mix(in srgb, ${c} ${bg}%, transparent)`
+    vars[`--mantine-color-${name}-light-hover`] = `color-mix(in srgb, ${c} ${hover}%, transparent)`
+    vars[`--mantine-color-${name}-light-color`] = scheme === 'light'
+      ? `color-mix(in srgb, ${c} 82%, black)`
+      : `color-mix(in srgb, ${c} 70%, white)`
+    vars[`--mantine-color-${name}-outline`] = scheme === 'light' ? c : `color-mix(in srgb, ${c} 70%, white)`
+    vars[`--mantine-color-${name}-outline-hover`] = `color-mix(in srgb, ${c} ${bg}%, transparent)`
+  }
+  // The accent keeps its own violet as the text colour.
+  vars['--mantine-color-lavender-light-color'] = scheme === 'light' ? '#6d5ae6' : '#a99cf7'
+  vars['--mantine-color-lavender-outline'] = scheme === 'light' ? '#6d5ae6' : '#a99cf7'
+  return vars
+}
+
+const cssVariablesResolver: CSSVariablesResolver = (theme) => ({
   variables: {},
   light: {
+    ...lightVariant(theme, 'light'),
+    // Soft text instead of pure black: default buttons read as the mockup's muted labels.
+    '--mantine-color-default-color': '#4f4b63',
+    '--mantine-color-bright': '#1e1b2e',
     '--mantine-color-body': '#f4f3fa',
     '--mantine-color-text': '#1e1b2e',
     '--mantine-color-dimmed': '#77738c',
@@ -116,14 +144,23 @@ const cssVariablesResolver: CSSVariablesResolver = () => ({
     '--va-nav-active-bg': '#ffffff',
     '--va-nav-active-color': '#5a46d4',
     '--va-nav-active-shadow': '0 1px 3px rgba(40, 30, 90, 0.08)',
+    '--va-col-bg': '#ebe9f5',
+    '--va-tooltip-bg': '#2b2838',
+    '--va-tooltip-color': '#f4f3fa',
   },
   dark: {
+    ...lightVariant(theme, 'dark'),
+    '--mantine-color-default-color': '#b9b6cc',
+    '--mantine-color-bright': '#dddbeb',
     '--mantine-color-anchor': '#a99cf7',
     '--va-surface': 'var(--mantine-color-dark-6)',
     '--va-card-shadow': '0 1px 2px rgba(0, 0, 0, 0.3)',
     '--va-nav-active-bg': '#262433',
     '--va-nav-active-color': '#b7abf9',
     '--va-nav-active-shadow': 'none',
+    '--va-col-bg': '#1b1a23',
+    '--va-tooltip-bg': '#3a3847',
+    '--va-tooltip-color': '#eceaf6',
   },
 })
 
