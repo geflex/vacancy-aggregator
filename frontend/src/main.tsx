@@ -131,7 +131,8 @@ const cssVariablesResolver: CSSVariablesResolver = (theme) => ({
     ...lightVariant(theme, 'light'),
     // Soft text instead of pure black: default buttons read as the mockup's muted labels.
     '--mantine-color-default-color': '#4f4b63',
-    '--mantine-color-bright': '#1e1b2e',
+    '--mantine-color-bright': '#47425c',
+    '--va-strong': '#47425c',
     '--mantine-color-body': '#f4f3fa',
     '--mantine-color-text': '#1e1b2e',
     '--mantine-color-dimmed': '#77738c',
@@ -151,7 +152,8 @@ const cssVariablesResolver: CSSVariablesResolver = (theme) => ({
   dark: {
     ...lightVariant(theme, 'dark'),
     '--mantine-color-default-color': '#b9b6cc',
-    '--mantine-color-bright': '#dddbeb',
+    '--mantine-color-bright': '#c9c6db',
+    '--va-strong': '#c9c6db',
     '--mantine-color-anchor': '#a99cf7',
     '--va-surface': 'var(--mantine-color-dark-6)',
     '--va-card-shadow': '0 1px 2px rgba(0, 0, 0, 0.3)',

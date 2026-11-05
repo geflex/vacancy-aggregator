@@ -329,3 +329,34 @@ body {
   line-height: 1.45;
   box-shadow: 0 4px 14px rgba(20, 15, 50, 0.18);
 }
+
+/* Soft bold text (spec 001 §8.0): headings, labels, table heads, dialog titles and any medium or
+   bold text are a step softer than body text. Links and text with its own colour (an inline
+   `color` from `c=`) keep theirs; the header's app name and page title stay as they are. */
+.mantine-Title-root,
+.mantine-InputWrapper-label,
+.mantine-Table-th,
+.mantine-Modal-title,
+.mantine-Drawer-title,
+.mantine-Popover-dropdown b,
+b,
+strong,
+:where([style*='font-weight: 500'], [style*='font-weight: 600'], [style*='font-weight: 700']):not(a, .mantine-Anchor-root, .mantine-Badge-root, button, [style*='color']) {
+  color: var(--va-strong);
+}
+
+.mantine-AppShell-header .mantine-Title-root {
+  color: var(--mantine-color-text);
+}
+
+/* Inside dark tooltips bold text keeps the tooltip's light colour. */
+.mantine-Tooltip-tooltip :is(b, strong, .mantine-Title-root, [style*='font-weight']) {
+  color: inherit;
+}
+
+/* The active segment is Mantine's pure black (white in the dark scheme): soften it too. */
+.mantine-SegmentedControl-label[data-active],
+.mantine-SegmentedControl-label[data-active]:hover,
+.mantine-SegmentedControl-label[data-active] * {
+  color: var(--va-strong);
+}
