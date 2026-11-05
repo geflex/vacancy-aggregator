@@ -72,31 +72,34 @@ export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode })
         <Group justify="space-between" wrap="nowrap" align="start">
           <Group gap="xs" wrap="nowrap" align="center" style={{ minWidth: 0 }}>
             {v.is_new && <Badge size="xs" color="orange">новая</Badge>}
-            <MatchBadge match={v.match} />
+            <MatchBadge match={v.match} compact />
             <Anchor component={Link} to={`/vacancies/${v.id}`} fw={600} lineClamp={2}>
               {v.title}
             </Anchor>
           </Group>
           <Group gap={6} wrap="nowrap">
-            {v.notes.trim() && <NotesPopover notes={v.notes} />}
+            {v.notes.trim() && <NotesPopover notes={v.notes} className="va-card-action" />}
             <Tooltip label={v.hidden ? 'Показать в лентах' : 'Скрыть'}>
-              <ActionIcon size="sm" variant="subtle" color="gray" loading={setHidden.isPending}
+              <ActionIcon size="sm" variant="subtle" color="gray" className="va-card-action" loading={setHidden.isPending}
                 onClick={() => (v.hidden ? setHidden.mutate({ id: v.id, hidden: false }) : hidingHandlers.open())}>
                 {v.hidden ? <IconEye size={16} /> : <IconEyeOff size={16} />}
               </ActionIcon>
             </Tooltip>
             <Tooltip label={v.group_size > 1 ? 'Удалить (только эту вакансию группы)' : 'Удалить'}>
-              <ActionIcon size="sm" variant="subtle" color="gray" loading={remove.isPending} onClick={confirmDelete}>
+              <ActionIcon size="sm" variant="subtle" color="gray" className="va-card-action" loading={remove.isPending} onClick={confirmDelete}>
                 <IconTrash size={16} />
               </ActionIcon>
             </Tooltip>
             {v.has_overrides && (
-              <Tooltip label="Есть ручные правки"><IconEdit size={16} color="var(--mantine-color-dimmed)" /></Tooltip>
+              <Tooltip label="Есть ручные правки"><span className="va-card-action"><IconEdit size={16} /></span></Tooltip>
             )}
             {v.url && (
-              <Anchor href={v.url} target="_blank" rel="noopener noreferrer" c="dimmed">
-                <IconExternalLink size={16} />
-              </Anchor>
+              <Tooltip label="Открыть оригинал">
+                <ActionIcon component="a" href={v.url} target="_blank" rel="noopener noreferrer" size="sm"
+                  variant="subtle" color="gray" className="va-card-action" aria-label="Открыть оригинал">
+                  <IconExternalLink size={16} />
+                </ActionIcon>
+              </Tooltip>
             )}
           </Group>
         </Group>

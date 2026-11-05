@@ -37,6 +37,7 @@ import { useDedupStatus, useExclusions, useInvalidateVacancies, useSaveSettings,
 import type { SettingsDocument } from '../api/types'
 import { PageHeader } from '../components/PageHeader'
 import { DelayInput, SaveButtons, SaveErrors, Sticky, SwitchField } from '../components/SettingsForm'
+import { InterfaceTab } from '../components/InterfaceTab'
 import { SkillsTab } from '../components/SkillsTab'
 import { CompaniesTab } from '../components/CompaniesTab'
 import { PlacesTab } from '../components/PlacesTab'
@@ -265,7 +266,7 @@ function ExclusionsTab() {
   )
 }
 
-const TABS = ['general', 'yaml', 'skills', 'specializations', 'places', 'companies', 'llm', 'exclusions']
+const TABS = ['general', 'yaml', 'skills', 'specializations', 'places', 'companies', 'llm', 'exclusions', 'ui']
 
 export function SettingsPage() {
   const { tab: tabParam } = useParams()
@@ -316,6 +317,7 @@ export function SettingsPage() {
             <Tabs.Tab value="companies">Компании</Tabs.Tab>
             <Tabs.Tab value="llm">LLM</Tabs.Tab>
             <Tabs.Tab value="exclusions">Исключённые вакансии</Tabs.Tab>
+            <Tabs.Tab value="ui">Интерфейс</Tabs.Tab>
             {editable && (
               <Box ms="auto" pb={6}>
                 <SaveButtons dirty={dirty} saving={save.isPending} onSave={onSave} onCancel={onCancel} />
@@ -346,6 +348,7 @@ export function SettingsPage() {
         <Tabs.Panel value="companies">{tab === 'companies' && <CompaniesTab />}</Tabs.Panel>
         <Tabs.Panel value="llm">{tab === 'llm' && <LlmTab />}</Tabs.Panel>
         <Tabs.Panel value="exclusions"><ExclusionsTab /></Tabs.Panel>
+        <Tabs.Panel value="ui"><InterfaceTab /></Tabs.Panel>
       </Tabs>
     </Stack>
   )

@@ -225,7 +225,7 @@ function SimilarBlock({ vacancy, onLink }: { vacancy: VacancyDetail; onLink: (ot
               <Tooltip label="Похожесть текста">
                 <Stack gap={2} w={70}>
                   <Text size="xs" ta="right">{Math.round(similarity * 100)}%</Text>
-                  <Progress size="xs" value={similarity * 100} color={similarity > 0.8 ? 'red' : 'indigo'} />
+                  <Progress size="xs" value={similarity * 100} color={similarity > 0.8 ? 'red' : undefined} />
                 </Stack>
               </Tooltip>
               <Button size="xs" variant="light" leftSection={<IconLink size={14} />} onClick={() => onLink(v.id)}>

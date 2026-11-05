@@ -16,13 +16,6 @@ body {
   white-space: pre-wrap;
 }
 
-/* The app name sits above the navbar: same width, same divider (spec §8). */
-@media (min-width: 48em) {
-  .app-header-brand {
-    border-right: 1px solid var(--app-shell-border-color);
-  }
-}
-
 /* Sources: the list and the card scroll independently (spec §8.4). */
 .sources-split {
   display: flex;
@@ -187,11 +180,11 @@ body {
   --mantine-font-size-lg: calc(1.125rem * var(--mantine-scale));
   --mantine-font-size-xl: calc(1.25rem * var(--mantine-scale));
   --mantine-spacing-xs: calc(0.625rem * var(--mantine-scale));
-  --mantine-spacing-sm: calc(0.75rem * var(--mantine-scale));
-  --mantine-spacing-md: calc(1rem * var(--mantine-scale));
-  --mantine-spacing-lg: calc(1.25rem * var(--mantine-scale));
+  --mantine-spacing-sm: calc(0.875rem * var(--mantine-scale));
+  --mantine-spacing-md: calc(1.25rem * var(--mantine-scale));
+  --mantine-spacing-lg: calc(1.5rem * var(--mantine-scale));
   --mantine-spacing-xl: calc(2rem * var(--mantine-scale));
-  --mantine-radius-default: calc(0.5rem * var(--mantine-scale));
+  --mantine-radius-default: calc(0.625rem * var(--mantine-scale));
   font-size: var(--mantine-font-size-md);
 }
 
@@ -262,4 +255,108 @@ body {
 }
 .va-filter-set .mantine-Input-input {
   border-color: var(--mantine-primary-color-filled);
+}
+
+/* The «soft» look (spec 001 §8.0). Cards and framed panels have no border: a soft shadow sets
+   them off the lavender page (in the dark scheme — a lighter background). Card section
+   dividers keep their own `--border-color`. */
+.mantine-Card-root[data-with-border],
+.mantine-Paper-root[data-with-border] {
+  --paper-border-color: transparent;
+  box-shadow: var(--va-card-shadow);
+}
+
+.mantine-Paper-root[data-with-border]:not(.mantine-Card-root) {
+  --paper-radius: var(--mantine-radius-lg);
+  background-color: var(--va-surface);
+}
+
+/* Nav items: rounded, with a gap; the active one in the sidebar is a raised plate. */
+.mantine-NavLink-root {
+  border-radius: var(--mantine-radius-md);
+  margin-block: 1px;
+}
+
+.mantine-AppShell-navbar .mantine-NavLink-root[data-active],
+.mantine-AppShell-navbar .mantine-NavLink-root[data-active]:hover {
+  background-color: var(--va-nav-active-bg);
+  color: var(--va-nav-active-color);
+  box-shadow: var(--va-nav-active-shadow);
+  font-weight: 600;
+}
+
+/* Dark inputs sit between the page and the cards. */
+[data-mantine-color-scheme='dark'] .mantine-Input-input[data-variant='default'] {
+  --input-bg: #1b1a23;
+}
+
+/* Feed card buttons (spec 001 §8.0): 22px icons, dimmed, a light plate on hover. */
+.va-card-action {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  min-height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: var(--mantine-color-dimmed);
+  background: transparent;
+}
+
+.va-card-action:hover {
+  background: var(--mantine-color-default-hover);
+  color: var(--mantine-color-text);
+}
+
+/* Board of applications: columns on an underlay, white cards with a shadow inside. */
+.board-column.mantine-Paper-root[data-with-border] {
+  background-color: var(--va-col-bg);
+  box-shadow: none;
+}
+
+.board-column .mantine-Card-root {
+  --card-radius: 12px;
+  border-radius: 12px;
+}
+
+/* Tooltips: deep violet-graphite, roomier. */
+.mantine-Tooltip-tooltip {
+  background-color: var(--va-tooltip-bg);
+  color: var(--va-tooltip-color);
+  padding: 8px 12px;
+  border-radius: var(--mantine-radius-md);
+  line-height: 1.45;
+  box-shadow: 0 4px 14px rgba(20, 15, 50, 0.18);
+}
+
+/* Soft bold text (spec 001 §8.0): headings, labels, table heads, dialog titles and any medium or
+   bold text are a step softer than body text. Links and text with its own colour (an inline
+   `color` from `c=`) keep theirs; the header's app name and page title stay as they are. */
+.mantine-Title-root,
+.mantine-InputWrapper-label,
+.mantine-Table-th,
+.mantine-Modal-title,
+.mantine-Drawer-title,
+.mantine-Popover-dropdown b,
+b,
+strong,
+:where([style*='font-weight: 500'], [style*='font-weight: 600'], [style*='font-weight: 700']):not(a, .mantine-Anchor-root, .mantine-Badge-root, button, [style*='color']) {
+  color: var(--va-strong);
+}
+
+.mantine-AppShell-header .mantine-Title-root {
+  color: var(--mantine-color-text);
+}
+
+/* Inside dark tooltips bold text keeps the tooltip's light colour. */
+.mantine-Tooltip-tooltip :is(b, strong, .mantine-Title-root, [style*='font-weight']) {
+  color: inherit;
+}
+
+/* The active segment is Mantine's pure black (white in the dark scheme): soften it too. */
+.mantine-SegmentedControl-label[data-active],
+.mantine-SegmentedControl-label[data-active]:hover,
+.mantine-SegmentedControl-label[data-active] * {
+  color: var(--va-strong);
 }

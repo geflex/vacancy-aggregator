@@ -1,0 +1,721 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Редизайн: варианты</title>
+<style>
+/* Все цвета, скругления и отступы — CSS-переменные; их задаёт вариант (см. VARIANTS ниже). */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 14px; line-height: 1.45;
+}
+.scope {
+  background: var(--body); color: var(--text);
+  --r-card: calc(var(--r) * var(--r-card-k));
+}
+svg.i { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+svg.i.s14 { width: 14px; height: 14px; }
+svg.i.s10 { width: 10px; height: 10px; }
+
+/* ---------- панель управления макетом (не часть дизайна) ---------- */
+.ctl {
+  position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+  padding: 8px 16px; background: #101113; color: #e9ecef; font-size: 13px; border-bottom: 1px solid #2a2b2f;
+}
+.ctl b { font-weight: 600; color: #fff; }
+.ctl .grp { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.ctl button {
+  font: inherit; color: #ced4da; background: #1f2024; border: 1px solid #34363c; border-radius: 6px;
+  padding: 4px 10px; cursor: pointer;
+}
+.ctl button.on { background: #e9ecef; color: #111; border-color: #e9ecef; }
+.ctl .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.ctl .hint { color: #868e96; }
+.note { padding: 10px 16px; background: #17181b; color: #adb5bd; font-size: 13px; border-bottom: 1px solid #2a2b2f; }
+.note b { color: #fff; }
+
+/* ---------- оболочка приложения ---------- */
+.app { display: grid; grid-template-columns: 280px 1fr; grid-template-rows: var(--header-h) 1fr; min-height: calc(100vh - 44px); }
+.hdr-brand, .hdr-main { background: var(--chrome); border-bottom: 1px solid var(--chrome-border); display: flex; align-items: center; padding: 0 var(--sp-md); gap: 10px; }
+.hdr-brand { border-right: 1px solid var(--chrome-border); }
+.hdr-brand h4 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+.hdr-main { justify-content: space-between; }
+.hdr-main h2 { margin: 0; font-size: 20px; font-weight: 700; }
+.nav { background: var(--chrome); border-right: 1px solid var(--chrome-border); padding: var(--sp-xs); display: flex; flex-direction: column; gap: var(--nav-gap); }
+.sep { height: var(--sp-xs); }
+.grp-title { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--dimmed); padding: 8px 12px 4px; font-weight: 600; }
+.nl {
+  display: flex; align-items: center; gap: 12px; padding: var(--nav-py) 12px; border-radius: var(--r-nav);
+  color: var(--text); cursor: pointer; font-size: 14px; user-select: none;
+}
+.nl:hover { background: var(--hover); }
+.nl.active { background: var(--nav-active-bg); color: var(--nav-active-text); font-weight: var(--nav-active-fw); box-shadow: var(--nav-active-shadow); }
+.nl .rs { margin-left: auto; font-size: 12px; color: var(--dimmed); white-space: nowrap; }
+.nl .rs .new { color: var(--c-orange); font-weight: 600; }
+.nl.off .lbl { color: var(--dimmed); }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.nav .bottom { margin-top: auto; border-top: 1px solid var(--chrome-border); padding-top: var(--sp-xs); display: flex; flex-direction: column; gap: var(--nav-gap); }
+.main { padding: var(--sp-page); overflow: auto; }
+.stack { display: flex; flex-direction: column; gap: var(--sp-stack); max-width: 1100px; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.between { justify-content: space-between; }
+.dimmed { color: var(--dimmed); }
+.sm { font-size: 13px; }
+.xs { font-size: 12px; }
+a.lnk { color: var(--link); text-decoration: none; cursor: pointer; }
+a.lnk:hover { text-decoration: underline; }
+a.warn { color: var(--c-orange-text); }
+
+/* ---------- компоненты ---------- */
+.btn {
+  font: inherit; font-size: 12px; font-weight: 600; height: 30px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px;
+  border-radius: var(--r-btn); border: 1px solid transparent; cursor: pointer; white-space: nowrap;
+}
+.btn.md { height: 36px; font-size: 14px; padding: 0 18px; }
+.btn.filled { background: var(--primary); color: var(--on-primary); }
+.btn.filled:hover { background: var(--primary-hover); }
+.btn.light { background: var(--primary-light); color: var(--primary-light-text); }
+.btn.default { background: var(--surface); color: var(--text); border-color: var(--border-strong); }
+.btn.default:hover { background: var(--hover); }
+.btn.subtle { background: transparent; color: var(--dimmed-strong); }
+.btn.subtle:hover { background: var(--hover); }
+.btn.subtle.red { color: var(--c-red-text); }
+.btn.subtle.red:hover { background: var(--c-red-light); }
+.btn.outline { background: transparent; color: var(--primary-light-text); border-color: var(--primary); }
+
+.card {
+  background: var(--surface); border: 1px solid var(--card-border); border-radius: var(--r-card);
+  padding: var(--card-p); box-shadow: var(--card-shadow); display: flex; flex-direction: column; gap: var(--card-gap);
+}
+.card.hidden { opacity: .55; }
+.card .title { font-weight: 600; color: var(--link); font-size: 15px; }
+.card .acts { display: flex; gap: 6px; color: var(--dimmed); }
+.ai { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-ai); cursor: pointer; color: var(--dimmed); }
+.ai:hover { background: var(--hover); color: var(--text); }
+.salary { color: var(--c-green-text); font-weight: 600; font-size: 13px; }
+.company { font-weight: 500; font-size: 13px; }
+
+.bd {
+  display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; font-size: 11px; font-weight: 700;
+  border-radius: var(--r-badge); letter-spacing: .01em; white-space: nowrap; text-transform: var(--badge-tt);
+  border: 1px solid transparent;
+}
+.bd.xs { height: 16px; font-size: 9.5px; padding: 0 6px; }
+.bd.none { text-transform: none; }
+.bd.outline { border-color: var(--primary); color: var(--primary-light-text); background: transparent; }
+.bd.outline.gray { border-color: var(--border-strong); color: var(--dimmed-strong); }
+
+.paper { background: var(--surface); border: 1px solid var(--card-border); border-radius: var(--r-card); padding: var(--card-p); box-shadow: var(--card-shadow); }
+.input {
+  font: inherit; font-size: 14px; height: 36px; padding: 0 12px; border-radius: var(--r-input); border: 1px solid var(--border-strong);
+  background: var(--input-bg); color: var(--text); width: 100%; display: flex; align-items: center; gap: 8px;
+}
+.input .ph { color: var(--placeholder); }
+.input:focus-within, .input.focus { outline: 2px solid var(--primary); outline-offset: -1px; border-color: transparent; }
+textarea.input { height: 72px; padding: 8px 12px; resize: none; }
+.field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 160px; }
+.field label { font-size: 13px; font-weight: 500; }
+.field .desc { font-size: 12px; color: var(--dimmed); }
+.pill {
+  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 4px 0 10px; font-size: 12px; border-radius: var(--r-pill);
+  background: var(--pill-bg); color: var(--text);
+}
+.pill .x { opacity: .55; padding: 0 4px; }
+.chip {
+  display: inline-flex; align-items: center; height: 28px; padding: 0 12px; font-size: 13px; border-radius: var(--r-chip);
+  border: 1px solid var(--border-strong); background: var(--surface); cursor: pointer;
+}
+.chip.on { background: var(--primary-light); color: var(--primary-light-text); border-color: transparent; }
+.seg { display: inline-flex; background: var(--seg-bg); padding: 4px; border-radius: var(--r-input); gap: 2px; }
+.seg span { padding: 4px 12px; font-size: 13px; border-radius: calc(var(--r-input) - 2px); color: var(--dimmed-strong); cursor: pointer; font-weight: 500; }
+.seg span.on { background: var(--seg-on); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.tabs { display: flex; gap: 4px; border-bottom: 2px solid var(--border); }
+.tabs span { padding: 8px 14px; font-size: 14px; margin-bottom: -2px; border-bottom: 2px solid transparent; cursor: pointer; color: var(--dimmed-strong); border-radius: var(--r-input) var(--r-input) 0 0; }
+.tabs span:hover { background: var(--hover); }
+.tabs span.on { border-color: var(--primary); color: var(--text); font-weight: 500; }
+.alert { border-radius: var(--r-card); padding: 12px 16px; display: flex; gap: 12px; font-size: 14px; }
+.alert .t { font-weight: 700; margin-bottom: 2px; }
+.alert.red { background: var(--c-red-light); }
+.alert.red .t, .alert.red svg { color: var(--c-red-text); }
+.alert.blue { background: var(--primary-light); }
+.alert.blue .t, .alert.blue svg { color: var(--primary-light-text); }
+table.tbl { border-collapse: collapse; width: 100%; font-size: 13px; }
+.tbl th { text-align: left; font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.tbl td { padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.tbl tr:hover td { background: var(--hover); }
+.kanban { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-stack); }
+.col { background: var(--col-bg); border-radius: var(--r-card); padding: var(--sp-xs); display: flex; flex-direction: column; gap: var(--sp-xs); }
+.col h5 { margin: 4px 6px; font-size: 13px; display: flex; justify-content: space-between; }
+.kc { background: var(--surface); border: 1px solid var(--card-border); border-radius: calc(var(--r-card) * .75); padding: 10px 12px; font-size: 13px; box-shadow: var(--card-shadow); }
+.modal-demo { position: relative; border-radius: var(--r-card); overflow: hidden; height: 270px; background: var(--body); border: 1px dashed var(--border); }
+.modal-demo .ov { position: absolute; inset: 0; background: var(--overlay); }
+.modal-demo .md {
+  position: absolute; left: 50%; top: 24px; transform: translateX(-50%); width: min(440px, 90%);
+  background: var(--surface); border-radius: var(--r-modal); padding: 20px; box-shadow: 0 10px 40px rgba(0,0,0,.25);
+  display: flex; flex-direction: column; gap: 14px;
+}
+.modal-demo .md h3 { margin: 0; font-size: 16px; }
+.ring { width: 28px; height: 28px; }
+.h-sec { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--dimmed); font-weight: 700; margin-top: 8px; }
+.palette { display: flex; gap: 6px; flex-wrap: wrap; }
+.palette div { width: 64px; font-size: 10px; color: var(--dimmed); }
+.palette i { display: block; height: 32px; border-radius: var(--r-input); border: 1px solid var(--border); margin-bottom: 3px; }
+pre.code { margin: 0; background: var(--code-bg); border-radius: var(--r-card); padding: 14px; font-size: 12px; overflow: auto; border: 1px solid var(--border); line-height: 1.5; }
+
+/* ---------- режим «все рядом» ---------- */
+.compare { display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 0; }
+.compare > .scope { padding: 20px; min-height: 100%; border-right: 1px solid rgba(128,128,128,.25); border-bottom: 1px solid rgba(128,128,128,.25); }
+.compare h3 { margin: 0 0 4px; font-size: 16px; }
+.compare .vdesc { font-size: 12px; margin-bottom: 14px; color: var(--dimmed); }
+.mini-nav { width: 220px; background: var(--chrome); border: 1px solid var(--chrome-border); border-radius: var(--r-card); padding: var(--sp-xs); display: flex; flex-direction: column; gap: var(--nav-gap); }
+.hide { display: none !important; }
+</style>
+</head>
+<body>
+
+<div class="ctl">
+  <b>Вариант:</b>
+  <div class="grp" id="vbtns"></div>
+  <b>Схема:</b>
+  <div class="grp"><button data-scheme="light">Светлая</button><button data-scheme="dark">Тёмная</button></div>
+  <b>Экран:</b>
+  <div class="grp"><button data-screen="feed">Лента</button><button data-screen="parts">Компоненты</button><button data-screen="compare">Все рядом</button></div>
+  <span class="hint">клавиши: 1–6 вариант · D схема · Tab экран</span>
+</div>
+<div class="note" id="vnote"></div>
+
+<div id="single" class="scope">
+  <div class="app">
+    <div class="hdr-brand">
+      <svg viewBox="0 0 64 64" width="28" height="28"><rect width="64" height="64" rx="14" fill="var(--logo)"/><circle cx="20" cy="13" r="4.5" fill="#fff" opacity=".6"/><circle cx="32" cy="13" r="4.5" fill="#ffc53d"/><circle cx="44" cy="13" r="4.5" fill="#fff" opacity=".6"/><path d="M13 23h38L38 39v11l-12 5V39z" fill="#fff" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg>
+      <h4>Агрегатор вакансий</h4>
+    </div>
+    <div class="hdr-main">
+      <h2 id="pageTitle">Все вакансии</h2>
+      <div class="row" style="flex-wrap:nowrap">
+        <div class="row" style="gap:6px;flex-wrap:nowrap">
+          <svg class="ring" viewBox="0 0 28 28"><circle cx="14" cy="14" r="11" fill="none" stroke="var(--ring-track)" stroke-width="4"/><circle cx="14" cy="14" r="11" fill="none" stroke="var(--primary)" stroke-width="4" stroke-linecap="round" stroke-dasharray="41.5 69.1" transform="rotate(-90 14 14)"/></svg>
+          <span class="sm" style="font-weight:600">3 / 5</span>
+        </div>
+        <button class="btn default"><svg class="i s14" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Создать вакансию</button>
+        <button class="btn filled"><svg class="i s14" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>Обновить всё</button>
+      </div>
+    </div>
+    <nav class="nav" id="navFull"></nav>
+    <main class="main">
+      <div id="feed" class="stack"></div>
+      <div id="parts" class="stack hide"></div>
+    </main>
+  </div>
+</div>
+
+<div id="compare" class="compare hide"></div>
+
+<script>
+// ---------- палитра бейджей (оттенки Mantine 6 / светлее для тёмной схемы) ----------
+const MANTINE = {
+  indigo: '#4c6ef5', teal: '#12b886', grape: '#be4bdb', gray: '#868e96', blue: '#228be6', orange: '#fd7e14',
+  green: '#40c057', violet: '#7950f2', cyan: '#15aabf', red: '#fa5252', yellow: '#fab005',
+}
+
+/*
+ * Вариант = цвета (light/dark) + форма (скругления, отступы).
+ * badges: насыщенность «light»-бейджей (доля цвета в фоне) и приглушение их палитры.
+ */
+const VARIANTS = [
+  {
+    id: 'current', name: 'Сейчас', sw: '#4c6ef5',
+    desc: 'Текущая тема для сравнения: indigo, radius md (8px), Card padding md, отступы Mantine по умолчанию, тёмная #1f1f1f.',
+    shape: { r: 8, rCardK: 1, rBtn: 8, rInput: 8, rBadge: 1000, rNav: 0, rModal: 8, cardP: 16, cardGap: 6, stack: 12, page: 16, navPy: 8, navGap: 0, headerH: 56, badgeTT: 'uppercase' },
+    palette: { badgeAlpha: 12, desat: 0 },
+    light: {
+      primary: '#4c6ef5', primaryHover: '#4263eb', onPrimary: '#fff', link: '#4c6ef5',
+      body: '#ffffff', chrome: '#ffffff', surface: '#ffffff', chromeBorder: '#dee2e6', cardBorder: '#dee2e6', border: '#dee2e6', borderStrong: '#ced4da',
+      text: '#000000', dimmed: '#868e96', dimmedStrong: '#495057', hover: '#f8f9fa', inputBg: '#ffffff', seg: '#f1f3f5', colBg: '#f1f3f5',
+      navActiveBg: 'color-mix(in srgb, #4c6ef5 10%, transparent)', navActiveText: '#4c6ef5', navFw: 400, cardShadow: 'none',
+    },
+    dark: {
+      primary: '#4c6ef5', primaryHover: '#4263eb', onPrimary: '#fff', link: '#748ffc',
+      body: '#1f1f1f', chrome: '#1f1f1f', surface: '#282828', chromeBorder: '#3a3a3a', cardBorder: '#3a3a3a', border: '#3a3a3a', borderStrong: '#3a3a3a',
+      text: '#c9c9c9', dimmed: '#828282', dimmedStrong: '#b8b8b8', hover: '#333333', inputBg: '#282828', seg: '#1a1a1a', colBg: '#1a1a1a',
+      navActiveBg: 'color-mix(in srgb, #4c6ef5 15%, transparent)', navActiveText: '#91a7ff', navFw: 400, cardShadow: 'none',
+    },
+    code: `createTheme({
+  primaryColor: 'indigo',
+  defaultRadius: 'md',
+  colors: { dark: [/* текущая серая шкала, body #1f1f1f */] },
+})`,
+  },
+  {
+    id: 'slate', name: 'Графит', sw: '#2f6fde',
+    desc: 'Спокойный и плотный. Серый фон страницы, белые карточки, синий акцент вместо indigo, скругления 6px, отступы на ~20% меньше: на экран влезает больше вакансий. Тёмная схема с лёгким холодным оттенком.',
+    shape: { r: 6, rCardK: 1.34, rBtn: 6, rInput: 6, rBadge: 4, rNav: 6, rModal: 10, cardP: 12, cardGap: 5, stack: 8, page: 16, navPy: 6, navGap: 1, headerH: 52, badgeTT: 'none' },
+    palette: { badgeAlpha: 12, desat: 0 },
+    light: {
+      primary: '#2f6fde', primaryHover: '#255fc4', onPrimary: '#fff', link: '#1f5fcc',
+      body: '#f3f4f6', chrome: '#ffffff', surface: '#ffffff', chromeBorder: '#e3e5e8', cardBorder: '#e3e5e8', border: '#e5e7eb', borderStrong: '#d4d7dc',
+      text: '#1b1f24', dimmed: '#6b7280', dimmedStrong: '#4b5260', hover: '#f1f2f4', inputBg: '#ffffff', seg: '#eceef1', colBg: '#eceef1',
+      navActiveBg: '#eaf1fd', navActiveText: '#1f5fcc', navFw: 600, cardShadow: 'none',
+    },
+    dark: {
+      primary: '#3b7ae8', primaryHover: '#2f6fde', onPrimary: '#fff', link: '#7aa7f3',
+      body: '#16181c', chrome: '#1b1e23', surface: '#1f2228', chromeBorder: '#2a2e35', cardBorder: '#2c3038', border: '#2c3038', borderStrong: '#363b44',
+      text: '#d6d9de', dimmed: '#8b919a', dimmedStrong: '#b3b8c0', hover: '#262a31', inputBg: '#16181c', seg: '#16181c', colBg: '#1b1e23',
+      navActiveBg: 'rgba(59,122,232,.16)', navActiveText: '#8fb5f5', navFw: 600, cardShadow: 'none',
+    },
+    code: `const theme = createTheme({
+  primaryColor: 'blue',
+  colors: {
+    blue: ['#eaf1fd','#d4e2fb','#a8c4f6','#7aa7f3','#5490ec','#3b7ae8','#2f6fde','#255fc4','#1f50a6','#183f83'],
+    dark: ['#d6d9de','#b3b8c0','#8b919a','#5d636d','#363b44','#2c3038','#1f2228','#16181c','#121418','#0d0f12'],
+  },
+  defaultRadius: 'sm',            // radius.sm = 6px
+  radius: { sm: '6px', md: '8px' },
+  spacing: { xs: '8px', sm: '8px', md: '12px' },
+  components: { Card: { defaultProps: { padding: 'sm', radius: 'md' } }, Badge: { defaultProps: { radius: 'sm', tt: 'none' } } },
+})
+// фон страницы: :root { --mantine-color-body: #f3f4f6 } (light), белые Card/AppShell через --app-shell-bg`,
+  },
+  {
+    id: 'sand', name: 'Тёплый', sw: '#0f8f7e',
+    desc: 'Мягкий «бумажный» фон, тёплые серые, бирюзовый акцент. Скругления 10–14px, отступы чуть просторнее текущих, едва заметная тень у карточек. Тёмная схема — тёплый графит, а не нейтральный серый.',
+    shape: { r: 10, rCardK: 1.4, rBtn: 10, rInput: 10, rBadge: 1000, rNav: 10, rModal: 16, cardP: 18, cardGap: 7, stack: 12, page: 20, navPy: 8, navGap: 2, headerH: 58, badgeTT: 'none' },
+    palette: { badgeAlpha: 14, desat: 10 },
+    light: {
+      primary: '#0f8f7e', primaryHover: '#0b7a6b', onPrimary: '#fff', link: '#0b7a6b',
+      body: '#f6f3ee', chrome: '#fbf9f5', surface: '#fffdf9', chromeBorder: '#e9e2d6', cardBorder: '#ebe4d8', border: '#e6dfd3', borderStrong: '#d9d0c1',
+      text: '#2a251f', dimmed: '#857b6d', dimmedStrong: '#5c5347', hover: '#f1ece3', inputBg: '#fffdf9', seg: '#eee8de', colBg: '#efe9df',
+      navActiveBg: '#e3f2ee', navActiveText: '#0b6f62', navFw: 600, cardShadow: '0 1px 2px rgba(60,45,20,.05)',
+    },
+    dark: {
+      primary: '#15a08d', primaryHover: '#0f8f7e', onPrimary: '#fff', link: '#5cc9b8',
+      body: '#1b1916', chrome: '#1f1d19', surface: '#25221e', chromeBorder: '#322e28', cardBorder: '#35312a', border: '#35312a', borderStrong: '#433e35',
+      text: '#ddd6cb', dimmed: '#968b7c', dimmedStrong: '#bdb3a4', hover: '#2c2924', inputBg: '#1f1d19', seg: '#1b1916', colBg: '#201e1a',
+      navActiveBg: 'rgba(21,160,141,.16)', navActiveText: '#6fd3c3', navFw: 600, cardShadow: 'none',
+    },
+    code: `const theme = createTheme({
+  primaryColor: 'teal',
+  colors: {
+    teal: ['#e3f2ee','#c4e6de','#8fd2c2','#5cc9b8','#2fb3a0','#15a08d','#0f8f7e','#0b7a6b','#0b6f62','#08564c'],
+    dark: ['#ddd6cb','#bdb3a4','#968b7c','#6a6155','#433e35','#35312a','#25221e','#1b1916','#161411','#100f0d'],
+    gray: [/* тёплая шкала: '#fbf9f5','#f6f3ee','#eee8de','#e6dfd3','#d9d0c1','#b4a998','#857b6d','#5c5347','#3d362e','#2a251f' */],
+  },
+  defaultRadius: 'md',
+  radius: { md: '10px', lg: '14px' },
+  spacing: { md: '18px' },
+  shadows: { xs: '0 1px 2px rgba(60,45,20,.05)' },
+  components: { Card: { defaultProps: { radius: 'lg', shadow: 'xs' } }, Badge: { defaultProps: { tt: 'none' } } },
+})`,
+  },
+  {
+    id: 'lavender', name: 'Мягкий', sw: '#6d5ae6',
+    desc: 'Без рамок: карточки отделены от лавандового фона только тенью. Фиолетовый акцент, крупные скругления (12–18px), «таблеточные» кнопки, просторные отступы. Самый «продуктовый» вид, но меньше плотность.',
+    shape: { r: 12, rCardK: 1.5, rBtn: 1000, rInput: 10, rBadge: 1000, rNav: 10, rModal: 20, cardP: 20, cardGap: 8, stack: 14, page: 24, navPy: 9, navGap: 2, headerH: 60, badgeTT: 'none' },
+    palette: { badgeAlpha: 13, desat: 0 },
+    light: {
+      primary: '#6d5ae6', primaryHover: '#5e4bd6', onPrimary: '#fff', link: '#5a46d4',
+      body: '#f4f3fa', chrome: '#f4f3fa', surface: '#ffffff', chromeBorder: 'transparent', cardBorder: 'transparent', border: '#e7e5f0', borderStrong: '#dcd9e8',
+      text: '#1e1b2e', dimmed: '#77738c', dimmedStrong: '#4f4b63', hover: '#ebe9f5', inputBg: '#ffffff', seg: '#e9e7f3', colBg: '#ebe9f5',
+      navActiveBg: '#ffffff', navActiveText: '#5a46d4', navFw: 600, navShadow: '0 1px 3px rgba(40,30,90,.08)',
+      cardShadow: '0 1px 2px rgba(40,30,90,.05), 0 4px 14px rgba(40,30,90,.05)',
+    },
+    dark: {
+      primary: '#7c6af0', primaryHover: '#6d5ae6', onPrimary: '#fff', link: '#a99cf7',
+      body: '#16151c', chrome: '#16151c', surface: '#211f2a', chromeBorder: 'transparent', cardBorder: 'transparent', border: '#2e2c39', borderStrong: '#3a3847',
+      text: '#dddbeb', dimmed: '#8d8aa2', dimmedStrong: '#b9b6cc', hover: '#24222e', inputBg: '#1b1a23', seg: '#1b1a23', colBg: '#1b1a23',
+      navActiveBg: '#262433', navActiveText: '#b7abf9', navFw: 600, navShadow: 'none',
+      cardShadow: '0 1px 2px rgba(0,0,0,.3)',
+    },
+    code: `const theme = createTheme({
+  primaryColor: 'violet',
+  colors: {
+    violet: ['#f0edfd','#e0dafc','#c3b8f9','#a99cf7','#8f7ff3','#7c6af0','#6d5ae6','#5e4bd6','#4c3bb3','#3b2d8c'],
+    dark: ['#dddbeb','#b9b6cc','#8d8aa2','#5f5c72','#3a3847','#2e2c39','#211f2a','#16151c','#121117','#0c0b10'],
+  },
+  defaultRadius: 'md',
+  radius: { md: '12px', lg: '18px' },
+  spacing: { md: '20px', lg: '24px' },
+  components: {
+    Card: { defaultProps: { withBorder: false, shadow: 'sm', radius: 'lg', padding: 'md' } },
+    Button: { defaultProps: { radius: 'xl' } },
+    Badge: { defaultProps: { tt: 'none' } },
+  },
+})
+// AppShell без бордеров: --app-shell-border-color: transparent; фон body #f4f3fa`,
+  },
+  {
+    id: 'mono', name: 'Строгий', sw: '#111111',
+    desc: 'Монохром: чёрная (в тёмной — белая) основная кнопка, синий только у ссылок, приглушённые бейджи. Скругления 4–6px, плотные отступы, тонкие границы. Максимум плотности и «инструментальности».',
+    shape: { r: 4, rCardK: 1.5, rBtn: 6, rInput: 6, rBadge: 4, rNav: 6, rModal: 8, cardP: 14, cardGap: 5, stack: 8, page: 16, navPy: 6, navGap: 1, headerH: 50, badgeTT: 'none' },
+    palette: { badgeAlpha: 9, desat: 35 },
+    light: {
+      primary: '#111111', primaryHover: '#333333', onPrimary: '#fff', link: '#1d4ed8',
+      body: '#ffffff', chrome: '#fafafa', surface: '#ffffff', chromeBorder: '#ebebeb', cardBorder: '#e5e5e5', border: '#ebebeb', borderStrong: '#d9d9d9',
+      text: '#0a0a0a', dimmed: '#737373', dimmedStrong: '#404040', hover: '#f4f4f4', inputBg: '#ffffff', seg: '#f2f2f2', colBg: '#f6f6f6',
+      navActiveBg: '#ececec', navActiveText: '#0a0a0a', navFw: 600, cardShadow: 'none', primaryLight: '#f0f0f0', primaryLightText: '#111111', ring: '#111111',
+    },
+    dark: {
+      primary: '#ededed', primaryHover: '#d4d4d4', onPrimary: '#0a0a0a', link: '#7ea6f8',
+      body: '#0a0a0a', chrome: '#0f0f0f', surface: '#121212', chromeBorder: '#222222', cardBorder: '#262626', border: '#262626', borderStrong: '#333333',
+      text: '#ededed', dimmed: '#a1a1a1', dimmedStrong: '#c7c7c7', hover: '#1c1c1c', inputBg: '#0a0a0a', seg: '#171717', colBg: '#0f0f0f',
+      navActiveBg: '#1f1f1f', navActiveText: '#ffffff', navFw: 600, cardShadow: 'none', primaryLight: '#1f1f1f', primaryLightText: '#ededed',
+    },
+    code: `const theme = createTheme({
+  primaryColor: 'ink',
+  primaryShade: { light: 9, dark: 0 },   // чёрная кнопка в светлой, белая в тёмной
+  colors: {
+    ink: ['#ededed','#d4d4d4','#a3a3a3','#737373','#525252','#404040','#262626','#1a1a1a','#141414','#111111'],
+    dark: ['#ededed','#c7c7c7','#a1a1a1','#525252','#333333','#262626','#121212','#0a0a0a','#080808','#050505'],
+  },
+  autoContrast: true,
+  defaultRadius: 'sm',
+  radius: { xs: '4px', sm: '6px' },
+  spacing: { md: '14px' },
+  components: { Badge: { defaultProps: { radius: 'xs', tt: 'none' } }, Anchor: { defaultProps: { c: 'blue.7' } } },
+})`,
+  },
+  {
+    id: 'ocean', name: 'Глубокий', sw: '#3d63dd',
+    desc: 'Эволюция текущего: тот же индиго, но тёмная схема — глубокий сине-серый вместо нейтрального, в светлой — фон-подложка и выделенные белые карточки. Скругления 8/12px, отступы как сейчас. Минимальный риск.',
+    shape: { r: 8, rCardK: 1.5, rBtn: 8, rInput: 8, rBadge: 6, rNav: 8, rModal: 14, cardP: 16, cardGap: 6, stack: 10, page: 16, navPy: 8, navGap: 1, headerH: 56, badgeTT: 'none' },
+    palette: { badgeAlpha: 13, desat: 0 },
+    light: {
+      primary: '#3d63dd', primaryHover: '#3457c9', onPrimary: '#fff', link: '#3457c9',
+      body: '#f5f6fa', chrome: '#ffffff', surface: '#ffffff', chromeBorder: '#e4e7ef', cardBorder: '#e2e5ee', border: '#e4e7ef', borderStrong: '#d3d8e4',
+      text: '#161a26', dimmed: '#6b7287', dimmedStrong: '#454c60', hover: '#f0f2f8', inputBg: '#ffffff', seg: '#eceff6', colBg: '#eceff6',
+      navActiveBg: '#eaeefc', navActiveText: '#3457c9', navFw: 600, cardShadow: '0 1px 2px rgba(20,30,70,.04)',
+    },
+    dark: {
+      primary: '#4f72e8', primaryHover: '#3d63dd', onPrimary: '#fff', link: '#8ea7f5',
+      body: '#121522', chrome: '#151927', surface: '#1a1f30', chromeBorder: '#252b3f', cardBorder: '#272e44', border: '#272e44', borderStrong: '#323a52',
+      text: '#d5daea', dimmed: '#8189a3', dimmedStrong: '#b0b7cd', hover: '#20263a', inputBg: '#151927', seg: '#121522', colBg: '#151927',
+      navActiveBg: 'rgba(79,114,232,.16)', navActiveText: '#a3b7f7', navFw: 600, cardShadow: 'none',
+    },
+    code: `const theme = createTheme({
+  primaryColor: 'indigo',
+  colors: {
+    indigo: ['#eaeefc','#d3dcf9','#a3b7f7','#8ea7f5','#6f8cee','#4f72e8','#3d63dd','#3457c9','#2b47a6','#223884'],
+    dark: ['#d5daea','#b0b7cd','#8189a3','#565e78','#323a52','#272e44','#1a1f30','#121522','#0f1220','#0b0d17'],
+  },
+  defaultRadius: 'md',
+  radius: { md: '8px', lg: '12px' },
+  components: { Card: { defaultProps: { radius: 'lg' } }, Badge: { defaultProps: { radius: 'sm', tt: 'none' } } },
+})
+// светлая подложка: --mantine-color-body: #f5f6fa, Card/AppShell — белые`,
+  },
+]
+
+// ---------- применение переменных ----------
+function badgeColors(v, scheme) {
+  const out = {}
+  const a = v.palette.badgeAlpha, d = v.palette.desat
+  const base = scheme === 'dark' ? v.dark : v.light
+  for (const [k, c0] of Object.entries(MANTINE)) {
+    const c = d ? `color-mix(in srgb, ${c0} ${100 - d}%, ${base.dimmed})` : c0
+    out[`--c-${k}`] = c
+    out[`--c-${k}-light`] = `color-mix(in srgb, ${c} ${scheme === 'dark' ? a + 6 : a}%, transparent)`
+    out[`--c-${k}-text`] = scheme === 'dark' ? `color-mix(in srgb, ${c} 70%, white)` : `color-mix(in srgb, ${c} 82%, black)`
+  }
+  return out
+}
+
+function varsFor(v, scheme) {
+  const t = scheme === 'dark' ? v.dark : v.light
+  const s = v.shape
+  const vars = {
+    '--primary': t.primary, '--primary-hover': t.primaryHover, '--on-primary': t.onPrimary, '--link': t.link,
+    '--primary-light': t.primaryLight ?? `color-mix(in srgb, ${t.primary} ${scheme === 'dark' ? 18 : 11}%, transparent)`,
+    '--primary-light-text': t.primaryLightText ?? (scheme === 'dark' ? t.link : t.primary),
+    '--body': t.body, '--chrome': t.chrome, '--surface': t.surface, '--chrome-border': t.chromeBorder, '--card-border': t.cardBorder,
+    '--border': t.border, '--border-strong': t.borderStrong, '--text': t.text, '--dimmed': t.dimmed, '--dimmed-strong': t.dimmedStrong,
+    '--hover': t.hover, '--input-bg': t.inputBg, '--seg-bg': t.seg, '--seg-on': scheme === 'dark' ? t.borderStrong : t.surface, '--col-bg': t.colBg,
+    '--nav-active-bg': t.navActiveBg, '--nav-active-text': t.navActiveText, '--nav-active-fw': t.navFw, '--nav-active-shadow': t.navShadow ?? 'none',
+    '--card-shadow': t.cardShadow, '--placeholder': t.dimmed, '--pill-bg': scheme === 'dark' ? t.borderStrong : t.seg,
+    '--overlay': scheme === 'dark' ? 'rgba(0,0,0,.6)' : 'rgba(20,20,30,.45)', '--code-bg': t.colBg, '--ring-track': t.border,
+    '--logo': v.id === 'mono' ? (scheme === 'dark' ? '#3b5bdb' : '#111') : t.primary,
+    '--r': s.r + 'px', '--r-card-k': s.rCardK, '--r-btn': s.rBtn + 'px', '--r-input': s.rInput + 'px', '--r-badge': s.rBadge + 'px',
+    '--r-pill': s.rBadge + 'px', '--r-chip': Math.min(s.rBtn, 1000) + 'px', '--r-nav': s.rNav + 'px', '--r-ai': Math.min(s.rInput, 8) + 'px', '--r-modal': s.rModal + 'px',
+    '--card-p': s.cardP + 'px', '--card-gap': s.cardGap + 'px', '--sp-stack': s.stack + 'px', '--sp-page': s.page + 'px',
+    '--sp-xs': '10px', '--sp-md': '16px', '--nav-py': s.navPy + 'px', '--nav-gap': s.navGap + 'px', '--header-h': s.headerH + 'px',
+    '--badge-tt': s.badgeTT,
+    'color-scheme': scheme,
+    ...badgeColors(v, scheme),
+  }
+  return vars
+}
+function apply(el, v, scheme) {
+  for (const [k, val] of Object.entries(varsFor(v, scheme))) el.style.setProperty(k, String(val))
+}
+
+// ---------- разметка ----------
+const I = {
+  list: '<path d="M9 6h11M9 12h11M9 18h11M5 6v.01M5 12v.01M5 18v.01"/>',
+  kanban: '<path d="M4 4h6v8H4zM14 4h6v14h-6zM4 16h6v4H4z"/>',
+  chart: '<path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/>',
+  sparkles: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"/>',
+  cv: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+  server: '<rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5v.01M8 16.5v.01"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+  eyeOff: '<path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.4 5.2A9.8 9.8 0 0 1 12 5c5 0 8.5 4.5 9.5 7a13 13 0 0 1-2.4 3.4M6.3 6.3A13 13 0 0 0 2.5 12c1 2.5 4.5 7 9.5 7a9.6 9.6 0 0 0 4.7-1.3"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
+  ext: '<path d="M12 6H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6M11 13l9-9M15 4h5v5"/>',
+  edit: '<path d="M4 20h4L18.5 9.5a2.8 2.8 0 0 0-4-4L4 16z"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  link: '<path d="M9 15l6-6M11 6l.5-.5a5 5 0 0 1 7 7l-.5.5M13 18l-.5.5a5 5 0 0 1-7-7l.5-.5"/>',
+  fwd: '<path d="M15 11l4 4-4 4M19 15H8a4 4 0 0 1 0-8h1"/>',
+  play: '<path d="M7 4v16l13-8z"/>',
+  search: '<circle cx="10" cy="10" r="7"/><path d="M21 21l-6-6"/>',
+  chev: '<path d="M6 9l6 6 6-6"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16v.01"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 8v.01M11 12h1v4h1"/>',
+  note: '<path d="M5 4h14v12l-4 4H5z"/><path d="M15 20v-4h4"/>',
+  filter: '<path d="M4 5h16l-6 8v6l-4 2v-8z"/>',
+}
+const ic = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24">${I[n]}</svg>`
+const bd = (color, text, opts = {}) => {
+  const style = opts.filled
+    ? `background:var(--c-${color});color:#fff`
+    : `background:var(--c-${color}-light);color:var(--c-${color}-text)`
+  return `<span class="bd ${opts.size ?? ''} ${opts.none ? 'none' : ''}" style="${style}">${opts.icon ? ic(opts.icon, 's10') : ''}${text}</span>`
+}
+
+const SOURCES = [
+  { group: 'Площадки' },
+  { name: 'hh.ru · Python', total: 412, nw: 18, st: 'green' },
+  { name: 'hh.ru · Backend remote', total: 233, nw: 4, st: 'green' },
+  { name: 'Хабр Карьера', total: 96, nw: 0, st: 'green' },
+  { name: 'talanto.work', total: 49, nw: 2, st: 'blue' },
+  { name: 'hirify.me', total: 71, nw: 0, st: 'red' },
+  { group: 'Telegram' },
+  { name: '@pythonjobs', total: 188, nw: 7, st: 'green' },
+  { name: 'Remote IT · Backend', total: 64, nw: 0, st: 'green', off: true },
+]
+
+function navHtml(compact = false) {
+  const top = [['list', 'Все вакансии', true], ['kanban', 'Отклики'], ['chart', 'Статистика'], ['sparkles', 'Генерации писем'], ['cv', 'Резюме']]
+  let h = top.map(([i, l, a]) => `<div class="nl ${a ? 'active' : ''}">${ic(i)}<span class="lbl">${l}</span></div>`).join('')
+  h += '<div class="sep"></div>'
+  for (const s of (compact ? SOURCES.slice(0, 4) : SOURCES)) {
+    if (s.group) { h += `<div class="grp-title">${s.group}</div>`; continue }
+    h += `<div class="nl ${s.off ? 'off' : ''}"><span class="dot" style="background:var(--c-${s.st})"></span><span class="lbl" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${s.name}</span>
+      <span class="rs">${s.total}${s.nw ? ` <span class="new">· +${s.nw}</span>` : ''}</span></div>`
+  }
+  if (!compact) h += `<div class="bottom"><div class="nl">${ic('server')}<span>Источники и прогоны</span></div><div class="nl">${ic('settings')}<span>Настройки</span></div></div>`
+  return h
+}
+
+const CARDS = [
+  {
+    isNew: true, match: ['green', '87%'], title: 'Senior Python-разработчик (FastAPI, PostgreSQL)', company: 'Точка', salary: 'от 350 000 ₽', place: 'Россия · удалённо',
+    src: 'hh.ru', badges: [['indigo', 'Backend', 1], ['teal', 'Удалёнка'], ['grape', 'Senior'], ['gray', 'от 3 лет', 1], ['blue', 'EN B2']],
+    extra: [['violet', 'ещё в 2', { filled: true, icon: 'copy' }]], deadline: ['orange', 'ещё 2 дня'], when: '2 часа назад',
+    snippet: 'Развиваем платёжную платформу для малого бизнеса. Ищем разработчика в команду интеграций: асинхронный Python, очереди, высокие нагрузки, код-ревью и менторство…',
+  },
+  {
+    match: ['yellow', '64%'], title: 'Backend Developer (Python/Go)', company: 'Ozon Tech', notes: true, salary: '300 000 – 420 000 ₽', place: 'Москва · гибрид',
+    src: '@pythonjobs', follow: 'hh.ru', badges: [['indigo', 'Backend', 1], ['teal', 'Гибрид'], ['grape', 'Middle+']],
+    extra: [['orange', 'авто — подтвердить', { icon: 'link' }]], stage: ['blue', 'Отклик · 3 дня'], when: 'вчера', edited: true,
+    snippet: 'Команда логистики. Микросервисы на Go и Python, Kafka, Kubernetes. Будет плюсом опыт с ClickHouse.',
+  },
+  {
+    title: 'Python Engineer, Data Platform', company: 'Wildberries', salary: 'до 5 000 $', place: 'Сербия, Белград',
+    src: 'talanto.work', badges: [['indigo', 'Data', 1], ['teal', 'Офис'], ['gray', 'от 5 лет', 1]],
+    deadline: ['red', 'сегодня'], stage: ['green', 'Интервью'], when: '5 дней назад',
+    snippet: 'Строим платформу данных: Airflow, Spark, dbt. Нужен инженер, который любит пайплайны и не боится инфраструктуры.',
+  },
+  {
+    hidden: true, title: 'Junior Python-разработчик', company: 'Стартап', place: 'Казань',
+    src: 'hirify.me', badges: [['grape', 'Junior']], when: '2 недели назад', hiddenBadge: true,
+    snippet: 'Скрыта: не подходит по грейду.',
+  },
+]
+
+function cardHtml(c) {
+  return `<div class="card ${c.hidden ? 'hidden' : ''}">
+    <div class="row between" style="flex-wrap:nowrap;align-items:flex-start">
+      <div class="row" style="flex-wrap:nowrap;min-width:0">
+        ${c.isNew ? bd('orange', 'новая', { size: 'xs', filled: true }) : ''}
+        ${c.match ? bd(c.match[0], c.match[1], { size: 'xs', filled: true }) : ''}
+        <a class="title lnk">${c.title}</a>
+      </div>
+      <div class="acts">
+        ${c.notes ? `<span class="ai">${ic('note')}</span>` : ''}
+        <span class="ai">${ic('eyeOff')}</span><span class="ai">${ic('trash')}</span>
+        ${c.edited ? `<span class="ai">${ic('edit')}</span>` : ''}
+        <span class="ai">${ic('ext')}</span>
+      </div>
+    </div>
+    <div class="row">
+      <span class="company">${c.company}</span>
+      ${c.salary ? `<span class="salary">${c.salary}</span>` : ''}
+      <span class="sm dimmed">${c.place}</span>
+    </div>
+    <div class="row" style="gap:6px">
+      <span class="bd outline none">${c.src}</span>
+      ${c.follow ? bd('cyan', c.follow, { icon: 'fwd' }) : ''}
+      ${(c.extra ?? []).map(([col, t, o]) => bd(col, t, { ...o, none: true })).join('')}
+      ${c.hiddenBadge ? '<span class="bd outline gray">скрыта</span>' : ''}
+      ${c.badges.map(([col, t, none]) => bd(col, t, { none })).join('')}
+      ${c.stage ? bd(c.stage[0], c.stage[1], { none: true }) : ''}
+      ${c.deadline ? bd(c.deadline[0], c.deadline[1], { none: true }) : ''}
+      <span class="xs dimmed" style="margin-left:auto">${c.when}</span>
+    </div>
+    <div class="sm dimmed" style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">${c.snippet}</div>
+  </div>`
+}
+
+function filtersHtml() {
+  return `<div class="paper">
+    <div class="row" style="flex-wrap:nowrap">
+      <div class="input" style="flex:2">${ic('search')}<span class="ph">Поиск по названию и описанию</span></div>
+      <div class="input" style="flex:1;justify-content:space-between"><span>Удалёнка, Гибрид</span>${ic('chev')}</div>
+      <div class="input focus" style="flex:1;justify-content:space-between"><span class="ph">Грейд</span>${ic('chev')}</div>
+      <button class="btn subtle" style="height:36px">${ic('filter', 's14')}Ещё · 3</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <span class="xs dimmed">Сохранённые:</span>
+      <span class="chip on">Python remote</span><span class="chip">Сербия</span><span class="chip">Senior+</span>
+      <span style="width:12px"></span>
+      <span class="pill">зарплата от 250k <span class="x">✕</span></span><span class="pill">навык: FastAPI <span class="x">✕</span></span>
+    </div>
+  </div>`
+}
+
+function feedHtml() {
+  return `
+    <div class="row between">
+      <span class="sm dimmed">1 113 вакансий · дубли показаны одной карточкой · <a class="lnk warn">требуют подтверждения: 4</a> · <a class="lnk warn">разобрать по очереди</a></span>
+      <div class="row" style="gap:6px">
+        <button class="btn subtle">${ic('eyeOff', 's14')}Скрыть отфильтрованные</button>
+        <button class="btn subtle red">${ic('trash', 's14')}Удалить отфильтрованные</button>
+      </div>
+    </div>
+    ${filtersHtml()}
+    ${CARDS.map(cardHtml).join('')}`
+}
+
+function partsHtml(v) {
+  return `
+    <div class="h-sec">Кнопки</div>
+    <div class="row">
+      <button class="btn filled md">${ic('play', 's14')}Обновить всё</button>
+      <button class="btn light md">Обновить источник</button>
+      <button class="btn default md">Отмена</button>
+      <button class="btn outline md">Сравнить</button>
+      <button class="btn subtle md">Скрыть</button>
+      <button class="btn subtle red md">${ic('trash', 's14')}Удалить</button>
+    </div>
+    <div class="h-sec">Поля</div>
+    <div class="paper"><div class="row" style="align-items:flex-start;gap:16px">
+      <div class="field"><label>Название</label><div class="input">Senior Python-разработчик</div></div>
+      <div class="field"><label>Формат работы</label><div class="input focus" style="justify-content:space-between"><span><span class="pill">Удалёнка <span class="x">✕</span></span></span>${ic('chev')}</div><span class="desc">Можно выбрать несколько</span></div>
+      <div class="field"><label>Компания</label><div class="input"><span class="ph">Не указана</span></div></div>
+    </div>
+    <div class="field" style="margin-top:12px"><label>Заметки</label><textarea class="input">Написать рекрутеру в пятницу.</textarea></div></div>
+    <div class="h-sec">Переключатели и вкладки</div>
+    <div class="row" style="gap:20px"><div class="seg"><span class="on">Лента</span><span>Таблица</span><span>Доска</span></div>
+      <span class="chip on">Новые</span><span class="chip">С откликом</span><span class="chip">Скрытые</span></div>
+    <div class="tabs"><span class="on">Описание</span><span>Метаданные</span><span>Дубли · 2</span><span>История</span></div>
+    <div class="h-sec">Бейджи</div>
+    <div class="row" style="gap:6px">
+      ${bd('orange', 'новая', { size: 'xs', filled: true })} ${bd('green', '87%', { size: 'xs', filled: true })}
+      ${['indigo', 'teal', 'grape', 'gray', 'blue', 'cyan', 'orange', 'red', 'green', 'yellow'].map((c) => bd(c, c, { none: true })).join('')}
+      ${bd('violet', 'ещё в 2', { filled: true, icon: 'copy', none: true })} <span class="bd outline none">hh.ru</span>
+    </div>
+    <div class="h-sec">Оповещения</div>
+    <div class="alert red">${ic('alert')}<div><div class="t">Последний прогон завершился ошибкой</div>TimeoutError: page.goto: Timeout 30000ms exceeded</div></div>
+    <div class="alert blue">${ic('info')}<div><div class="t">Автолинковка</div>Найдено 4 возможных дубля — подтвердите или отклоните.</div></div>
+    <div class="h-sec">Доска откликов</div>
+    <div class="kanban">
+      ${[['Отклик', 5], ['Скрининг', 2], ['Интервью', 2], ['Оффер', 0]].map(([n, k], i) => `
+        <div class="col"><h5>${n}<span class="dimmed">${k}</span></h5>
+          ${k ? `<div class="kc"><b>Backend Developer</b><div class="dimmed xs">Ozon Tech · 3 дня</div></div>` : ''}
+          ${k > 1 ? `<div class="kc"><b>Python Engineer</b><div class="dimmed xs">Wildberries · ${i + 1} дн.</div></div>` : ''}
+        </div>`).join('')}
+    </div>
+    <div class="h-sec">Таблица</div>
+    <div class="paper" style="padding:0;overflow:hidden"><table class="tbl">
+      <tr><th>Источник</th><th>Последний прогон</th><th>Статус</th><th style="text-align:right">Вакансий</th></tr>
+      <tr><td>hh.ru · Python</td><td class="dimmed">10 минут назад</td><td>${bd('green', 'успешно', { none: true })}</td><td style="text-align:right">412</td></tr>
+      <tr><td>talanto.work</td><td class="dimmed">идёт</td><td>${bd('blue', 'выполняется', { none: true })}</td><td style="text-align:right">49</td></tr>
+      <tr><td>hirify.me</td><td class="dimmed">вчера</td><td>${bd('red', 'ошибка', { none: true })}</td><td style="text-align:right">71</td></tr>
+    </table></div>
+    <div class="h-sec">Модальное окно</div>
+    <div class="modal-demo"><div class="ov"></div><div class="md">
+      <h3>Скрыть вакансию</h3>
+      <div class="field"><label>Причина</label><div class="input focus">Не подходит по грейду</div></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn default">Отмена</button><button class="btn filled">Скрыть</button></div>
+    </div></div>
+    <div class="h-sec">Основные цвета варианта</div>
+    <div class="palette">${['primary', 'body', 'chrome', 'surface', 'border', 'text', 'dimmed', 'hover', 'nav-active-bg'].map((k) => `<div><i style="background:var(--${k})"></i>${k}</div>`).join('')}</div>
+    <div class="h-sec">Как это выглядит в теме Mantine (набросок)</div>
+    <pre class="code">${v.code.replace(/</g, '&lt;')}</pre>`
+}
+
+// ---------- состояние ----------
+const state = { v: 0, scheme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', screen: 'feed' }
+try { Object.assign(state, JSON.parse(localStorage.getItem('redesign-mock') || '{}')) } catch {}
+
+const $ = (s) => document.querySelector(s)
+$('#vbtns').innerHTML = VARIANTS.map((v, i) => `<button data-v="${i}"><span class="sw" style="background:${v.sw}"></span>${i + 1}. ${v.name}</button>`).join('')
+$('#navFull').innerHTML = navHtml()
+$('#feed').innerHTML = feedHtml()
+
+function render() {
+  const v = VARIANTS[state.v]
+  document.querySelectorAll('[data-v]').forEach((b) => b.classList.toggle('on', +b.dataset.v === state.v))
+  document.querySelectorAll('[data-scheme]').forEach((b) => b.classList.toggle('on', b.dataset.scheme === state.scheme))
+  document.querySelectorAll('[data-screen]').forEach((b) => b.classList.toggle('on', b.dataset.screen === state.screen))
+  const cmp = state.screen === 'compare'
+  $('#single').classList.toggle('hide', cmp)
+  $('#compare').classList.toggle('hide', !cmp)
+  $('#vnote').innerHTML = cmp
+    ? '<b>Все варианты рядом</b> — навбар и две карточки в каждом. Схема переключается сверху.'
+    : `<b>${state.v + 1}. ${v.name}.</b> ${v.desc}`
+  document.body.style.background = cmp ? '#000' : ''
+  if (cmp) {
+    $('#compare').innerHTML = VARIANTS.map((vv, i) => `<div class="scope" data-i="${i}">
+        <h3>${i + 1}. ${vv.name}</h3><div class="vdesc">${vv.desc}</div>
+        <div class="row" style="align-items:flex-start;flex-wrap:nowrap;gap:var(--sp-stack)">
+          <div class="mini-nav">${navHtml(true)}</div>
+          <div class="stack" style="flex:1;min-width:0">
+            <div class="row"><button class="btn filled">Обновить всё</button><button class="btn default">Создать</button><button class="btn light">Источник</button></div>
+            <div class="input"><span class="ph">Поиск…</span></div>
+          </div>
+        </div>
+        <div class="stack" style="margin-top:var(--sp-stack)">${cardHtml(CARDS[0])}${cardHtml(CARDS[1])}</div>
+      </div>`).join('')
+    document.querySelectorAll('#compare .scope').forEach((el) => apply(el, VARIANTS[+el.dataset.i], state.scheme))
+  } else {
+    apply($('#single'), v, state.scheme)
+    $('#feed').classList.toggle('hide', state.screen !== 'feed')
+    $('#parts').classList.toggle('hide', state.screen !== 'parts')
+    $('#pageTitle').textContent = state.screen === 'parts' ? 'Компоненты' : 'Все вакансии'
+    if (state.screen === 'parts') $('#parts').innerHTML = partsHtml(v)
+  }
+  try { localStorage.setItem('redesign-mock', JSON.stringify(state)) } catch {}
+}
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-v],button[data-scheme],button[data-screen]')
+  if (!b) return
+  if (b.dataset.v) state.v = +b.dataset.v
+  if (b.dataset.scheme) state.scheme = b.dataset.scheme
+  if (b.dataset.screen) state.screen = b.dataset.screen
+  render()
+})
+document.addEventListener('keydown', (e) => {
+  const n = parseInt(e.key, 10)
+  if (n >= 1 && n <= VARIANTS.length) { state.v = n - 1; if (state.screen === 'compare') state.screen = 'feed' }
+  else if (e.key === 'd' || e.key === 'в') state.scheme = state.scheme === 'dark' ? 'light' : 'dark'
+  else if (e.key === 'Tab') { e.preventDefault(); const s = ['feed', 'parts', 'compare']; state.screen = s[(s.indexOf(state.screen) + 1) % 3] }
+  else return
+  render()
+})
+render()
+</script>
+</body>
+</html>

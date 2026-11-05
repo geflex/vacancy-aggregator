@@ -1,4 +1,4 @@
-import { AppShell, Badge, Box, Burger, Button, Group, NavLink, RingProgress, ScrollArea, Text, Title, Tooltip, UnstyledButton } from '@mantine/core'
+import { AppShell, Box, Burger, Button, Group, NavLink, RingProgress, ScrollArea, Text, Title, Tooltip, UnstyledButton } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
 import { IconChartBar, IconFileCv, IconLayoutKanban, IconList, IconPlayerPlay, IconPlus, IconServer, IconSettings, IconSparkles } from '@tabler/icons-react'
@@ -18,9 +18,8 @@ function StatusDot({ source }: { source: SourceOut }) {
   const info = RUN_STATUS[status]
   return (
     <Tooltip label={source.last_run?.error ?? info.label} multiline maw={320}>
-      <Badge size="xs" circle color={info.color} variant="filled" style={{ flexShrink: 0 }}>
-        {' '}
-      </Badge>
+      {/* A plain 8px dot in the status colour (spec 001 §8.0). */}
+      <Box w={8} h={8} bg={`var(--mantine-color-${info.color}-filled)`} style={{ borderRadius: '50%', flexShrink: 0 }} />
     </Tooltip>
   )
 }
@@ -31,7 +30,7 @@ function DailyProgress() {
   const t = today.data
   if (!t) return null
   const done = t.goal !== null && t.applications >= t.goal
-  const color = done ? 'green' : 'indigo'
+  const color = done ? 'green' : 'var(--mantine-primary-color-filled)'
   const hint = [
     `Откликов сегодня: ${t.applications}${t.goal !== null ? ` из ${t.goal}` : ''}`,
     t.expiring ? `Истекает сегодня: ${plural(t.expiring, 'вакансия', 'вакансии', 'вакансий')}` : null,
@@ -74,12 +73,11 @@ export function Layout() {
     })
 
   return (
-    <AppShell header={{ height: 56 }} navbar={{ width: 280, breakpoint: 'sm', collapsed: { mobile: !opened } }} padding="md">
+    <AppShell header={{ height: 60 }} navbar={{ width: 280, breakpoint: 'sm', collapsed: { mobile: !opened } }} padding="lg" withBorder={false}>
       <AppShell.Header>
-        {/* A grid: the app name above the navbar (same divider), the page title above the content. */}
+        {/* A grid: the app name above the navbar (same width), the page title above the content. */}
         <Group h="100%" gap={0} wrap="nowrap">
-          <Group h="100%" px="md" gap="sm" wrap="nowrap" w={{ sm: 280 }} style={{ flexShrink: 0 }}
-            className="app-header-brand">
+          <Group h="100%" px="md" gap="sm" wrap="nowrap" w={{ sm: 280 }} style={{ flexShrink: 0 }}>
             <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" />
             {/* The logo stays when the name is hidden on a narrow screen (spec 001 §8). */}
             <Link to="/" aria-label="Агрегатор вакансий"
