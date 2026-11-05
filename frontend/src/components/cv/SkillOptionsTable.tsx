@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Box, Checkbox, Group, Select, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, Badge, Checkbox, Group, Select, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
 import { IconArrowBackUp, IconX } from '@tabler/icons-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
@@ -105,7 +105,7 @@ export function SkillOptionsTable({ skills, value, own, onChange, onReset, note,
                   </Table.Td>
                   <Table.Td>
                     {/* Without the alias field the row keeps its height: all rows are alike (B68). */}
-                    {bare ? <Box h="var(--input-height-xs)" /> : (
+                    {bare ? <TextInput size="xs" disabled tabIndex={-1} aria-hidden style={{ visibility: 'hidden' }} /> : (
                       <AliasInput key={options.alias ?? ''} value={options.alias ?? ''} own={mine?.alias !== undefined && own !== undefined}
                         onCommit={(alias) => onChange(s, 'alias', alias)} />
                     )}
