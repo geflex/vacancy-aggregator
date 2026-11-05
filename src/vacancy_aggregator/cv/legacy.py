@@ -2,7 +2,9 @@
 
 - profile `hidden_skills` → `skill_options.<skill>.hide_in_skills`;
 - profile `skill_order` + the registry's categories → `skill_categories`;
-- overrides `excluded_skills` → `exclude`, `hidden_skills` → `hide_in_skills`.
+- overrides `excluded_skills` → `exclude`, `hidden_skills` → `hide_in_skills`;
+- overrides `extra_skills` (skills without experience, gone with 018 §3.7) → `core_skills` shown
+  in «Навыки» (`hide_in_skills: false`).
 """
 
 from typing import Any
@@ -66,7 +68,7 @@ def upgrade_profile(doc: dict[str, Any], categories: list[dict[str, Any]] | None
 
 
 def overrides_are_legacy(doc: dict[str, Any]) -> bool:
-    return "excluded_skills" in doc or "hidden_skills" in doc
+    return "excluded_skills" in doc or "hidden_skills" in doc or "extra_skills" in doc
 
 
 def upgrade_overrides(doc: dict[str, Any]) -> dict[str, Any]:
@@ -87,6 +89,16 @@ def upgrade_overrides(doc: dict[str, Any]) -> dict[str, Any]:
     for skill, on in hidden.items():
         if key(skill) not in excluded_on:
             entry(skill)["hide_in_skills"] = bool(on)
+    extra = doc.pop("extra_skills", None) or {}
+    if any(extra.values()):
+        core = dict(doc.get("core_skills") or {})
+        for skill, on in extra.items():
+            if not on:
+                continue
+            own = next((k for k in core if key(k) == key(skill)), skill)
+            core[own] = True
+            entry(skill).setdefault("hide_in_skills", False)
+        doc["core_skills"] = core
     if skills:
         doc["skills"] = skills
     return doc

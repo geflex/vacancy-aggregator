@@ -166,14 +166,16 @@ async def test_rename_skill(client, db) -> None:  # noqa: F811
 
     doc = await _create(client, origin="empty")
     await client.patch(
-        f"/api/cv/documents/{doc['id']}", json={"skills": {"postgres": 3, "FastAPI": 0}}
+        f"/api/cv/documents/{doc['id']}",
+        json={"skills": {"postgres": 3, "FastAPI": 0, "Cursor": None}},
     )
     shown = (await client.get(f"/api/cv/documents/{doc['id']}")).json()
-    assert shown["skills"] == {"PostgreSQL": 3.0, "FastAPI": 0.0}  # registry names
+    # Registry names; `None` — without years (spec 018 §3.6).
+    assert shown["skills"] == {"PostgreSQL": 3.0, "FastAPI": 0.0, "Cursor": None}
     async with db.begin() as s:
         await cv_domain.rename_skill(s, "FastAPI", "Fast API")
     shown = (await client.get(f"/api/cv/documents/{doc['id']}")).json()
-    assert shown["skills"] == {"PostgreSQL": 3.0, "Fast API": 0.0}
+    assert shown["skills"] == {"PostgreSQL": 3.0, "Fast API": 0.0, "Cursor": None}
     r = await client.patch(f"/api/cv/documents/{doc['id']}", json={"skills": {"Go": -1}})
     assert r.status_code == 422
 

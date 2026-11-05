@@ -191,8 +191,9 @@ async def test_upgrade_documents(db) -> None:
         s.add(CvProfile(id=1, document=old, version=3))
         s.add(CvProfileVersion(number=2, document=old, document_hash="x"))
         s.add(CvVariant(name="A", overrides={"excluded_skills": {"FastAPI": True}}))
+        s.add(CvVariant(name="B", overrides={"extra_skills": {"Go": True}}))  # 018 §3.7
         await s.flush()
-        assert await domain.upgrade_documents(s, registry_categories(raw)) == 3
+        assert await domain.upgrade_documents(s, registry_categories(raw)) == 4
         assert await domain.upgrade_documents(s, registry_categories(raw)) == 0
     async with db.begin() as s:
         row = await s.get(CvProfile, 1)
@@ -205,9 +206,10 @@ async def test_upgrade_documents(db) -> None:
         version = await s.scalar(select(CvProfileVersion))
         assert version is not None and version.document == row.document
         assert version.document_hash == domain.document_hash(row.document)
-        variant = await s.scalar(select(CvVariant))
-        assert variant is not None and variant.overrides == {
-            "skills": {"FastAPI": {"exclude": True}}
+        variants = {v.name: v.overrides for v in await s.scalars(select(CvVariant))}
+        assert variants == {
+            "A": {"skills": {"FastAPI": {"exclude": True}}},
+            "B": {"core_skills": {"Go": True}, "skills": {"Go": {"hide_in_skills": False}}},
         }
 
 
@@ -376,11 +378,11 @@ async def test_feed_ranked_by_skills(client, db) -> None:
     by_date = await feed(sort="published")
     newest = by_date["items"][0]
     assert (newest["id"], newest["match"]["score"]) == (4, 33)
-    # A variant with Kafka and Go «without experience»: half for each.
-    extra = {"extra_skills": {"Kafka": True, "Go": True}}
+    # A variant with Kafka and Go without years (spec 018 §3.6): all for each, none asked.
+    extra = {"core_skills": {"Kafka": True, "Go": True}}
     v = (await client.post("/api/cv/variants", json={"name": "A", "overrides": extra})).json()
     ranked = await feed(rank_by=v["id"])
-    assert [(x["id"], x["match"]["score"]) for x in ranked["items"][:2]] == [(2, 100), (1, 67)]
+    assert [(x["id"], x["match"]["score"]) for x in ranked["items"][:2]] == [(2, 100), (1, 100)]
     # A variant that is gone: the profile.
     assert [x["id"] for x in (await feed(rank_by=999))["items"]] == [2, 4, 1, 3]
 
@@ -442,15 +444,15 @@ async def test_cv_matches(client, db) -> None:
     assert (await client.get("/api/vacancies/999/cv-matches")).status_code == 404
 
     await client.put("/api/cv/profile", json={"document": PROFILE})
-    extra = {"extra_skills": {"Kafka": True, "Go": True}}
+    extra = {"core_skills": {"Kafka": True, "Go": True}}
     body = {"name": "A", "vacancy_id": 1, "overrides": extra}
     v = (await client.post("/api/cv/variants", json=body)).json()
     found = await matches(1)
     assert found["profile"]["score"] == 33 and found["profile"]["missing"] == ["Kafka", "Go"]
-    assert [(x["variant_id"], x["match"]["score"]) for x in found["variants"]] == [(v["id"], 67)]
+    assert [(x["variant_id"], x["match"]["score"]) for x in found["variants"]] == [(v["id"], 100)]
     # The same as the feed ranked by the variant.
     feed = (await client.get("/api/vacancies", params={"rank_by": v["id"]})).json()
-    assert {x["id"]: x["match"]["score"] for x in feed["items"] if x["match"]}[1] == 67
+    assert {x["id"]: x["match"]["score"] for x in feed["items"] if x["match"]}[1] == 100
     # A vacancy without skills: no scores.
     none = await matches(2)
     assert none["profile"] is None and none["variants"] == [{"variant_id": v["id"], "match": None}]
@@ -458,6 +460,6 @@ async def test_cv_matches(client, db) -> None:
     # Linked with a FastAPI vacancy: the position's skills count, in the score and the panel.
     assert (await client.post("/api/vacancies/1/links", json={"other_id": 3})).status_code == 200
     linked = await matches(1)
-    assert linked["variants"][0]["match"]["score"] == 75  # PostgreSQL 1, Kafka/Go ½, FastAPI 1
+    assert linked["variants"][0]["match"]["score"] == 100  # PostgreSQL, Kafka, Go, FastAPI
     panel = (await client.get(f"/api/cv/variants/{v['id']}/vacancy-skills")).json()
     assert "FastAPI" in [s["name"] for s in panel]

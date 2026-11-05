@@ -437,13 +437,17 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
     setCategories(categories.map((c, j) => (j === i ? { ...c, ...patch } : c)))
   const has = (list: string[], s: string) => list.some((x) => skillKey(x) === skillKey(s))
   const inCategory = (s: string) => categories.some((c) => has(c.skills, s))
-  // Skill options: only what is on is stored (spec 018 §4).
+  // Skill options: only what differs from the default is stored (spec 018 §4) — off is the
+  // default, but «скрыть в навыках» is on for a skill without a mention (§3.6).
   const optionsOf = (s: string) => skillOptions(s, doc.skill_options)
+  const unmentioned = (s: string) => !inStacks.has(skillKey(s)) && has(doc.core_skills, s)
   const setOption = (skill: string, field: keyof CvSkillOptions, value: boolean | string) =>
     update((d) => {
       const map = { ...d.skill_options }
       const k = optionKey(map, skill) ?? skill
-      const own: CvSkillOptions = { ...map[k], [field]: value || undefined }
+      const bareDefault = field === 'hide_in_skills' && unmentioned(skill)
+      const stored = bareDefault ? (value ? undefined : false) : value || undefined
+      const own: CvSkillOptions = { ...map[k], [field]: stored }
       for (const f of Object.keys(own) as (keyof CvSkillOptions)[]) if (own[f] === undefined) delete own[f]
       if (Object.keys(own).length) map[k] = own
       else delete map[k]
@@ -479,7 +483,8 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
         <Title order={5}>Навыки в резюме</Title>
         <Text size="sm" c="dimmed" mb="sm">
           Группы раздела «Навыки» и порядок навыков в них — для всех вариантов (вариант может поменять порядок внутри
-          группы). Навык не из группы в «Навыках» не показывается. Серым — скрытые в «Навыках» и навыки не из стеков.
+          группы). Навык не из группы в «Навыках» не показывается. Серым — скрытые в «Навыках»; навык не из стеков
+          показывается, если это навык без упоминания со снятой «Скрыть в «Навыках»» (ниже, в настройках).
         </Text>
         <Text size="xs" c="dimmed" mb="xs">Перетащите навык, чтобы поменять порядок.</Text>
         <Stack gap="md">
@@ -497,13 +502,17 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
                 </Group>
                 <SortableSkills skills={cat.skills} onReorder={(skills) => setCategory(i, { skills })}
                   label={(s) => (optionsOf(s).alias?.trim() ? `${s} → ${optionsOf(s).alias!.trim()}` : s)}
-                  color={(s) => (optionsOf(s).hide_in_skills || optionsOf(s).exclude || !inStacks.has(skillKey(s)) ? 'dimmed' : undefined)}
+                  color={(s) => {
+                    const o = optionsOf(s)
+                    const shown = inStacks.has(skillKey(s)) ? !o.hide_in_skills : unmentioned(s) && o.hide_in_skills === false
+                    return shown && !o.exclude ? undefined : 'dimmed'
+                  }}
                   removeLabel={`Убрать из группы «${cat.name.ru ?? ''}»`}
                   onRemove={(s) => setCategory(i, { skills: cat.skills.filter((x) => x !== s) })}
                   addOptions={[
                     { group: 'Без группы', items: others.filter((s) => !inCategory(s)) },
                     { group: 'Из других групп', items: others.filter(inCategory) },
-                    { group: 'Не из стеков (для навыков без опыта)', items: registryNames.filter((s) => !inStacks.has(skillKey(s)) && !has(cat.skills, s)) },
+                    { group: 'Не из стеков (для навыков без упоминания)', items: registryNames.filter((s) => !inStacks.has(skillKey(s)) && !has(cat.skills, s)) },
                   ]}
                   onAdd={(s) => setCategory(i, { skills: [...cat.skills, s] })} />
               </div>
@@ -522,7 +531,7 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
         <Text size="sm" c="dimmed" mb="sm">По умолчанию для всех вариантов; вариант может переопределить каждую настройку.</Text>
         <SkillOptionsTable skills={optionRows} value={optionsOf} onChange={setOption}
           mentions={(s) => skillMentions(s, mentionCompanies, categories)}
-          unmentioned={(s) => !inStacks.has(skillKey(s)) && has(doc.core_skills, s)}
+          unmentioned={unmentioned}
           addOptions={registryNames.filter((s) => !inStacks.has(skillKey(s)) && !has(doc.core_skills, s))}
           onAdd={(s) => setCore([...doc.core_skills, s])}
           onRemove={(s) => setCore(doc.core_skills.filter((x) => skillKey(x) !== skillKey(s)))} />

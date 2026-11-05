@@ -2,7 +2,9 @@
 
 «Mine» — years of experience by skill key: from the profile (009 §8) or from what a variant
 claims (§6.1). A vacancy's skill weighs 1 (required) or 0.5 (optional) and is covered 0…1 by
-the experience against its `min_years`; the score is the weighted coverage, 0…100.
+the experience against its `min_years`; the score is the weighted coverage, 0…100. A skill
+without years (a core skill out of the stacks, 018 §3.6) covers 1 when no years are asked and
+0.5 when they are.
 """
 
 from datetime import date
@@ -16,10 +18,10 @@ from vacancy_aggregator.cv.skills import my_skills
 from vacancy_aggregator.skills.registry import NOT_SKILL, Registry, key
 
 REQUIRED, OPTIONAL = 1.0, 0.5
-# A skill without experience (a variant's `extra_skills`): half when no years are asked.
-NO_EXPERIENCE = 0.5
+# A skill without years against a vacancy that asks for some (018 §3.6).
+WITHOUT_YEARS = 0.5
 
-type Experience = dict[str, float]  # skill key → years
+type Experience = dict[str, float | None]  # skill key → years; None (or 0) — without years
 
 
 class Short(BaseModel):
@@ -46,43 +48,45 @@ def profile_experience(profile: Profile, registry: Registry, today: date) -> Exp
         if key(skill.name) in excluded:  # spec 018 §3.2
             continue
         k = _canonical_key(skill.name, registry)
-        out[k] = max(out.get(k, 0.0), skill.months / 12)
+        out[k] = longer(out.get(k), None if skill.months is None else skill.months / 12)
     return out
+
+
+def longer(a: float | None, b: float | None) -> float | None:
+    """Of two experiences of one skill: years over none."""
+    if a is None or b is None:
+        return b if a is None else a
+    return max(a, b)
 
 
 def variant_experience(
     profile: Profile, resolution: Resolution, registry: Registry, today: date
 ) -> Experience:
-    """What a variant claims (§6.1): the stacks of its companies as edited by it, its core
-    skills (by those stacks or the whole experience of its companies) and its skills without
-    experience (0 years)."""
+    """What a variant claims (§6.1): the stacks of its companies as edited by it and its core
+    skills (by those stacks or without years, 018 §3.6)."""
     cv = resolution.cv
     companies = {c.id: c for c in profile.companies}
     periods: dict[str, list[tuple[int, int]]] = {}
-    everything: list[tuple[int, int]] = []
     for shown in cv.companies:
         company = companies.get(shown.id)
         if company is None:
             continue
         interval = _interval(company, today)
-        everything.append(interval)
         for skill in shown.skills:
             periods.setdefault(_canonical_key(skill, registry), []).append(interval)
     out: Experience = {k: union_months(v) / 12 for k, v in periods.items()}
     for skill in cv.core_skills:
-        out.setdefault(_canonical_key(skill, registry), union_months(everything) / 12)
-    for skill in cv.extra_skills:
-        out.setdefault(_canonical_key(skill, registry), 0.0)
+        out.setdefault(_canonical_key(skill, registry), None)
     for skill in cv.excluded_from_match:  # spec 018 §3.2
         out.pop(_canonical_key(skill, registry), None)
     return out
 
 
 def _coverage(years: float | None, min_years: float | None) -> float:
-    if years is None:
-        return 0.0
     if not min_years:
-        return 1.0 if years > 0 else NO_EXPERIENCE
+        return 1.0
+    if not years:
+        return WITHOUT_YEARS
     return min(1.0, years / min_years)
 
 
@@ -110,14 +114,15 @@ def match(skills: Any, mine: Experience, registry: Registry) -> Match | None:
         min_years = item.get("min_years") if isinstance(item, dict) else None
         min_years = float(min_years) if isinstance(min_years, int | float) else None
         weight = OPTIONAL if optional else REQUIRED
-        years = mine.get(k)
-        coverage = _coverage(years, min_years)
         total += weight
-        covered += weight * coverage
-        if years is None:
+        if k not in mine:
             if not optional:
                 missing.append(name)
-        elif min_years and coverage < 1:
+            continue
+        years = mine[k]
+        coverage = _coverage(years, min_years)
+        covered += weight * coverage
+        if years and min_years and coverage < 1:
             short.append(Short(name=name, years=round(years, 1), min_years=min_years))
     if not total:
         return None

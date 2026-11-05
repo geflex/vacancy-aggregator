@@ -551,7 +551,6 @@ class CvSnapshot(Base):
     experience: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     errors: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     warnings: Mapped[int] = mapped_column(Integer, server_default=text("0"))
-    has_extra_skills: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # The base (spec 017 §4): the profile version and the variant's merged overrides.
     profile_version_id: Mapped[int | None] = mapped_column(
         ForeignKey("cv_profile_versions.id", ondelete="RESTRICT")

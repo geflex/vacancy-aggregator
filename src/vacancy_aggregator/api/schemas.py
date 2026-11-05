@@ -700,7 +700,6 @@ class CvVariantOut(BaseModel):
     updated_at: datetime
     errors: int
     warnings: int
-    has_extra_skills: bool  # skills without experience (spec 009 §4.2)
 
 
 class CvVariantMatch(BaseModel):
@@ -765,7 +764,6 @@ class CvSnapshotOut(BaseModel):
     has_text: bool
     errors: int
     warnings: int
-    has_extra_skills: bool
     created_at: datetime
     updated_at: datetime
     applications: list[CvLibraryApplication]
@@ -811,7 +809,7 @@ class CvDocumentOut(BaseModel):
     vacancy: "CvVacancyRef | None"
     source_variant: CvVariantRef | None
     source_snapshot: CvVariantRef | None
-    skills: dict[str, float]  # skill → years (§5.1)
+    skills: dict[str, float | None]  # skill → years; None — without years (§5.1, 018 §3.6)
     build_ok: bool | None
     build_pages: int | None
     build_error: str | None
@@ -841,7 +839,7 @@ class CvDocumentPatch(BaseModel):
     level: str | None = None
     note: str | None = None
     vacancy_id: int | None = None
-    skills: dict[str, float] | None = None
+    skills: dict[str, float | None] | None = None
 
 
 class CvDocumentPreview(BaseModel):

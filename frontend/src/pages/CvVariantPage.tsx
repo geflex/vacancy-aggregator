@@ -22,7 +22,6 @@ import { LANGS, LEVELS, getPath, isEmptyText, merge, moved, setPath, textOf } fr
 import { formatDate } from '../lib/format'
 import { optionKey, shownName, skillKey, skillOptions } from '../lib/skills'
 import { type MentionCompany, projectName, skillMentions } from '../lib/skillMentions'
-import { useSkillFilter } from '../lib/synonyms'
 
 type Ctx = {
   variant: CvVariantDetail
@@ -287,7 +286,6 @@ function Issues({ ctx }: { ctx: Ctx }) {
 
 const STATUS: Record<CvVacancySkill['status'], { label: string; color: string }> = {
   in_cv: { label: 'в резюме', color: 'green' },
-  extra: { label: 'в резюме без опыта', color: 'yellow' },
   hidden: { label: 'скрыт', color: 'orange' },
   core: { label: 'без упоминания', color: 'teal' },
   in_profile: { label: 'есть в профиле', color: 'blue' },
@@ -334,9 +332,11 @@ function VacancySkills({ ctx }: { ctx: Ctx }) {
                 <Button size="compact-xs" variant="subtle" onClick={() => patch.mutate({ overrides: show(s.name) })}>показать</Button>
               )}
               {s.status === 'none' && (
-                <Button size="compact-xs" variant="subtle" color="yellow" onClick={() => ctx.set(['extra_skills', s.name], true)}>
-                  добавить без опыта
-                </Button>
+                <Tooltip label="Навык без упоминания: в мэтче — без лет; показать в «Навыках» — в настройках навыков">
+                  <Button size="compact-xs" variant="subtle" color="teal" onClick={() => ctx.set(['core_skills', s.name], true)}>
+                    добавить без упоминания
+                  </Button>
+                </Tooltip>
               )}
             </Group>
           ))}
@@ -587,11 +587,10 @@ function CompanyEditor({ ctx, company: c, opened, onToggle, actions }: {
 const onKeys = (map: Record<string, boolean> | undefined) => Object.entries(map ?? {}).filter(([, on]) => on).map(([k]) => k)
 
 function SkillsSection({ ctx }: { ctx: Ctx }) {
-  const skillFilter = useSkillFilter()
   const registry = useSkills().data
   const skillNames = (registry?.skills ?? []).filter((s) => !s.not_skill).map((s) => s.name)
   const v = ctx.variant
-  const setMap = (field: 'extra_skills' | 'core_skills', next: string[], base: string[] = []) => {
+  const setMap = (field: 'core_skills', next: string[], base: string[] = []) => {
     // Own map = the difference from what is inherited (+ the profile default for core).
     const inherited = v.inherited[field] ?? {}
     const was = new Set([...base.map(skillKey), ...onKeys(inherited).map(skillKey)])
@@ -602,7 +601,7 @@ function SkillsSection({ ctx }: { ctx: Ctx }) {
     for (const s of [...base, ...Object.keys(inherited)]) if (was.has(skillKey(s)) && !now.has(skillKey(s))) own[s] = false
     ctx.set([field], Object.keys(own).length ? own : undefined)
   }
-  // Rows: every stack skill (with the variant's additions), skills without experience, options set anywhere.
+  // Rows: every stack skill (with the variant's additions), skills without a mention, options set anywhere.
   const rows = new Map<string, string>()
   const add = (s: string) => !rows.has(skillKey(s)) && rows.set(skillKey(s), s)
   ctx.profile.companies.forEach((c) => c.stack.forEach(add))
@@ -610,18 +609,19 @@ function SkillsSection({ ctx }: { ctx: Ctx }) {
   const inStacks = new Set(rows.keys())
   const core = v.resolution.cv.core_skills
   core.forEach(add)
-  onKeys(ctx.effective.extra_skills).forEach(add)
+  const unmentioned = (s: string) => !inStacks.has(skillKey(s)) && core.some((x) => skillKey(x) === skillKey(s))
   ;[ctx.profile.skill_options, v.inherited.skills, v.own.skills].forEach((m) => Object.keys(m ?? {}).forEach(add))
   const inherited = (s: string) => skillOptions(s, ctx.profile.skill_options, v.inherited.skills)
   const ownOf = (s: string) => v.own.skills?.[optionKey(v.own.skills, s) ?? '']
   const setOption = (skill: string, field: keyof CvSkillOptions, value: boolean | string) => {
-    const was = inherited(skill)[field]
+    // «Скрыть в навыках» is on by default for a skill without a mention (spec 018 §3.6).
+    const was = inherited(skill)[field] ?? (field === 'hide_in_skills' && unmentioned(skill))
     const same = field === 'alias' ? (was as string | undefined ?? '').trim() === value : !!was === value
     ctx.set(['skills', optionKey(v.own.skills, skill) ?? skill, field], same ? undefined : value)
   }
   // «Порядок в группах» with the hidden skills too, greyed like in the stacks (spec 018 §6.2): the
   // profile's groups over the stacks of the variant's companies (as edited by it) and its skills
-  // without experience; the order — the variant's, then the group's.
+  // without a mention (§3.6); the order — the variant's, then the group's.
   const optionsOf = (s: string) => skillOptions(s, ctx.profile.skill_options, v.inherited.skills, v.own.skills)
   const included = new Set(v.resolution.cv.companies.map((c) => c.id))
   const members = new Map<string, string>()
@@ -633,8 +633,8 @@ function SkillsSection({ ctx }: { ctx: Ctx }) {
       if (!off.has(skillKey(s)) && !members.has(skillKey(s))) members.set(skillKey(s), s)
     }
   }
-  const extra = new Set(v.resolution.cv.extra_skills.map(skillKey))
-  v.resolution.cv.extra_skills.forEach((s) => !members.has(skillKey(s)) && members.set(skillKey(s), s))
+  const outside = new Set(core.map(skillKey).filter((k) => !members.has(k)))
+  core.forEach((s) => !members.has(skillKey(s)) && members.set(skillKey(s), s))
   const lang = ctx.effective.lang ?? 'ru'
   const groups = ctx.profile.skill_categories
     .map((cat) => {
@@ -665,7 +665,7 @@ function SkillsSection({ ctx }: { ctx: Ctx }) {
     })
   const hiddenInSkills = (s: string) => {
     const o = optionsOf(s)
-    return !!o.exclude || (!!o.hide_in_skills && !extra.has(skillKey(s)))
+    return !!o.exclude || (outside.has(skillKey(s)) ? o.hide_in_skills !== false : !!o.hide_in_skills)
   }
   return (
     <Stack gap="sm">
@@ -677,19 +677,12 @@ function SkillsSection({ ctx }: { ctx: Ctx }) {
         <SkillOptionsTable skills={[...rows.values()]}
           value={(s) => skillOptions(s, ctx.profile.skill_options, v.inherited.skills, v.own.skills)}
           own={ownOf} onChange={setOption} mentions={(s) => skillMentions(s, mentionCompanies, ctx.profile.skill_categories, lang)} onReset={(s) => ctx.set(['skills', optionKey(v.own.skills, s) ?? s], undefined)}
-          unmentioned={(s) => !inStacks.has(skillKey(s)) && core.some((x) => skillKey(x) === skillKey(s))}
+          unmentioned={unmentioned}
           addOptions={skillNames.filter((s) => !inStacks.has(skillKey(s)) && !core.some((x) => skillKey(x) === skillKey(s)))}
           onAdd={(s) => setMap('core_skills', [...core, s], ctx.profile.core_skills)}
           onRemove={(s) => setMap('core_skills', core.filter((x) => skillKey(x) !== skillKey(s)), ctx.profile.core_skills)} />
         <Reset ctx={ctx} path={['core_skills']} />
       </div>
-      <Group gap={4} align="flex-end" wrap="nowrap">
-        <MultiSelect size="xs" style={{ flex: 1 }} label="Навыки без опыта" searchable filter={skillFilter}
-          data={(registry?.skills ?? []).filter((s) => !s.not_skill).map((s) => s.name)}
-          description="Показываются в «Навыках» без компании (если навык есть в группе профиля); вариант помечается"
-          value={onKeys(ctx.effective.extra_skills)} onChange={(next) => setMap('extra_skills', next)} />
-        <Reset ctx={ctx} path={['extra_skills']} />
-      </Group>
       <Text size="sm" fw={500}>Порядок в группах</Text>
       <Text size="xs" c="dimmed" mt={-8}>Перетащите навык, чтобы поменять порядок</Text>
       {groups.map((g) => (
@@ -701,7 +694,7 @@ function SkillsSection({ ctx }: { ctx: Ctx }) {
               const mark = o.exclude ? ' (исключён)' : hiddenInSkills(s) ? ' (скрыт в навыках)' : ''
               return `${shownName(s, o)}${mark}`
             }}
-            color={(s) => (hiddenInSkills(s) ? 'dimmed' : extra.has(skillKey(s)) ? 'yellow.8' : undefined)} />
+            color={(s) => (hiddenInSkills(s) ? 'dimmed' : outside.has(skillKey(s)) ? 'teal.8' : undefined)} />
         </div>
       ))}
     </Stack>

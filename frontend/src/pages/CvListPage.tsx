@@ -30,7 +30,6 @@ import { DateInput } from '@mantine/dates'
 import { useDebouncedValue } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
 import {
-  IconAlertTriangle,
   IconCamera,
   IconChevronDown,
   IconChevronRight,
@@ -121,7 +120,6 @@ function parseQuery(sp: URLSearchParams): CvLibraryQuery {
   q.date_from = str('date_from')
   q.date_to = str('date_to')
   q.errors = sp.get('errors') === 'true' || undefined
-  q.extra_skills = sp.get('extra_skills') === 'true' || undefined
   q.build_errors = sp.get('build_errors') === 'true' || undefined
   q.sort = (str('sort') as CvLibraryQuery['sort']) ?? undefined
   q.order = (str('order') as CvLibraryQuery['order']) ?? undefined
@@ -259,7 +257,7 @@ function Filters({ query, setQuery }: { query: CvLibraryQuery; setQuery: (p: Par
     if ((debounced || undefined) !== query.q) setQuery({ q: debounced || undefined })
   }, [debounced]) // eslint-disable-line react-hooks/exhaustive-deps
   const [more, setMore] = useState(() =>
-    Boolean(query.langs || query.levels || query.base_id || query.applied !== undefined || query.stages || query.outcomes || query.date_from || query.date_to || query.errors || query.extra_skills || query.build_errors),
+    Boolean(query.langs || query.levels || query.base_id || query.applied !== undefined || query.stages || query.outcomes || query.date_from || query.date_to || query.errors || query.build_errors),
   )
   const order = query.order ?? (query.sort === 'name' ? 'asc' : 'desc')
   const reset = () => {
@@ -267,7 +265,7 @@ function Filters({ query, setQuery }: { query: CvLibraryQuery; setQuery: (p: Par
     setQuery({
       q: undefined, kinds: undefined, langs: undefined, levels: undefined, base_id: undefined, applied: undefined,
       stages: undefined, outcomes: undefined, date_field: undefined, date_from: undefined, date_to: undefined,
-      errors: undefined, extra_skills: undefined, build_errors: undefined,
+      errors: undefined, build_errors: undefined,
     })
   }
   return (
@@ -318,8 +316,6 @@ function Filters({ query, setQuery }: { query: CvLibraryQuery; setQuery: (p: Par
             <DateInput placeholder="по" clearable valueFormat="DD.MM.YYYY" w={140} value={query.date_to ?? null}
               onChange={(v) => setQuery({ date_to: (v as string | null) || undefined })} />
             <Checkbox label="есть ошибки" checked={!!query.errors} onChange={(e) => setQuery({ errors: e.currentTarget.checked || undefined })} mb={8} />
-            <Checkbox label="навыки без опыта" checked={!!query.extra_skills}
-              onChange={(e) => setQuery({ extra_skills: e.currentTarget.checked || undefined })} mb={8} />
             <Checkbox label="не собирается (TeX)" checked={!!query.build_errors}
               onChange={(e) => setQuery({ build_errors: e.currentTarget.checked || undefined })} mb={8} />
           </Group>
@@ -388,11 +384,6 @@ function Badges({ item }: { item: CvLibraryItem }) {
       {item.level && <Badge size="sm" variant="light" color="grape">{levelLabel(item.level)}</Badge>}
       {item.errors > 0 && <Badge size="sm" color="red">ошибок: {item.errors}</Badge>}
       {item.build_failed && <Badge size="sm" color="red">не собирается</Badge>}
-      {item.has_extra_skills && (
-        <Tooltip label="В «Навыках» есть навыки без опыта">
-          <Badge size="sm" color="yellow" leftSection={<IconAlertTriangle size={12} />}>без опыта</Badge>
-        </Tooltip>
-      )}
     </>
   )
 }
@@ -621,7 +612,6 @@ function ListView({ items, query, setQuery, actions }: {
                   <Text component={Link} to={itemPath(item)} size="sm" fw={item.kind === 'variant' ? 500 : 400} truncate>{item.name}</Text>
                   {item.errors > 0 && <Badge size="xs" color="red">ошибок: {item.errors}</Badge>}
                   {item.build_failed && <Badge size="xs" color="red">не собирается</Badge>}
-                  {item.has_extra_skills && <Badge size="xs" color="yellow">без опыта</Badge>}
                 </Group>
                 {item.vacancy && (
                   <Text component={Link} to={`/vacancies/${item.vacancy.id}`} size="xs" c="dimmed" truncate display="block">

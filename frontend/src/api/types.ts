@@ -592,7 +592,7 @@ export interface CvProfileDocument {
   skill_categories: CvSkillCategory[]
   /** By canonical skill name (spec 018 §3). */
   skill_options: Record<string, CvSkillOptions>
-  /** Skills without a mention: in the match with the whole experience (spec 018 §3.6). */
+  /** Out of the stacks: in the match without years; hidden in «Навыки» unless turned off (spec 018 §3.6). */
   core_skills: string[]
 }
 
@@ -640,7 +640,6 @@ export interface CvOverrides {
   company_order?: string[]
   companies?: Record<string, CvCompanyOverride>
   skills?: Record<string, CvSkillOptions>
-  extra_skills?: Record<string, boolean>
   core_skills?: Record<string, boolean>
   /** {category id: skills first} */
   skill_order?: Record<string, string[]>
@@ -685,7 +684,6 @@ export interface CvResolved {
   companies: { id: string; name: string; position: string; dates: string; stack: string[]; skills: string[]; page_break: boolean }[]
   /** `category` — the profile category's id; `skills` — shown names, `names` — canonical. */
   skills: { category: string; name: string; skills: string[]; names: string[] }[]
-  extra_skills: string[]
   core_skills: string[]
   layout: { filename: string; template: string; markdown_template: string; text_template: string; group_by_project: boolean }
 }
@@ -707,7 +705,6 @@ export interface CvVariantOut {
   updated_at: string
   errors: number
   warnings: number
-  has_extra_skills: boolean
 }
 
 export interface CvVariantDetail extends CvVariantOut {
@@ -724,7 +721,7 @@ export interface CvVersionRef { id: number; number: number; created_at: string }
 
 export interface CvVariantRef { id: number; name: string }
 
-export type CvVacancySkillStatus = 'in_cv' | 'extra' | 'hidden' | 'core' | 'in_profile' | 'none'
+export type CvVacancySkillStatus = 'in_cv' | 'hidden' | 'core' | 'in_profile' | 'none'
 
 export interface CvVacancySkill {
   name: string
@@ -893,7 +890,6 @@ export interface CvLibraryItem {
   updated_at: string
   errors: number
   warnings: number
-  has_extra_skills: boolean
   file: { name: string; size: number; content_type: string } | null
   snapshots_count: number
   matched: boolean // false: only an ancestor of a matching one (tree)
@@ -915,7 +911,6 @@ export interface CvLibraryQuery {
   date_from?: string | null
   date_to?: string | null
   errors?: boolean
-  extra_skills?: boolean
   build_errors?: boolean // spec 020 §7
   sort?: 'updated' | 'applied' | 'name' | 'applications'
   order?: 'asc' | 'desc'
@@ -944,7 +939,6 @@ export interface CvSnapshotOut {
   has_text: boolean
   errors: number
   warnings: number
-  has_extra_skills: boolean
   created_at: string
   updated_at: string
   applications: CvLibraryApplication[]
@@ -965,7 +959,7 @@ export interface CvDocumentOut {
   vacancy: { id: number; title: string; company: string | null } | null
   source_variant: CvVariantRef | null
   source_snapshot: CvVariantRef | null
-  skills: Record<string, number> // skill → years (§5.1)
+  skills: Record<string, number | null> // skill → years; null — without years (§5.1, 018 §3.6)
   build_ok: boolean | null
   build_pages: number | null
   build_error: string | null
@@ -985,7 +979,7 @@ export type CvDocumentPatch = {
   level?: string | null
   note?: string | null
   vacancy_id?: number | null
-  skills?: Record<string, number>
+  skills?: Record<string, number | null>
 }
 
 // --- Divergence report (spec 017 §7; cv/divergence.py) ---
