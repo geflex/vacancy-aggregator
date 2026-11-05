@@ -35,6 +35,8 @@ import type {
   FeedFilters,
   FeedPage,
   FieldOut,
+  PlaceIn,
+  PlacesOut,
   RunOut,
   SettingsDocument,
   SettingsOut,
@@ -46,6 +48,7 @@ import type {
   SpecializationsOut,
   TodayStats,
   UnknownSkill,
+  UnmatchedLocation,
   UnmatchedTitle,
   VacancyCreate,
   VacancyDetail,
@@ -75,6 +78,8 @@ export const keys = {
   companyDuplicates: ['companies', 'duplicates'] as const,
   company: (id: number) => ['companies', id] as const,
   unmatchedTitles: ['specializations', 'unmatched'] as const,
+  places: ['places'] as const,
+  unmatchedLocations: ['places', 'unmatched'] as const,
   today: ['stats', 'today'] as const,
   daily: (start?: string, end?: string) => ['stats', 'daily', start, end] as const,
 }
@@ -426,6 +431,58 @@ export function useEditSpecialization() {
     onSuccess: (data) => {
       qc.setQueryData(keys.specializations, data)
       qc.invalidateQueries({ queryKey: keys.unmatchedTitles })
+      qc.invalidateQueries({ queryKey: keys.fields }) // the field's suggestions
+    },
+  })
+}
+
+/** The places registry (spec 022); polled while vacancies are being re-extracted. */
+export function usePlaces() {
+  return useQuery({
+    queryKey: keys.places,
+    queryFn: () => api<PlacesOut>('/places'),
+    refetchInterval: (q) => ((q.state.data?.stale ?? 0) > 0 ? 3000 : false),
+    staleTime: 60_000,
+  })
+}
+
+export function useUnmatchedLocations() {
+  return useQuery({ queryKey: keys.unmatchedLocations, queryFn: () => api<UnmatchedLocation[]>('/places/unmatched') })
+}
+
+export type PlaceEdit =
+  | { op: 'add'; place: PlaceIn }
+  | { op: 'update'; name: string; place: PlaceIn }
+  | { op: 'delete'; name: string }
+  | { op: 'synonym'; name: string; synonym: string }
+  | { op: 'ignore'; text: string }
+  | { op: 'set-ignore'; ignore: string[] }
+
+/** Every edit is saved to places.yaml at once; vacancies are re-extracted in the background. */
+export function useEditPlaces() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (edit: PlaceEdit) => {
+      const version = qc.getQueryData<PlacesOut>(keys.places)?.version
+      const path = (name: string) => `/places/${encodeURIComponent(name)}`
+      switch (edit.op) {
+        case 'add':
+          return api<PlacesOut>('/places', { method: 'POST', json: { place: edit.place, version } })
+        case 'update':
+          return api<PlacesOut>(path(edit.name), { method: 'PUT', json: { place: edit.place, version } })
+        case 'delete':
+          return api<PlacesOut>(`${path(edit.name)}${toQuery({ version })}`, { method: 'DELETE' })
+        case 'synonym':
+          return api<PlacesOut>(`${path(edit.name)}/synonyms`, { method: 'POST', json: { synonym: edit.synonym, version } })
+        case 'ignore':
+          return api<PlacesOut>('/places/ignore', { method: 'POST', json: { text: edit.text, version } })
+        case 'set-ignore':
+          return api<PlacesOut>('/places/ignore', { method: 'PUT', json: { ignore: edit.ignore, version } })
+      }
+    },
+    onSuccess: (data) => {
+      qc.setQueryData(keys.places, data)
+      qc.invalidateQueries({ queryKey: keys.unmatchedLocations })
       qc.invalidateQueries({ queryKey: keys.fields }) // the field's suggestions
     },
   })

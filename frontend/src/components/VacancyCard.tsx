@@ -13,6 +13,7 @@ import { MatchBadge } from './MatchBadge'
 import type { VacancyItem } from '../api/types'
 import { DEADLINE_COLORS, deadlineBadge, deadlineOf, deadlineText } from '../lib/deadline'
 import { PLATFORM_LABELS, asList, experienceLabel, formatSalary, fromNow, valueLabel } from '../lib/format'
+import { formatPlaces, usePlaceIndex } from '../lib/places'
 
 export function MetaBadges({ md }: { md: VacancyItem['metadata'] }) {
   // Spec 013 §4.1: specializations first; no employment, the minimal experience instead.
@@ -50,7 +51,7 @@ export function DeadlineText({ v }: { v: DeadlineSource }) {
 
 export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode }) {
   const salary = formatSalary(v.metadata)
-  const location = asList(v.metadata.location).join(', ')
+  const location = formatPlaces(v.metadata.place, v.metadata.location, usePlaceIndex()) // spec 022 §4.2
   const company = v.company ?? (v.metadata.company as string | undefined)
   const setHidden = useSetHidden()
   const [hiding, hidingHandlers] = useDisclosure()

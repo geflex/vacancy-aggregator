@@ -55,7 +55,8 @@ import { PageHeader } from '../components/PageHeader'
 import { RefreshButton } from '../components/RefreshButton'
 import { SplitView } from '../components/SplitView'
 import { DeadlineText, MetaBadges } from '../components/VacancyCard'
-import { PLATFORM_LABELS, asList, formatDate, formatSalary } from '../lib/format'
+import { PLATFORM_LABELS, formatDate, formatSalary } from '../lib/format'
+import { formatPlaces, usePlaceIndex } from '../lib/places'
 import type { FieldState, FieldStates, Step } from '../lib/history'
 import { dialogOpen } from '../lib/dialogs'
 import { fieldState, record, takeRedo, takeUndo, useHistory } from '../lib/history'
@@ -192,6 +193,7 @@ function SimilarBlock({ vacancy, onLink }: { vacancy: VacancyDetail; onLink: (ot
   const defaultThreshold = settings.data?.effective.dedup?.similarity_threshold ?? 0.6
   const [threshold, setThreshold] = useState<number | undefined>(undefined)
   const similar = useSimilar(vacancy.id, threshold)
+  const places = usePlaceIndex()
   return (
     <Card withBorder>
       <Group justify="space-between" mb="xs">
@@ -210,7 +212,7 @@ function SimilarBlock({ vacancy, onLink }: { vacancy: VacancyDetail; onLink: (ot
             <Stack gap={0} style={{ minWidth: 0 }}>
               <Anchor component={Link} to={`/vacancies/${v.id}`} size="sm" lineClamp={1}>{v.title}</Anchor>
               <Text size="xs" c="dimmed" lineClamp={1}>
-                {[v.source_name, v.company, asList(v.metadata.location).join(', '), formatSalary(v.metadata)]
+                {[v.source_name, v.company, formatPlaces(v.metadata.place, v.metadata.location, places), formatSalary(v.metadata)]
                   .filter(Boolean).join(' · ')}
                 {v.group_size > 1 ? ` · в группе из ${v.group_size}` : ''}
                 {v.hidden && <HiddenMark />}
@@ -273,6 +275,7 @@ function GroupBlock({ vacancy, onUnlink, onCanonical, onConfirm, onReject, onCon
   onReject: (id: number) => void
   onConfirmAll: () => void
 }) {
+  const places = usePlaceIndex()
   if (!vacancy.group.length) return null
   const pending = vacancy.group.filter((m) => m.link_pending).length
   return (
@@ -309,7 +312,7 @@ function GroupBlock({ vacancy, onUnlink, onCanonical, onConfirm, onReject, onCon
                   <Anchor component={Link} to={`/vacancies/${m.id}`} size="sm" lineClamp={1}>{m.title}</Anchor>
                 )}
                 <Text size="xs" c="dimmed" lineClamp={1}>
-                  {[m.source_name, m.company, m.location.join(', '), m.published_at && formatDate(m.published_at)].filter(Boolean).join(' · ')}
+                  {[m.source_name, m.company, formatPlaces(m.place, m.location, places), m.published_at && formatDate(m.published_at)].filter(Boolean).join(' · ')}
                   {m.hidden && <HiddenMark />}
                   {m.link_pending && (
                     <Text span c="orange.7" fw={500}>

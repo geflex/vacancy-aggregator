@@ -32,6 +32,8 @@ import type { FeedFilters } from '../api/types'
 import { useLabels } from '../lib/applications'
 import { filterBadges } from '../lib/filterBadges'
 import { VALUE_LABELS } from '../lib/format'
+import { placeKey, usePlaceIndex } from '../lib/places'
+import { PlaceSelect } from './PlaceSelect'
 import { SavedFilters } from './SavedFilters'
 import { useCompanyFilter, useSkillFilter, useSpecializationFilter } from '../lib/synonyms'
 
@@ -112,9 +114,9 @@ function MissingLabel({ label, checked, onChange, confirmed, onConfirmed }: {
 
 const EXCLUDE_HELP = (
   <Text size="sm">
-    Скрыть вакансии, у которых есть хотя бы одно из выбранных значений. Локация «Россия»: уходят и «Россия»,
-    и «Россия, Беларусь»; вакансии без локации остаются. Со «строго» уходят только вакансии ровно с «Россия»;
-    «Россия, Беларусь» остаётся.
+    Скрыть вакансии, у которых есть хотя бы одно из выбранных значений. Навык «Java»: уходят и «Java», и
+    «Java, Kotlin»; вакансии без навыков остаются. Со «строго» уходят только вакансии ровно с «Java»; «Java,
+    Kotlin» остаётся. Локация «Россия» убирает и все её города.
   </Text>
 )
 
@@ -222,6 +224,8 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
   const [q, setQ] = useState(filters.q ?? '')
   const facets = useFacets(sourceId)
   const fv = facets.data?.values ?? {}
+  const places = usePlaceIndex()
+  const placeCounts = new Map((fv.place ?? []).map(([v, n]) => [placeKey(v), n]))
   const labels = useLabels()
   const catalog = labels.catalog
   // Badges of the active filters; their fields are lit in the open panel (spec §8.2, B59).
@@ -276,6 +280,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
     className: hl(field),
   })
   const date = (value: string | null) => (value ? new Date(value).toISOString() : undefined)
+  const placeFilter = listProps('place', [])
 
   return (
     <Paper withBorder p="sm" mb="md">
@@ -340,7 +345,9 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
       <Collapse expanded={opened}>
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} mt="sm" spacing="sm">
           <MultiSelect {...listLabel('Компания', 'company', false)} searchable limit={100} filter={companyFilter} {...listProps('company', (facets.data?.companies ?? []).map(([id, name, n]) => ({ value: String(id), label: `${name} (${n})` })))} />
-          <MultiSelect {...listLabel('Локация', 'location')} searchable {...listProps('location', options(fv.location))} />
+          {/* Countries with their cities (spec 022 §4.1): no «строго». */}
+          <PlaceSelect {...listLabel('Локация', 'place', false)} index={places} counts={placeCounts} leading={[NONE_ITEM]}
+            value={placeFilter.value} onChange={placeFilter.onChange} />
           <MultiSelect {...listLabel('Формат', 'work_format')} {...listProps('work_format', enumOptions('work_format', fv.work_format))} />
           <MultiSelect {...listLabel('Грейд', 'seniority')} {...listProps('seniority', enumOptions('seniority', fv.seniority))} />
           <RangeWrapper {...missingProps('Зарплата', 'salary')}>
