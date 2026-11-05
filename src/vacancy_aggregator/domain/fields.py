@@ -33,7 +33,9 @@ FIELDS: dict[str, FieldSpec] = {
     # The display order (spec §8.3): salary right after the experience.
     for f in [
         FieldSpec("company", "string", "Компания"),
-        FieldSpec("location", "string_list", "Локация"),
+        # The place: nodes of the places registry, derived from `location` (spec 022 §3).
+        FieldSpec("place", "string_list", "Локация"),
+        FieldSpec("location", "string_list", "Локация на площадке"),
         FieldSpec("work_format", "enum_list", "Формат работы", WORK_FORMATS),
         FieldSpec("employment", "enum", "Занятость", EMPLOYMENT),
         FieldSpec("experience_min", "number", "Мин. опыт, лет"),

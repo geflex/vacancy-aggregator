@@ -15,6 +15,7 @@ from vacancy_aggregator.connectors.base import NormalizedVacancy
 from vacancy_aggregator.db.models import Exclusion, Vacancy
 from vacancy_aggregator.domain.autolink import auto_link
 from vacancy_aggregator.extract import extract_metadata
+from vacancy_aggregator.places import PlaceRegistry, current_places, derive_place
 from vacancy_aggregator.similarity.search import index_vacancy, store_similar
 from vacancy_aggregator.skills import Registry, current_registry
 from vacancy_aggregator.skills.registry import key
@@ -80,6 +81,33 @@ def build_source_metadata(
     return metadata, origin
 
 
+# Platform keys with a country (a code or a name) of the vacancy (spec 022 §3.1 p.2).
+PLATFORM_COUNTRY_KEYS = ("hh.country",)
+
+
+def apply_place(
+    metadata: dict[str, Any],
+    origin: dict[str, Any],
+    manual: dict[str, Any] | None,
+    places: PlaceRegistry | None = None,
+) -> None:
+    """`place` from the effective location (spec 022 §3.1): the manual one if set, else the
+    platform's/extracted; plus the platform's country. In place, into the source metadata."""
+    places = places if places is not None else current_places()
+    manual = manual or {}
+    location = manual["location"] if "location" in manual else metadata.get("location")
+    if isinstance(location, str):
+        location = [location]
+    countries = [metadata.get(k) for k in PLATFORM_COUNTRY_KEYS]
+    countries = [c for value in countries for c in (value if isinstance(value, list) else [value])]
+    derived = derive_place(location or [], countries, places)
+    metadata.pop("place", None)
+    origin.pop("place", None)
+    if derived.place:
+        metadata["place"] = derived.place
+        origin["place"] = derived.origin or "extracted"
+
+
 def platform_skill_names(metadata: dict[str, Any]) -> list[str] | None:
     """The platform's own skill names, kept to normalize again later (spec 007 §3.3)."""
     names = [s["name"] for s in metadata.get("skills") or [] if s.get("name")]
@@ -98,8 +126,8 @@ async def upsert_vacancy(
     With `dedup`, a new or changed text gets its similar pairs stored, and a new vacancy may be
     auto-linked (spec 004 §2, §3.2).
     """
-    registry = current_registry()
-    version = extraction_version(registry, current_specializations())
+    registry, places = current_registry(), current_places()
+    version = extraction_version(registry, current_specializations(), places)
     metadata, origin = build_source_metadata(item.metadata, extracted or {}, registry)
     now = datetime.now(UTC)
     new_values: dict[str, Any] = {
@@ -120,6 +148,7 @@ async def upsert_vacancy(
         .where(Vacancy.source_id == source_id, Vacancy.external_id == item.external_id)
         .with_for_update()
     )
+    apply_place(metadata, origin, existing.manual_metadata if existing else None, places)
     if existing is None:
         vacancy = Vacancy(
             source_id=source_id,
@@ -193,15 +222,23 @@ async def is_known(session: AsyncSession, source_id: str, external_id: str) -> b
     return bool(await session.scalar(stmt))
 
 
-def extraction_version(registry: Registry, specializations: SpecializationRegistry) -> str:
-    """Of the dictionaries the metadata is extracted with: skills (spec 007 §3.3) and
-    specializations (spec 013 §3); stored in `vacancies.skills_version`."""
-    data = f"{registry.version}:{specializations.version}"
+def extraction_version(
+    registry: Registry,
+    specializations: SpecializationRegistry,
+    places: PlaceRegistry | None = None,
+) -> str:
+    """Of the dictionaries the metadata is extracted with: skills (spec 007 §3.3),
+    specializations (spec 013 §3) and places (spec 022 §3.3); in `vacancies.skills_version`."""
+    places = places if places is not None else current_places()
+    data = f"{registry.version}:{specializations.version}:{places.version}"
     return hashlib.sha256(data.encode()).hexdigest()[:16]
 
 
 def reextract_one(
-    vacancy: Vacancy, registry: Registry, specializations: SpecializationRegistry | None = None
+    vacancy: Vacancy,
+    registry: Registry,
+    specializations: SpecializationRegistry | None = None,
+    places: PlaceRegistry | None = None,
 ) -> bool:
     """Re-run the extractor over a stored vacancy, keeping platform-provided fields as is;
     skills — from the platform's own names (spec 007 §3.3). True if the metadata changed."""
@@ -215,11 +252,17 @@ def reextract_one(
     own = [u for u in [platform.get("tg.channel")] if u]
     text = f"{vacancy.title}\n{vacancy.description_text or ''}"
     specializations = specializations or current_specializations()
+    places = places if places is not None else current_places()
     extracted = extract_metadata(
-        text, ignore_usernames=own, registry=registry, specializations=specializations
+        text,
+        ignore_usernames=own,
+        registry=registry,
+        specializations=specializations,
+        places=places,
     )
     metadata, origin = build_source_metadata(platform, extracted, registry)
-    vacancy.skills_version = extraction_version(registry, specializations)
+    apply_place(metadata, origin, vacancy.manual_metadata, places)
+    vacancy.skills_version = extraction_version(registry, specializations, places)
     if metadata != vacancy.source_metadata or origin != vacancy.metadata_origin:
         vacancy.source_metadata, vacancy.metadata_origin = metadata, origin
         return True
@@ -229,11 +272,12 @@ def reextract_one(
 async def reextract(session: AsyncSession, source_id: str | None = None) -> int:
     """`va extract`: re-extract stored vacancies with the current registry."""
     registry, specializations = current_registry(), current_specializations()
+    places = current_places()
     stmt = select(Vacancy)
     if source_id is not None:
         stmt = stmt.where(Vacancy.source_id == source_id)
     changed = sum(
-        [reextract_one(v, registry, specializations) for v in await session.scalars(stmt)]
+        [reextract_one(v, registry, specializations, places) for v in await session.scalars(stmt)]
     )
     await session.flush()
     return changed
@@ -243,7 +287,7 @@ REEXTRACT_BATCH = 200
 
 
 def skills_stale(version: str) -> ColumnElement[bool]:
-    """Extracted with another `extraction_version` (spec 007 §3.3, 013 §3)."""
+    """Extracted with another `extraction_version` (spec 007 §3.3, 013 §3, 022 §3.3)."""
     return Vacancy.skills_version.is_distinct_from(version)
 
 
@@ -251,6 +295,7 @@ async def reextract_stale(
     sessionmaker: async_sessionmaker[AsyncSession],
     registry: Callable[[], Registry],
     specializations: Callable[[], SpecializationRegistry] = current_specializations,
+    places: Callable[[], PlaceRegistry] = current_places,
 ) -> tuple[int, int]:
     """Re-extract vacancies stale against the registries, in batches of their own transactions.
 
@@ -266,12 +311,12 @@ async def reextract_stale(
             return 0, 0
         try:
             while True:
-                current, specs = registry(), specializations()
+                current, specs, places_now = registry(), specializations(), places()
                 async with sessionmaker.begin() as session:
                     batch = list(
                         await session.scalars(
                             select(Vacancy)
-                            .where(skills_stale(extraction_version(current, specs)))
+                            .where(skills_stale(extraction_version(current, specs, places_now)))
                             .order_by(Vacancy.id)
                             .limit(REEXTRACT_BATCH)
                             .with_for_update(skip_locked=True)  # being collected right now
@@ -279,7 +324,7 @@ async def reextract_stale(
                     )
                     if not batch:
                         return processed, changed
-                    changed += sum([reextract_one(v, current, specs) for v in batch])
+                    changed += sum([reextract_one(v, current, specs, places_now) for v in batch])
                     processed += len(batch)
         finally:
             await conn.scalar(select(func.pg_advisory_unlock(lock_key)))

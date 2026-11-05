@@ -43,12 +43,13 @@ from vacancy_aggregator.db.models import (
 )
 from vacancy_aggregator.domain.fields import ENGLISH_LEVELS
 from vacancy_aggregator.matching.query import Node, compile_query, parse_query, rank_expression
+from vacancy_aggregator.places import current_places
 
 Sort = Literal["published", "first_seen", "relevance", "priority", "match"]
 # Fields with «не задано» (spec §8.2); list fields OR it with the selected values.
 LIST_FIELDS = (
     "company",
-    "location",
+    "place",
     "work_format",
     "employment",
     "seniority",
@@ -58,7 +59,7 @@ LIST_FIELDS = (
     "priority",
 )
 MissingField = Literal[
-    "location",
+    "place",
     "work_format",
     "employment",
     "seniority",
@@ -74,13 +75,11 @@ MissingField = Literal[
     "published_at",
 ]
 # List fields with «строго»: the value set equals the selected one (spec §8.2).
-StrictField = Literal[
-    "location", "work_format", "employment", "seniority", "specialization", "skills", "tags"
-]
+StrictField = Literal["work_format", "employment", "seniority", "specialization", "skills", "tags"]
 # List fields with «исключить»: none of the selected values (spec §8.2).
 ExcludeField = Literal[
     "company",
-    "location",
+    "place",
     "work_format",
     "employment",
     "seniority",
@@ -92,7 +91,7 @@ ExcludeField = Literal[
 # Metadata fields with «только подтверждённые» (spec §8.2).
 ConfirmedField = Literal[
     "company",
-    "location",
+    "place",
     "work_format",
     "employment",
     "seniority",
@@ -120,7 +119,7 @@ class FeedFilters:
     salary_min: float | None = None
     salary_max: float | None = None
     currency: str | None = None
-    location: list[str] = field(default_factory=list)
+    place: list[str] = field(default_factory=list)  # nodes of the places registry (spec 022)
     work_format: list[str] = field(default_factory=list)
     employment: list[str] = field(default_factory=list)
     seniority: list[str] = field(default_factory=list)
@@ -279,7 +278,11 @@ def _field_conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
         add("salary", lower <= f.salary_max)
     if f.currency:
         add("salary_currency", md("salary_currency")["salary_currency"].astext == f.currency)
-    for key in ("location", "work_format", "employment", "seniority", "specialization", "tags"):
+    if f.place:  # a country matches its cities too (spec 022 §4.1)
+        places = current_places()
+        expanded = list(dict.fromkeys(n for v in f.place for n in places.expand(v)))
+        add("place", _any_of(md("place"), "place", expanded))
+    for key in ("work_format", "employment", "seniority", "specialization", "tags"):
         values = getattr(f, key)
         if values:
             match = _exactly if key in f.strict else _any_of

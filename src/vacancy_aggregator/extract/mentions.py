@@ -13,11 +13,11 @@ from vacancy_aggregator.extract.rules import (
     _EMPLOYMENT,
     _ENGLISH_MENTION,
     _ENGLISH_WORDS,
-    _LOCATION_RES,
     _SENIORITY,
     _WORK_FORMATS,
 )
 from vacancy_aggregator.extract.salary import _BY_CODE
+from vacancy_aggregator.places import PlaceRegistry, current_places
 from vacancy_aggregator.skills import Registry, current_registry
 
 
@@ -47,7 +47,6 @@ _COMPILED = {
     "work_format": {v: re.compile(rx, re.I) for v, rx in _WORK_FORMATS.items()},
     "employment": {v: re.compile(rx, re.I) for v, rx in _EMPLOYMENT.items()},
     "seniority": {v: re.compile(rx, re.I) for v, rx in _SENIORITY},
-    "location": _LOCATION_RES,
     "salary_currency": {
         code: re.compile(rf"(?<![a-zа-яё])(?:{rx})(?![a-zа-яё])", re.I)
         for code, rx in _BY_CODE.items()
@@ -80,10 +79,16 @@ def _english(text: str) -> list[Mention]:
     return found
 
 
-def find_mentions(text: str, registry: Registry | None = None) -> list[Mention]:
-    """All mentions in text order; `start`/`end` in UTF-16 code units."""
+def find_mentions(
+    text: str, registry: Registry | None = None, places: PlaceRegistry | None = None
+) -> list[Mention]:
+    """All mentions in text order; `start`/`end` in UTF-16 code units. Places are mentions of
+    both `location` and `place` (spec 022 §3.2)."""
     registry = registry if registry is not None else current_registry()
+    places = places if places is not None else current_places()
     found = [Mention("skills", name, start, end) for name, start, end in registry.mentions(text)]
+    for name, start, end in places.mentions(text):
+        found += [Mention("location", name, start, end), Mention("place", name, start, end)]
     for field, patterns in _COMPILED.items():
         found += _finditer(field, patterns, text)
     found += _english(text)

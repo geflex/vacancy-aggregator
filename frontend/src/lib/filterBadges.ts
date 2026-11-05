@@ -24,7 +24,7 @@ const PLAIN: BadgeLabels = { priority: String, stage: String, outcome: String }
 // List filters: [filter key, label, field in missing/strict/exclude/confirmed].
 const LISTS: [keyof FeedFilters, string, string][] = [
   ['company', 'Компания', 'company'],
-  ['location', 'Локация', 'location'],
+  ['place', 'Локация', 'place'],
   ['work_format', 'Формат', 'work_format'],
   ['seniority', 'Грейд', 'seniority'],
   ['employment', 'Занятость', 'employment'],

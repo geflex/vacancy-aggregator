@@ -22,6 +22,7 @@ import type { ReactNode } from 'react'
 import { useFacets, useSkills } from '../api/hooks'
 import type { FieldOut, FieldType, Mention, Skill, VacancyDetail } from '../api/types'
 import { formatSalary, formatValue, valueLabel } from '../lib/format'
+import { formatPlaces, type PlaceIndex, placeGroups, usePlaceIndex } from '../lib/places'
 import { pickValue, valueSpans } from '../lib/pick'
 import { skillKey, useKnownSkillNames } from '../lib/skills'
 import type { Span } from '../lib/textmap'
@@ -30,6 +31,7 @@ import { extractText, usePicker } from './Picker'
 import { SALARY_KEYS, formatPositionValue, positionDiffers } from './Positions'
 import { SalaryEditor, salarySpans } from './SalaryEditor'
 import { AddToRegistry } from './SkillDialogs'
+import { PlaceSelect } from './PlaceSelect'
 import { cleanSkills, GROUP_LABELS, inGroup, SkillGroupEditor, SkillsValue } from './SkillGroups'
 import { useCompanyFilter, useSkillFilter, useSpecializationFilter } from '../lib/synonyms'
 
@@ -87,6 +89,44 @@ function SkillsEditor({ value, onChange, suggestions }: { value: Skill[]; onChan
       <Button size="compact-xs" variant="subtle" leftSection={<IconPlus size={12} />} onClick={() => onChange([...value, { name: '' }])}>
         навык
       </Button>
+    </Stack>
+  )
+}
+
+/** «Локация» (spec 022 §4.2): the tree of the places registry, a country or a city. */
+function PlaceEditor({ index, initial, onSave, onCancel }: {
+  index: PlaceIndex
+  initial: Value
+  onSave: (v: Value) => void
+  onCancel: () => void
+}) {
+  const [value, setValue] = useState<string[]>(Array.isArray(initial) ? initial.map(String) : [])
+  const save = () => onSave(value)
+  useEditorKeys(save, onCancel)
+  const multiEnter = useSelectEnter(save)
+  return (
+    <Group gap={4} wrap="nowrap" {...EDITOR_ROOT}>
+      <div style={{ flex: 1 }} onKeyDownCapture={multiEnter}>
+        <PlaceSelect size="xs" index={index} value={value} onChange={setValue} autoFocus defaultDropdownOpened
+          placeholder="Страна или город" />
+      </div>
+      <EditorButtons onSave={save} onCancel={onCancel} />
+    </Group>
+  )
+}
+
+/** The place as chips by country; the platform's own location under them when it reads otherwise. */
+function PlaceValue({ place, location, index }: { place: Value; location: Value; index: PlaceIndex }) {
+  const groups = placeGroups(place, index)
+  const raw = formatPlaces(undefined, location, index)
+  return (
+    <Stack gap={2}>
+      {groups.length ? (
+        <Group gap={4}>{groups.map((g) => <Badge key={g} size="sm" variant="light" color="gray" tt="none" fw={500}>{g}</Badge>)}</Group>
+      ) : (
+        <Text size="sm" c="dimmed">—</Text>
+      )}
+      {raw && raw !== groups.join('; ') && <Text size="xs" c="dimmed">на площадке: {raw}</Text>}
     </Stack>
   )
 }
@@ -155,6 +195,7 @@ export function Editor({ type, values, field, initial, onSave, onCancel }: {
 export function MetadataTable({ vacancy, fields, saving, onSet, onPatch }: Props) {
   const facets = useFacets()
   const registry = useSkills().data?.skills
+  const places = usePlaceIndex()
   const picker = usePicker()
   const [editing, setEditing] = useState<string | null>(null)
   const [newName, setNewName] = useState('')
@@ -217,8 +258,10 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onPatch }: Props
    * A row of one field or of several shown as one (the salary, spec 008 §2.1): marks and actions
    * over all of them.
    */
-  const fieldRow = ({ key, label, names, display, platformDisplay, spans, onEdit }: {
+  const fieldRow = ({ key, label, names, display, platformDisplay, spans, onEdit, derived }: {
     key: string
+    /** Derived from the platform's location by the places registry (spec 022), not from the text. */
+    derived?: boolean
     label: string
     names: string[]
     display: ReactNode
@@ -250,8 +293,8 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onPatch }: Props
               )}
               {overridden && !confirmed && <Badge size="xs" color="orange" variant="light">изменено вручную</Badge>}
               {!overridden && extracted && (
-                <Tooltip label={wholeExtracted ? 'Извлечено из текста автоматически' : 'Серым — навыки, найденные в тексте, в дополнение к навыкам площадки'}>
-                  <Badge size="xs" color="gray" variant="light">{wholeExtracted ? 'из текста' : `+${fromText.length} из текста`}</Badge>
+                <Tooltip label={derived ? 'Выведено из локации по реестру мест' : wholeExtracted ? 'Извлечено из текста автоматически' : 'Серым — навыки, найденные в тексте, в дополнение к навыкам площадки'}>
+                  <Badge size="xs" color="gray" variant="light">{derived ? 'по локации' : wholeExtracted ? 'из текста' : `+${fromText.length} из текста`}</Badge>
                 </Tooltip>
               )}
             </Group>
@@ -323,6 +366,22 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onPatch }: Props
                 platformDisplay: formatSalary(vacancy.source_metadata) ?? '—',
                 spans: (text, mentions) => salarySpans(shown, text, mentions),
                 onEdit: () => setEditing('salary'),
+              })]
+            }
+            // The platform's location is shown under «Локация» and not edited (spec 022 §4.2).
+            if (name === 'location') return []
+            if (name === 'place') {
+              if (editing === name) {
+                return [editorRow(name, fieldLabel(label), <PlaceEditor index={places} initial={effective}
+                  onSave={(v) => save(name, v)} onCancel={() => setEditing(null)} />)]
+              }
+              return [fieldRow({
+                key: name, label, names: [name],
+                display: <PlaceValue place={effective} location={vacancy.metadata.location} index={places} />,
+                platformDisplay: formatPlaces(vacancy.source_metadata.place, vacancy.source_metadata.location, places) || '—',
+                spans: (text, mentions) => (highlightable(name) ? valueSpans(name, effective, text, mentions) : []),
+                onEdit: () => setEditing(name),
+                derived: true,
               })]
             }
             const overridden = name in vacancy.manual_metadata

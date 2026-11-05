@@ -1,9 +1,11 @@
 """Rule-based extractors for contacts, company, location, work format, English, tags (spec §3.5).
 
-Skills are found by the skills registry (spec 007), not here."""
+Skills are found by the skills registry (spec 007), places — by the places registry (spec 022)."""
 
 import re
 from collections.abc import Iterable
+
+from vacancy_aggregator.places.registry import PlaceRegistry
 
 # --- contacts ---------------------------------------------------------------------------------
 
@@ -113,63 +115,10 @@ def extract_english(text: str) -> str | None:
 
 # --- location ---------------------------------------------------------------------------------
 
-# canonical name -> pattern (RU/EN, case-insensitive, word stems)
-_LOCATIONS: dict[str, str] = {
-    "Беларусь": r"беларус\w*|белорус\w*|belarus\w*|\bрб\b",
-    "Минск": r"минск\w*|\bminsk\b",
-    "Гродно": r"гродн\w*|\bgrodno\b|\bhrodna\b",
-    "Брест": r"\bбрест\w*|\bbrest\b",
-    "Гомель": r"гомел\w*|\bgomel\b|\bhomel\b",
-    "Витебск": r"витебск\w*|\bvitebsk\b",
-    "Могилёв": r"могил[её]в\w*|\bmogilev\b|\bmahilyow\b",
-    "Россия": r"\bросси\w*|\brussia\b|\bрф\b",
-    "Москва": r"\bмоскв\w*|\bmoscow\b|\bмск\b",
-    "Санкт-Петербург": r"петербург\w*|\bспб\b|\bpetersburg\b|\bpiter\b|\bпитер\w*",
-    "Казань": r"\bказан\w*|\bkazan\b",
-    "Новосибирск": r"новосибирск\w*|\bnovosibirsk\b",
-    "Екатеринбург": r"екатеринбург\w*|\bекб\b|\byekaterinburg\b",
-    "Казахстан": r"казахстан\w*|\bkazakhstan\b",
-    "Алматы": r"\bалмат\w*|\balmaty\b",
-    "Астана": r"\bастан\w*|\bastana\b",
-    "Узбекистан": r"узбекистан\w*|\buzbekistan\b",
-    "Ташкент": r"ташкент\w*|\btashkent\b",
-    "Грузия": r"\bгрузи\w*|\bgeorgia\b",
-    "Тбилиси": r"тбилиси|\btbilisi\b",
-    "Армения": r"\bармени\w*|\barmenia\b",
-    "Ереван": r"\bереван\w*|\byerevan\b",
-    "Сербия": r"\bсерби\w*|\bserbia\b",
-    "Белград": r"белград\w*|\bbelgrade\b",
-    "Черногория": r"черногори\w*|\bmontenegro\b",
-    "Кипр": r"\bкипр\w*|\bcyprus\b|\bлимасол\w*|\blimassol\b",
-    "Польша": r"\bпольш\w*|\bpoland\b",
-    "Варшава": r"варшав\w*|\bwarsaw\b",
-    "Литва": r"\bлитв\w*|\blithuania\b|\bвильн\w*|\bvilnius\b",
-    "Латвия": r"\bлатви\w*|\blatvia\b|\bриг[аеу]\b|\briga\b",
-    "Эстония": r"эстони\w*|\bestonia\b|\bталлин\w*|\btallinn\b",
-    "Германия": r"германи\w*|\bgermany\b|\bберлин\w*|\bberlin\b|\bмюнхен\w*|\bmunich\b",
-    "Нидерланды": r"нидерланд\w*|\bnetherlands\b|\bголланди\w*|\bамстердам\w*|\bamsterdam\b",
-    "Испания": r"\bиспани\w*|\bspain\b|\bбарселон\w*|\bbarcelona\b|\bмадрид\w*|\bmadrid\b",
-    "Португалия": r"португали\w*|\bportugal\b|\bлиссабон\w*|\blisbon\b",
-    "Великобритания": r"великобритани\w*|\bбритани\w*|\b(?:uk|united\s+kingdom)\b"
-    r"|\bлондон\w*|\blondon\b",
-    "Чехия": r"\bчехи[яию]\b|\bczech\w*|\bпраг[аеу]\b|\bprague\b",
-    "ОАЭ": r"\bоаэ\b|\buae\b|\bдуба[йе]\w*|\bdubai\b",
-    "Турция": r"\bтурци\w*|\bturkey\b|\btürkiye\b|\bстамбул\w*|\bistanbul\b",
-    "США": r"\bсша\b|\busa\b|\bunited\s+states\b",
-    "Канада": r"\bканад\w*|\bcanada\b",
-    "Израиль": r"израил\w*|\bisrael\b",
-    "Европа": r"\bевроп\w*|\beurope\b|\b(?:eu|ес)\b|\bemea\b",
-}
-_LOCATION_RES = {name: re.compile(rx, re.I) for name, rx in _LOCATIONS.items()}
 
-
-def extract_location(text: str) -> list[str]:
-    hits = []
-    for name, rx in _LOCATION_RES.items():
-        m = rx.search(text)
-        if m:
-            hits.append((m.start(), name))
-    return [name for _, name in sorted(hits)]
+def extract_location(text: str, places: PlaceRegistry) -> list[str]:
+    """Names of the places registry mentioned in the text (spec 022 §3.2), by the first mention."""
+    return places.find(text)
 
 
 # --- company ----------------------------------------------------------------------------------

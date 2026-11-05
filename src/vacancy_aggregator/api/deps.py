@@ -15,6 +15,7 @@ from vacancy_aggregator.domain.applications import ResumeStore
 from vacancy_aggregator.llm.client import make_http
 from vacancy_aggregator.llm.secrets import SecretStore, get_secret_store
 from vacancy_aggregator.llm.store import LlmStore, get_llm_store
+from vacancy_aggregator.places import PlaceStore, get_place_store
 from vacancy_aggregator.skills import SkillStore, get_skill_store
 from vacancy_aggregator.specializations import SpecializationStore, get_specialization_store
 
@@ -54,6 +55,7 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 ResumesDep = Annotated[ResumeStore, Depends(get_resumes)]
 SkillStoreDep = Annotated[SkillStore, Depends(get_skill_store)]
 SpecializationStoreDep = Annotated[SpecializationStore, Depends(get_specialization_store)]
+PlaceStoreDep = Annotated[PlaceStore, Depends(get_place_store)]
 LlmStoreDep = Annotated[LlmStore, Depends(get_llm_store)]
 SecretStoreDep = Annotated[SecretStore, Depends(get_secret_store)]
 LlmHttpDep = Annotated[httpx.AsyncClient, Depends(get_llm_http)]

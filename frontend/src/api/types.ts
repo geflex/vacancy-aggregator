@@ -108,6 +108,8 @@ export interface GroupMember {
   published_at: string | null
   company: string | null
   location: string[]
+  /** Nodes of the places registry (spec 022 §4.2). */
+  place: string[]
   hidden: boolean
   is_canonical: boolean
   link_pending: boolean
@@ -331,6 +333,60 @@ export interface UnmatchedTitle {
   vacancies: number
 }
 
+/** A node of the places registry (spec 022 §2.1). */
+export type PlaceKind = 'country' | 'city' | 'region'
+
+export interface PlaceCity {
+  name: string
+  synonyms: string[]
+  vacancies: number
+}
+
+export interface PlaceCountry {
+  name: string
+  /** ISO 3166-1 alpha-2. */
+  code: string | null
+  synonyms: string[]
+  /** With the country itself or any of its cities. */
+  vacancies: number
+  cities: PlaceCity[]
+}
+
+export interface PlaceRegion {
+  name: string
+  synonyms: string[]
+  vacancies: number
+}
+
+export interface PlacesOut {
+  countries: PlaceCountry[]
+  regions: PlaceRegion[]
+  ignore: string[]
+  version: string
+  path: string
+  /** Of places.yaml on disk; the previous registry stays in use. */
+  errors: string[]
+  /** Vacancies to re-extract with the current registries. */
+  stale: number
+  total: number
+}
+
+/** What is sent to add or change a node. */
+export interface PlaceIn {
+  kind: PlaceKind
+  name: string
+  synonyms: string[]
+  code?: string | null
+  /** A city's country. */
+  country?: string | null
+}
+
+/** Location strings without a single place (spec 022 §4.3). */
+export interface UnmatchedLocation {
+  text: string
+  vacancies: number
+}
+
 /** Where the extractor's value is mentioned in the text, UTF-16 positions (spec 008 §7). */
 export interface Mention {
   field: string
@@ -371,7 +427,8 @@ export interface FeedFilters {
   salary_min?: number
   salary_max?: number
   currency?: string
-  location?: string[]
+  /** Nodes of the places registry; a country matches its cities (spec 022 §4.1). */
+  place?: string[]
   work_format?: string[]
   employment?: string[]
   seniority?: string[]

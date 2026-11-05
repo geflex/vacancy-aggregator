@@ -52,3 +52,4 @@ specs/
 | 019 | [Бэкап базы перед миграциями](019-db-backups/spec.md) | Implemented |
 | 020 | [TeX-документы: резюме, свёрстанное вручную](020-tex-documents/spec.md) | Implemented |
 | 021 | [Реестр компаний](021-company-registry/spec.md) | Implemented |
+| 022 | [Локация вакансии: страна и город](022-places/spec.md) | Implemented |

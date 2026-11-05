@@ -58,6 +58,7 @@ def test_vacancy_page() -> None:
     assert v.description_text and "Nepsell" in v.description_text
     m = v.metadata
     assert m["company"] == "Nepsell" and m["location"] == ["Москва"]
+    assert m["hh.country"] == "RU"  # spec 022 §3.1 p.2
     assert (m["salary_from"], m["salary_currency"], m["salary_period"], m["salary_gross"]) == (
         400000,
         "RUB",

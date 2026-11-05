@@ -193,10 +193,18 @@ def _published(posting: dict[str, Any]) -> datetime | None:
         return None
 
 
+def _country(value: Any) -> str | None:
+    """`addressCountry`: a code, or a `Country` object with it as the name."""
+    if isinstance(value, dict):
+        value = value.get("name")
+    return value.strip() or None if isinstance(value, str) else None
+
+
 def to_vacancy(card: Card, detail: dict[str, Any]) -> NormalizedVacancy:
     posting = detail["posting"]
     title = detail["title"] or card.title or "(без заголовка)"
-    place = ((posting.get("jobLocation") or {}).get("address") or {}).get("addressLocality")
+    address = (posting.get("jobLocation") or {}).get("address") or {}
+    place = address.get("addressLocality")
     formats = [f for word, f in _WORK_FORMAT.items() if word in detail["work_formats"].lower()]
     employment = next(
         (e for word, e in _EMPLOYMENT.items() if word in detail["employment"].lower()), None
@@ -208,6 +216,8 @@ def to_vacancy(card: Card, detail: dict[str, Any]) -> NormalizedVacancy:
         "company": detail["company"] or (posting.get("hiringOrganization") or {}).get("name"),
         **parse_salary(detail["salary"]),
         "location": [place] if place else None,
+        # An ISO code of the country (spec 022 §3.1 p.2).
+        "hh.country": _country(address.get("addressCountry")),
         "work_format": list(dict.fromkeys(formats)) or None,
         "employment": employment,
         "experience_min": _experience_min(detail["experience"]) if detail["experience"] else None,

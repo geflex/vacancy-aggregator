@@ -23,6 +23,8 @@ class EnvSettings(BaseSettings):
     specializations_path_override: Path | None = Field(
         None, validation_alias="VA_SPECIALIZATIONS_PATH"
     )
+    # The places registry (spec 022 §2); default: places.yaml next to settings.yaml.
+    places_path_override: Path | None = Field(None, validation_alias="VA_PLACES_PATH")
     # LLM providers and presets (spec 015 §2); default: llm.yaml next to settings.yaml.
     llm_path_override: Path | None = Field(None, validation_alias="VA_LLM_PATH")
 
@@ -51,6 +53,10 @@ class EnvSettings(BaseSettings):
         return (
             self.specializations_path_override or self.config_path.parent / "specializations.yaml"
         )
+
+    @property
+    def places_path(self) -> Path:
+        return self.places_path_override or self.config_path.parent / "places.yaml"
 
 
 @lru_cache

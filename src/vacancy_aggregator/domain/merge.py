@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from vacancy_aggregator.domain.fields import FIELDS, OVERRIDABLE_COLUMNS
+from vacancy_aggregator.places import current_places
 
 SALARY = "salary"
 SALARY_KEYS = ("salary_from", "salary_to", "salary_currency", "salary_period", "salary_gross")
@@ -160,6 +161,8 @@ def _merge_field(key: str, members: list[Member], metadata: list[dict[str, Any]]
         status = "same"
     if _is_list(key, [v for v, _ in present]):
         merged = _union(key, present)
+        if key == "place":  # the most specific nodes (spec 022 §3.4)
+            merged = current_places().reduce(merged)
         if len(distinct) > 1:
             status = "union"
         return FieldMerge(status, merged, values)

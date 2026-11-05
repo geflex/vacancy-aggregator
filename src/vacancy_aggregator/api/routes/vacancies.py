@@ -74,7 +74,7 @@ from vacancy_aggregator.domain.fields import (
     is_valid_field_name,
     validate_value,
 )
-from vacancy_aggregator.domain.vacancies import upsert_vacancy
+from vacancy_aggregator.domain.vacancies import apply_place, upsert_vacancy
 from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.matching.query import QuerySyntaxError
 from vacancy_aggregator.runs.refresh import RefreshError, enqueue_refresh
@@ -383,6 +383,7 @@ async def _detail(session: AsyncSession, vacancy: Vacancy) -> VacancyDetail:
                     published_at=m.published_at,
                     company=_as_text(m.effective_metadata.get("company")),
                     location=_as_list(m.effective_metadata.get("location")),
+                    place=_as_list(m.effective_metadata.get("place")),
                     hidden=group.hidden,
                     is_canonical=m.id == group.canonical_vacancy_id,
                     link_pending=m.link_pending,
@@ -482,6 +483,10 @@ async def patch_metadata(
     for name in body.reset:
         manual.pop(name, None)
     vacancy.manual_metadata = manual  # reassign: JSONB changes are not tracked in place
+    if "location" in [*body.set, *body.reset]:  # the derived place follows it (spec 022 §3.3)
+        metadata, origin = dict(vacancy.source_metadata), dict(vacancy.metadata_origin)
+        apply_place(metadata, origin, manual)
+        vacancy.source_metadata, vacancy.metadata_origin = metadata, origin
     await session.flush()
     if any(name in OVERRIDABLE_COLUMNS for name in [*body.set, *body.reset]):
         await index_vacancy(session, vacancy.id)

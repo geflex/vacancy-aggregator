@@ -204,19 +204,26 @@ async def test_missing_field_filters(client) -> None:
 async def test_exclude_list_filters(client) -> None:
     py = await vid(client, "Senior Python Developer", "hh")
     java = await vid(client, "Java разработчик", "hh")
-    for v, location in ((py, ["Россия"]), (java, ["Россия", "Беларусь"])):
+    # The place follows a manual location (spec 022 §3.3).
+    for v, location in ((py, ["Москва"]), (java, ["Россия", "Минск"])):
         r = await client.patch(f"/api/vacancies/{v}/metadata", json={"set": {"location": location}})
         assert r.status_code == 200, r.text
+    assert r.json()["metadata"]["place"] == ["Россия", "Минск"]
     tg = ["Senior Python Developer@tg", "Старый Python стажёр@tg"]
     not_py = ["Senior Python Developer@tg", "Java разработчик@hh", "Старый Python стажёр@tg"]
-    russia = {"location": "Россия", "exclude": "location"}
-    assert await ids(client, **russia) == tg  # without a location: passes
-    assert await ids(client, **russia, strict="location") == not_py
-    assert await ids(client, **russia, missing="location") == []
-    assert await ids(client, missing="location", exclude="location") == [
+    russia = {"place": "Россия", "exclude": "place"}  # Москва is in Россия
+    assert await ids(client, **russia) == tg  # without a place: passes
+    assert await ids(client, place="Беларусь", exclude="place") == [
+        "Senior Python Developer@hh",
+        *tg,
+    ]
+    assert await ids(client, **russia, missing="place") == []
+    assert await ids(client, missing="place", exclude="place") == [
         "Senior Python Developer@hh",
         "Java разработчик@hh",
     ]
+    r = await client.get("/api/vacancies", params={"place": "Россия", "strict": "place"})
+    assert r.status_code == 422  # no «строго» (spec 022 §4.1)
     assert await ids(client, company=await company(client, "Acme"), exclude="company") == not_py
     assert await ids(client, skills="Django", exclude="skills") == not_py
     await client.patch(f"/api/vacancies/{py}", json={"priority": 5})
