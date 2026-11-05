@@ -51,7 +51,8 @@ export function PlaceSelect({ index, value, onChange, counts, leading = [], ...p
     for (const city of cities(root.name)) items.push({ value: city.name, label: label(city), disabled: covered(city) })
   }
   // A selected name the list does not have (not in the registry, no vacancies): still shown.
-  const known = new Set(items.map((i) => placeKey(i.value)))
+  // Leading items («не задано») are already in the list.
+  const known = new Set([...leading, ...items].map((i) => placeKey(i.value)))
   const unknown = value.filter((v) => !known.has(placeKey(v))).map((v) => ({ value: v, label: v }))
   const data = [...leading, ...unknown, ...items]
 
