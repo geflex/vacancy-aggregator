@@ -245,7 +245,7 @@ export function FeedPage() {
         </Text>
       )}
       {items.map((v) => (
-        <VacancyCard key={v.id} v={v} />
+        <VacancyCard key={v.id} v={v} rank={{ rank_by: filters.rank_by, rank_document: filters.rank_document }} />
       ))}
       <div ref={ref} />
       {feed.isFetchingNextPage && (

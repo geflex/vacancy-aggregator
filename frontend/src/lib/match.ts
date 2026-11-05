@@ -11,3 +11,12 @@ export function matchHint(match: SkillMatch): string {
   ].filter(Boolean)
   return lines.length ? lines.join('\n') : 'Все навыки есть'
 }
+
+/** A vacancy page's link with the feed's «Ранжировать по» (spec 011 §6.6, B72). */
+export function vacancyLink(id: number, rank?: { rank_by?: number; rank_document?: number }): string {
+  const params = new URLSearchParams()
+  if (rank?.rank_document != null) params.set('rank_document', String(rank.rank_document))
+  else if (rank?.rank_by != null) params.set('rank_by', String(rank.rank_by))
+  const query = params.toString()
+  return `/vacancies/${id}${query ? `?${query}` : ''}`
+}

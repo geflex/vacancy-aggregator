@@ -39,15 +39,16 @@ import {
 } from '@tabler/icons-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { api } from '../api/client'
-import { keys, useDeleteVacancy, useFields, useInvalidateVacancies, useSettings, useSimilar, useVacancy } from '../api/hooks'
+import { keys, useCvDocuments, useCvMatches, useCvVariants, useDeleteVacancy, useFields, useInvalidateVacancies, useSettings, useSimilar, useVacancy } from '../api/hooks'
 import type { FieldOut, VacancyDetail } from '../api/types'
 import { ApplicationBadges, ApplicationBlock, NotesEditor, PrioritySelect } from '../components/Application'
 import { CompanyBlock } from '../components/Company'
 import { confirmDeleteVacancy } from '../components/DeleteVacancy'
 import { HideModal } from '../components/HideModal'
+import { MatchBadge } from '../components/MatchBadge'
 import { MetadataTable } from '../components/MetadataTable'
 import { PickableDescription, PickerProvider, usePicker } from '../components/Picker'
 import { SALARY_KEYS, confirmUnlink, offerApplyToPosition } from '../components/Positions'
@@ -75,6 +76,29 @@ function useVacancyMutation(id: number) {
   })
 }
 
+/**
+ * The skill match next to the title (spec 011 §6.6, B72): by the feed's «Ранжировать по» the page
+ * was opened with (`rank_by` / `rank_document` in its address), otherwise — or if that resume is
+ * gone — by the profile.
+ */
+function VacancyMatch({ vacancyId }: { vacancyId: number }) {
+  const [params] = useSearchParams()
+  const matches = useCvMatches(vacancyId).data
+  const rankBy = Number(params.get('rank_by')) || null
+  const rankDocument = Number(params.get('rank_document')) || null
+  const variants = useCvVariants().data
+  const documents = useCvDocuments(rankDocument !== null).data
+  if (!matches) return null
+  const document = rankDocument !== null ? matches.documents.find((m) => m.document_id === rankDocument) : undefined
+  const variant = rankBy !== null ? matches.variants.find((m) => m.variant_id === rankBy) : undefined
+  const [match, by] = document
+    ? [document.match, `по документу «${documents?.find((d) => d.id === rankDocument)?.name ?? rankDocument}»`]
+    : variant
+      ? [variant.match, `по варианту «${variants?.find((x) => x.id === rankBy)?.name ?? rankBy}»`]
+      : [matches.profile, 'по профилю']
+  return <MatchBadge match={match} by={by} />
+}
+
 function TitleEditor({ vacancy, onSave, onReset }: { vacancy: VacancyDetail; onSave: (t: string) => void; onReset: () => void }) {
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(vacancy.title)
@@ -92,6 +116,7 @@ function TitleEditor({ vacancy, onSave, onReset }: { vacancy: VacancyDetail; onS
   return (
     <Group gap="xs" wrap="nowrap">
       <Title order={3} lineClamp={1} title={vacancy.title}>{vacancy.title}</Title>
+      <VacancyMatch vacancyId={vacancy.id} />
       <Tooltip label="Изменить заголовок"><ActionIcon variant="subtle" onClick={() => (setTitle(vacancy.title), setEditing(true))}><IconPencil size={16} /></ActionIcon></Tooltip>
       {overridden && (
         <Tooltip label={`Вернуть заголовок с площадки: «${vacancy.platform_title}»`}>

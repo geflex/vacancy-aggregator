@@ -14,6 +14,7 @@ import type { VacancyItem } from '../api/types'
 import { DEADLINE_COLORS, deadlineBadge, deadlineOf, deadlineText } from '../lib/deadline'
 import { PLATFORM_LABELS, asList, experienceLabel, formatSalary, fromNow, valueLabel } from '../lib/format'
 import { formatPlaces, usePlaceIndex } from '../lib/places'
+import { vacancyLink } from '../lib/match'
 
 export function MetaBadges({ md }: { md: VacancyItem['metadata'] }) {
   // Spec 013 §4.1: specializations first; no employment, the minimal experience instead.
@@ -49,7 +50,10 @@ export function DeadlineText({ v }: { v: DeadlineSource }) {
   return <Text size="sm" c={color}>Откликнуться до: {deadlineText(deadline)}</Text>
 }
 
-export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode }) {
+/** The feed's «Ранжировать по»: the card's link carries it to the vacancy page (spec 011 §6.6, B72). */
+export interface RankBy { rank_by?: number; rank_document?: number }
+
+export function VacancyCard({ v, extra, rank }: { v: VacancyItem; extra?: ReactNode; rank?: RankBy }) {
   const salary = formatSalary(v.metadata)
   const location = formatPlaces(v.metadata.place, v.metadata.location, usePlaceIndex()) // spec 022 §4.2
   const company = v.company ?? (v.metadata.company as string | undefined)
@@ -73,7 +77,7 @@ export function VacancyCard({ v, extra }: { v: VacancyItem; extra?: ReactNode })
           <Group gap="xs" wrap="nowrap" align="center" style={{ minWidth: 0 }}>
             {v.is_new && <Badge size="xs" color="orange">новая</Badge>}
             <MatchBadge match={v.match} compact />
-            <Anchor component={Link} to={`/vacancies/${v.id}`} fw={600} lineClamp={2}>
+            <Anchor component={Link} to={vacancyLink(v.id, rank)} fw={600} lineClamp={2}>
               {v.title}
             </Anchor>
           </Group>
