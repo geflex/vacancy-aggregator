@@ -7,7 +7,7 @@ from fastapi import APIRouter
 from sqlalchemy import case, func, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vacancy_aggregator.api.deps import SessionDep, SpecializationStoreDep
+from vacancy_aggregator.api.deps import PlaceStoreDep, SessionDep, SpecializationStoreDep
 from vacancy_aggregator.api.schemas import ExtractIn, ExtractOut, Facets, FieldOut, MentionOut
 from vacancy_aggregator.companies.registry import company_text, vacancy_norm
 from vacancy_aggregator.db.models import Company, CompanyName, Vacancy
@@ -15,12 +15,14 @@ from vacancy_aggregator.domain.feed import position_hidden
 from vacancy_aggregator.domain.fields import FIELDS
 from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.extract.mentions import find_mentions
+from vacancy_aggregator.places import PlaceRegistry, current_places
+from vacancy_aggregator.skills.registry import key as name_key
 
 router = APIRouter(tags=["metadata"])
 
 FACET_FIELDS = (
     "company",
-    "location",
+    "place",
     "work_format",
     "employment",
     "seniority",
@@ -36,8 +38,11 @@ _CACHE_TTL_S = 60
 
 
 @router.get("/metadata/fields", response_model=list[FieldOut])
-async def fields(specializations: SpecializationStoreDep) -> list[FieldOut]:
-    suggestions = {"specialization": specializations.load().names}  # spec 013 §4.3
+async def fields(specializations: SpecializationStoreDep, places: PlaceStoreDep) -> list[FieldOut]:
+    suggestions = {
+        "specialization": specializations.load().names,  # spec 013 §4.3
+        "place": places.load().names,  # spec 022 §4.2
+    }
     return [
         FieldOut(
             name=f.name, type=f.type, label=f.label, values=suggestions.get(f.name, list(f.values))
@@ -58,6 +63,9 @@ async def facets(session: SessionDep, source_id: str | None = None) -> Facets:
     for key in FACET_FIELDS:
         if key == "company":  # canonical names of the registry (spec 021 §4.1)
             values[key] = await _company_facet(session, where)
+            continue
+        if key == "place":  # a country counts its cities' vacancies (spec 022 §4.1)
+            values[key] = await place_facet(session, where, current_places())
             continue
         node = Vacancy.effective_metadata[key]
         if key == "skills":  # [{"name": ...}] -> names
@@ -88,6 +96,40 @@ async def facets(session: SessionDep, source_id: str | None = None) -> Facets:
     )
     _CACHE[source_id] = (time.monotonic(), result)
     return result
+
+
+def _array_of(node: Any) -> Any:
+    return case((func.jsonb_typeof(node) == "array", node), else_=func.jsonb_build_array(node))
+
+
+async def place_facet(
+    session: AsyncSession, where: list[Any], places: PlaceRegistry
+) -> list[tuple[str, int]]:
+    """Every node with its vacancies: a city's ones count for its country too; a name not in
+    the registry — as it is."""
+    elements = func.jsonb_array_elements_text(
+        _array_of(Vacancy.effective_metadata["place"])
+    ).table_valued("value")
+    rows = await session.execute(
+        select(Vacancy.id, elements.c.value)
+        .select_from(Vacancy)
+        .join(elements, literal_column("true"))
+        .where(*where, Vacancy.effective_metadata.has_key("place"))
+    )
+    vacancies: dict[str, set[int]] = {}
+    names: dict[str, str] = {}
+    for vacancy_id, value in rows.all():
+        if not value:
+            continue
+        node = places.node(value)
+        found = [node.name] if node else [value]
+        if node is not None and node.kind == "city" and node.country:
+            found.append(node.country)
+        for name in found:
+            names.setdefault(name_key(name), name)
+            vacancies.setdefault(name_key(name), set()).add(vacancy_id)
+    counts = [(names[k], len(ids)) for k, ids in vacancies.items()]
+    return sorted(counts, key=lambda vn: (-vn[1], vn[0]))
 
 
 async def _company_facet(session: AsyncSession, where: list[Any]) -> list[tuple[str, int]]:

@@ -131,7 +131,7 @@
     Telegram: @initech_talent (не пишите в @initech_bot)
   expected:
     company: Initech
-    location: [Кипр]
+    location: [Кипр, Лимассол]  # Лимассол — город Кипра (спека 022)
     salary_from: 150000
     salary_to: 200000
     salary_currency: RUB

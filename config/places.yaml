@@ -1,0 +1,468 @@
+# Реестр мест (спека 022): страны с городами и регионы. По нему из локации вакансии выводится
+# поле «Локация» (`place`), по нему же экстрактор ищет локацию в тексте TG-постов.
+#
+# - Имя узла (страны, города, региона) — его идентификатор: имена и синонимы уникальны во всём
+#   реестре. Город — строка или {name, synonyms}.
+# - Синонимы — как в skills.yaml: строка без учёта регистра, отдельным словом; '/…/' — регулярка
+#   с учётом регистра ((?i) в начале — без). Если у узла есть регулярки, само имя в тексте не
+#   ищется — только синонимами (регулярка должна покрывать и его).
+# - code — ISO 3166-1 alpha-2, для площадок, которые отдают код страны (hh). В тексте коды не
+#   ищутся: US, UK, UA — отдельными регулярками с учётом регистра (иначе «join us»).
+# - ignore — фрагменты локации, которые не места: не попадают в «Нераспознанные».
+#
+# Правится здесь или в UI: Настройки → Локации.
+countries:
+  - name: Россия
+    code: RU
+    synonyms: ['/(?i)\bросси\w*|\brussia\b|\bрф\b/', Russian Federation, Росиия]
+    cities:
+      - {name: Москва, synonyms: ['/(?i)\bмоскв\w*|\bmoscow\b|\bмск\b/']}
+      - {name: Санкт-Петербург, synonyms: ['/(?i)петербург\w*|\bспб\b|\bpetersburg\b|\bpiter\b|\bпитер\w*/']}
+      - {name: Казань, synonyms: ['/(?i)\bказан\w*|\bkazan\b/']}
+      - {name: Новосибирск, synonyms: ['/(?i)новосибирск\w*|\bnovosibirsk\b/']}
+      - {name: Екатеринбург, synonyms: ['/(?i)екатеринбург\w*|\bекб\b|\byekaterinburg\b/']}
+      - {name: Нижний Новгород, synonyms: [Nizhny Novgorod]}
+      - Краснодар
+      - Ростов-на-Дону
+      - Пермь
+      - Воронеж
+      - Тула
+      - Омск
+      - Иннополис
+      - Уфа
+      - Волгоград
+      - Самара
+      - Челябинск
+      - Калининград
+      - Калуга
+      - Химки
+      - Томск
+      - Красноярск
+      - Саратов
+      - Владивосток
+      - Тольятти
+      - Ярославль
+      - Ульяновск
+      - Липецк
+      - Тюмень
+      - Рязань
+      - Мытищи
+      - Подольск
+      - Звенигород
+      - Иваново
+      - Йошкар-Ола
+      - Мурманск
+      - Ставрополь
+      - Таганрог
+      - Брянск
+      - Домодедово
+      - Южно-Сахалинск
+  - name: Беларусь
+    code: BY
+    synonyms: ['/(?i)беларус\w*|белорус\w*|belarus\w*|\bрб\b/']
+    cities:
+      - {name: Минск, synonyms: ['/(?i)минск\w*|\bminsk\b/']}
+      - {name: Гродно, synonyms: ['/(?i)гродн\w*|\bgrodno\b|\bhrodna\b/']}
+      - {name: Брест, synonyms: ['/(?i)\bбрест\w*|\bbrest\b/']}
+      - {name: Гомель, synonyms: ['/(?i)гомел\w*|\bgomel\b|\bhomel\b/']}
+      - {name: Витебск, synonyms: ['/(?i)витебск\w*|\bvitebsk\b/']}
+      - {name: Могилёв, synonyms: ['/(?i)могил[её]в\w*|\bmogilev\b|\bmahilyow\b/']}
+  - name: Казахстан
+    code: KZ
+    synonyms: ['/(?i)казахстан\w*|\bkazakhstan\b/']
+    cities:
+      - {name: Алматы, synonyms: ['/(?i)\bалмат\w*|\balmaty\b/']}
+      - {name: Астана, synonyms: ['/(?i)\bастан\w*|\bastana\b/']}
+      - Караганда
+  - name: Узбекистан
+    code: UZ
+    synonyms: ['/(?i)узбекистан\w*|\buzbekistan\b/']
+    cities:
+      - {name: Ташкент, synonyms: ['/(?i)ташкент\w*|\btashkent\b/']}
+      - Карши
+  - name: Кыргызстан
+    code: KG
+    synonyms: ['/(?i)\bкыргызстан\w*|\bкиргизи\w*|\bkyrgyzstan\b/']
+    cities: [Бишкек]
+  - name: Азербайджан
+    code: AZ
+    synonyms: ['/(?i)\bазербайджан\w*|\bazerbaijan\b/']
+    cities:
+      - {name: Баку, synonyms: [Baku]}
+  - name: Грузия
+    code: GE
+    synonyms: ['/(?i)\bгрузи\w*|\bgeorgia\b/']
+    cities:
+      - {name: Тбилиси, synonyms: ['/(?i)тбилиси|\btbilisi\b/']}
+      - {name: Батуми, synonyms: [Batumi]}
+  - name: Армения
+    code: AM
+    synonyms: ['/(?i)\bармени\w*|\barmenia\b/']
+    cities:
+      - {name: Ереван, synonyms: ['/(?i)\bереван\w*|\byerevan\b/']}
+  - name: Украина
+    code: UA
+    synonyms: ['/(?i)\bукраин\w*|\bukraine\b/', '/\bUA\b/']
+    cities:
+      - {name: Киев, synonyms: [Kyiv, Kiev, Київ]}
+      - {name: Львов, synonyms: [Lviv]}
+  - name: Сербия
+    code: RS
+    synonyms: ['/(?i)\bсерби\w*|\bserbia\b/']
+    cities:
+      - {name: Белград, synonyms: ['/(?i)белград\w*|\bbelgrade\b/']}
+  - name: Черногория
+    code: ME
+    synonyms: ['/(?i)черногори\w*|\bmontenegro\b/']
+  - name: Северная Македония
+    code: MK
+    synonyms: [North Macedonia, Македония]
+    cities:
+      - {name: Скопье, synonyms: [Skopje]}
+  - name: Албания
+    code: AL
+    synonyms: [Albania]
+  - name: Кипр
+    code: CY
+    synonyms: ['/(?i)\bкипр\w*|\bcyprus\b/']
+    cities:
+      - {name: Лимассол, synonyms: ['/(?i)\bлимасс?ол\w*|\blimassol\b/']}
+      - {name: Никосия, synonyms: [Nicosia]}
+  - name: Польша
+    code: PL
+    synonyms: ['/(?i)\bпольш\w*|\bpoland\b/', Polska]
+    cities:
+      - {name: Варшава, synonyms: ['/(?i)варшав\w*|\bwarsaw\b|\bwarszawa\b/']}
+      - {name: Краков, synonyms: [Kraków, Krakow, Cracow]}
+      - {name: Вроцлав, synonyms: [Wrocław, Wroclaw]}
+      - {name: Гданьск, synonyms: [Gdańsk, Gdansk]}
+      - {name: Гдыня, synonyms: [Gdynia]}
+      - {name: Сопот, synonyms: [Sopot]}
+      - {name: Познань, synonyms: [Poznań, Poznan]}
+      - {name: Катовице, synonyms: [Katowice]}
+      - {name: Люблин, synonyms: [Lublin]}
+      - {name: Ополе, synonyms: [Opole]}
+      - {name: Лодзь, synonyms: [Łódź, Lodz]}
+  - name: Литва
+    code: LT
+    synonyms: ['/(?i)\bлитв\w*|\blithuania\b/']
+    cities:
+      - {name: Вильнюс, synonyms: ['/(?i)\bвильн\w*|\bvilnius\b/']}
+  - name: Латвия
+    code: LV
+    synonyms: ['/(?i)\bлатви\w*|\blatvia\b/']
+    cities:
+      - {name: Рига, synonyms: ['/(?i)\bриг[аеу]\b|\briga\b/']}
+  - name: Эстония
+    code: EE
+    synonyms: ['/(?i)эстони\w*|\bestonia\b/']
+    cities:
+      - {name: Таллин, synonyms: ['/(?i)\bталлин\w*|\btallinn\b/']}
+  - name: Германия
+    code: DE
+    synonyms: ['/(?i)германи\w*|\bgermany\b/', Deutschland]
+    cities:
+      - {name: Берлин, synonyms: ['/(?i)\bберлин\w*|\bberlin\b/']}
+      - {name: Мюнхен, synonyms: ['/(?i)\bмюнхен\w*|\bmunich\b|\bmünchen\b/']}
+      - {name: Гамбург, synonyms: [Hamburg]}
+      - {name: Кёльн, synonyms: [Cologne, Köln]}
+      - {name: Франкфурт, synonyms: [Frankfurt]}
+  - name: Нидерланды
+    code: NL
+    synonyms: ['/(?i)нидерланд\w*|\bnetherlands\b|\bголланди\w*|\bholland\b/']
+    cities:
+      - {name: Амстердам, synonyms: ['/(?i)\bамстердам\w*|\bamsterdam\b/']}
+      - {name: Роттердам, synonyms: [Rotterdam]}
+  - name: Бельгия
+    code: BE
+    synonyms: ['/(?i)\bбельги\w*|\bbelgium\b/']
+    cities:
+      - {name: Брюссель, synonyms: [Brussels, Bruxelles]}
+  - name: Люксембург
+    code: LU
+    synonyms: [Luxembourg]
+  - name: Испания
+    code: ES
+    synonyms: ['/(?i)\bиспани\w*|\bspain\b|\bespaña\b/']
+    cities:
+      - {name: Барселона, synonyms: ['/(?i)\bбарселон\w*|\bbarcelona\b/']}
+      - {name: Мадрид, synonyms: ['/(?i)\bмадрид\w*|\bmadrid\b/']}
+      - {name: Валенсия, synonyms: [Valencia]}
+      - {name: Малага, synonyms: [Málaga, Malaga]}
+      - {name: Севилья, synonyms: [Sevilla, Seville]}
+      - {name: Бильбао, synonyms: [Bilbao]}
+      - {name: Гранада, synonyms: [Granada]}
+      - {name: Хихон, synonyms: [Gijón, Gijon]}
+      - {name: Ла-Корунья, synonyms: [A Coruña, La Coruña]}
+      - Reus
+  - name: Андорра
+    code: AD
+    synonyms: [Andorra]
+  - name: Португалия
+    code: PT
+    synonyms: ['/(?i)португали\w*|\bportugal\b/']
+    cities:
+      - {name: Лиссабон, synonyms: ['/(?i)\bлиссабон\w*|\blisbon\b|\blisboa\b/']}
+      - {name: Порту, synonyms: [Porto]}
+  - name: Великобритания
+    code: GB
+    synonyms: ['/(?i)великобритани\w*|\bбритани\w*|\bunited\s+kingdom\b/', '/\bUK\b/', GBR, England, Англия, Scotland]
+    cities:
+      - {name: Лондон, synonyms: ['/(?i)\bлондон\w*|\blondon\b/']}
+      - {name: Манчестер, synonyms: [Manchester]}
+      - {name: Белфаст, synonyms: [Belfast]}
+      - {name: Эдинбург, synonyms: [Edinburgh]}
+      - Leicester
+      - Stevenage
+      - Bolton
+  - name: Ирландия
+    code: IE
+    synonyms: ['/(?i)\bирланди\w*|\bireland\b/']
+    cities:
+      - {name: Дублин, synonyms: [Dublin]}
+  - name: Франция
+    code: FR
+    synonyms: ['/(?i)(?<![\w-])франци(?!ск)\w*/', France]
+    cities:
+      - {name: Париж, synonyms: ['/(?i)\bпариж\w*|\bparis\b/']}
+      - {name: Лион, synonyms: [Lyon]}
+      - {name: Страсбург, synonyms: [Strasbourg]}
+      - Roissy-en-France
+  - name: Италия
+    code: IT
+    synonyms: ['/(?i)\bитали\w*/', Italy, Italia]
+    cities:
+      - {name: Милан, synonyms: [Milan, Milano]}
+      - {name: Рим, synonyms: [Rome, Roma]}
+  - name: Швейцария
+    code: CH
+    synonyms: ['/(?i)швейцари\w*/', Switzerland]
+    cities:
+      - {name: Цюрих, synonyms: [Zurich, Zürich]}
+  - name: Австрия
+    code: AT
+    synonyms: ['/(?i)\bавстри\w*/', Austria]
+    cities:
+      - {name: Вена, synonyms: [Vienna, Wien]}
+  - name: Чехия
+    code: CZ
+    synonyms: ['/(?i)\bчехи[яию]\b|\bczech\w*/']
+    cities:
+      - {name: Прага, synonyms: ['/(?i)\bпраг[аеу]\b|\bprague\b|\bpraha\b/']}
+      - {name: Брно, synonyms: [Brno]}
+  - name: Словакия
+    code: SK
+    synonyms: ['/(?i)\bсловаки\w*/', Slovakia]
+    cities:
+      - {name: Братислава, synonyms: [Bratislava]}
+  - name: Словения
+    code: SI
+    synonyms: ['/(?i)\bсловени\w*/', Slovenia]
+  - name: Хорватия
+    code: HR
+    synonyms: ['/(?i)\bхорвати\w*/', Croatia]
+  - name: Венгрия
+    code: HU
+    synonyms: ['/(?i)\bвенгри\w*/', Hungary]
+    cities:
+      - {name: Будапешт, synonyms: [Budapest]}
+  - name: Румыния
+    code: RO
+    synonyms: ['/(?i)\bрумыни\w*/', Romania]
+    cities:
+      - {name: Бухарест, synonyms: [Bucharest]}
+  - name: Болгария
+    code: BG
+    synonyms: ['/(?i)\bболгари\w*/', Bulgaria]
+  - name: Греция
+    code: GR
+    synonyms: ['/(?i)\bгреци\w*/', Greece]
+    cities:
+      - {name: Афины, synonyms: [Athens]}
+      - {name: Салоники, synonyms: [Thessaloniki]}
+  - name: Мальта
+    code: MT
+    synonyms: [Malta]
+  - name: Дания
+    code: DK
+    synonyms: ['/(?i)\bдани[яиюей]\b/', Denmark]
+    cities:
+      - {name: Копенгаген, synonyms: [Copenhagen]}
+      - Billund
+  - name: Швеция
+    code: SE
+    synonyms: ['/(?i)\bшвеци\w*/', Sweden]
+    cities:
+      - {name: Стокгольм, synonyms: [Stockholm]}
+      - {name: Гётеборг, synonyms: [Gothenburg, Göteborg]}
+  - name: Норвегия
+    code: 'NO'
+    synonyms: ['/(?i)\bнорвеги\w*/', Norway]
+  - name: Финляндия
+    code: FI
+    synonyms: ['/(?i)финлянди\w*/', Finland]
+    cities:
+      - {name: Хельсинки, synonyms: [Helsinki]}
+  - name: Турция
+    code: TR
+    synonyms: ['/(?i)\bтурци\w*|\bturkey\b|\btürkiye\b/']
+    cities:
+      - {name: Стамбул, synonyms: ['/(?i)\bстамбул\w*|\bistanbul\b/']}
+  - name: Израиль
+    code: IL
+    synonyms: ['/(?i)израил\w*|\bisrael\b/']
+    cities:
+      - {name: Тель-Авив, synonyms: [Tel Aviv, Tel Aviv-Yafo, Tel-Aviv]}
+  - name: ОАЭ
+    code: AE
+    synonyms: ['/(?i)\bоаэ\b|\buae\b|\bunited\s+arab\s+emirates\b/']
+    cities:
+      - {name: Дубай, synonyms: ['/(?i)\bдуба[йе]\w*|\bdubai\b/']}
+      - {name: Абу-Даби, synonyms: [Abu Dhabi, Emirate of Abu Dhabi]}
+  - name: Индия
+    code: IN
+    synonyms: ['/(?i)\bинди[яиюей]\b/', India, IND]
+    cities:
+      - {name: Бангалор, synonyms: [Bengaluru, Bangalore]}
+      - {name: Ченнаи, synonyms: [Chennai]}
+      - {name: Хайдарабад, synonyms: [Hyderabad]}
+      - {name: Пуна, synonyms: [Pune]}
+      - {name: Мумбаи, synonyms: [Mumbai]}
+  - name: Непал
+    code: NP
+    synonyms: [Nepal]
+    cities:
+      - {name: Катманду, synonyms: [Kathmandu]}
+  - name: Пакистан
+    code: PK
+    synonyms: [Pakistan]
+  - name: Сингапур
+    code: SG
+    synonyms: [Singapore]
+  - name: Тайвань
+    code: TW
+    synonyms: [Taiwan]
+    cities:
+      - {name: Тайбэй, synonyms: [Taipei, Taipei City]}
+  - name: Индонезия
+    code: ID
+    synonyms: [Indonesia]
+  - name: Филиппины
+    code: PH
+    synonyms: [Philippines]
+  - name: Австралия
+    code: AU
+    synonyms: ['/(?i)\bавстрали\w*/', Australia]
+  - name: США
+    code: US
+    synonyms: ['/(?i)\bсша\b|\busa\b|\bunited\s+states\b/', '/\bUS\b/']
+    cities:
+      - {name: Нью-Йорк, synonyms: [New York, NYC]}
+      - {name: Сан-Франциско, synonyms: [San Francisco]}
+      - {name: Чикаго, synonyms: [Chicago]}
+      - {name: Сиэтл, synonyms: [Seattle]}
+      - {name: Остин, synonyms: [Austin]}
+      - {name: Бостон, synonyms: [Boston]}
+      - {name: Лос-Анджелес, synonyms: [Los Angeles]}
+      - {name: Сан-Диего, synonyms: [San Diego]}
+      - {name: Денвер, synonyms: [Denver]}
+      - {name: Атланта, synonyms: [Atlanta]}
+      - {name: Даллас, synonyms: [Dallas]}
+      - {name: Хьюстон, synonyms: [Houston]}
+      - {name: Финикс, synonyms: [Phoenix]}
+      - {name: Питтсбург, synonyms: [Pittsburgh]}
+      - {name: Филадельфия, synonyms: [Philadelphia]}
+      - {name: Майами, synonyms: [Miami]}
+      - {name: Санта-Клара, synonyms: [Santa Clara]}
+      - {name: Купертино, synonyms: [Cupertino]}
+      - {name: Пало-Альто, synonyms: [Palo Alto]}
+      - {name: Пасадина, synonyms: [Pasadena]}
+      - Menlo Park
+      - Sunnyvale
+      - Burlingame
+      - El Segundo
+      - Raleigh
+      - Minneapolis
+      - Nashville
+      - Pleasanton
+      - Foster City
+      - Berkeley
+      - Irvine
+      - Jersey City
+      - Kansas City
+      - Bellevue
+      - Renton
+      - Torrance
+      - Ann Arbor
+      - Millersville
+      - Flowood
+  - name: Канада
+    code: CA
+    synonyms: ['/(?i)\bканад\w*|\bcanada\b/']
+    cities:
+      - {name: Торонто, synonyms: [Toronto]}
+      - {name: Ванкувер, synonyms: [Vancouver]}
+      - {name: Монреаль, synonyms: [Montreal, Montréal]}
+      - {name: Калгари, synonyms: [Calgary]}
+      - Burnaby
+      - Kanata
+  - name: Мексика
+    code: MX
+    synonyms: ['/(?i)\bмексик\w*/', Mexico, México]
+  - name: Бразилия
+    code: BR
+    synonyms: ['/(?i)\bбразили\w*/', Brazil, Brasil]
+    cities:
+      - {name: Сан-Паулу, synonyms: [São Paulo, Sao Paulo]}
+      - {name: Рио-де-Жанейро, synonyms: [Rio de Janeiro]}
+  - name: Аргентина
+    code: AR
+    synonyms: ['/(?i)\bаргентин\w*/', Argentina]
+    cities:
+      - {name: Буэнос-Айрес, synonyms: [Buenos Aires]}
+  - name: Колумбия
+    code: CO
+    synonyms: ['/(?i)\bколумби\w*/', Colombia]
+  - name: Чили
+    code: CL
+    synonyms: [Chile]
+  - name: Перу
+    code: PE
+    synonyms: [Peru]
+  - name: Уругвай
+    code: UY
+    synonyms: [Uruguay]
+  - name: Коста-Рика
+    code: CR
+    synonyms: [Costa Rica]
+  - name: Суринам
+    code: SR
+    synonyms: [Suriname]
+  - name: ЮАР
+    code: ZA
+    synonyms: [South Africa]
+    cities:
+      - {name: Кейптаун, synonyms: [Cape Town]}
+  - name: Кения
+    code: KE
+    synonyms: [Kenya]
+  - name: Нигерия
+    code: NG
+    synonyms: [Nigeria]
+  - name: Марокко
+    code: MA
+    synonyms: [Morocco]
+  - name: Сейшелы
+    code: SC
+    synonyms: [Seychelles]
+regions:
+  - name: Весь мир
+    synonyms: ['/(?i)(?<![a-z] )\bworldwide\b|\bвесь мир\b/', Anywhere in the World]
+  - name: Европа
+    synonyms: ['/(?i)\bевроп\w*|\beurope\b|\b(?:eu|ес)\b|\bemea\b/']
+  - name: Латинская Америка
+    synonyms: [Latin America, LATAM]
+  - name: СНГ
+    synonyms: [CIS]
+ignore: [Remote, Remote work, Удалённо, Удаленно, Неполный рабочий день, Фриланс, Hybrid, Flexible,
+  Office]

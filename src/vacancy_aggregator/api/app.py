@@ -17,6 +17,7 @@ from vacancy_aggregator.api.routes import (
     cv,
     llm,
     meta,
+    places,
     positions,
     saved_filters,
     settings,
@@ -111,6 +112,7 @@ def create_app(
         settings,
         skills,
         specializations,
+        places,
         stats,
     )
     for module in (*routes, meta):

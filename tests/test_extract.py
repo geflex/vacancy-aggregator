@@ -101,6 +101,7 @@ def test_mentions_positions_in_utf16() -> None:
         ("skills", "Python", "питон"),
         ("work_format", "remote", "удалённо"),
         ("location", "Москва", "Москва"),
+        ("place", "Москва", "Москва"),  # spec 022 §3.2
         ("english_level", "B2", "B2"),
         ("salary_currency", "USD", "$"),
     }

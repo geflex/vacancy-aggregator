@@ -27,7 +27,7 @@ class FeedQuery(BaseModel):
     salary_min: float | None = None
     salary_max: float | None = None
     currency: str | None = None
-    location: list[str] = []
+    place: list[str] = []  # nodes of the places registry (spec 022 §4.1)
     work_format: list[str] = []
     employment: list[str] = []
     seniority: list[str] = []
@@ -138,6 +138,7 @@ class GroupMember(BaseModel):
     published_at: datetime | None
     company: str | None = None
     location: list[str] = []
+    place: list[str] = []  # spec 022 §4.2
     hidden: bool = False
     is_canonical: bool
     link_pending: bool = False
@@ -213,6 +214,75 @@ class UnmatchedTitle(BaseModel):
     """Vacancy titles without a specialization (spec 013 §4.2), the most frequent spelling."""
 
     title: str
+    vacancies: int
+
+
+class PlaceIn(BaseModel):
+    """A node of the places registry (spec 022 §2.1): a country (with `code`), a city or a
+    region."""
+
+    kind: Literal["country", "city", "region"]
+    name: str
+    synonyms: list[str] = []
+    code: str | None = None  # a country's ISO 3166-1 alpha-2
+    country: str | None = None  # a city's country
+
+
+class PlaceCityOut(BaseModel):
+    name: str
+    synonyms: list[str]
+    vacancies: int
+
+
+class PlaceCountryOut(BaseModel):
+    name: str
+    code: str | None
+    synonyms: list[str]
+    vacancies: int  # with the country or any of its cities
+    cities: list[PlaceCityOut]
+
+
+class PlaceRegionOut(BaseModel):
+    name: str
+    synonyms: list[str]
+    vacancies: int
+
+
+class PlacesOut(BaseModel):
+    countries: list[PlaceCountryOut]
+    regions: list[PlaceRegionOut]
+    ignore: list[str]
+    version: str  # of the file: edits with another one get 409
+    path: str
+    errors: list[str]  # of the file on disk; the previous registry stays in use
+    stale: int  # vacancies to re-extract with the current registries
+    total: int
+
+
+class PlaceWrite(BaseModel):
+    place: PlaceIn
+    version: str | None = None
+
+
+class PlaceSynonymIn(BaseModel):
+    synonym: str
+    version: str | None = None
+
+
+class PlaceIgnoreIn(BaseModel):
+    ignore: list[str]
+    version: str | None = None
+
+
+class PlaceIgnoreAdd(BaseModel):
+    text: str
+    version: str | None = None
+
+
+class UnmatchedLocation(BaseModel):
+    """Location strings without a single place (spec 022 §4.3), the most frequent spelling."""
+
+    text: str
     vacancies: int
 
 

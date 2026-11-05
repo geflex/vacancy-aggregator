@@ -27,6 +27,7 @@ from vacancy_aggregator.db.models import Run
 from vacancy_aggregator.domain.autolink import maintain
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.vacancies import reextract_stale
+from vacancy_aggregator.places import get_place_store
 from vacancy_aggregator.runs.batch import run_batch
 from vacancy_aggregator.runs.pipeline import RunResult
 from vacancy_aggregator.runs.queue import (
@@ -246,19 +247,25 @@ class Worker:
             await self.apply_schedules()
             self._dedup_wakeup.set()
 
-    # --- skills and specializations registries -----------------------------------------------
+    # --- skills, specializations and places registries ---------------------------------------
 
     async def _watch_skills(self) -> None:
-        paths = {str(p.resolve()) for p in (self.env.skills_path, self.env.specializations_path)}
-        dirs = {str(self.env.skills_path.resolve().parent)}
-        dirs.add(str(self.env.specializations_path.resolve().parent))
+        files = (self.env.skills_path, self.env.specializations_path, self.env.places_path)
+        paths = {str(p.resolve()) for p in files}
+        dirs = {str(p.resolve().parent) for p in files}
         async for _ in awatch(*dirs, watch_filter=lambda _, p: p in paths):
             self._skills_wakeup.set()
 
     async def _skills_loop(self) -> None:
-        """Metadata follows the skills and specializations registries (spec 007 §3.3, 013 §3):
-        at start, on file changes and periodically; a file with errors keeps the previous one."""
-        stores = (get_skill_store(), get_specialization_store())
+        """Metadata follows the skills, specializations and places registries (spec 007 §3.3,
+        013 §3, 022 §3.3): at start, on file changes and periodically; a file with errors keeps
+        the previous one."""
+        skills, specializations, places = (
+            get_skill_store(),
+            get_specialization_store(),
+            get_place_store(),
+        )
+        stores = (skills, specializations, places)
         reported: dict[object, list[str]] = {}
         while True:
             self._skills_wakeup.clear()
@@ -270,7 +277,7 @@ class Worker:
                         for error in store.errors:
                             log.error("%s: %s (the previous registry stays)", store.path, error)
                 processed, changed = await reextract_stale(
-                    self.sessionmaker, stores[0].load, stores[1].load
+                    self.sessionmaker, skills.load, specializations.load, places.load
                 )
                 if processed:
                     log.info("skills: %d vacancies re-extracted, %d changed", processed, changed)

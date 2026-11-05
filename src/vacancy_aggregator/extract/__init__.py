@@ -18,6 +18,7 @@ from vacancy_aggregator.extract.rules import (
     extract_work_format,
 )
 from vacancy_aggregator.extract.salary import extract_salary
+from vacancy_aggregator.places import PlaceRegistry, current_places
 from vacancy_aggregator.skills import Registry, current_registry
 from vacancy_aggregator.specializations import SpecializationRegistry, current_specializations
 
@@ -28,17 +29,20 @@ def extract_metadata(
     ignore_usernames: Iterable[str] = (),
     registry: Registry | None = None,
     specializations: SpecializationRegistry | None = None,
+    places: PlaceRegistry | None = None,
 ) -> dict[str, Any]:
     """`skills` are canonical names from the registry (spec 007 §3.1); default: `skills.yaml`.
-    `specialization` — from the title only (spec 013 §3); default: `specializations.yaml`."""
+    `specialization` — from the title only (spec 013 §3); default: `specializations.yaml`.
+    `location` — names of the places registry (spec 022 §3.2); default: `places.yaml`."""
     registry = registry if registry is not None else current_registry()
     if specializations is None:
         specializations = current_specializations()
+    places = places if places is not None else current_places()
     title = next((line for line in text.splitlines() if line.strip()), "")
     result: dict[str, Any] = {
         "contacts": extract_contacts(text, ignore=ignore_usernames),
         "company": extract_company(text),
-        "location": extract_location(text),
+        "location": extract_location(text, places),
         "work_format": extract_work_format(text),
         "english_level": extract_english(text),
         "employment": extract_employment(text),
