@@ -81,7 +81,10 @@ export function Layout() {
           <Group h="100%" px="md" gap="sm" wrap="nowrap" w={{ sm: 280 }} style={{ flexShrink: 0 }}
             className="app-header-brand">
             <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" />
-            <Link to="/" style={{ color: 'inherit', textDecoration: 'none' }}>
+            {/* The logo stays when the name is hidden on a narrow screen (spec 001 §8). */}
+            <Link to="/" aria-label="Агрегатор вакансий"
+              style={{ color: 'inherit', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 10 }}>
+              <img src="/logo.svg" alt="" width={28} height={28} style={{ display: 'block', flexShrink: 0 }} />
               <Title order={4} visibleFrom="xs">Агрегатор вакансий</Title>
             </Link>
           </Group>
