@@ -5,6 +5,7 @@ import type { ComboboxItem, ComboboxParsedItem, OptionsFilter } from '@mantine/c
 import { IconCheck } from '@tabler/icons-react'
 
 import { type PlaceIndex, type PlaceNode, placeKey } from '../lib/places'
+import { searchKey } from '../lib/synonyms'
 
 interface Props extends Omit<MultiSelectProps, 'data' | 'value' | 'onChange' | 'filter' | 'renderOption'> {
   index: PlaceIndex
@@ -55,12 +56,12 @@ export function PlaceSelect({ index, value, onChange, counts, leading = [], ...p
   const data = [...leading, ...unknown, ...items]
 
   const filter: OptionsFilter = ({ options, search }) => {
-    const q = placeKey(search)
+    const q = searchKey(search)
     if (!q) return options
     const hit = (item: ComboboxItem) => {
       const node = index.byKey.get(placeKey(item.value))
       const words = [item.label, ...(node?.synonyms ?? []).flatMap(searchWords)]
-      return words.some((w) => placeKey(w).includes(q))
+      return words.some((w) => searchKey(w).includes(q))
     }
     const found = new Set(options.filter(isItem).filter(hit).map((i) => placeKey(i.value)))
     for (const k of [...found]) {
