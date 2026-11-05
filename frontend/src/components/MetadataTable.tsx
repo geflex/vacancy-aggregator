@@ -198,6 +198,8 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onPatch }: Props
   const places = usePlaceIndex()
   const picker = usePicker()
   const [editing, setEditing] = useState<string | null>(null)
+  // The open skill group editor's list (both groups): the other group's row shows it at once (008 §5.2, B67).
+  const [skillDraft, setSkillDraft] = useState<{ key: string; skills: Skill[] } | null>(null)
   const [newName, setNewName] = useState('')
   const [newValue, setNewValue] = useState('')
   const known = new Set(fields.map((f) => f.name))
@@ -410,14 +412,19 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onPatch }: Props
               const groupLabel = <Text size="xs" c="dimmed" pl="xs">{GROUP_LABELS[group]}</Text>
               if (editing === key) {
                 return editorRow(key, groupLabel, <SkillGroupEditor initial={all} group={group} suggestions={values}
+                  onDraft={(skills) => setSkillDraft({ key, skills })}
                   onSave={(v) => save(name, v)} onCancel={() => setEditing(null)} />)
               }
-              const members = all.filter((s) => inGroup(s, group))
+              const saved = all.filter((s) => inGroup(s, group))
+              // The other group is being edited: its moves show here before saving.
+              const draft = skillDraft && skillDraft.key === editing && editing.startsWith(`${name}:`) ? skillDraft.skills : null
+              const members = draft ? draft.filter((s) => s.name.trim() && inGroup(s, group)) : saved
+              const movedIn = new Set(members.filter((s) => !saved.some((x) => skillKey(x.name) === skillKey(s.name))).map((s) => skillKey(s.name)))
               return (
                 <Table.Tr key={key} {...hover(spansOf(members))}>
                   <Table.Td valign="top">{groupLabel}</Table.Td>
                   <Table.Td style={{ overflowWrap: 'anywhere' }}>
-                    <div className="metadata-value" onClick={() => setEditing(key)}><SkillsValue skills={members} /></div>
+                    <div className="metadata-value" onClick={() => setEditing(key)}><SkillsValue skills={members} moved={movedIn} /></div>
                   </Table.Td>
                   <Table.Td valign="top" px={0}>
                     <Group gap={2} justify="end" wrap="nowrap">
