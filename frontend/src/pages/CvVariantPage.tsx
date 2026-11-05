@@ -5,20 +5,23 @@ import { type ReactNode, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { useCvProfile, useCvMatches, useCvTemplates, useCvVacancySkills, useCvVariant, useCvVariants, usePatchCvVariant, useSkills, useVariantDivergence } from '../api/hooks'
-import type { CvCompany, CvEngine, CvOverrides, CvProfileDocument, CvSkillOptions, CvText, CvVacancySkill, CvVariantDetail } from '../api/types'
+import type { CvAchievement, CvCompany, CvEngine, CvOverrides, CvProfileDocument, CvSkillOptions, CvText, CvVacancySkill, CvVariantDetail } from '../api/types'
 import { BiText, FilenameHint, ItemActions, SubstitutionsHint } from '../components/cv/fields'
 import { CvPreview } from '../components/cv/Preview'
 import { SkillOptionsTable } from '../components/cv/SkillOptionsTable'
 import { SortableSkills } from '../components/cv/SortableSkills'
+import { ContactIcon } from '../components/cv/ContactIcon'
 import { CopyVariantModal } from '../components/cv/CopyVariantModal'
 import { CreateDocumentModal } from '../components/cv/CreateDocumentModal'
 import { RebaseModal } from '../components/cv/Divergence'
 import { PageHeader } from '../components/PageHeader'
 import { MatchBadge } from '../components/MatchBadge'
 import { SplitView } from '../components/SplitView'
+import { contactKindLabel } from '../lib/contacts'
 import { LANGS, LEVELS, getPath, isEmptyText, merge, moved, setPath, textOf } from '../lib/cv'
 import { formatDate } from '../lib/format'
 import { optionKey, shownName, skillKey, skillOptions } from '../lib/skills'
+import { type MentionCompany, projectName, skillMentions } from '../lib/skillMentions'
 import { useSkillFilter } from '../lib/synonyms'
 
 type Ctx = {
@@ -644,6 +647,22 @@ function SkillsSection({ ctx }: { ctx: Ctx }) {
       return { id: cat.id, name: cat.name[lang] || cat.name.ru || cat.id, skills }
     })
     .filter((g) => g.skills.length)
+  // Where a skill is mentioned, by the variant's result (spec 018 §6.2, B66): its companies, their
+  // stacks as edited by it, the achievements it includes.
+  const mentionCompanies: MentionCompany[] = ctx.profile.companies
+    .filter((c) => included.has(c.id))
+    .map((c) => {
+      const changes = ctx.effective.companies?.[c.id]?.stack ?? {}
+      const off = (s: string) => Object.entries(changes).some(([k, on]) => !on && skillKey(k) === skillKey(s))
+      const on = (a: CvAchievement) => v.resolution.elements[`companies.${c.id}.achievements.${a.id}`]?.included ?? true
+      return {
+        name: c.name,
+        stack: [...c.stack.filter((s) => !off(s)), ...onKeys(changes)],
+        removed: c.stack.filter(off),
+        achievements: c.achievements.filter(on),
+        projects: new Map(c.projects.map((p) => [p.id, projectName(p.text, lang)])),
+      }
+    })
   const hiddenInSkills = (s: string) => {
     const o = optionsOf(s)
     return !!o.exclude || (!!o.hide_in_skills && !extra.has(skillKey(s)))
@@ -657,7 +676,7 @@ function SkillsSection({ ctx }: { ctx: Ctx }) {
         </Text>
         <SkillOptionsTable skills={[...rows.values()]}
           value={(s) => skillOptions(s, ctx.profile.skill_options, v.inherited.skills, v.own.skills)}
-          own={ownOf} onChange={setOption} onReset={(s) => ctx.set(['skills', optionKey(v.own.skills, s) ?? s], undefined)}
+          own={ownOf} onChange={setOption} mentions={(s) => skillMentions(s, mentionCompanies, ctx.profile.skill_categories, lang)} onReset={(s) => ctx.set(['skills', optionKey(v.own.skills, s) ?? s], undefined)}
           unmentioned={(s) => !inStacks.has(skillKey(s)) && core.some((x) => skillKey(x) === skillKey(s))}
           addOptions={skillNames.filter((s) => !inStacks.has(skillKey(s)) && !core.some((x) => skillKey(x) === skillKey(s)))}
           onAdd={(s) => setMap('core_skills', [...core, s], ctx.profile.core_skills)}
@@ -711,7 +730,13 @@ function OtherSection({ ctx }: { ctx: Ctx }) {
       ))}
       <Text size="sm" fw={500} mt="xs">Контакты</Text>
       {p.contacts.map((c) => (
-        <Include key={c.id} ctx={ctx} path={['contacts', c.id]} element={`contacts.${c.id}`} label={<Text size="sm">{c.label}</Text>} />
+        <Include key={c.id} ctx={ctx} path={['contacts', c.id]} element={`contacts.${c.id}`} label={
+          <Group gap={6} wrap="nowrap">
+            <ContactIcon kind={c.kind} />
+            <Text size="sm">{c.label}</Text>
+            <Text size="xs" c="dimmed">{contactKindLabel(c.kind)}</Text>
+          </Group>
+        } />
       ))}
     </Stack>
   )

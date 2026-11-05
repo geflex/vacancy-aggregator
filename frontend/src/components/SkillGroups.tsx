@@ -24,17 +24,22 @@ const other = (group: SkillGroup): SkillGroup => (group === 'optional' ? 'requir
 
 const withGroup = (skill: Skill, group: SkillGroup): Skill => ({ ...skill, optional: group === 'optional' ? true : undefined })
 
-/** The group's skills; the ones found in the text dimmed (spec 007 §3.1). */
-export function SkillsValue({ skills }: { skills: Skill[] }) {
+/**
+ * The group's skills; the ones found in the text dimmed (spec 007 §3.1); `moved` — moved here from
+ * the other group in its open editor, not saved yet (spec 008 §5.2, B67).
+ */
+export function SkillsValue({ skills, moved }: { skills: Skill[]; moved?: Set<string> }) {
   if (!skills.length) return <Text size="sm" c="dimmed">—</Text>
   return (
     <Text size="sm">
       {skills.map((skill, i) => (
         <span key={i}>
           {i > 0 && ', '}
-          {skill.extracted
-            ? <Text span size="sm" c="dimmed" title="Найдено в тексте">{formatSkill({ ...skill, optional: undefined })}</Text>
-            : formatSkill({ ...skill, optional: undefined })}
+          {moved?.has(skillKey(skill.name))
+            ? <Text span size="sm" c="orange.7" title="Перенесён, не сохранено">{formatSkill({ ...skill, optional: undefined })}</Text>
+            : skill.extracted
+              ? <Text span size="sm" c="dimmed" title="Найдено в тексте">{formatSkill({ ...skill, optional: undefined })}</Text>
+              : formatSkill({ ...skill, optional: undefined })}
         </span>
       ))}
     </Text>
@@ -78,10 +83,12 @@ function pickedSkill(pick: Pick, mentions: Mention[]): string {
  * One group of the skills (spec 008 §5.2): the rows, «+ навык»; each word clicked or fragment
  * selected in the description adds one skill here or moves it from the other group.
  */
-export function SkillGroupEditor({ initial, group, suggestions, onSave, onCancel }: {
+export function SkillGroupEditor({ initial, group, suggestions, onDraft, onSave, onCancel }: {
   initial: Skill[]
   group: SkillGroup
   suggestions: string[]
+  /** Every change of the list (both groups): the other group's row shows it at once (B67). */
+  onDraft?: (skills: Skill[]) => void
   onSave: (skills: Skill[]) => void
   onCancel: () => void
 }) {
@@ -90,7 +97,11 @@ export function SkillGroupEditor({ initial, group, suggestions, onSave, onCancel
   const picker = usePicker()
   const text = picker?.map?.text ?? ''
   const mentions = picker?.mentions ?? []
-  const [skills, setSkills] = useState<Skill[]>(initial.map((s) => ({ ...s, extracted: undefined })))
+  const [skills, setList] = useState<Skill[]>(initial.map((s) => ({ ...s, extracted: undefined })))
+  const setSkills = (next: Skill[]) => {
+    setList(next)
+    onDraft?.(next)
+  }
   // The empty row «+ навык» added: its name gets the focus.
   const [added, setAdded] = useState<number | null>(null)
   const [hint, setHint] = useState<string | null>(null)
