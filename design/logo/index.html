@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Логотип агрегатора</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Unbounded:wght@600&display=swap">
+<style>
+/* Layout: toolbar, then a two-column grid of concept cards; each card = big mark + three real-use previews */
+:root {
+  --bg: #f4f5fb;
+  --surface: #ffffff;
+  --fg: #1b1e2e;
+  --muted: #5d6280;
+  --line: #dfe1ee;
+  --accent: #3b5bdb;
+  --chip: #eceffd;
+  --display: "Unbounded", "Golos Text", system-ui, sans-serif;
+  --body: "Golos Text", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14161f; --surface: #1d2030; --fg: #e7e9f5; --muted: #9a9fbd;
+    --line: #2e3247; --accent: #91a7ff; --chip: #262a40; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14161f; --surface: #1d2030; --fg: #e7e9f5; --muted: #9a9fbd;
+  --line: #2e3247; --accent: #91a7ff; --chip: #262a40; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font: 15px/1.5 var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 32px 48px;
+}
+.wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+h1 { font: 600 clamp(22px, 3.4vw, 30px)/1.2 var(--display); margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+.lead { margin: 6px 0 0; color: var(--muted); max-width: 68ch; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; }
+.toolbar .label { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.swatches { display: flex; gap: 6px; flex-wrap: wrap; }
+.swatch {
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: 500 13px var(--body); cursor: pointer;
+}
+.swatch i { width: 16px; height: 16px; border-radius: 5px; display: block; }
+.swatch[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.swatch:focus-visible, .copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 500px), 1fr)); gap: 16px; }
+.card {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px;
+  display: grid; grid-template-columns: 112px 1fr; gap: 20px; min-width: 0;
+}
+.mark img { width: 112px; height: 112px; display: block; }
+.mark .sizes { display: flex; align-items: end; gap: 10px; margin-top: 12px; }
+.mark .sizes img { width: auto; }
+.info { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.info h2 { margin: 0; font: 600 16px/1.3 var(--display); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tag { font: 600 11px var(--body); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); background: var(--chip); padding: 2px 8px; border-radius: 999px; }
+.info p { margin: 0; color: var(--muted); font-size: 14px; }
+.previews { display: flex; flex-direction: column; gap: 8px; }
+
+/* browser tab mocks: fixed chrome colours, each mock paints its own bg+fg */
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tabbar { padding: 6px 6px 0; border-radius: 8px 8px 0 0; display: flex; }
+.tabbar.l { background: #dfe1e7; } .tabbar.d { background: #1c1c20; }
+.tab { display: flex; align-items: center; gap: 7px; padding: 7px 10px; border-radius: 8px 8px 0 0; font: 12px system-ui, sans-serif; min-width: 0; flex: 1; }
+.tabbar.l .tab { background: #ffffff; color: #202124; } .tabbar.d .tab { background: #35363a; color: #e8eaed; }
+.tab span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.tab b { font-weight: 400; opacity: .55; }
+.tab img { width: 16px; height: 16px; flex: none; }
+
+/* telegram chat row */
+.tg { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.tg .ava { width: 44px; height: 44px; border-radius: 50%; overflow: hidden; flex: none; }
+.tg .ava img { width: 100%; height: 100%; display: block; }
+.tg .t { min-width: 0; flex: 1; font-size: 13px; line-height: 1.35; }
+.tg .t strong { display: block; font-weight: 600; }
+.tg .t span { color: var(--muted); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tg time { font-size: 11px; color: var(--muted); align-self: start; font-variant-numeric: tabular-nums; }
+
+/* Mantine-like AppShell header */
+.hdr { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 12px; border-radius: 8px; border: 1px solid; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+.hdr.l { background: #fff; border-color: #dee2e6; color: #000; }
+.hdr.d { background: #242424; border-color: #424242; color: #c9c9c9; }
+.hdr img { width: 26px; height: 26px; }
+.hdr .ttl { font-weight: 700; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hdr .burger { width: 16px; height: 11px; display: flex; flex-direction: column; justify-content: space-between; margin-right: 2px; }
+.hdr .burger i { height: 2px; border-radius: 1px; background: currentColor; display: block; }
+.hdrs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+.copy {
+  align-self: start; border: 1px solid var(--line); background: transparent; color: var(--fg);
+  border-radius: 8px; padding: 6px 12px; font: 500 13px var(--body); cursor: pointer;
+}
+.copy:hover { border-color: var(--accent); color: var(--accent); }
+.note { color: var(--muted); font-size: 13px; max-width: 75ch; }
+
+@media (max-width: 560px) {
+  .card { grid-template-columns: 1fr; }
+  .mark { display: flex; gap: 16px; align-items: end; }
+  .mark img { width: 80px; height: 80px; }
+  .mark .sizes { margin-top: 0; }
+  .tabs, .hdrs { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Логотип для «Агрегатора вакансий»</h1>
+    <p class="lead">Шесть концептов. Каждый показан там, где будет жить: во вкладке браузера (16 px), на круглой аватарке Telegram-бота и в шапке приложения рядом с названием. Все нарисованы простыми фигурами без шрифтов, так что SVG годится и для favicon.</p>
+  </header>
+
+  <div class="toolbar">
+    <span class="label">Цвет фона</span>
+    <div class="swatches" id="swatches"></div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <p class="note">Индиго совпадает с primaryColor темы Mantine в приложении. Для аватарки бота Telegram сам обрезает квадрат в круг, поэтому все знаки уложены в центральный круг и ничего важного не срезается. Кнопка «Скопировать SVG» копирует знак в выбранном цвете.</p>
+</div>
+
+<script>
+const COLORS = [
+  { id: 'indigo', name: 'Индиго', bg: '#3b5bdb', accent: '#ffc53d' },
+  { id: 'violet', name: 'Фиолетовый', bg: '#6741d9', accent: '#ffc53d' },
+  { id: 'teal', name: 'Бирюзовый', bg: '#0b7285', accent: '#ffd43b' },
+  { id: 'ink', name: 'Графит', bg: '#25283a', accent: '#ffc53d' },
+];
+
+const LOGOS = [
+  {
+    id: 'funnel', name: 'Воронка', tag: 'рекомендую',
+    text: 'Вакансии из разных источников падают в воронку, на выходе одна лента. Самый буквальный вариант для агрегатора, и он лучше всех читается в 16 px.',
+    glyph: (c) => `
+      <circle cx="20" cy="13" r="4.5" fill="#fff" opacity=".6"/>
+      <circle cx="32" cy="13" r="4.5" fill="${c.accent}"/>
+      <circle cx="44" cy="13" r="4.5" fill="#fff" opacity=".6"/>
+      <path d="M13 23h38L38 39v11l-12 5V39z" fill="#fff" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>`
+  },
+  {
+    id: 'streams', name: 'Потоки',
+    text: 'Три линии (hh.ru, Telegram, остальные площадки) сходятся в одну точку. Абстрактнее воронки, запоминается сильнее, а сверху похоже на букву «V».',
+    glyph: (c) => `
+      <g fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round">
+        <path d="M16 13c0 18 16 17 16 33" opacity=".6"/>
+        <path d="M48 13c0 18-16 17-16 33" opacity=".6"/>
+        <path d="M32 13v33"/>
+      </g>
+      <circle cx="32" cy="50" r="6.5" fill="${c.accent}"/>`
+  },
+  {
+    id: 'stack', name: 'Стопка карточек',
+    text: 'Карточки вакансий сложены в стопку, на верхней жёлтая плашка зарплаты. Похоже на сам интерфейс приложения, но в 16 px детали сливаются.',
+    glyph: (c) => `
+      <rect x="23" y="11" width="28" height="34" rx="5" fill="#fff" opacity=".35"/>
+      <rect x="19" y="15" width="28" height="34" rx="5" fill="#fff" opacity=".6"/>
+      <rect x="15" y="19" width="28" height="34" rx="5" fill="#fff"/>
+      <rect x="20" y="26" width="15" height="4.5" rx="2.25" fill="${c.bg}"/>
+      <rect x="20" y="34" width="18" height="3" rx="1.5" fill="${c.bg}" opacity=".45"/>
+      <rect x="20" y="40" width="13" height="3" rx="1.5" fill="${c.bg}" opacity=".45"/>
+      <rect x="20" y="45" width="11" height="4" rx="2" fill="${c.accent}"/>`
+  },
+  {
+    id: 'case', name: 'Портфель со стрелкой',
+    text: 'Портфель (работа) со стрелкой внутрь: вакансии собираются в одно место. Сразу понятно, о чём проект, но сам образ портфеля встречается часто.',
+    glyph: (c) => `
+      <path d="M25 23v-4.5a4.5 4.5 0 0 1 4.5-4.5h5a4.5 4.5 0 0 1 4.5 4.5V23" fill="none" stroke="#fff" stroke-width="5"/>
+      <rect x="11" y="22" width="42" height="30" rx="7" fill="#fff"/>
+      <path d="M32 28v13M25.5 35l6.5 6.5 6.5-6.5" fill="none" stroke="${c.bg}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="49" cy="20" r="5.5" fill="${c.accent}" stroke="${c.bg}" stroke-width="3"/>`
+  },
+  {
+    id: 'radar', name: 'Радар',
+    text: 'Радар сканирует площадки, жёлтые точки — найденные вакансии. Хорошо подходит боту, который присылает уведомления о новых вакансиях.',
+    glyph: (c) => `
+      <g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round">
+        <path d="M18 35a12 12 0 0 1 12 12"/>
+        <path d="M18 25a22 22 0 0 1 22 22" opacity=".7"/>
+        <path d="M18 15a32 32 0 0 1 32 32" opacity=".4"/>
+      </g>
+      <circle cx="18" cy="47" r="4.5" fill="#fff"/>
+      <circle cx="41" cy="25" r="4.5" fill="${c.accent}"/>
+      <circle cx="30" cy="16" r="3" fill="${c.accent}" opacity=".8"/>`
+  },
+  {
+    id: 'mono', name: 'Монограмма «В»',
+    text: 'Буква «В» (Вакансии) с жёлтой точкой, как у бейджа уведомления. Строгий вариант, но саму идею агрегатора не передаёт.',
+    glyph: (c) => `
+      <path d="M21 14v36M21 14h11a9 9 0 0 1 0 18H21M21 32h13a9 9 0 0 1 0 18H21" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="48" cy="16" r="6" fill="${c.accent}" stroke="${c.bg}" stroke-width="3"/>`
+  },
+];
+
+const svg = (logo, c) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${c.bg}"/>${logo.glyph(c).replace(/\s*\n\s*/g, '')}</svg>`;
+const uri = (s) => 'data:image/svg+xml,' + encodeURIComponent(s);
+
+let current = COLORS[0];
+try { const saved = localStorage.getItem('logo-color'); current = COLORS.find(c => c.id === saved) || current; } catch (e) {}
+
+function renderSwatches() {
+  document.getElementById('swatches').innerHTML = COLORS.map(c =>
+    `<button class="swatch" type="button" id="sw-${c.id}" data-id="${c.id}" aria-pressed="${c.id === current.id}"><i style="background:${c.bg}"></i>${c.name}</button>`).join('');
+}
+
+function renderGrid() {
+  const title = 'Агрегатор вакансий';
+  document.getElementById('grid').innerHTML = LOGOS.map(l => {
+    const src = uri(svg(l, current));
+    return `<article class="card">
+      <div class="mark">
+        <img src="${src}" alt="Знак «${l.name}»">
+        <div class="sizes" aria-label="Мелкие размеры">
+          <img src="${src}" alt="" style="height:32px">
+          <img src="${src}" alt="" style="height:24px">
+          <img src="${src}" alt="" style="height:16px">
+        </div>
+      </div>
+      <div class="info">
+        <h2>${l.name}${l.tag ? `<span class="tag">${l.tag}</span>` : ''}</h2>
+        <p>${l.text}</p>
+        <div class="previews">
+          <div class="tabs">
+            <div class="tabbar l"><div class="tab"><img src="${src}" alt=""><span>${title}</span><b>✕</b></div></div>
+            <div class="tabbar d"><div class="tab"><img src="${src}" alt=""><span>${title}</span><b>✕</b></div></div>
+          </div>
+          <div class="tg">
+            <div class="ava"><img src="${src}" alt=""></div>
+            <div class="t"><strong>Vacancy Bot</strong><span>Новая вакансия: Python-разработчик · hh.ru · от 250 000 ₽</span></div>
+            <time>14:32</time>
+          </div>
+          <div class="hdrs">
+            <div class="hdr l"><div class="burger"><i></i><i></i><i></i></div><img src="${src}" alt=""><span class="ttl">${title}</span></div>
+            <div class="hdr d"><div class="burger"><i></i><i></i><i></i></div><img src="${src}" alt=""><span class="ttl">${title}</span></div>
+          </div>
+        </div>
+        <button class="copy" type="button" id="copy-${l.id}" data-id="${l.id}">Скопировать SVG</button>
+      </div>
+    </article>`;
+  }).join('');
+}
+
+document.addEventListener('click', (e) => {
+  const sw = e.target.closest('.swatch');
+  if (sw) {
+    current = COLORS.find(c => c.id === sw.dataset.id);
+    try { localStorage.setItem('logo-color', current.id); } catch (err) {}
+    renderSwatches(); renderGrid();
+    return;
+  }
+  const btn = e.target.closest('.copy');
+  if (btn) {
+    const logo = LOGOS.find(l => l.id === btn.dataset.id);
+    const text = svg(logo, current);
+    const done = (msg) => { btn.textContent = msg; setTimeout(() => { btn.textContent = 'Скопировать SVG'; }, 1800); };
+    try {
+      navigator.clipboard.writeText(text).then(() => done('Скопировано'), () => fallback());
+    } catch (err) { fallback(); }
+    function fallback() {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      let ok = false; try { ok = document.execCommand('copy'); } catch (e2) {}
+      ta.remove(); done(ok ? 'Скопировано' : 'Не удалось скопировать');
+    }
+  }
+});
+
+renderSwatches();
+renderGrid();
+</script>
+</body>
+</html>
