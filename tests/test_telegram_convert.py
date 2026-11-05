@@ -135,3 +135,19 @@ def test_bot_chat_vacancy_links_to_the_button_url() -> None:
     assert vacancy.metadata["tg.links"] == links
     no_links = posts_to_vacancy([post(8, "Go dev")], target, is_group_chat=False, is_private=True)
     assert no_links is not None and no_links.url is None
+
+
+def test_link_without_scheme_gets_one() -> None:
+    """Telegram's auto-recognised links come without a scheme (spec 001 §8.3, B71)."""
+    from telethon.tl.types import Message, MessageEntityUrl, PeerUser
+
+    text = "Отклик: spec.godigital.rocks/r/63tcpx"
+    msg = Message(
+        id=1,
+        peer_id=PeerUser(1),
+        date=T0,
+        message=text,
+        out=False,
+        entities=[MessageEntityUrl(offset=8, length=29)],
+    )
+    assert 'href="https://spec.godigital.rocks/r/63tcpx"' in TgPost.from_message(msg).html

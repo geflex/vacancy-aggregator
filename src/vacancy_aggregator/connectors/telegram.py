@@ -27,6 +27,7 @@ from vacancy_aggregator.connectors.base import (
     RunContext,
     StoredVacancy,
 )
+from vacancy_aggregator.connectors.htmltext import fix_hrefs
 from vacancy_aggregator.connectors.telegram_links import (
     InvalidTelegramLink,
     TelegramTarget,
@@ -94,7 +95,7 @@ class TgPost:
             id=msg.id,
             date=msg.date,
             text=text,
-            html=tg_html.unparse(text, msg.entities or []),
+            html=fix_hrefs(tg_html.unparse(text, msg.entities or [])),
             edit_date=msg.edit_date,
             grouped_id=msg.grouped_id,
             views=msg.views,

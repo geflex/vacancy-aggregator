@@ -40,6 +40,7 @@ from vacancy_aggregator.api.schemas import (
 from vacancy_aggregator.companies import registry
 from vacancy_aggregator.config.models import MANUAL_SOURCE_ID, Settings
 from vacancy_aggregator.connectors.base import NormalizedVacancy
+from vacancy_aggregator.connectors.htmltext import absolute_href
 from vacancy_aggregator.connectors.registry import platform_of
 from vacancy_aggregator.cv.match import Experience, Match, match
 from vacancy_aggregator.db.models import (
@@ -91,11 +92,17 @@ router = APIRouter(tags=["vacancies"])
 SNIPPET_LEN = 300
 
 
+def _attribute_filter(tag: str, attr: str, value: str) -> str | None:
+    """A link without a scheme gets one, or is dropped (spec 001 §8.3, B71)."""
+    return absolute_href(value) if tag == "a" and attr == "href" else value
+
+
 def sanitize_html(html: str | None) -> str | None:
     if not html:
         return None
     return nh3.clean(
         html,
+        attribute_filter=_attribute_filter,
         link_rel="noopener noreferrer nofollow",
         set_tag_attribute_values={"a": {"target": "_blank"}},
     )
