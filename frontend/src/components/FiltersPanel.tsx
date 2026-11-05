@@ -33,6 +33,7 @@ import { useLabels } from '../lib/applications'
 import { filterBadges } from '../lib/filterBadges'
 import { VALUE_LABELS } from '../lib/format'
 import { SavedFilters } from './SavedFilters'
+import { useCompanyFilter, useSkillFilter, useSpecializationFilter } from '../lib/synonyms'
 
 const QUERY_HELP = (
   <Text size="sm">
@@ -213,6 +214,10 @@ interface Props {
 }
 
 export function FiltersPanel({ filters, onChange, activeCount, sourceId, defaultFrom }: Props) {
+  // Companies, specializations and skills are found by synonyms too (spec 008 §2.2).
+  const companyFilter = useCompanyFilter('id')
+  const skillFilter = useSkillFilter()
+  const specializationFilter = useSpecializationFilter()
   const [opened, { toggle }] = useDisclosure(activeCount > 0)
   const [q, setQ] = useState(filters.q ?? '')
   const facets = useFacets(sourceId)
@@ -334,7 +339,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
 
       <Collapse expanded={opened}>
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} mt="sm" spacing="sm">
-          <MultiSelect {...listLabel('Компания', 'company', false)} searchable limit={100} {...listProps('company', (facets.data?.companies ?? []).map(([id, name, n]) => ({ value: String(id), label: `${name} (${n})` })))} />
+          <MultiSelect {...listLabel('Компания', 'company', false)} searchable limit={100} filter={companyFilter} {...listProps('company', (facets.data?.companies ?? []).map(([id, name, n]) => ({ value: String(id), label: `${name} (${n})` })))} />
           <MultiSelect {...listLabel('Локация', 'location')} searchable {...listProps('location', options(fv.location))} />
           <MultiSelect {...listLabel('Формат', 'work_format')} {...listProps('work_format', enumOptions('work_format', fv.work_format))} />
           <MultiSelect {...listLabel('Грейд', 'seniority')} {...listProps('seniority', enumOptions('seniority', fv.seniority))} />
@@ -349,8 +354,8 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
             <NumberInput placeholder="от" disabled={missing.includes('experience_min')} min={0} value={filters.experience_min ?? ''} onChange={(v) => set({ experience_min: v === '' ? undefined : Number(v) })} />
             <NumberInput placeholder="до" disabled={missing.includes('experience_min')} min={0} value={filters.experience_max ?? ''} onChange={(v) => set({ experience_max: v === '' ? undefined : Number(v) })} />
           </RangeWrapper>
-          <MultiSelect {...listLabel('Специализация', 'specialization')} searchable {...listProps('specialization', options(fv.specialization))} />
-          <MultiSelect {...listLabel('Навыки', 'skills')} searchable {...listProps('skills', options(fv.skills))} />
+          <MultiSelect {...listLabel('Специализация', 'specialization')} searchable filter={specializationFilter} {...listProps('specialization', options(fv.specialization))} />
+          <MultiSelect {...listLabel('Навыки', 'skills')} searchable filter={skillFilter} {...listProps('skills', options(fv.skills))} />
           <MultiSelect {...listLabel('Теги', 'tags')} searchable {...listProps('tags', options(fv.tags))} />
           <RangeWrapper {...missingProps('Опубликовано', 'published_at')}>
             <DateInput placeholder="с" disabled={missing.includes('published_at')} clearable valueFormat="DD.MM.YYYY" value={filters.published_from ? new Date(filters.published_from) : null} onChange={(v) => set({ published_from: date(v as string | null) })} />

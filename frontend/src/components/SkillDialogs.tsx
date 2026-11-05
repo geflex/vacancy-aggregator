@@ -8,6 +8,7 @@ import type { SkillEntry } from '../api/types'
 import { skillEntry } from '../lib/skills'
 import { SaveErrors } from './SettingsForm'
 import { SubmitButton } from './SubmitButton'
+import { useSkillFilter } from '../lib/synonyms'
 
 function useReload(edit: ReturnType<typeof useEditSkill>) {
   const skills = useSkills()
@@ -143,6 +144,7 @@ export function SynonymModal({ synonym, opened, onClose }: { synonym: string; op
 }
 
 function SynonymForm({ synonym, onClose }: { synonym: string; onClose: () => void }) {
+  const skillFilter = useSkillFilter()
   const skills = useSkills().data?.skills ?? []
   const [target, setTarget] = useState<string | null>(null)
   const edit = useEditSkill()
@@ -156,7 +158,7 @@ function SynonymForm({ synonym, onClose }: { synonym: string; onClose: () => voi
   return (
     <Stack gap="sm">
       <SaveErrors error={edit.error} onReload={reload} />
-      <Select label="Навык" searchable data-autofocus data={skills.map((s) => s.name)} value={target} onChange={setTarget}
+      <Select label="Навык" searchable filter={skillFilter} data-autofocus data={skills.map((s) => s.name)} value={target} onChange={setTarget}
         nothingFoundMessage="Нет такого навыка" />
       <Group justify="flex-end">
         <Button variant="subtle" onClick={onClose}>Отмена</Button>

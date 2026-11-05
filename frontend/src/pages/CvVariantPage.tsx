@@ -19,6 +19,7 @@ import { SplitView } from '../components/SplitView'
 import { LANGS, LEVELS, getPath, isEmptyText, merge, moved, setPath, textOf } from '../lib/cv'
 import { formatDate } from '../lib/format'
 import { optionKey, shownName, skillKey, skillOptions } from '../lib/skills'
+import { useSkillFilter } from '../lib/synonyms'
 
 type Ctx = {
   variant: CvVariantDetail
@@ -583,6 +584,7 @@ function CompanyEditor({ ctx, company: c, opened, onToggle, actions }: {
 const onKeys = (map: Record<string, boolean> | undefined) => Object.entries(map ?? {}).filter(([, on]) => on).map(([k]) => k)
 
 function SkillsSection({ ctx }: { ctx: Ctx }) {
+  const skillFilter = useSkillFilter()
   const registry = useSkills().data
   const skillNames = (registry?.skills ?? []).filter((s) => !s.not_skill).map((s) => s.name)
   const v = ctx.variant
@@ -663,7 +665,7 @@ function SkillsSection({ ctx }: { ctx: Ctx }) {
         <Reset ctx={ctx} path={['core_skills']} />
       </div>
       <Group gap={4} align="flex-end" wrap="nowrap">
-        <MultiSelect size="xs" style={{ flex: 1 }} label="Навыки без опыта" searchable
+        <MultiSelect size="xs" style={{ flex: 1 }} label="Навыки без опыта" searchable filter={skillFilter}
           data={(registry?.skills ?? []).filter((s) => !s.not_skill).map((s) => s.name)}
           description="Показываются в «Навыках» без компании (если навык есть в группе профиля); вариант помечается"
           value={onKeys(ctx.effective.extra_skills)} onChange={(next) => setMap('extra_skills', next)} />

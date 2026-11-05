@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react'
 
 import { SKILL_FLAGS, type CvSkillFlag, type CvSkillOptions } from '../../api/types'
 import { isSet, skillKey } from '../../lib/skills'
+import { useSkillFilter } from '../../lib/synonyms'
 
 const FLAG_LABELS: Record<CvSkillFlag, string> = {
   hide_in_skills: 'Скрыть в «Навыках»',
@@ -33,6 +34,7 @@ export function SkillOptionsTable({ skills, value, own, onChange, onReset, note,
   onAdd?: (skill: string) => void
   onRemove?: (skill: string) => void
 }) {
+  const skillFilter = useSkillFilter()
   const [q, setQ] = useState('')
   const [onlySet, setOnlySet] = useState(false)
   const needle = skillKey(q)
@@ -130,7 +132,7 @@ export function SkillOptionsTable({ skills, value, own, onChange, onReset, note,
       </div>
       {!rows.length && <Text size="sm" c="dimmed" mt="xs">Нет навыков.</Text>}
       {onAdd && addOptions && (
-        <Select size="xs" mt="xs" w={260} placeholder="+ навык без упоминания" searchable value={null}
+        <Select size="xs" mt="xs" w={260} placeholder="+ навык без упоминания" searchable filter={skillFilter} value={null}
           data={addOptions} onChange={(s) => s && onAdd(s)}
           description="В резюме не упоминается, в мэтче — с опытом за весь стаж (Python, SQL)" />
       )}

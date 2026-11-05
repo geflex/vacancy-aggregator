@@ -31,6 +31,7 @@ import { SALARY_KEYS, formatPositionValue, positionDiffers } from './Positions'
 import { SalaryEditor, salarySpans } from './SalaryEditor'
 import { AddToRegistry } from './SkillDialogs'
 import { cleanSkills, GROUP_LABELS, inGroup, SkillGroupEditor, SkillsValue } from './SkillGroups'
+import { useCompanyFilter, useSkillFilter, useSpecializationFilter } from '../lib/synonyms'
 
 type Value = unknown
 
@@ -65,13 +66,14 @@ const same = (a: Value, b: Value) => JSON.stringify(unmarked(a)) === JSON.string
 
 /** Skills: name, minimum years, "nice to have" (spec §5.2) — on the comparison screen. */
 function SkillsEditor({ value, onChange, suggestions }: { value: Skill[]; onChange: (v: Skill[]) => void; suggestions: string[] }) {
+  const skillFilter = useSkillFilter()
   const known = useKnownSkillNames()
   const update = (i: number, patch: Partial<Skill>) => onChange(value.map((s, j) => (j === i ? { ...s, ...patch } : s)))
   return (
     <Stack gap={4}>
       {value.map((skill, i) => (
         <Group key={i} gap={4} wrap="nowrap">
-          <Autocomplete size="xs" flex={1} data={suggestions} value={skill.name} limit={20}
+          <Autocomplete size="xs" flex={1} data={suggestions} filter={skillFilter} value={skill.name} limit={20}
             onChange={(name) => update(i, { name })} placeholder="навык" />
           <NumberInput size="xs" w={70} min={0} placeholder="лет" value={skill.min_years ?? ''}
             onChange={(v) => update(i, { min_years: v === '' ? undefined : Number(v) })} />
@@ -100,6 +102,9 @@ export function Editor({ type, values, field, initial, onSave, onCancel }: {
   const [value, setValue] = useState<Value>(initial ?? (type.endsWith('list') ? [] : ''))
   const [hint, setHint] = useState<string | null>(null)
   const picker = usePicker()
+  // Specializations and companies are found by synonyms too (spec 008 §2.2).
+  const specializationFilter = useSpecializationFilter()
+  const companyFilter = useCompanyFilter('name', field === 'company')
   const options = values.map((v) => ({ value: v, label: valueLabel(field, v) }))
   const save = () => onSave(type === 'skill_list' ? cleanSkills((value as Skill[]) ?? []) : value)
   const saveSoon = useEditorKeys(save, onCancel)
@@ -126,13 +131,13 @@ export function Editor({ type, values, field, initial, onSave, onCancel }: {
       case 'enum_list':
         return <MultiSelect size="xs" data={options} value={(value as string[]) ?? []} onChange={setValue} autoFocus defaultDropdownOpened />
       case 'string_list':
-        return <TagsInput size="xs" data={values} value={(value as string[]) ?? []} onChange={setValue} placeholder="Enter — добавить" autoFocus />
+        return <TagsInput size="xs" data={values} filter={field === 'specialization' ? specializationFilter : undefined} value={(value as string[]) ?? []} onChange={setValue} placeholder="Enter — добавить" autoFocus />
       case 'skill_list':
         return <SkillsEditor value={(value as Skill[]) ?? []} onChange={setValue} suggestions={values} />
       default:
         // The company: canonical names of the registry (spec 021 §4.1).
         if (field === 'company' && values.length)
-          return <Autocomplete ref={selected} size="xs" data={values} limit={20} value={String(value ?? '')} onChange={setValue} />
+          return <Autocomplete ref={selected} size="xs" data={values} filter={companyFilter} limit={20} value={String(value ?? '')} onChange={setValue} />
         return <TextInput ref={selected} size="xs" value={String(value ?? '')} onChange={(e) => setValue(e.currentTarget.value)} />
     }
   })()

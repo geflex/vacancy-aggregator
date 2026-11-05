@@ -18,6 +18,7 @@ import { matchHint } from '../lib/match'
 import { formatDate, plural } from '../lib/format'
 import { skillKey } from '../lib/skills'
 import { ApplicationsList, NameInput, NoteInput } from './CvSnapshotPage'
+import { useSkillFilter } from '../lib/synonyms'
 
 /** The line LuaLaTeX stopped at, from «…, строка N» (spec 020 §4.1). */
 const errorLine = (error: string | null) => Number(error?.match(/строка (\d+)/)?.[1]) || null
@@ -196,6 +197,7 @@ function BuildStatus({ document: d }: { document: CvDocumentOut }) {
 
 /** «My skills» of the document for the match (spec 020 §5.1): skill → years, edited by hand. */
 function SkillsCard({ document: d }: { document: CvDocumentOut }) {
+  const skillFilter = useSkillFilter()
   const patch = usePatchCvDocument(d.id)
   const registry = useSkills().data
   const [adding, setAdding] = useState('')
@@ -230,7 +232,7 @@ function SkillsCard({ document: d }: { document: CvDocumentOut }) {
         ))}
         {!skills.length && <Text size="sm" c="dimmed">Навыков нет — мэтча не будет.</Text>}
         <Group gap="xs" mt={4}>
-          <Autocomplete size="xs" placeholder="Добавить навык" data={names} value={adding} onChange={setAdding} limit={20}
+          <Autocomplete size="xs" placeholder="Добавить навык" data={names} filter={skillFilter} value={adding} onChange={setAdding} limit={20}
             onOptionSubmit={add} onKeyDown={(e) => e.key === 'Enter' && add(adding)} style={{ flex: 1 }} />
           <ActionIcon variant="light" onClick={() => add(adding)} disabled={!adding.trim()}><IconPlus size={14} /></ActionIcon>
         </Group>
