@@ -6,12 +6,14 @@ import { useBlocker, useParams, useNavigate } from 'react-router'
 
 import { useCvProfile, useSaveCvProfile, useSkills } from '../api/hooks'
 import type { CvAchievement, CvCompany, CvContactKind, CvLevel, CvProfileDocument, CvSkillCategory, CvSkillOptions, CvText } from '../api/types'
+import { ContactIcon } from '../components/cv/ContactIcon'
 import { BiText, ItemActions, SubstitutionsHint } from '../components/cv/fields'
 import { SkillOptionsTable } from '../components/cv/SkillOptionsTable'
 import { SortableSkills } from '../components/cv/SortableSkills'
 import { PageHeader } from '../components/PageHeader'
 import { SaveErrors } from '../components/SettingsForm'
 import { SubmitButton } from '../components/SubmitButton'
+import { CONTACT_KINDS } from '../lib/contacts'
 import { LEVELS, isEmptyText, moved, newId, textOf } from '../lib/cv'
 import { plural } from '../lib/format'
 import { optionKey, skillKey, skillOptions } from '../lib/skills'
@@ -23,16 +25,6 @@ const TABS = [
   { value: 'experience', label: 'Опыт' },
   { value: 'education', label: 'Образование и языки' },
   { value: 'catalogs', label: 'Справочники' },
-]
-
-const CONTACT_KINDS: { value: CvContactKind; label: string }[] = [
-  { value: 'telegram', label: 'Telegram' },
-  { value: 'email', label: 'Email' },
-  { value: 'phone', label: 'Телефон' },
-  { value: 'linkedin', label: 'LinkedIn' },
-  { value: 'github', label: 'GitHub' },
-  { value: 'site', label: 'Сайт' },
-  { value: 'other', label: 'Другое' },
 ]
 
 const LABEL_NAMES: Record<string, string> = {
@@ -130,7 +122,11 @@ function HeaderTab({ doc, update }: { doc: Doc; update: Update }) {
         <Stack gap="xs">
           {doc.contacts.map((c, i) => (
             <Group key={c.id} gap="xs" wrap="nowrap">
-              <Select size="xs" w={130} data={CONTACT_KINDS} value={c.kind} allowDeselect={false}
+              <Select size="xs" w={140} data={CONTACT_KINDS} value={c.kind} allowDeselect={false}
+                leftSection={<ContactIcon kind={c.kind} />}
+                renderOption={({ option }) => (
+                  <Group gap={6} wrap="nowrap"><ContactIcon kind={option.value as CvContactKind} />{option.label}</Group>
+                )}
                 onChange={(kind) => setContacts(doc.contacts.map((x, j) => (j === i ? { ...x, kind: kind as CvContactKind } : x)))} />
               <TextInput size="xs" placeholder="Подпись: @nick, +375 …" value={c.label} style={{ flex: 1 }}
                 onChange={(e) => setContacts(doc.contacts.map((x, j) => (j === i ? { ...x, label: e.currentTarget.value } : x)))} />

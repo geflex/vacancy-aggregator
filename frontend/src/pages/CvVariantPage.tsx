@@ -10,12 +10,14 @@ import { BiText, FilenameHint, ItemActions, SubstitutionsHint } from '../compone
 import { CvPreview } from '../components/cv/Preview'
 import { SkillOptionsTable } from '../components/cv/SkillOptionsTable'
 import { SortableSkills } from '../components/cv/SortableSkills'
+import { ContactIcon } from '../components/cv/ContactIcon'
 import { CopyVariantModal } from '../components/cv/CopyVariantModal'
 import { CreateDocumentModal } from '../components/cv/CreateDocumentModal'
 import { RebaseModal } from '../components/cv/Divergence'
 import { PageHeader } from '../components/PageHeader'
 import { MatchBadge } from '../components/MatchBadge'
 import { SplitView } from '../components/SplitView'
+import { contactKindLabel } from '../lib/contacts'
 import { LANGS, LEVELS, getPath, isEmptyText, merge, moved, setPath, textOf } from '../lib/cv'
 import { formatDate } from '../lib/format'
 import { optionKey, shownName, skillKey, skillOptions } from '../lib/skills'
@@ -728,7 +730,13 @@ function OtherSection({ ctx }: { ctx: Ctx }) {
       ))}
       <Text size="sm" fw={500} mt="xs">Контакты</Text>
       {p.contacts.map((c) => (
-        <Include key={c.id} ctx={ctx} path={['contacts', c.id]} element={`contacts.${c.id}`} label={<Text size="sm">{c.label}</Text>} />
+        <Include key={c.id} ctx={ctx} path={['contacts', c.id]} element={`contacts.${c.id}`} label={
+          <Group gap={6} wrap="nowrap">
+            <ContactIcon kind={c.kind} />
+            <Text size="sm">{c.label}</Text>
+            <Text size="xs" c="dimmed">{contactKindLabel(c.kind)}</Text>
+          </Group>
+        } />
       ))}
     </Stack>
   )
