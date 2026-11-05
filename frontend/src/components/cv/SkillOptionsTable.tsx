@@ -1,9 +1,10 @@
-import { ActionIcon, Badge, Checkbox, Group, Select, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, Badge, Box, Checkbox, Group, Select, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
 import { IconArrowBackUp, IconX } from '@tabler/icons-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { SKILL_FLAGS, type CvSkillFlag, type CvSkillOptions } from '../../api/types'
 import { isSet, skillKey } from '../../lib/skills'
+import { mentionLines, type SkillMentions } from '../../lib/skillMentions'
 import { useSkillFilter } from '../../lib/synonyms'
 
 const FLAG_LABELS: Record<CvSkillFlag, string> = {
@@ -19,8 +20,10 @@ const FLAG_HINTS: Record<CvSkillFlag, string> = {
 }
 
 /** «Настройки навыков»: hide in «Навыки» / stacks, exclude completely, alias; skills without a
- * mention (spec 018 §6.1, §6.2, §3.6). `own` — a variant's own options: marked and reset per row. */
-export function SkillOptionsTable({ skills, value, own, onChange, onReset, note, unmentioned, addOptions, onAdd, onRemove }: {
+ * mention (spec 018 §6.1, §6.2, §3.6). `own` — a variant's own options: marked and reset per row.
+ * Rows are of one height (B68); a hint on the name tells where the skill is mentioned (B66); a skill
+ * added without a mention is scrolled to and lit for a moment (B70). */
+export function SkillOptionsTable({ skills, value, own, onChange, onReset, note, unmentioned, mentions, addOptions, onAdd, onRemove }: {
   skills: string[]
   /** The effective options of a skill. */
   value: (skill: string) => CvSkillOptions
@@ -30,6 +33,8 @@ export function SkillOptionsTable({ skills, value, own, onChange, onReset, note,
   note?: (skill: string) => ReactNode
   /** A skill without a mention: in the match only (the former core skills). */
   unmentioned?: (skill: string) => boolean
+  /** Where the skill is mentioned in the resume: the hint on its name. */
+  mentions?: (skill: string) => SkillMentions
   addOptions?: string[]
   onAdd?: (skill: string) => void
   onRemove?: (skill: string) => void
@@ -38,10 +43,25 @@ export function SkillOptionsTable({ skills, value, own, onChange, onReset, note,
   const [q, setQ] = useState('')
   const [onlySet, setOnlySet] = useState(false)
   const needle = skillKey(q)
+  // The skill just added without a mention: scrolled to and lit once its row is there (B70).
+  const [flash, setFlash] = useState<string | null>(null)
+  const rowRefs = useRef(new Map<string, HTMLTableRowElement>())
   const rows = skills.filter((s) => {
     if (needle && !skillKey(s).includes(needle) && !skillKey(value(s).alias ?? '').includes(needle)) return false
     return !onlySet || isSet(value(s)) || !!(own && own(s)) || !!unmentioned?.(s)
   })
+  const flashShown = flash !== null && rows.some((s) => skillKey(s) === flash)
+  useEffect(() => {
+    if (!flash || !flashShown) return
+    rowRefs.current.get(flash)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    const timer = setTimeout(() => setFlash(null), 2000)
+    return () => clearTimeout(timer)
+  }, [flash, flashShown])
+  const add = (s: string) => {
+    if (needle && !skillKey(s).includes(needle)) setQ('') // the search would hide the new row
+    setFlash(skillKey(s))
+    onAdd?.(s)
+  }
   return (
     <div>
       <Group gap="sm" mb="xs">
@@ -70,20 +90,22 @@ export function SkillOptionsTable({ skills, value, own, onChange, onReset, note,
               const mine = own?.(s)
               const bare = !!unmentioned?.(s)
               return (
-                <Table.Tr key={skillKey(s)}>
+                <Table.Tr key={skillKey(s)} ref={(el) => { if (el) rowRefs.current.set(skillKey(s), el); else rowRefs.current.delete(skillKey(s)) }}
+                  style={{ transition: 'background-color 0.6s', backgroundColor: flash === skillKey(s) ? 'var(--mantine-color-yellow-light)' : undefined }}>
                   <Table.Td>
                     <Group gap={6} wrap="nowrap">
-                      <Text size="sm">{s}</Text>
+                      <MentionsHint skill={s} mentions={mentions} bare={bare} />
                       {bare && (
                         <Tooltip label="Нет ни в одном стеке: в резюме не упоминается, в мэтче — с опытом за весь стаж">
-                          <Badge size="xs" variant="light" color="teal">без упоминания</Badge>
+                          <Badge size="xs" variant="light" color="teal" style={{ flexShrink: 0 }}>без упоминания</Badge>
                         </Tooltip>
                       )}
                       {note?.(s)}
                     </Group>
                   </Table.Td>
                   <Table.Td>
-                    {!bare && (
+                    {/* Without the alias field the row keeps its height: all rows are alike (B68). */}
+                    {bare ? <Box h="var(--input-height-xs)" /> : (
                       <AliasInput key={options.alias ?? ''} value={options.alias ?? ''} own={mine?.alias !== undefined && own !== undefined}
                         onCommit={(alias) => onChange(s, 'alias', alias)} />
                     )}
@@ -133,10 +155,24 @@ export function SkillOptionsTable({ skills, value, own, onChange, onReset, note,
       {!rows.length && <Text size="sm" c="dimmed" mt="xs">Нет навыков.</Text>}
       {onAdd && addOptions && (
         <Select size="xs" mt="xs" w={260} placeholder="+ навык без упоминания" searchable filter={skillFilter} value={null}
-          data={addOptions} onChange={(s) => s && onAdd(s)}
+          data={addOptions} onChange={(s) => s && add(s)}
           description="В резюме не упоминается, в мэтче — с опытом за весь стаж (Python, SQL)" />
       )}
     </div>
+  )
+}
+
+/** The skill's name with a hint where it is mentioned in the resume (spec 018 §6.1, B66). */
+function MentionsHint({ skill, mentions, bare }: { skill: string; mentions?: (skill: string) => SkillMentions; bare: boolean }) {
+  const name = <Text size="sm" truncate style={{ minWidth: 0 }}>{skill}</Text>
+  if (!mentions) return name
+  const lines = mentionLines(mentions(skill))
+  const label = [bare ? 'Не упоминается в резюме · в мэтче за весь стаж' : null, ...lines].filter(Boolean)
+  return (
+    <Tooltip label={label.length ? label.join('\n') : 'Нигде не упоминается'} multiline maw={420} openDelay={300}
+      style={{ whiteSpace: 'pre-line' }}>
+      {name}
+    </Tooltip>
   )
 }
 

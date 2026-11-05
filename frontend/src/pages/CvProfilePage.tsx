@@ -15,6 +15,7 @@ import { SubmitButton } from '../components/SubmitButton'
 import { LEVELS, isEmptyText, moved, newId, textOf } from '../lib/cv'
 import { plural } from '../lib/format'
 import { optionKey, skillKey, skillOptions } from '../lib/skills'
+import { profileCompanies, skillMentions } from '../lib/skillMentions'
 import { useSkillFilter } from '../lib/synonyms'
 
 const TABS = [
@@ -455,6 +456,8 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
   const optionRows = [...new Map(
     [...stackSkills, ...doc.core_skills, ...Object.keys(doc.skill_options)].map((s) => [skillKey(s), s]),
   ).values()]
+  // Where a skill is mentioned: the hint in the options table (spec 018 §6.1, B66).
+  const mentionCompanies = useMemo(() => profileCompanies(doc.companies), [doc.companies])
   // Skills without a mention (the former core skills, spec 018 §3.6).
   const setCore = (core_skills: string[]) => update((d) => ({ ...d, core_skills }))
   return (
@@ -522,6 +525,7 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
         <Title order={5}>Настройки навыков</Title>
         <Text size="sm" c="dimmed" mb="sm">По умолчанию для всех вариантов; вариант может переопределить каждую настройку.</Text>
         <SkillOptionsTable skills={optionRows} value={optionsOf} onChange={setOption}
+          mentions={(s) => skillMentions(s, mentionCompanies, categories)}
           unmentioned={(s) => !inStacks.has(skillKey(s)) && has(doc.core_skills, s)}
           addOptions={registryNames.filter((s) => !inStacks.has(skillKey(s)) && !has(doc.core_skills, s))}
           onAdd={(s) => setCore([...doc.core_skills, s])}
