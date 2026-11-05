@@ -28,6 +28,7 @@ import { useCompanies, useCompany, useCompanyDuplicates, useEditCompany } from '
 import type { Company, CompanyDuplicate } from '../api/types'
 import { CompanyApplications, CompanyNotesEditor } from './Company'
 import { SaveErrors } from './SettingsForm'
+import { useCompanyFilter } from '../lib/synonyms'
 
 const PAGE = 100
 const DUPLICATES_SHOWN = 10
@@ -221,6 +222,7 @@ type ModalProps = { id: number | null; companies: Company[]; onClose: () => void
 
 /** A company: rename, spellings (split one off), notes, merge another one in, applications. */
 function CompanyModal({ id, companies, onClose, onOpen }: ModalProps) {
+  const companyFilter = useCompanyFilter('id')
   const company = useCompany(id)
   const edit = useEditCompany()
   const [name, setName] = useState<string | null>(null)
@@ -279,7 +281,7 @@ function CompanyModal({ id, companies, onClose, onOpen }: ModalProps) {
           </div>
           <Group align="end" gap="xs">
             <Select label="Объединить с компанией" description="Её написания, вакансии и заметки перейдут сюда"
-              placeholder="Начните вводить название" searchable clearable limit={50} style={{ flex: 1 }}
+              placeholder="Начните вводить название" searchable clearable limit={50} style={{ flex: 1 }} filter={companyFilter}
               data={others} value={mergeFrom} onChange={setMergeFrom} />
             {mergeFrom && (
               <ActionIcon size="lg" variant="filled" loading={edit.isPending} aria-label="Объединить"

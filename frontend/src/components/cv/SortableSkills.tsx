@@ -4,6 +4,7 @@ import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordi
 import { CSS } from '@dnd-kit/utilities'
 import { ActionIcon, Select, Text, Tooltip } from '@mantine/core'
 import { IconX } from '@tabler/icons-react'
+import { useSkillFilter } from '../../lib/synonyms'
 
 /**
  * A group's skills in a line, comma separated, like in the resume (spec 011 §3.1): dragged to
@@ -21,6 +22,7 @@ export function SortableSkills({ skills, onReorder, color, label, removeLabel, o
   addOptions?: { group: string; items: string[] }[]
   onAdd?: (skill: string) => void
 }) {
+  const skillFilter = useSkillFilter()
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -41,7 +43,7 @@ export function SortableSkills({ skills, onReorder, color, label, removeLabel, o
         </SortableContext>
       </DndContext>
       {onAdd && options.length > 0 && (
-        <Select size="xs" w={150} placeholder="+ навык" searchable value={null} data={options}
+        <Select size="xs" w={150} placeholder="+ навык" searchable filter={skillFilter} value={null} data={options}
           onChange={(s) => s && onAdd(s)} comboboxProps={{ width: 240 }} />
       )}
     </div>

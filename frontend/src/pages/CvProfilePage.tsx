@@ -15,6 +15,7 @@ import { SubmitButton } from '../components/SubmitButton'
 import { LEVELS, isEmptyText, moved, newId, textOf } from '../lib/cv'
 import { plural } from '../lib/format'
 import { optionKey, skillKey, skillOptions } from '../lib/skills'
+import { useSkillFilter } from '../lib/synonyms'
 
 const TABS = [
   { value: 'header', label: 'Шапка' },
@@ -221,6 +222,7 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
   onChange: (c: CvCompany) => void
   actions: React.ReactNode
 }) {
+  const skillFilter = useSkillFilter()
   const locations = useLocationOptions(doc)
   const skills = useSkillNames()
   const set = (patch: Partial<CvCompany>) => onChange({ ...c, ...patch })
@@ -334,7 +336,7 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
                     <Group gap="xs" grow>
                       <MultiSelect size="xs" placeholder="Уровни: все" data={LEVELS} value={a.levels}
                         onChange={(levels) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, levels: levels as CvLevel[] } : x)))} />
-                      <MultiSelect size="xs" placeholder="Технологии (из стека)" data={c.stack} value={a.skills} searchable
+                      <MultiSelect size="xs" placeholder="Технологии (из стека)" data={c.stack} value={a.skills} searchable filter={skillFilter}
                         onChange={(s) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, skills: s } : x)))} />
                       <Select size="xs" placeholder="Проект: нет" clearable value={a.project ?? null}
                         data={c.projects.map((p) => ({ value: p.id, label: textOf(p.text) || textOf(p.text, 'en') || 'без текста' }))}

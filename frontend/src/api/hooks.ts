@@ -344,8 +344,8 @@ export function useEditSkill() {
 }
 
 /** The company registry (spec 021). */
-export function useCompanies() {
-  return useQuery({ queryKey: keys.companies, queryFn: () => api<Company[]>('/companies') })
+export function useCompanies(enabled = true) {
+  return useQuery({ queryKey: keys.companies, queryFn: () => api<Company[]>('/companies'), enabled })
 }
 
 export function useCompanyDuplicates() {

@@ -11,6 +11,7 @@ import { EDITOR_ROOT, EditorButtons, useEditorKeys, usePickMode } from './Editor
 import type { Pick } from './Picker'
 import { usePicker } from './Picker'
 import { AddToRegistry } from './SkillDialogs'
+import { useSkillFilter } from '../lib/synonyms'
 
 /** «Обязательные» and «Будет плюсом» instead of the `optional` checkbox (spec 008 §5). */
 export type SkillGroup = 'required' | 'optional'
@@ -84,6 +85,7 @@ export function SkillGroupEditor({ initial, group, suggestions, onSave, onCancel
   onSave: (skills: Skill[]) => void
   onCancel: () => void
 }) {
+  const skillFilter = useSkillFilter()
   const known = useKnownSkillNames()
   const picker = usePicker()
   const text = picker?.map?.text ?? ''
@@ -113,7 +115,7 @@ export function SkillGroupEditor({ initial, group, suggestions, onSave, onCancel
     <Stack gap={4} {...EDITOR_ROOT}>
       {rows.map(([skill, i]) => (
         <Group key={i} gap={4} wrap="nowrap">
-          <Autocomplete size="xs" flex={1} data={suggestions} value={skill.name} limit={20} autoFocus={i === added}
+          <Autocomplete size="xs" flex={1} data={suggestions} filter={skillFilter} value={skill.name} limit={20} autoFocus={i === added}
             onChange={(name) => update(i, { name })} placeholder="навык" />
           <NumberInput size="xs" w={70} min={0} placeholder="лет" value={skill.min_years ?? ''}
             onChange={(v) => update(i, { min_years: v === '' ? undefined : Number(v) })} />

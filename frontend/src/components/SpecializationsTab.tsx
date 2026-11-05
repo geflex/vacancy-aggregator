@@ -9,6 +9,7 @@ import { skillKey } from '../lib/skills'
 import { SaveErrors } from './SettingsForm'
 import { SynonymsInput } from './SkillDialogs'
 import { SubmitButton } from './SubmitButton'
+import { useSpecializationFilter } from '../lib/synonyms'
 
 const UNMATCHED_SHOWN = 50
 
@@ -192,6 +193,7 @@ function EntryForm({ onClose, editing, initial }: {
 
 /** A fragment of a title (the whole one by default) as a synonym of a chosen specialization. */
 function SynonymForm({ title, onClose }: { title: string; onClose: () => void }) {
+  const specializationFilter = useSpecializationFilter()
   const entries = useSpecializations().data?.specializations ?? []
   const [synonym, setSynonym] = useState(title)
   const [target, setTarget] = useState<string | null>(null)
@@ -211,7 +213,7 @@ function SynonymForm({ title, onClose }: { title: string; onClose: () => void })
       <SaveErrors error={edit.error} onReload={reload} />
       <TextInput label="Синоним" value={synonym} onChange={(e) => setSynonym(e.currentTarget.value)}
         description="Оставьте в названии только то, что говорит о специализации, — например, «инженер-программист»" />
-      <Select label="Специализация" searchable data-autofocus data={entries.map((s) => s.name)} value={target} onChange={setTarget}
+      <Select label="Специализация" searchable filter={specializationFilter} data-autofocus data={entries.map((s) => s.name)} value={target} onChange={setTarget}
         nothingFoundMessage="Нет такой специализации" />
       <Group justify="flex-end">
         <Button variant="subtle" onClick={onClose}>Отмена</Button>
