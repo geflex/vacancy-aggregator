@@ -464,7 +464,7 @@ function VacancyCard() {
     <SplitView className="vacancy-split">
       <Box className="vacancy-split-main">
         <Stack gap="sm">
-          <PageHeader>
+          <PageHeader title={v.title}>
             <TitleEditor key={v.id} vacancy={v} onSave={(t) => setField('title', t)} onReset={() => resetField('title')} />
           </PageHeader>
           <Group gap="xs">
