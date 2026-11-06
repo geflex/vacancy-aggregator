@@ -566,11 +566,11 @@ class _Resolver:
         for item in self.p.contacts:
             ref = f"contacts.{item.id}"
             own = (self.o.contacts or {}).get(item.id)
-            self.elements[ref] = ElementState(
-                included=not (own and own.include is False), auto=True
-            )
-            if not (own and own.include is False):
-                contacts.append(RContact(**item.model_dump()))
+            auto = not item.off_by_default  # spec 009 §4.2
+            included = own.include if own and own.include is not None else auto
+            self.elements[ref] = ElementState(included=included, auto=auto)
+            if included:
+                contacts.append(RContact(**item.model_dump(exclude={"off_by_default"})))
 
         about = self.o.about if self.o.about and not self.o.about.empty else None
         about = about or self.p.about_by_level.get(self.level) or self.p.about

@@ -538,7 +538,7 @@ export interface CvText {
 
 export type CvContactKind = 'telegram' | 'email' | 'phone' | 'linkedin' | 'github' | 'site' | 'other'
 
-export interface CvContact { id: string; kind: CvContactKind; label: string; url: string }
+export interface CvContact { id: string; kind: CvContactKind; label: string; url: string; off_by_default?: boolean }
 export interface CvLocation { id: string; name: CvText }
 export interface CvPosition { level: CvLevel; title?: CvText | null }
 export interface CvProject { id: string; text: CvText }

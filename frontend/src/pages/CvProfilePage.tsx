@@ -132,6 +132,12 @@ function HeaderTab({ doc, update }: { doc: Doc; update: Update }) {
                 onChange={(e) => setContacts(doc.contacts.map((x, j) => (j === i ? { ...x, label: e.currentTarget.value } : x)))} />
               <TextInput size="xs" placeholder="Ссылка: https://t.me/…, mailto:…, tel:…" value={c.url} style={{ flex: 1 }}
                 onChange={(e) => setContacts(doc.contacts.map((x, j) => (j === i ? { ...x, url: e.currentTarget.value } : x)))} />
+              <Checkbox size="xs" label="по умолчанию" checked={!c.off_by_default}
+                title="Включён в резюме по умолчанию; без отметки — только где вариант включит его сам"
+                onChange={(e) => {
+                  const on = e.currentTarget.checked
+                  setContacts(doc.contacts.map((x, j) => (j === i ? { ...x, off_by_default: on ? undefined : true } : x)))
+                }} />
               <ItemActions index={i} count={doc.contacts.length} onMove={(a, b) => setContacts(moved(doc.contacts, a, b))}
                 onDelete={() => setContacts(doc.contacts.filter((_, j) => j !== i))} />
             </Group>
