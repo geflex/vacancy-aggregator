@@ -7,6 +7,7 @@ The user message is assembled here in a fixed format; the system prompt comes fr
 from dataclasses import dataclass, field
 
 from vacancy_aggregator.cv.model import Lang
+from vacancy_aggregator.cv.render import builtin_templates, render
 from vacancy_aggregator.cv.resolve import ResolvedCv
 
 DEFAULT_SYSTEM_PROMPT = """\
@@ -49,41 +50,19 @@ def vacancy_block(v: VacancyInput) -> str:
 
 
 def resume_text(cv: ResolvedCv) -> str:
-    """What the resume shows, as plain text — without the contacts (spec §4.1)."""
-    out = [cv.name, cv.title]
-    if cv.location:
-        out.append(cv.location)
-    if cv.about.strip():
-        out += ["", cv.about.strip()]
-    if cv.companies:
-        out += ["", cv.labels.get("experience", "Опыт")]
-        for c in cv.companies:
-            head = " · ".join(x for x in (c.position, c.name, c.location, c.dates) if x)
-            out += ["", head]
-            out += [f"- {p.text}" for p in c.projects]
-            out += [f"- {a.text}" for a in c.achievements]
-            if c.stack:
-                out.append(f"{cv.labels.get('stack', 'Стек')}: {', '.join(c.stack)}")
-    if cv.skills:
-        out += ["", cv.labels.get("skills", "Навыки")]
-        out += [f"{g.name}: {', '.join(g.skills)}" for g in cv.skills if g.skills]
-    if cv.education:
-        out += ["", cv.labels.get("education", "Образование")]
-        out += [
-            " · ".join(x for x in (e.name, e.qualification, e.dates) if x) for e in cv.education
-        ]
-    if cv.languages:
-        out += ["", cv.labels.get("languages", "Языки")]
-        out.append(
-            ", ".join(f"{lg.name} — {lg.level}" if lg.level else lg.name for lg in cv.languages)
-        )
-    return "\n".join(out).strip()
+    """The resume as the built-in TXT template shows it (the TXT preview) — without the contacts
+    (spec §4.1): projects and achievements go as separate lists, grouped as in the resume."""
+    return render(cv.model_copy(update={"contacts": []}), builtin_templates()["builtin:text"])
 
 
 def user_prompt(vacancy: VacancyInput, resume: str, lang: Lang) -> str:
-    """`resume` — the resume's text, or `PDF_PLACEHOLDER` when the PDF goes as a file."""
+    """`resume` — the resume's text, or `PDF_PLACEHOLDER` when the PDF goes as a file.
+
+    The resume goes first: with the system prompt it makes a prefix shared by generations for
+    different vacancies, which providers with automatic prefix caching bill cheaper (spec §4.1).
+    """
     return (
-        f"## Вакансия\n\n{vacancy_block(vacancy)}\n\n"
         f"## Резюме\n\n{resume.strip()}\n\n"
+        f"## Вакансия\n\n{vacancy_block(vacancy)}\n\n"
         f"## Язык письма\n\n{LANG_NAMES[lang]}"
     )

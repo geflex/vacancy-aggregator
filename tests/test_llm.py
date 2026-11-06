@@ -165,6 +165,8 @@ def test_resume_text_has_no_contacts() -> None:
     assert "Иван Петров" in text
     assert "Acme" in text and "Переработал алгоритм" in text
     assert "@ivan" not in text and "t.me" not in text
+    # as the TXT preview: the project apart from the achievements (spec 015 §4.1)
+    assert "Проект: Платформа\nДостижения:\n- Переработал алгоритм" in text
 
 
 def test_user_prompt() -> None:
@@ -181,6 +183,9 @@ def test_user_prompt() -> None:
     assert "Навыки: FastAPI" in prompt
     assert "Пишем API" in prompt
     assert prompt.endswith("английский (English)")
+    # the resume goes first, so the prefix is shared between vacancies (spec 015 §4.1)
+    assert prompt.startswith("## Резюме\n\nРезюме тут")
+    assert prompt.index("## Резюме") < prompt.index("## Вакансия") < prompt.index("## Язык письма")
 
 
 # --- resume files --------------------------------------------------------------------------------
