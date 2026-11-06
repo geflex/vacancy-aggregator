@@ -55,7 +55,7 @@ def rename_in_overrides(doc: dict[str, Any], old: str, new: str) -> dict[str, An
         doc["companies"] = {
             cid: _rename_company(c, old, new) for cid, c in doc["companies"].items()
         }
-    for field in ("skills", "extra_skills", "core_skills"):
+    for field in ("skills", "core_skills"):
         if field in doc:
             doc[field] = _rename_keys(doc[field], old, new)
     if "skill_order" in doc:

@@ -200,7 +200,8 @@ class Profile(_Model):
     languages: list[Language] = []
     skill_categories: list[SkillCategory] = []  # spec 018 §3.5
     skill_options: dict[str, SkillOptions] = {}  # spec 018 §3
-    core_skills: list[str] = []  # the specialization; not shown by themselves (spec 010 §6)
+    # Out of the stacks; in the match without years, hidden in «Навыки» by default (018 §3.6).
+    core_skills: list[str] = []
 
     @model_validator(mode="before")
     @classmethod
@@ -289,7 +290,6 @@ class Overrides(_Model):
     company_order: list[str] | None = None
     companies: dict[str, CompanyOverride] | None = None
     skills: dict[str, SkillOptions] | None = None  # over the profile's (spec 018 §3)
-    extra_skills: dict[str, bool] | None = None  # in «Навыки» without experience
     core_skills: dict[str, bool] | None = None  # over the profile's (spec 010 §6)
     skill_order: dict[str, list[str]] | None = None  # {category id: skills first}
     education: dict[str, Include] | None = None

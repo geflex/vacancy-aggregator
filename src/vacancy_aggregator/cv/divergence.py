@@ -145,8 +145,6 @@ def _skills(cv: ResolvedCv) -> list[str]:
     for group in cv.skills:
         for skill in group.skills:
             seen.setdefault(skill)
-    for skill in cv.extra_skills:
-        seen.setdefault(skill)
     return list(seen)
 
 

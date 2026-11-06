@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from vacancy_aggregator.cv.legacy import registry_categories, upgrade_profile
-from vacancy_aggregator.cv.model import Profile, Text, clean, merge
+from vacancy_aggregator.cv.model import Profile, SkillOptions, Text, clean, merge
 from vacancy_aggregator.cv.refs import rename_in_overrides, rename_in_profile
 from vacancy_aggregator.cv.resolve import filename, resolve, years_of_experience
 from vacancy_aggregator.cv.skills import my_skills, vacancy_skills
@@ -147,6 +147,18 @@ def test_merge_chain_and_clean() -> None:
             "Go": {"hide_in_skills": True},
         }
     }
+    # Skills without experience (gone with 018 §3.7) → core skills shown in «Навыки».
+    assert clean(
+        {
+            "extra_skills": {"Go": True, "Rust": False, "SDD": True},
+            "core_skills": {"go": False},
+            "skills": {"SDD": {"hide_in_skills": True}},
+        }
+    ) == {
+        "core_skills": {"go": True, "SDD": True},
+        "skills": {"Go": {"hide_in_skills": False}, "SDD": {"hide_in_skills": True}},
+    }
+    assert clean({"extra_skills": {"Go": False}}) == {}
     assert clean({"companies": {"acme": {"include": None}}, "title": None}) == {}
     with pytest.raises(ValidationError):
         clean({"unknown": 1})
@@ -227,11 +239,24 @@ def test_text_overrides_and_translations() -> None:
     )
 
 
-def test_extra_skills_and_orphans() -> None:
-    res = run({"extra_skills": {"Go": True, "FastAPI": True}})
-    assert res.cv.extra_skills == ["Go"]  # FastAPI has experience
-    assert any(i.message == "навык «Go» без опыта" for i in res.issues)
-    assert any(i.message == "у навыка «Go» нет категории" for i in res.issues)
+def test_shown_core_skills_and_orphans() -> None:
+    """A core skill out of the stacks is hidden in «Навыки» by default; «скрыть в навыках» off
+    shows it in its category (spec 018 §3.6)."""
+    profile = PROFILE.model_copy(deep=True)
+    profile.core_skills = ["Go", "Rust", "FastAPI"]
+    next(c for c in profile.skill_categories if c.id == "Фреймворки").skills.append("Go")
+    res = resolve(profile, {}, REGISTRY, TODAY)
+    assert "Go" not in _skills(res)["Фреймворки"]
+    shown = {"skills": {"Go": {"hide_in_skills": False}, "Rust": {"hide_in_skills": False}}}
+    res = resolve(profile, clean(shown), REGISTRY, TODAY)
+    assert _skills(res)["Фреймворки"][-1] == "Go"
+    assert not any("без опыта" in i.message for i in res.issues)
+    assert any(i.message == "у навыка «Rust» нет категории" for i in res.issues)
+    # The profile shows it for every variant; a variant hides it back.
+    profile.skill_options["Go"] = SkillOptions(hide_in_skills=False)
+    assert "Go" in _skills(resolve(profile, {}, REGISTRY, TODAY))["Фреймворки"]
+    hidden = clean({"skills": {"Go": {"hide_in_skills": True}}})
+    assert "Go" not in _skills(resolve(profile, hidden, REGISTRY, TODAY))["Фреймворки"]
     res = run(
         {
             "companies": {
@@ -279,7 +304,7 @@ def test_years_and_my_skills() -> None:
 
 
 def test_vacancy_skills() -> None:
-    overrides = clean({"excluded_skills": {"React": True}, "extra_skills": {"Go": True}})
+    overrides = clean({"excluded_skills": {"React": True}, "core_skills": {"Go": True}})
     res = resolve(PROFILE, overrides, REGISTRY, TODAY)
     out = vacancy_skills(
         ["postgres", "React", "Pytest", "Go", "Rust", "Английский язык", "PostgreSQL"],
@@ -292,7 +317,7 @@ def test_vacancy_skills() -> None:
         ("PostgreSQL", "in_cv", []),
         ("React", "hidden", ["excluded"]),
         ("Pytest", "hidden", ["hidden"]),
-        ("Go", "extra", []),
+        ("Go", "core", []),
         ("Rust", "none", []),
     ]
     without_old = clean({"companies": {"old": {"include": False}}})
@@ -380,9 +405,13 @@ def test_core_skills() -> None:
     profile = PROFILE.model_copy(deep=True)
     profile.core_skills = ["Python", "FastAPI"]
     skills = {s.name: s for s in my_skills(profile, TODAY)}
-    # Not in any stack: the whole experience.
-    assert skills["Python"].core and skills["Python"].months == 65
-    assert skills["FastAPI"].core and not skills["Kafka"].core
+    # Not in any stack: without years, hidden in «Навыки» by default (spec 018 §3.6).
+    assert skills["Python"].core and skills["Python"].months is None and skills["Python"].hidden
+    assert skills["FastAPI"].core and skills["FastAPI"].months == 65 and not skills["Kafka"].core
+    assert list(skills)[-1] == "Python"  # after the ones with years
+    profile.skill_options["Python"] = SkillOptions(hide_in_skills=False)
+    assert not {s.name: s for s in my_skills(profile, TODAY)}["Python"].hidden
+    profile.skill_options = {}
     res = resolve(profile, {}, REGISTRY, TODAY)
     assert res.cv.core_skills == ["Python", "FastAPI"]
     assert "Python" not in {s for g in res.cv.skills for s in g.skills}  # not shown by itself
@@ -443,11 +472,14 @@ def test_match_score() -> None:
     assert (
         match([{"name": "Python"}, {"name": "Kafka", "optional": True}], mine, REGISTRY).score == 67
     )
-    # Less experience than asked: the share; without experience — half or nothing.
+    # Less experience than asked: the share; without years (or 0) — all, or half when years are
+    # asked, and not «short» (spec 018 §3.6).
     short = match([{"name": "Docker", "min_years": 8}], mine, REGISTRY)
     assert short.score == 50 and short.short[0].min_years == 8
-    assert match([{"name": "Go"}], {"go": 0.0}, REGISTRY).score == 50
-    assert match([{"name": "Go", "min_years": 1}], {"go": 0.0}, REGISTRY).score == 0
+    for years in (None, 0.0):
+        assert match([{"name": "Go"}], {"go": years}, REGISTRY).score == 100
+        asked = match([{"name": "Go", "min_years": 3}], {"go": years}, REGISTRY)
+        assert asked.score == 50 and asked.short == [] and asked.missing == []
     # Synonyms, case, repeats, non-skills; no skills — no score.
     assert (
         match([{"name": "postgres"}, {"name": "POSTGRESQL"}], {"postgresql": 1}, REGISTRY).score
@@ -463,18 +495,21 @@ def test_profile_and_variant_experience() -> None:
     profile = PROFILE.model_copy(deep=True)
     profile.core_skills = ["Python"]
     mine = profile_experience(profile, REGISTRY, TODAY)
-    # A core skill outside the stacks is covered by the whole experience.
-    assert mine["python"] == pytest.approx(65 / 12)
+    # A core skill outside the stacks is claimed without years (spec 018 §3.6).
+    assert mine["python"] is None
     assert mine["kafka"] == pytest.approx(34 / 12)
     vacancy = [{"name": "Python"}, {"name": "Kafka"}]
     assert match(vacancy, mine, REGISTRY).score == 100
-    # A variant without OldCo does not claim Kafka; Python — the experience of its companies.
-    overrides = clean({"companies": {"old": {"include": False}}, "extra_skills": {"Go": True}})
+    assert match([{"name": "Python", "min_years": 3}], mine, REGISTRY).score == 50
+    # A variant without OldCo does not claim Kafka; its core skills — without years.
+    overrides = clean({"companies": {"old": {"include": False}}, "core_skills": {"Go": True}})
     res = resolve(profile, overrides, REGISTRY, TODAY)
     claimed = variant_experience(profile, res, REGISTRY, TODAY)
-    assert "kafka" not in claimed and claimed["python"] == pytest.approx(31 / 12)
-    assert claimed["go"] == 0.0
+    assert "kafka" not in claimed and claimed["python"] is None and claimed["go"] is None
     assert match(vacancy, claimed, REGISTRY).score == 50
+    # A core skill in a stack keeps the stack's years.
+    profile.core_skills = ["FastAPI"]
+    assert profile_experience(profile, REGISTRY, TODAY)["fastapi"] == pytest.approx(65 / 12)
     # Excluded technologies are not claimed.
     res = resolve(profile, clean({"excluded_skills": {"Redis": True}}), REGISTRY, TODAY)
     assert "redis" not in variant_experience(profile, res, REGISTRY, TODAY)
@@ -526,16 +561,16 @@ def test_exclude() -> None:
             "skills": {
                 "React": {"exclude": True, "hide_in_stacks": False},  # exclude wins
                 "python": {"exclude": True},
-                "Go": {"exclude": True},
+                "Go": {"exclude": True, "hide_in_skills": False},
             },
-            "extra_skills": {"Go": True},
+            "core_skills": {"Go": True},
         }
     )
     res = resolve(profile, overrides, REGISTRY, TODAY)
     assert "React" not in res.cv.companies[0].stack and "React" not in _skills(res)["Фреймворки"]
     assert "ui" not in achievements(res)
     assert res.elements["companies.acme.achievements.ui"].auto is False
-    assert res.cv.extra_skills == []  # excluded: not even without experience
+    assert all("Go" not in g for g in _skills(res).values())  # excluded: not even shown
     claimed = variant_experience(profile, res, REGISTRY, TODAY)
     assert "react" not in claimed and "python" not in claimed and "fastapi" in claimed
     out = vacancy_skills(
@@ -597,8 +632,9 @@ def test_profile_categories() -> None:
     res = resolve(profile, {"lang": "en"}, REGISTRY, TODAY)
     group = next(g for g in res.cv.skills if g.category == "СУБД")
     assert group.skills == ["Redis", "PostgreSQL"] and group.name == "Базы"  # no en: ru
-    # A skill outside every category is not shown; without experience — a warning.
-    res = resolve(profile, clean({"extra_skills": {"Go": True}}), REGISTRY, TODAY)
+    # A skill outside every category is not shown; out of the stacks — a warning.
+    shown_go = {"core_skills": {"Go": True}, "skills": {"Go": {"hide_in_skills": False}}}
+    res = resolve(profile, clean(shown_go), REGISTRY, TODAY)
     assert all("Go" not in g.skills for g in res.cv.skills)
     assert any("нет категории" in i.message for i in res.issues)
     with pytest.raises(ValidationError):

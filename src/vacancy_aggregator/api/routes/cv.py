@@ -106,7 +106,6 @@ def _summary(
         "updated_at": variant.updated_at,
         "errors": len(resolution.errors),
         "warnings": len(resolution.issues) - len(resolution.errors),
-        "has_extra_skills": bool(resolution.cv.extra_skills),
     }
 
 
@@ -511,7 +510,6 @@ def _snapshot_out(
         has_text=full and snapshot.plain_text is not None,
         errors=snapshot.errors,
         warnings=snapshot.warnings,
-        has_extra_skills=snapshot.has_extra_skills,
         created_at=snapshot.created_at,
         updated_at=snapshot.updated_at,
         applications=applications,

@@ -64,11 +64,9 @@ def resume_text(cv: ResolvedCv) -> str:
             out += [f"- {a.text}" for a in c.achievements]
             if c.stack:
                 out.append(f"{cv.labels.get('stack', 'Стек')}: {', '.join(c.stack)}")
-    if cv.skills or cv.extra_skills:
+    if cv.skills:
         out += ["", cv.labels.get("skills", "Навыки")]
         out += [f"{g.name}: {', '.join(g.skills)}" for g in cv.skills if g.skills]
-        if cv.extra_skills:
-            out.append(", ".join(cv.extra_skills))
     if cv.education:
         out += ["", cv.labels.get("education", "Образование")]
         out += [

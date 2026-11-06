@@ -135,8 +135,9 @@ class ResolvedCv(BaseModel):
     education: list[REducation]
     languages: list[RLanguage]
     skills: list[RSkillGroup]
-    extra_skills: list[str]  # shown without experience (spec §4.2)
-    core_skills: list[str]  # not shown by themselves (spec 010 §6)
+    # Not shown by themselves, unless out of the stacks with «скрыть в навыках» off; in the
+    # match without years when out of the stacks (spec 018 §3.6).
+    core_skills: list[str]
     excluded_from_match: list[str] = []  # canonical; not claimed whatever is shown (spec 018 §3.2)
     labels: dict[str, str]
     layout: RLayout
@@ -430,27 +431,30 @@ class _Resolver:
             skills=[s for s in stack if not self.option(s, "exclude")],
         )
 
-    def skills(self, stacks: list[list[str]]) -> tuple[list[RSkillGroup], list[str]]:
+    def skills(self, stacks: list[list[str]], core: list[str]) -> list[RSkillGroup]:
+        """«Навыки»: the stacks' skills not hidden in it and the core skills out of the stacks
+        shown there by «скрыть в навыках» off — it is on for them by default (018 §3.6)."""
         names: dict[str, str] = {}
         for stack in stacks:
             for skill in stack:
                 names.setdefault(key(skill), skill)
-        experienced = set(names)
-        extra = []
-        for skill, on in (self.o.extra_skills or {}).items():
-            if on and key(skill) not in experienced and not self.option(skill, "exclude"):
-                names.setdefault(key(skill), skill)
-                extra.append(skill)
-                self.issue("warning", f"skills.{skill}", f"навык «{skill}» без опыта")
+        unmentioned = []
+        for skill in core:
+            options = self.options.get(key(skill))
+            if key(skill) in names or self.option(skill, "exclude"):
+                continue
+            if options is not None and options.hide_in_skills is False:
+                names[key(skill)] = skill
+                unmentioned.append(skill)
         shown: dict[str, str] = {}
         for k, skill in names.items():
-            if skill in extra or not self.option(skill, "hide_in_skills"):
+            if skill in unmentioned or not self.option(skill, "hide_in_skills"):
                 entry = self.registry.entry(skill)
                 if entry is None:
                     self.issue("warning", f"skills.{skill}", f"навыка «{skill}» нет в реестре")
                 shown[k] = entry.name if entry else skill
         in_category = {key(s) for c in self.p.skill_categories for s in c.skills}
-        for skill in extra:
+        for skill in unmentioned:
             if key(skill) not in in_category:
                 self.issue("warning", f"skills.{skill}", f"у навыка «{skill}» нет категории")
         groups = []
@@ -478,7 +482,7 @@ class _Resolver:
             groups.append(
                 RSkillGroup(category=category.id, name=name, skills=labels, names=members)
             )
-        return groups, extra
+        return groups
 
     def orphans(self) -> None:
         companies = {c.id: c for c in self.p.companies}
@@ -518,7 +522,10 @@ class _Resolver:
         companies = [self.company(c, stack) for c, stack in included]
         if not companies:
             self.issue("warning", "companies", "в резюме нет опыта")
-        skills, extra = self.skills([stack for _, stack in included])
+        core = self.flags(self.o.core_skills, self.p.core_skills)
+        core_names = {key(s): s for s in [*self.p.core_skills, *(self.o.core_skills or {})]}
+        core_skills = [n for k, n in core_names.items() if k in core]
+        skills = self.skills([stack for _, stack in included], core_skills)
 
         education = []
         for item in self.p.education:
@@ -576,8 +583,6 @@ class _Resolver:
         labels = {k: self.t(v, f"labels.{k}", f"подпись «{k}»") for k, v in self.p.labels.items()}
         own_grade = self.p.levels[self.level].grade
         file_grade = (own_grade and own_grade.get("en")) or GRADES[self.level]
-        core = self.flags(self.o.core_skills, self.p.core_skills)
-        core_names = {key(s): s for s in [*self.p.core_skills, *(self.o.core_skills or {})]}
         cv = ResolvedCv(
             lang=self.lang,
             level=self.level,
@@ -591,8 +596,7 @@ class _Resolver:
             education=education,
             languages=languages,
             skills=skills,
-            extra_skills=extra,
-            core_skills=[n for k, n in core_names.items() if k in core],
+            core_skills=core_skills,
             excluded_from_match=[k for k, o in self.options.items() if o.exclude],
             labels=labels,
             layout=RLayout(

@@ -14,15 +14,16 @@ from vacancy_aggregator.skills.registry import NOT_SKILL, Registry, key
 
 class MySkill(BaseModel):
     name: str
-    months: int
-    years: float
+    months: int | None  # None — without years: a core skill out of the stacks (018 §3.6)
+    years: float | None
     hidden: bool  # not shown in «Навыки» by default
     core: bool  # a core skill of the profile (spec 010 §6)
 
 
 def my_skills(profile: Profile, today: date) -> list[MySkill]:
     """Every skill of the profile's stacks with the union of its companies' periods, and the core
-    skills — the whole experience if no stack has them; by experience, longest first."""
+    skills — without years if no stack has them (018 §3.6); by experience, longest first, then
+    the ones without years."""
     periods: dict[str, list[tuple[int, int]]] = defaultdict(list)
     names: dict[str, str] = {}
     for company in profile.companies:
@@ -30,28 +31,31 @@ def my_skills(profile: Profile, today: date) -> list[MySkill]:
             names.setdefault(key(skill), skill)
             periods[key(skill)].append(_interval(company, today))
     core = {key(s) for s in profile.core_skills}
-    everything = [_interval(c, today) for c in profile.companies]
     for skill in profile.core_skills:
-        if key(skill) not in names:
-            names[key(skill)] = skill
-            periods[key(skill)] = everything
-    hidden = {key(s) for s, o in profile.skill_options.items() if o.hide_in_skills}
+        names.setdefault(key(skill), skill)
+    options = {key(s): o for s, o in profile.skill_options.items()}
     out = []
     for k, name in names.items():
-        months = union_months(periods[k])
+        own = options.get(k)
+        if k in periods:
+            months: int | None = union_months(periods[k])
+            hidden = bool(own and own.hide_in_skills)
+        else:  # out of the stacks: hidden in «Навыки» unless turned off (018 §3.6)
+            months = None
+            hidden = not (own and own.hide_in_skills is False)
         out.append(
             MySkill(
                 name=name,
                 months=months,
-                years=round(months / 12, 1),
-                hidden=k in hidden,
+                years=None if months is None else round(months / 12, 1),
+                hidden=hidden,
                 core=k in core,
             )
         )
-    return sorted(out, key=lambda s: (-s.months, s.name.casefold()))
+    return sorted(out, key=lambda s: (s.months is None, -(s.months or 0), s.name.casefold()))
 
 
-type SkillStatus = Literal["in_cv", "extra", "hidden", "core", "in_profile", "none"]
+type SkillStatus = Literal["in_cv", "hidden", "core", "in_profile", "none"]
 
 
 class VacancySkill(BaseModel):
@@ -70,12 +74,11 @@ def vacancy_skills(
     resolution: Resolution,
     registry: Registry,
 ) -> list[VacancySkill]:
-    """The vacancy's skills against the variant (spec §4.4): in the resume / in the resume
-    without experience / in the experience but not shown / in the profile only / no experience."""
+    """The vacancy's skills against the variant (spec §4.4): in the resume / in the experience
+    but not shown / not mentioned (018 §3.6) / in the profile only / no experience."""
     o = Overrides.model_validate(overrides)
     cv = resolution.cv
     shown = {key(s) for group in cv.skills for s in group.names}
-    extra = {key(s) for s in cv.extra_skills}
     included_ids = {c.id for c in cv.companies}
     included_stack: set[str] = set()
     profile_stack: set[str] = set()
@@ -106,9 +109,7 @@ def vacancy_skills(
             continue
         seen.add(k)
         excluded = ["excluded"] if options.get(k, {}).get("exclude") else []
-        if k in extra:
-            out.append(VacancySkill(name=name, status="extra", reasons=excluded))
-        elif k in shown:
+        if k in shown:
             out.append(VacancySkill(name=name, status="in_cv", reasons=excluded))
         elif k in core:
             out.append(VacancySkill(name=name, status="core", reasons=excluded))

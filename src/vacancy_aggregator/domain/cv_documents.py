@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.cv import latex
 from vacancy_aggregator.cv.cache import get_cache
-from vacancy_aggregator.cv.match import Experience, _canonical_key, variant_experience
+from vacancy_aggregator.cv.match import Experience, _canonical_key, longer, variant_experience
 from vacancy_aggregator.cv.model import LEVELS
 from vacancy_aggregator.cv.pdf import page_count
 from vacancy_aggregator.db.models import CvDocument, CvSnapshot, CvVariant, Vacancy
@@ -92,17 +92,20 @@ def source_name(document: CvDocument) -> str:
 # --- skills for the match (§5.1) -----------------------------------------------------------------
 
 
-def _named(experience: Experience, names: dict[str, str], registry: Registry) -> dict[str, float]:
+def _named(
+    experience: Experience, names: dict[str, str], registry: Registry
+) -> dict[str, float | None]:
     """Keyed experience → by names: the name it was written with, else the registry's."""
-    out: dict[str, float] = {}
+    out: dict[str, float | None] = {}
     for k, years in experience.items():
         name = names.get(k) or registry.canonical(k) or k
-        out[name] = round(years, 2)
+        out[name] = None if years is None else round(years, 2)
     return out
 
 
 def _names_of(cv: Any, registry: Registry) -> dict[str, str]:
-    """Skill key → its name as the resolved resume writes it (stacks, core and extra skills)."""
+    """Skill key → its name as the resolved resume writes it (stacks and core skills; `extra_skills`
+    — of snapshots made before 018 §3.7)."""
     names: dict[str, str] = {}
     if not isinstance(cv, dict):
         return names
@@ -121,25 +124,28 @@ def experience(document: CvDocument, registry: Registry) -> Experience:
     out: Experience = {}
     for name, years in (document.experience or {}).items():
         k = _canonical_key(name, registry)
-        out[k] = max(out.get(k, 0.0), float(years))
+        out[k] = longer(out.get(k), None if years is None else float(years))
     return out
 
 
-def clean_experience(raw: dict[str, Any], registry: Registry) -> dict[str, float]:
-    """An edited skill list: registry names, non-negative years, one entry per skill."""
-    out: dict[str, float] = {}
+def clean_experience(raw: dict[str, Any], registry: Registry) -> dict[str, float | None]:
+    """An edited skill list: registry names, non-negative years or none (without years, 018
+    §3.6), one entry per skill."""
+    out: dict[str, float | None] = {}
     seen: set[str] = set()
     for name, years in raw.items():
         name = " ".join(str(name).split())
         if not name:
             continue
-        if not isinstance(years, int | float) or isinstance(years, bool) or years < 0:
-            raise CvError(422, f"опыт навыка {name}: число лет ≥ 0")
+        if years is not None and (
+            not isinstance(years, int | float) or isinstance(years, bool) or years < 0
+        ):
+            raise CvError(422, f"опыт навыка {name}: число лет ≥ 0 или пусто")
         name = registry.canonical(name) or name
         if (k := key(name)) in seen:
             continue
         seen.add(k)
-        out[name] = round(float(years), 2)
+        out[name] = None if years is None else round(float(years), 2)
     return out
 
 
@@ -148,10 +154,10 @@ def rename_skill(document: CvDocument, old: str, new: str) -> None:
     items = document.experience or {}
     if not any(key(name) == key(old) for name in items):
         return
-    renamed: dict[str, float] = {}
+    renamed: dict[str, float | None] = {}
     for name, years in items.items():
         name = new if key(name) == key(old) else name
-        renamed[name] = max(renamed.get(name, 0.0), years)
+        renamed[name] = longer(renamed.get(name), years) if name in renamed else years
     document.experience = renamed
 
 

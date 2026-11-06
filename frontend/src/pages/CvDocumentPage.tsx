@@ -202,11 +202,11 @@ function SkillsCard({ document: d }: { document: CvDocumentOut }) {
   const registry = useSkills().data
   const [adding, setAdding] = useState('')
   const skills = Object.entries(d.skills).sort(([a], [b]) => a.localeCompare(b))
-  const set = (next: Record<string, number>) => patch.mutate({ skills: next })
+  const set = (next: Record<string, number | null>) => patch.mutate({ skills: next })
   const add = (name: string) => {
     const clean = name.trim()
     if (!clean || skills.some(([s]) => skillKey(s) === skillKey(clean))) return
-    set({ ...d.skills, [clean]: 0 })
+    set({ ...d.skills, [clean]: null })
     setAdding('')
   }
   const names = (registry?.skills ?? []).filter((s) => !s.not_skill && !skills.some(([n]) => skillKey(n) === skillKey(s.name))).map((s) => s.name)
@@ -214,16 +214,17 @@ function SkillsCard({ document: d }: { document: CvDocumentOut }) {
     <Card withBorder>
       <Text fw={500}>Навыки</Text>
       <Text size="xs" c="dimmed" mb="xs">
-        Для мэтча с вакансиями: текст LaTeX не разбирается — убрали навык из текста, уберите и здесь. Лет 0 — навык без опыта.
+        Для мэтча с вакансиями: текст LaTeX не разбирается — убрали навык из текста, уберите и здесь. Пусто — без лет: навык засчитан, а если вакансия требует лет — наполовину.
       </Text>
       <Stack gap={4}>
         {skills.map(([name, years]) => (
           <Group key={name} gap="xs" wrap="nowrap">
             <Text size="sm" style={{ flex: 1 }}>{name}</Text>
-            <NumberInput size="xs" w={90} min={0} step={0.5} decimalScale={1} value={years} suffix=" г."
+            <NumberInput size="xs" w={90} min={0} step={0.5} decimalScale={1} value={years ?? ''} suffix=" г." placeholder="без лет"
               onBlur={(e) => {
-                const value = Number.parseFloat(e.currentTarget.value.replace(',', '.'))
-                if (!Number.isNaN(value) && value >= 0 && value !== years) set({ ...d.skills, [name]: value })
+                const raw = e.currentTarget.value.replace(/[^\d,.]/g, '').replace(',', '.')
+                const value = raw ? Number.parseFloat(raw) : null
+                if ((value === null || (!Number.isNaN(value) && value >= 0)) && value !== years) set({ ...d.skills, [name]: value })
               }} />
             <ActionIcon variant="subtle" color="gray" onClick={() => set(Object.fromEntries(skills.filter(([n]) => n !== name)))}>
               <IconX size={14} />
@@ -263,7 +264,7 @@ function VacancySkillsCard({ document: d, vacancyId }: { document: CvDocumentOut
             <Group gap={4}>
               {match.missing.map((name) => (
                 <Button key={name} size="compact-xs" variant="light" leftSection={<IconPlus size={12} />}
-                  onClick={() => patch.mutate({ skills: { ...d.skills, [name]: 0 } })}>{name}</Button>
+                  onClick={() => patch.mutate({ skills: { ...d.skills, [name]: null } })}>{name}</Button>
               ))}
             </Group>
           )}

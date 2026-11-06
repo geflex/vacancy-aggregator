@@ -104,7 +104,6 @@ async def snapshot_of(
         experience=variant_experience(profile, resolution, registry, date.today()),
         errors=len(resolution.errors),
         warnings=len(resolution.issues) - len(resolution.errors),
-        has_extra_skills=bool(resolution.cv.extra_skills),
         overrides=base.merged,
         profile_version_id=version.id,
     )
@@ -150,7 +149,6 @@ async def snapshot_of_document(
         source_path=source.path,
         plain_text=text,
         experience=cv_documents.experience(document, registry),
-        has_extra_skills=any(not y for y in (document.experience or {}).values()),
     )
     session.add(snapshot)
     await session.flush()
@@ -429,7 +427,6 @@ async def _legacy_snapshot(
             snapshot.experience = variant_experience(profile, resolution, registry, date.today())
             snapshot.errors = len(resolution.errors)
             snapshot.warnings = len(resolution.issues) - len(resolution.errors)
-            snapshot.has_extra_skills = bool(resolution.cv.extra_skills)
             snapshot.markdown = await _text(session, variant, registry, "markdown")
             snapshot.plain_text = await _text(session, variant, registry, "text")
         except Exception:  # a broken profile must not stop the API from starting
@@ -687,7 +684,6 @@ class LibraryItem(BaseModel):
     updated_at: datetime
     errors: int
     warnings: int
-    has_extra_skills: bool
     file: LibraryFileInfo | None
     snapshots_count: int = 0
     matched: bool = True  # false: shown only as an ancestor of a matching one (tree)
@@ -709,7 +705,6 @@ class LibraryQuery(BaseModel):
     date_from: date | None = None
     date_to: date | None = None
     errors: bool = False
-    extra_skills: bool = False
     build_errors: bool = False  # TeX documents that do not build (spec 020 §7)
     sort: Literal["updated", "applied", "name", "applications"] = "updated"
     order: Literal["asc", "desc"] = "desc"
@@ -832,7 +827,6 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "updated_at": v.updated_at,
             "errors": len(resolution.errors),
             "warnings": len(resolution.issues) - len(resolution.errors),
-            "has_extra_skills": bool(resolution.cv.extra_skills),
             "file": None,
             "snapshots_count": snapshot_counts.get(f"v:{v.id}", 0),
         }
@@ -859,7 +853,6 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "updated_at": d.updated_at,
             "errors": 0,
             "warnings": 0,
-            "has_extra_skills": any(not y for y in (d.experience or {}).values()),
             "file": None,
             "snapshots_count": snapshot_counts.get(f"d:{d.id}", 0),
             "build_failed": d.build_ok is False,
@@ -884,7 +877,6 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "updated_at": s.updated_at,
             "errors": s.errors,
             "warnings": s.warnings,
-            "has_extra_skills": s.has_extra_skills,
             "file": LibraryFileInfo(
                 name=s.pdf_name, size=s.pdf_size, content_type="application/pdf"
             ),
@@ -905,7 +897,6 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "updated_at": f.updated_at,
             "errors": 0,
             "warnings": 0,
-            "has_extra_skills": False,
             "file": LibraryFileInfo(name=f.filename, size=f.size, content_type=f.content_type),
             "origin": f.origin,
         }
@@ -964,7 +955,6 @@ def _matches(
             return False
     if q.errors and not item.errors:
         return False
-    if q.extra_skills and not item.has_extra_skills:
         return False
     if q.build_errors and not item.build_failed:
         return False
@@ -1090,7 +1080,6 @@ async def export_archive(session: AsyncSession, resumes: ResumeStore) -> bytes:
             "experience": s.experience,
             "errors": s.errors,
             "warnings": s.warnings,
-            "has_extra_skills": s.has_extra_skills,
             "overrides": s.overrides,
             "profile_version_id": s.profile_version_id,
             "created_at": s.created_at.isoformat(),
@@ -1211,7 +1200,6 @@ async def import_archive(session: AsyncSession, resumes: ResumeStore, content: b
             experience=s.get("experience"),
             errors=int(s.get("errors") or 0),
             warnings=int(s.get("warnings") or 0),
-            has_extra_skills=bool(s.get("has_extra_skills")),
             overrides=moved_templates(s.get("overrides")),
             profile_version_id=imported.versions.get(s.get("profile_version_id")),
             created_at=_when(s.get("created_at")),
