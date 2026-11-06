@@ -33,15 +33,12 @@ class VacancyInput:
     company: str | None = None
     description: str = ""
     skills: list[str] = field(default_factory=list)
-    grade: str | None = None
 
 
 def vacancy_block(v: VacancyInput) -> str:
     lines = [f"Должность: {v.title}"]
     if v.company:
         lines.append(f"Компания: {v.company}")
-    if v.grade:
-        lines.append(f"Грейд: {v.grade}")
     if v.skills:
         lines.append(f"Навыки: {', '.join(v.skills)}")
     if v.description.strip():

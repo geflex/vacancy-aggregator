@@ -227,13 +227,11 @@ async def _vacancy_input(session: AsyncSession, vacancy: Vacancy) -> VacancyInpu
     company = md.get("company")
     if ref := (await registry.refs_of(session, [company])).get(company):
         company = ref.name  # the canonical name (spec 021 §4.1)
-    grade = md.get("seniority")
     return VacancyInput(
         title=vacancy.effective_title,
         company=company if isinstance(company, str) else None,
         description=vacancy.effective_description or "",
         skills=[s["name"] for s in skills if isinstance(s, dict) and s.get("name")],
-        grade=grade if isinstance(grade, str) else None,
     )
 
 
