@@ -149,7 +149,9 @@ export function FeedPage() {
   // «Опубликовано с» by default — the apply deadline back from today (spec 014 §3.2).
   const defaultFrom = deadlinePeriodStart(today.data)
   const [urlFilters, setFilters, activeCount] = useFeedFilters(defaultFrom)
-  const filters: FeedFilters = { ...urlFilters, source_id: sourceId }
+  // «Где искать» without a query changes nothing: kept in the URL, not refetched (spec §8.2, B73).
+  const { q_in, ...rest } = urlFilters
+  const filters: FeedFilters = { ...rest, ...(urlFilters.q ? { q_in } : {}), source_id: sourceId }
   const feed = useFeed(filters, !today.isPending)
   const sources = useSources()
   const run = useRunSources()
