@@ -117,9 +117,9 @@ async def test_registry_and_merge(client: httpx.AsyncClient, ids: list[int]) -> 
     assert not [f for f in facets["companies"] if f[1] == "VADAROD"]
     assert ["Водород", 4] in facets["values"]["company"]
 
-    # Search by any name finds every vacancy of the company (§9 p.6).
+    # The company is not searched (001 §8.2, B73): the filter is for it.
     found = (await client.get("/vacancies", params={"q": "VADAROD", "dedup": False})).json()
-    assert {i["id"] for i in found["items"]} == set(ids[:4])
+    assert found["items"] == []
 
     r = await client.post(f"/companies/{water['id']}/merge", json={"from_id": water["id"]})
     assert r.status_code == 422

@@ -145,6 +145,22 @@ async def test_feed_filters_search_and_paging(client) -> None:
         "Senior Python Developer@hh",
         "Senior Python Developer@tg",
     }
+    # Where to search (B73): the title, the text or both; the company is not searched.
+    assert len(await ids(client, q="django")) == 2
+    assert await ids(client, q="django", q_in="title") == []
+    assert len(await ids(client, q="django", q_in="text")) == 2
+    assert await ids(client, q="разработчик", q_in="title") == ["Java разработчик@hh"]
+    assert await ids(client, q="разработчик", q_in="text") == []
+    assert set(await ids(client, q="-удалённо", q_in="text")) == {
+        "Java разработчик@hh",
+        "Старый Python стажёр@tg",
+    }
+    assert await ids(client, q="acme") == []
+    r = await client.get(
+        "/api/vacancies", params={"q": "python", "sort": "relevance", "q_in": "title"}
+    )
+    assert r.status_code == 200 and len(r.json()["items"]) == 3
+    assert (await client.get("/api/vacancies", params={"q_in": "company"})).status_code == 422
     assert await ids(client, skills=["Django", "Go"]) == ["Senior Python Developer@hh"]
     assert await ids(client, specialization="Backend") == ["Senior Python Developer@hh"]
     assert await ids(client, experience_min=2) == ["Senior Python Developer@hh"]

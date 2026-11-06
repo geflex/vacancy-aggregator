@@ -17,6 +17,7 @@ import {
   SimpleGrid,
   Switch,
   TagsInput,
+  Stack,
   Text,
   TextInput,
   Tooltip,
@@ -280,6 +281,9 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
     className: hl(field),
   })
   const date = (value: string | null) => (value ? new Date(value).toISOString() : undefined)
+  // Where to search (B73): the last checked box can't be unchecked.
+  const inTitle = filters.q_in !== 'text'
+  const inText = filters.q_in !== 'title'
   const placeFilter = listProps('place', [])
 
   return (
@@ -299,6 +303,12 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
             </Tooltip>
           }
         />
+        <Stack gap={4}>
+          <Checkbox size="xs" label="в заголовке" checked={inTitle} disabled={inTitle && !inText}
+            onChange={(e) => set({ q_in: e.currentTarget.checked ? undefined : 'text' })} />
+          <Checkbox size="xs" label="в тексте" checked={inText} disabled={inText && !inTitle}
+            onChange={(e) => set({ q_in: e.currentTarget.checked ? undefined : 'title' })} />
+        </Stack>
         <Select
           w={220}
           value={filters.sort ?? 'match'}
@@ -325,7 +335,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
         </Button>
         {activeCount > 0 && (
           <Tooltip label="Сбросить фильтры">
-            <ActionIcon variant="subtle" size="lg" onClick={() => onChange({ q: filters.q, sort: filters.sort, order: filters.order, rank_by: filters.rank_by, rank_document: filters.rank_document, published_from: defaultFrom })}>
+            <ActionIcon variant="subtle" size="lg" onClick={() => onChange({ q: filters.q, q_in: filters.q_in, sort: filters.sort, order: filters.order, rank_by: filters.rank_by, rank_document: filters.rank_document, published_from: defaultFrom })}>
               <IconX size={18} />
             </ActionIcon>
           </Tooltip>

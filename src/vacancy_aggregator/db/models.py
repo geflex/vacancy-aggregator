@@ -37,11 +37,10 @@ EFFECTIVE_DESCRIPTION_SQL = "coalesce(manual_metadata ->> 'description_text', de
 # The company's raw value: the vacancy's effective one, the position's merged one (spec 021).
 COMPANY_OF_VACANCY_SQL = "effective_metadata ->> 'company'"
 COMPANY_OF_GROUP_SQL = "metadata ->> 'company'"
-_COMPANY_SQL = "coalesce((source_metadata || manual_metadata) ->> 'company', '')"
-_HEAD_SQL = f"{EFFECTIVE_TITLE_SQL} || ' ' || {_COMPANY_SQL}"
+# Search: the title has weight A, the description — B; `q_in` filters by them (spec §8.2, B73).
 SEARCH_VECTOR_SQL = (
-    f"setweight(to_tsvector('russian', {_HEAD_SQL}), 'A')"
-    f" || setweight(to_tsvector('english', {_HEAD_SQL}), 'A')"
+    f"setweight(to_tsvector('russian', {EFFECTIVE_TITLE_SQL}), 'A')"
+    f" || setweight(to_tsvector('english', {EFFECTIVE_TITLE_SQL}), 'A')"
     f" || setweight(to_tsvector('russian', {EFFECTIVE_DESCRIPTION_SQL}), 'B')"
     f" || setweight(to_tsvector('english', {EFFECTIVE_DESCRIPTION_SQL}), 'B')"
 )

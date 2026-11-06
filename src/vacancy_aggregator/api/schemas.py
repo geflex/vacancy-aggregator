@@ -23,6 +23,7 @@ class FeedQuery(BaseModel):
     platform: str | None = None
     dedup: bool | None = None
     q: str | None = None
+    q_in: Literal["title", "text"] | None = None  # where `q` searches; none — everywhere (B73)
     company: list[int] = []  # company ids (spec 021 §4.1)
     salary_min: float | None = None
     salary_max: float | None = None
