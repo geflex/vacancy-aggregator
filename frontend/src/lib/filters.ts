@@ -8,7 +8,7 @@ const LIST_KEYS = ['company', 'place', 'work_format', 'employment', 'seniority',
 const NUMBER_LIST_KEYS = ['priority'] as const
 const NUMBER_KEYS = ['salary_min', 'salary_max', 'experience_min', 'experience_max', 'rank_by', 'rank_document'] as const
 const BOOL_KEYS = ['has_contacts', 'has_application', 'applied_to_company', 'only_overrides', 'show_hidden', 'show_archived', 'dedup'] as const
-const STRING_KEYS = ['q', 'currency', 'english_min', 'published_to', 'sort', 'order', 'expired_on'] as const
+const STRING_KEYS = ['q', 'q_in', 'currency', 'english_min', 'published_to', 'sort', 'order', 'expired_on'] as const
 // «Опубликовано с» cleared on purpose: no limit instead of the default period (spec 011 §6.5).
 const ANY_TIME = 'all'
 

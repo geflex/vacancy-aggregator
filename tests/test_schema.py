@@ -51,7 +51,8 @@ async def test_title_and_description_overrides(session: AsyncSession) -> None:
         ("разработчика", True),  # word form of "разработчик"
         ("разработчики", True),
         ("developers", True),  # english stemming
-        ("acme", True),  # company is indexed
+        ("acme", False),  # the company is not searched (B73)
+        ("senior", True),
         ("тестировщик", False),
     ],
 )

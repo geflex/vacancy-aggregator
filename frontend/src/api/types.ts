@@ -423,6 +423,8 @@ export interface Area {
 export interface FeedFilters {
   source_id?: string
   q?: string
+  /** Where `q` searches: only the title or only the text; none — both (spec §8.2, B73). */
+  q_in?: 'title' | 'text'
   company?: string[]
   salary_min?: number
   salary_max?: number

@@ -26,7 +26,6 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import aliased
 from sqlalchemy.types import Numeric, Text
 
-from vacancy_aggregator.companies.names import key as company_key
 from vacancy_aggregator.companies.registry import (
     company_text,
     group_norm,
@@ -115,6 +114,7 @@ class FeedFilters:
     platform: str | None = None
     dedup: bool | None = None  # default: on for the common feed, off for a source feed
     q: str | None = None
+    q_in: Literal["title", "text"] | None = None  # where to search; none — everywhere (B73)
     company: list[int] = field(default_factory=list)  # company ids of the registry (spec 021)
     salary_min: float | None = None
     salary_max: float | None = None
@@ -156,6 +156,13 @@ class FeedFilters:
     def parsed_query(self) -> Node | None:
         return parse_query(self.q) if self.q else None
 
+    def search_vector(self) -> ColumnElement[Any]:
+        """The vector the query runs on: the title (weight A), the text (B) or both (spec §8.2)."""
+        if self.q_in is None:
+            return Vacancy.search_vector  # type: ignore[return-value]
+        weights = literal_column("'{a}'" if self.q_in == "title" else "'{b}'")
+        return func.ts_filter(Vacancy.search_vector, weights)
+
 
 def _any_of(md: Any, key: str, values: list[str]) -> ColumnElement[bool]:
     """Array field contains any value, or scalar field equals any value."""
@@ -174,15 +181,6 @@ def _exactly(md: Any, key: str, values: list[str]) -> ColumnElement[bool]:
 def _company_in(md: Any, company_ids: list[int]) -> ColumnElement[bool]:
     """The position's company is one of these: every spelling of it matches (spec 021 §4.1)."""
     return norm_of(company_text(md)).in_(norms_of_companies(company_ids))
-
-
-def _company_named(query: str) -> ColumnElement[bool]:
-    """The position's company has a spelling with the query's key (search, spec 021 §4.1)."""
-    k = company_key(query)
-    if not k:
-        return false()
-    ids = select(CompanyName.company_id).where(CompanyName.key == k)
-    return group_norm().in_(norms_of_companies(ids))
 
 
 def applied_to_company() -> ColumnElement[bool]:
@@ -333,8 +331,7 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
     if f.platform:
         c.append(Source.platform == f.platform)
     if (node := f.parsed_query()) is not None:
-        found = compile_query(node, Vacancy.search_vector)
-        c.append(or_(found, _company_named(f.q)) if f.q else found)
+        c.append(compile_query(node, f.search_vector()))
     c.extend(_field_conditions(f))
     if f.has_contacts is not None:
         contacts = case(
@@ -430,7 +427,7 @@ def paged_select(
         return left > right if ascending else left < right
 
     if sort == "relevance":
-        rank = rank_expression(node, Vacancy.search_vector)  # type: ignore[arg-type]
+        rank = rank_expression(node, f.search_vector())
         stmt = base_select(f, Vacancy, rank.label("rank")).order_by(order(rank), order(Vacancy.id))
         offset = int(pos["o"]) if pos else 0
         return stmt.offset(offset).limit(limit + 1), sort
