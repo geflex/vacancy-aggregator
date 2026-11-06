@@ -4,7 +4,7 @@ import { IconArrowBackUp, IconCamera, IconChevronDown, IconChevronRight, IconCod
 import { type ReactNode, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
-import { useCvProfile, useCvMatches, useCvTemplates, useCvVacancySkills, useCvVariant, useCvVariants, usePatchCvVariant, useSkills, useVariantDivergence } from '../api/hooks'
+import { useCvProfile, useCvMatches, useCvTemplates, useCvVacancySkills, useCvVariant, useCvVariants, usePatchCvVariant, useSetCvOverrides, useSkills, useVariantDivergence } from '../api/hooks'
 import type { CvAchievement, CvCompany, CvEngine, CvOverrides, CvProfileDocument, CvSkillOptions, CvText, CvVacancySkill, CvVariantDetail } from '../api/types'
 import { BiText, FilenameHint, ItemActions, SubstitutionsHint } from '../components/cv/fields'
 import { CvPreview } from '../components/cv/Preview'
@@ -33,6 +33,8 @@ type Ctx = {
   set: (path: string[], value: unknown) => void
   /** Several paths in one request. */
   setMany: (entries: [string[], unknown][]) => void
+  /** Any change of the own overrides, on top of the latest (even unsaved) ones. */
+  change: (fn: (own: CvOverrides) => CvOverrides) => void
 }
 
 /** A variant: its choices over the profile, with the preview (spec 009 §4, §10). */
@@ -40,7 +42,7 @@ export function CvVariantPage() {
   const id = Number(useParams().id)
   const variant = useCvVariant(id)
   const profile = useCvProfile()
-  const patch = usePatchCvVariant(id)
+  const change = useSetCvOverrides(id)
   if (variant.isPending || profile.isPending) return <Center py="xl"><Loader /></Center>
   if (!variant.data || !profile.data) return <Alert color="red">Вариант не найден</Alert>
   const v = variant.data
@@ -50,8 +52,9 @@ export function CvVariantPage() {
     effective: merge(v.inherited, v.own),
     own: (path) => getPath(v.own, path),
     inheritedAt: (path) => getPath(v.inherited, path),
-    set: (path, value) => patch.mutate({ overrides: setPath(v.own, path, value) }),
-    setMany: (entries) => patch.mutate({ overrides: entries.reduce((own, [path, value]) => setPath(own, path, value), v.own) }),
+    set: (path, value) => change((own) => setPath(own, path, value)),
+    setMany: (entries) => change((own) => entries.reduce((o, [path, value]) => setPath(o, path, value), own)),
+    change,
   }
   return (
     <>
@@ -167,7 +170,8 @@ function VariantHeader({ ctx }: { ctx: Ctx }) {
   const [tex, setTex] = useState(false)
   const [name, setName] = useState(v.name)
   const [savedName, setSavedName] = useState(v.name)
-  if (savedName !== v.name) {
+  const [editingName, setEditingName] = useState(false)
+  if (!editingName && savedName !== v.name) {
     setSavedName(v.name)
     setName(v.name)
   }
@@ -189,7 +193,11 @@ function VariantHeader({ ctx }: { ctx: Ctx }) {
       <Stack gap="xs">
         <Group gap="xs" align="flex-end">
           <TextInput label="Название" value={name} onChange={(e) => setName(e.currentTarget.value)} style={{ flex: 1 }}
-            onBlur={() => name.trim() && name !== v.name && patch.mutate({ name })} />
+            onFocus={() => setEditingName(true)}
+            onBlur={() => {
+              setEditingName(false)
+              if (name.trim() && name !== v.name) patch.mutate({ name })
+            }} />
           <Select label="Родитель" allowDeselect={false} w={240}
             value={v.parent_id ? String(v.parent_id) : v.parent_snapshot ? `s:${v.parent_snapshot.id}` : 'profile'}
             data={[
@@ -305,14 +313,12 @@ function VacancySkills({ ctx }: { ctx: Ctx }) {
   // Refetched after every saved edit of the variant (spec 011 §6.6).
   const match = useCvMatches(v.vacancy?.id).data?.variants.find((m) => m.variant_id === v.id)?.match ?? null
   /** Un-hide in «Навыки» and stacks: an own `false` over an inherited `true`, else no key. */
-  const show = (name: string) => {
-    let own = v.own
+  const show = (name: string) => (own: CvOverrides) => {
     const base = skillOptions(name, ctx.profile.skill_options, v.inherited.skills)
-    const k = optionKey(v.own.skills, name) ?? name
+    const k = optionKey(own.skills, name) ?? name
     for (const f of ['hide_in_skills', 'hide_in_stacks', 'exclude'] as const) own = setPath(own, ['skills', k, f], base[f] ? false : undefined)
     return own
   }
-  const patch = usePatchCvVariant(v.id)
   return (
     <Card withBorder>
       <Group gap="xs" mb={4}>
@@ -329,7 +335,7 @@ function VacancySkills({ ctx }: { ctx: Ctx }) {
               <Text size="sm">{s.name}</Text>
               {s.reasons.length > 0 && <Text size="xs" c="dimmed">{s.reasons.map((r) => REASONS[r]).join(', ')}</Text>}
               {s.status === 'hidden' && (['hidden', 'stack_hidden', 'excluded'] as const).some((r) => s.reasons.includes(r)) && (
-                <Button size="compact-xs" variant="subtle" onClick={() => patch.mutate({ overrides: show(s.name) })}>показать</Button>
+                <Button size="compact-xs" variant="subtle" onClick={() => ctx.change(show(s.name))}>показать</Button>
               )}
               {s.status === 'none' && (
                 <Tooltip label="Навык без упоминания: в мэтче — без лет; показать в «Навыках» — в настройках навыков">
@@ -359,24 +365,30 @@ function TextOverride({ ctx, path, base, label, multiline, description }: {
   const [value, setValue] = useState<CvText>(stored)
   const storedJson = JSON.stringify(stored)
   const [seen, setSeen] = useState(storedJson)
-  if (seen !== storedJson) {
+  // Not while typing: an answer to an earlier save would take back what is typed since.
+  const [focused, setFocused] = useState(false)
+  if (!focused && seen !== storedJson) {
     setSeen(storedJson)
     setValue(stored)
   }
   const inherited = ctx.inheritedAt(path) as CvText | undefined
   const placeholder = merge(base ?? {}, inherited ?? {})
   return (
-    <div
-      onBlur={(e) => {
-        if (e.currentTarget.contains(e.relatedTarget as Node)) return
-        if (JSON.stringify(value) !== storedJson) ctx.set(path, isEmptyText(value) ? undefined : value)
-      }}>
+    <div>
       <Group gap={4} mb={2}>
         <Text size="sm" fw={500}>{label}</Text>
         <Reset ctx={ctx} path={path} />
       </Group>
-      <BiText value={value} onChange={setValue} multiline={multiline} description={description}
-        placeholder={{ ru: textOf(placeholder, 'ru'), en: textOf(placeholder, 'en') }} />
+      <div
+        onFocus={() => setFocused(true)}
+        onBlur={(e) => {
+          if (e.currentTarget.contains(e.relatedTarget as Node)) return
+          setFocused(false)
+          if (JSON.stringify(value) !== storedJson) ctx.set(path, isEmptyText(value) ? undefined : value)
+        }}>
+        <BiText value={value} onChange={setValue} multiline={multiline} description={description}
+          placeholder={{ ru: textOf(placeholder, 'ru'), en: textOf(placeholder, 'en') }} />
+      </div>
     </div>
   )
 }
@@ -728,6 +740,7 @@ function OtherSection({ ctx }: { ctx: Ctx }) {
             <ContactIcon kind={c.kind} />
             <Text size="sm">{c.label}</Text>
             <Text size="xs" c="dimmed">{contactKindLabel(c.kind)}</Text>
+            {c.off_by_default && <Text size="xs" c="dimmed">· в профиле выключен по умолчанию</Text>}
           </Group>
         } />
       ))}
@@ -739,7 +752,8 @@ function LayoutSection({ ctx }: { ctx: Ctx }) {
   const layout = ctx.effective.layout ?? {}
   const [filename, setFilename] = useState(layout.filename ?? '')
   const [seen, setSeen] = useState(layout.filename)
-  if (seen !== layout.filename) {
+  const [editingFilename, setEditingFilename] = useState(false)
+  if (!editingFilename && seen !== layout.filename) {
     setSeen(layout.filename)
     setFilename(layout.filename ?? '')
   }
@@ -815,7 +829,11 @@ function LayoutSection({ ctx }: { ctx: Ctx }) {
         <TextInput size="xs" label="Имя файла" w={360} placeholder="{name}_{grade}_Python" value={filename}
           description={<FilenameHint />}
           onChange={(e) => setFilename(e.currentTarget.value)}
-          onBlur={() => filename !== (layout.filename ?? '') && ctx.set(['layout', 'filename'], filename.trim() || undefined)} />
+          onFocus={() => setEditingFilename(true)}
+          onBlur={() => {
+            setEditingFilename(false)
+            if (filename !== (layout.filename ?? '')) ctx.set(['layout', 'filename'], filename.trim() || undefined)
+          }} />
         <Reset ctx={ctx} path={['layout', 'filename']} />
       </Group>
       <Group gap={4} align="flex-end">

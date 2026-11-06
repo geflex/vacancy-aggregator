@@ -575,13 +575,34 @@ export type CvVariantPatch = {
 /** Children resolve through the variant: every variant is refetched after a change. */
 export function usePatchCvVariant(id: number) {
   const qc = useQueryClient()
+  const mutationKey = ['cv', 'patch-variant', id]
   return useMutation({
+    mutationKey,
+    // One at a time, in order: each PATCH carries the whole overrides, so a late answer to an
+    // earlier one must not undo a later edit.
+    scope: { id: `cv-variant-${id}` },
     mutationFn: (patch: CvVariantPatch) => api<CvVariantDetail>(`/cv/variants/${id}`, { method: 'PATCH', json: patch }),
     onSuccess: (data) => {
-      qc.setQueryData(cvKeys.variant(id), data)
+      // Another edit is queued: its answer comes next; this one would roll its fields back.
+      if (qc.isMutating({ mutationKey }) <= 1) qc.setQueryData(cvKeys.variant(id), data)
       qc.invalidateQueries({ queryKey: ['cv'], predicate: (q) => !(q.queryKey[1] === 'variant' && q.queryKey[2] === id) && q.queryKey[1] !== 'profile' })
     },
+    onError: () => qc.invalidateQueries({ queryKey: cvKeys.variant(id) }),
   })
+}
+
+/** Changes the variant's own overrides on top of the latest ones, even unsaved: the cache takes
+ * the change at once, so a second edit before the first is saved keeps both. */
+export function useSetCvOverrides(id: number) {
+  const qc = useQueryClient()
+  const patch = usePatchCvVariant(id)
+  return (change: (own: CvOverrides) => CvOverrides) => {
+    const current = qc.getQueryData<CvVariantDetail>(cvKeys.variant(id))
+    if (!current) return
+    const own = change(current.own)
+    qc.setQueryData(cvKeys.variant(id), { ...current, own })
+    patch.mutate({ overrides: own })
+  }
 }
 
 export function useDeleteCvVariant() {
