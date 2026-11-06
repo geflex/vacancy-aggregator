@@ -101,6 +101,7 @@ class Contact(_Model):
     kind: Literal["telegram", "email", "phone", "linkedin", "github", "site", "other"]
     label: str
     url: str = ""
+    off_by_default: bool = False  # not in a variant until it includes it (spec 009 §3.1)
 
 
 class Location(_Model):

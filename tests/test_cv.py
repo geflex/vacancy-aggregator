@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from vacancy_aggregator.cv.legacy import registry_categories, upgrade_profile
-from vacancy_aggregator.cv.model import Profile, SkillOptions, Text, clean, merge
+from vacancy_aggregator.cv.model import Contact, Profile, SkillOptions, Text, clean, merge
 from vacancy_aggregator.cv.refs import rename_in_overrides, rename_in_profile
 from vacancy_aggregator.cv.resolve import filename, resolve, years_of_experience
 from vacancy_aggregator.cv.skills import my_skills, vacancy_skills
@@ -641,3 +641,18 @@ def test_profile_categories() -> None:
         Profile.model_validate(
             {"skill_categories": [{"id": "a", "name": T("A")}, {"id": "a", "name": T("B")}]}
         )
+
+
+def test_contact_off_by_default() -> None:
+    """A contact marked «по умолчанию выключен» is out until a variant includes it (009 §4.2)."""
+    linkedin = Contact(id="in", kind="linkedin", label="ivan", off_by_default=True)
+    profile = PROFILE.model_copy(update={"contacts": [*PROFILE.contacts, linkedin]})
+
+    def contacts(overrides: dict) -> tuple[list[str], bool, bool]:
+        res = resolve(profile, clean(overrides), REGISTRY, TODAY)
+        state = res.elements["contacts.in"]
+        return [c.id for c in res.cv.contacts], state.included, state.auto
+
+    assert contacts({}) == (["tg"], False, False)
+    assert contacts({"contacts": {"in": {"include": True}}}) == (["tg", "in"], True, False)
+    assert contacts({"contacts": {"tg": {"include": False}}}) == ([], False, False)
