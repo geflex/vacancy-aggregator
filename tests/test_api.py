@@ -151,6 +151,12 @@ async def test_feed_filters_search_and_paging(client) -> None:
     assert len(await ids(client, q="django", q_in="text")) == 2
     assert await ids(client, q="разработчик", q_in="title") == ["Java разработчик@hh"]
     assert await ids(client, q="разработчик", q_in="text") == []
+    # `"exact"` — no word forms, within the chosen fields (§8.2).
+    assert await ids(client, q='"разработчика"') == []
+    assert await ids(client, q='"РАЗРАБОТЧИК"', q_in="title") == ["Java разработчик@hh"]
+    assert await ids(client, q='"разработчик"', q_in="text") == []
+    assert len(await ids(client, q='"django, postgresql"', q_in="text")) == 2
+    assert await ids(client, q="'разработчика'") == ["Java разработчик@hh"]
     assert set(await ids(client, q="-удалённо", q_in="text")) == {
         "Java разработчик@hh",
         "Старый Python стажёр@tg",

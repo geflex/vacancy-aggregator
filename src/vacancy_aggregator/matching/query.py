@@ -1,18 +1,24 @@
 """In-app search language (spec §8.2, plan §5.1).
 
-    python AND (django OR fastapi) -стажёр "data engineer" back*
+    python AND (django OR fastapi) -стажёр 'data engineer' "Данил" back*
 
 Precedence: OR < AND (also implicit) < NOT/-. Each atom becomes `search_vector @@ tsquery` with
 both `russian` and `english` configurations, so word forms match like the collection filter.
+`'phrase'` — the words in a row, with word forms; `"exact"` — literally these words in a row
+(case-insensitive): the phrase query narrows by the index, a regex on the texts checks the words.
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import ColumnElement, and_, func, literal, not_, or_
 from sqlalchemy.sql.elements import ColumnElement as _CE
 
-_TOKEN_RE = re.compile(r'\s*(?:(?P<lp>\()|(?P<rp>\))|"(?P<phrase>[^"]*)"|(?P<word>[^\s()"]+))')
+_TOKEN_RE = re.compile(
+    r"""\s*(?:(?P<lp>\()|(?P<rp>\))|"(?P<exact>[^"]*)"|'(?P<phrase>[^']*)'|(?P<neg>-)(?=["'(])"""
+    r"""|(?P<word>[^\s()"]+))"""
+)
 _WORD_CHARS_RE = re.compile(r"[\w+#.-]+")
 
 
@@ -27,6 +33,7 @@ class Term:
     text: str
     prefix: bool = False
     phrase: bool = False
+    exact: bool = False  # `"..."`: no word forms; always with `phrase`
 
 
 @dataclass(frozen=True)
@@ -49,7 +56,7 @@ Node = Term | Not | And | Or
 
 @dataclass(frozen=True)
 class _Tok:
-    kind: str  # lp rp phrase word and or not
+    kind: str  # lp rp exact phrase word and or not
     value: str
     pos: int
 
@@ -60,13 +67,17 @@ def _tokenize(query: str) -> list[_Tok]:
         if query[pos:].strip() == "":
             break
         m = _TOKEN_RE.match(query, pos)
-        if not m:
+        if not m or (m["word"] or "").startswith("'"):
             raise QuerySyntaxError("непарная кавычка", pos)
         start = m.start(m.lastgroup) if m.lastgroup else pos
-        if m["lp"]:
+        if m["neg"]:  # `-"фраза"`, `-(a OR b)`
+            tokens.append(_Tok("not", "-", start))
+        elif m["lp"]:
             tokens.append(_Tok("lp", "(", start))
         elif m["rp"]:
             tokens.append(_Tok("rp", ")", start))
+        elif m["exact"] is not None:
+            tokens.append(_Tok("exact", m["exact"], start))
         elif m["phrase"] is not None:
             tokens.append(_Tok("phrase", m["phrase"], start))
         else:
@@ -136,10 +147,10 @@ class _Parser:
                 raise QuerySyntaxError("не закрыта скобка", tok.pos)
             self.take()
             return node
-        if tok.kind == "phrase":
+        if tok.kind in ("phrase", "exact"):
             if not tok.value.strip():
                 raise QuerySyntaxError("пустая фраза", tok.pos)
-            return Term(tok.value.strip(), phrase=True)
+            return Term(tok.value.strip(), phrase=True, exact=tok.kind == "exact")
         if tok.kind == "word":
             prefix = tok.value.endswith("*")
             word = tok.value.rstrip("*")
@@ -170,16 +181,36 @@ def _tsquery(term: Term) -> ColumnElement:
     )
 
 
-def compile_query(node: Node, vector: _CE) -> ColumnElement[bool]:
+def exact_pattern(text: str) -> str:
+    """A Postgres regex: the words of `text` in a row, not inside longer words."""
+    body = r"\s+".join(re.escape(w) for w in text.split())
+    return rf"(?<![[:alnum:]_]){body}(?![[:alnum:]_])"
+
+
+def _term_condition(term: Term, vector: _CE, texts: Sequence[_CE]) -> ColumnElement[bool]:
+    query = _tsquery(term)
+    found = vector.bool_op("@@")(query)
+    if not term.exact:
+        return found
+    # A phrase of stop words only gives an empty tsquery that matches nothing — then regex only.
+    pattern = literal(exact_pattern(term.text))
+    return and_(
+        or_(func.numnode(query) == 0, found),
+        or_(*(text.op("~*")(pattern) for text in texts)),
+    )
+
+
+def compile_query(node: Node, vector: _CE, texts: Sequence[_CE]) -> ColumnElement[bool]:
+    """`texts` — where `"exact"` terms look: the same fields as `vector` covers."""
     match node:
         case Term():
-            return vector.bool_op("@@")(_tsquery(node))
+            return _term_condition(node, vector, texts)
         case Not(inner):
-            return not_(compile_query(inner, vector))
+            return not_(compile_query(inner, vector, texts))
         case And(nodes):
-            return and_(*(compile_query(n, vector) for n in nodes))
+            return and_(*(compile_query(n, vector, texts) for n in nodes))
         case Or(nodes):
-            return or_(*(compile_query(n, vector) for n in nodes))
+            return or_(*(compile_query(n, vector, texts) for n in nodes))
     raise TypeError(node)
 
 
