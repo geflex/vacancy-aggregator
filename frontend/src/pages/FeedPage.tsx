@@ -15,7 +15,7 @@ import { FiltersPanel } from '../components/FiltersPanel'
 import { PageHeader } from '../components/PageHeader'
 import { VacancyCard } from '../components/VacancyCard'
 import { deadlinePeriodStart } from '../lib/deadline'
-import { useFeedFilters } from '../lib/filters'
+import { feedQuery, useFeedFilters } from '../lib/filters'
 import { fromNow, RUN_STATUS } from '../lib/format'
 
 type DeleteCount = { count: number; applications: number }
@@ -149,9 +149,8 @@ export function FeedPage() {
   // «Опубликовано с» by default — the apply deadline back from today (spec 014 §3.2).
   const defaultFrom = deadlinePeriodStart(today.data)
   const [urlFilters, setFilters, activeCount] = useFeedFilters(defaultFrom)
-  // «Где искать» without a query changes nothing: kept in the URL, not refetched (spec §8.2, B73).
-  const { q_in, ...rest } = urlFilters
-  const filters: FeedFilters = { ...rest, ...(urlFilters.q ? { q_in } : {}), source_id: sourceId }
+  // Options that change nothing stay in the URL but don't refetch the feed (spec §8.2).
+  const filters: FeedFilters = { ...feedQuery(urlFilters), source_id: sourceId }
   const feed = useFeed(filters, !today.isPending)
   const sources = useSources()
   const run = useRunSources()

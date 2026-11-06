@@ -9,6 +9,15 @@ const NUMBER_LIST_KEYS = ['priority'] as const
 const NUMBER_KEYS = ['salary_min', 'salary_max', 'experience_min', 'experience_max', 'rank_by', 'rank_document'] as const
 const BOOL_KEYS = ['has_contacts', 'has_application', 'applied_to_company', 'only_overrides', 'show_hidden', 'show_archived', 'dedup'] as const
 const STRING_KEYS = ['q', 'q_in', 'currency', 'english_min', 'published_to', 'sort', 'order', 'expired_on'] as const
+// Filter keys of each field of missing/strict/exclude/confirmed; list fields first.
+const FIELD_KEYS: Record<string, (keyof FeedFilters)[]> = {
+  company: ['company'], place: ['place'], work_format: ['work_format'], employment: ['employment'],
+  seniority: ['seniority'], specialization: ['specialization'], skills: ['skills'], tags: ['tags'],
+  priority: ['priority'],
+  salary: ['salary_min', 'salary_max'], salary_currency: ['currency'], english_level: ['english_min'],
+  experience_min: ['experience_min', 'experience_max'],
+}
+const SCALAR_FIELDS = new Set(['salary', 'salary_currency', 'english_level', 'experience_min'])
 // «Опубликовано с» cleared on purpose: no limit instead of the default period (spec 011 §6.5).
 const ANY_TIME = 'all'
 
@@ -68,4 +77,31 @@ export function useFeedFilters(defaultFrom?: string): [FeedFilters, (next: FeedF
   // The counter on «Фильтры» is the number of badges (spec §8.2, B59).
   const active = useMemo(() => filterBadges(filters, defaultFrom).length, [filters, defaultFrom])
   return [filters, setFilters, active]
+}
+
+/**
+ * The filters as the feed is queried: without options that change nothing, so toggling them
+ * doesn't refetch it (spec §8.2) — «где искать» without a query; «строго» and «только
+ * подтверждённые» without values (or, for a text/range field, with «не задано», which replaces
+ * the value); «исключить» without values and «не задано». The URL keeps them all.
+ */
+export function feedQuery(f: FeedFilters): FeedFilters {
+  const missing = f.missing ?? []
+  const hasValue = (field: string) => (FIELD_KEYS[field] ?? []).some((k) => {
+    const v = f[k]
+    return Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== ''
+  })
+  const keep = (list: string[] | undefined, active: (field: string) => boolean) => {
+    const kept = list?.filter(active)
+    return kept?.length ? kept : undefined
+  }
+  const exclude = keep(f.exclude, (x) => hasValue(x) || missing.includes(x))
+  const { q_in, ...rest } = f
+  return {
+    ...rest,
+    ...(f.q ? { q_in } : {}),
+    strict: keep(f.strict, hasValue),
+    exclude,
+    confirmed: keep(f.confirmed, (x) => hasValue(x) && !(SCALAR_FIELDS.has(x) && missing.includes(x) && !exclude?.includes(x))),
+  }
 }
