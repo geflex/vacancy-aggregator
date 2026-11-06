@@ -183,6 +183,9 @@ export function useInvalidateVacancies() {
       qc.invalidateQueries({ queryKey: ['dedup-status'] }),
       qc.invalidateQueries({ queryKey: ['compare'] }),
       qc.invalidateQueries({ queryKey: ['stats'] }),
+      // Matches use the position's skills (spec 011 §6.6): a metadata edit or a link changes them.
+      qc.invalidateQueries({ queryKey: ['cv', 'matches'] }),
+      qc.invalidateQueries({ queryKey: ['cv', 'vacancy-skills'] }),
     ])
 }
 
