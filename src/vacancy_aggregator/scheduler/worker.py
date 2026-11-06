@@ -110,7 +110,7 @@ class Worker:
         # One-vacancy refreshes do not count: they do not move the schedule (spec §8.3).
         stmt = (
             select(Run.source_id, func.max(Run.started_at))
-            .where(Run.vacancy_id.is_(None))
+            .where(~Run.one_vacancy())
             .group_by(Run.source_id)
         )
         if source_ids is not None:

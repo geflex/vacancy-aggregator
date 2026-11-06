@@ -37,6 +37,11 @@ def vacancy_ref(platform: str, url: str) -> tuple[str, str] | None:
     return module.vacancy_ref(url)
 
 
+def page_platforms() -> list[str]:
+    """Platforms with vacancy pages a link may point to: the web ones and telegra.ph."""
+    return [p for p in _CONNECTORS if p != "telegram"]
+
+
 def is_redirect(url: str) -> bool:
     """A redirect link of a web platform that may lead to a vacancy page (spec 005 §3)."""
     for platform, path in _CONNECTORS.items():
