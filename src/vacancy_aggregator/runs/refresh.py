@@ -23,6 +23,7 @@ from vacancy_aggregator.connectors.base import (
 from vacancy_aggregator.db.models import Run, Vacancy
 from vacancy_aggregator.domain.vacancies import upsert_vacancy
 from vacancy_aggregator.extract import extract_metadata
+from vacancy_aggregator.runs.by_link import add_by_link, refresh_link
 from vacancy_aggregator.runs.follow import Follower, one_vacancy_context, with_redirects
 from vacancy_aggregator.runs.pipeline import ConnectorFactory, default_connector_factory
 from vacancy_aggregator.runs.queue import CHANNEL
@@ -37,11 +38,16 @@ class RefreshError(ValueError):
 
 
 async def enqueue_refresh(session: AsyncSession, vacancy: Vacancy, settings: Settings) -> Run:
-    """Queue a refresh run (an active one for the same vacancy is reused)."""
-    try:
-        settings.source(vacancy.source_id)
-    except KeyError:
-        raise RefreshError("источника вакансии нет в settings.yaml") from None
+    """Queue a refresh run (an active one for the same vacancy is reused).
+
+    A vacancy added by a link (spec 023 §5) is loaded by its link again: the run carries it.
+    """
+    by_link = refresh_link(vacancy)
+    if by_link is None:
+        try:
+            settings.source(vacancy.source_id)
+        except KeyError:
+            raise RefreshError("источника вакансии нет в settings.yaml") from None
     active = await session.scalar(
         select(Run.id).where(Run.vacancy_id == vacancy.id, Run.status.in_(("queued", "running")))
     )
@@ -54,6 +60,8 @@ async def enqueue_refresh(session: AsyncSession, vacancy: Vacancy, settings: Set
         status="queued",
         notify=False,
         vacancy_id=vacancy.id,
+        link=by_link[0] if by_link else None,
+        link_source=by_link[1] if by_link else None,
     )
     session.add(run)
     await session.flush()
@@ -71,6 +79,13 @@ async def refresh_vacancy(
     options: FetchOptions = DEFAULT_OPTIONS,
 ) -> str:
     """Execute a queued refresh run; returns its final status."""
+    async with sessionmaker() as session:
+        link = await session.scalar(select(Run.link).where(Run.id == run_id))
+    if link is not None:  # adding by a link, or refreshing a vacancy added so (spec 023)
+        return await add_by_link(
+            run_id, settings, env, sessionmaker, connector_factory=connector_factory,
+            options=options,
+        )  # fmt: skip
     async with sessionmaker.begin() as session:
         run = await session.get_one(Run, run_id)
         run.status, run.started_at = "running", datetime.now(UTC)

@@ -12,6 +12,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    ColumnElement,
     Computed,
     Date,
     DateTime,
@@ -24,6 +25,7 @@ from sqlalchemy import (
     event,
     func,
     inspect,
+    or_,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, REAL, TSVECTOR, UUID
@@ -409,7 +411,7 @@ class Run(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     source_id: Mapped[str] = mapped_column(ForeignKey("sources.id"))
     batch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
-    trigger: Mapped[str] = mapped_column(Text)  # schedule | manual | cli | refresh
+    trigger: Mapped[str] = mapped_column(Text)  # schedule | manual | cli | refresh | add_by_link
     status: Mapped[str] = mapped_column(Text)  # queued | running | success | partial | failed
     requested_at: Mapped[datetime] = _now()
     started_at: Mapped[datetime | None]
@@ -423,6 +425,15 @@ class Run(Base):
     notify: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     # A refresh of one vacancy (spec §8.3): not a run of the source's schedule.
     vacancy_id: Mapped[int | None] = mapped_column(ForeignKey("vacancies.id", ondelete="SET NULL"))
+    # Spec 023: adding a vacancy by a link (no vacancy until it is loaded), and the source whose
+    # settings it is loaded with (§4.1; null: the default one).
+    link: Mapped[str | None] = mapped_column(Text)
+    link_source: Mapped[str | None] = mapped_column(Text)
+
+    @classmethod
+    def one_vacancy(cls) -> ColumnElement[bool]:
+        """A run of one vacancy (a refresh, an addition by a link), not of the source."""
+        return or_(cls.vacancy_id.is_not(None), cls.link.is_not(None))
 
 
 class FeedView(Base):

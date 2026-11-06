@@ -133,6 +133,7 @@ export interface VacancyDetail extends VacancyItem {
   company_applications_list: CompanyApplication[]
   metadata_origin: Record<string, string>
   platform_title: string
+  added_by_link: boolean // spec 023: refreshed from the page it was added by
   platform_description_html: string | null
   platform_description_text: string | null
   group: GroupMember[]
@@ -196,6 +197,21 @@ export interface VacancyCreate {
   metadata?: Metadata
 }
 
+/** A pasted link (spec 023 §7): what it points to, before loading. */
+export interface LinkCheck {
+  platform: string | null // null: not recognized
+  url: string | null // canonical
+  chat: string | null // a Telegram post: `@username` or `c/<id>`
+  sources: { id: string; name: string }[] // whose settings it may be loaded with, default first
+  existing: number | null // the vacancy of this page, if stored
+  error: string | null // a redirect link failed to expand
+}
+
+export interface ByLinkResult {
+  run: RunOut | null
+  existing: number | null
+}
+
 export interface SimilarItem {
   vacancy: VacancyItem
   similarity: number
@@ -216,7 +232,7 @@ export interface RunOut {
   updated: number
   skipped: number
   error: string | null
-  vacancy_id: number | null // a one-vacancy refresh
+  vacancy_id: number | null // a one-vacancy refresh; the vacancy added by a link (spec 023)
 }
 
 export interface SourceOut {

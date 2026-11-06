@@ -53,3 +53,4 @@ specs/
 | 020 | [TeX-документы: резюме, свёрстанное вручную](020-tex-documents/spec.md) | Implemented |
 | 021 | [Реестр компаний](021-company-registry/spec.md) | Implemented |
 | 022 | [Локация вакансии: страна и город](022-places/spec.md) | Implemented |
+| 023 | [Добавление вакансии по ссылке](023-add-by-link/spec.md) | Implemented |

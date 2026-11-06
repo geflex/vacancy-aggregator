@@ -515,7 +515,7 @@ function VacancyCard() {
               onClick={() => (v.hidden ? mutate.mutate({ path: `/vacancies/${id}`, method: 'PATCH', json: { hidden: false } }) : hidingHandlers.open())}>
               {v.hidden ? 'Показать в лентах' : 'Скрыть'}
             </Button>
-            {v.platform !== 'manual' && <RefreshButton vacancyId={id} />}
+            {(v.platform !== 'manual' || v.added_by_link) && <RefreshButton vacancyId={id} />}
             <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={confirmDelete} loading={remove.isPending}>
               Удалить
             </Button>

@@ -57,7 +57,7 @@ async def list_sources(session: SessionDep, settings: SettingsDep) -> list[Sourc
     # One-vacancy refreshes are not runs of the source (spec §8.3).
     latest = (
         select(Run.source_id, func.max(Run.id).label("id"))
-        .where(Run.vacancy_id.is_(None))
+        .where(~Run.one_vacancy())
         .group_by(Run.source_id)
         .subquery()
     )
@@ -67,9 +67,7 @@ async def list_sources(session: SessionDep, settings: SettingsDep) -> list[Sourc
     }
     running = set(
         await session.scalars(
-            select(Run.source_id).where(
-                Run.status.in_(("queued", "running")), Run.vacancy_id.is_(None)
-            )
+            select(Run.source_id).where(Run.status.in_(("queued", "running")), ~Run.one_vacancy())
         )
     )
     result = []

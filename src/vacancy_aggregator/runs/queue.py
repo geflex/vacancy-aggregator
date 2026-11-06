@@ -27,7 +27,7 @@ async def enqueue_runs(
             select(Run.source_id).where(
                 Run.source_id.in_(source_ids),
                 Run.status.in_(("queued", "running")),
-                Run.vacancy_id.is_(None),  # a one-vacancy refresh does not block the source
+                ~Run.one_vacancy(),  # a one-vacancy run does not block the source
             )
         )
     )
@@ -45,7 +45,7 @@ async def queued_batches(session: AsyncSession) -> dict[uuid.UUID, dict[str, int
     """batch_id -> {source_id: run_id} for queued source runs, oldest first."""
     rows = await session.execute(
         select(Run.batch_id, Run.source_id, Run.id)
-        .where(Run.status == "queued", Run.vacancy_id.is_(None))
+        .where(Run.status == "queued", ~Run.one_vacancy())
         .order_by(Run.requested_at)
     )
     batches: dict[uuid.UUID, dict[str, int]] = {}
@@ -55,11 +55,11 @@ async def queued_batches(session: AsyncSession) -> dict[uuid.UUID, dict[str, int
 
 
 async def queued_refreshes(session: AsyncSession) -> list[int]:
-    """Queued one-vacancy refresh runs (spec §8.3), oldest first."""
+    """Queued one-vacancy runs (refresh, spec §8.3; by a link, spec 023), oldest first."""
     return list(
         await session.scalars(
             select(Run.id)
-            .where(Run.status == "queued", Run.vacancy_id.is_not(None))
+            .where(Run.status == "queued", Run.one_vacancy())
             .order_by(Run.requested_at)
         )
     )
@@ -74,13 +74,13 @@ async def fail_interrupted_runs(session: AsyncSession) -> int:
     # Refreshes run only in the worker: at its start a running one is dead.
     result = await session.execute(
         update(Run)
-        .where(Run.status == "running", Run.vacancy_id.is_not(None))
+        .where(Run.status == "running", Run.one_vacancy())
         .values(status="failed", finished_at=datetime.now(UTC), error="прервано: перезапуск")
     )
     failed = result.rowcount or 0
     source_ids = set(
         await session.scalars(
-            select(Run.source_id).where(Run.status == "running", Run.vacancy_id.is_(None))
+            select(Run.source_id).where(Run.status == "running", ~Run.one_vacancy())
         )
     )
     for source_id in source_ids:
@@ -90,9 +90,7 @@ async def fail_interrupted_runs(session: AsyncSession) -> int:
         try:
             result = await session.execute(
                 update(Run)
-                .where(
-                    Run.source_id == source_id, Run.status == "running", Run.vacancy_id.is_(None)
-                )
+                .where(Run.source_id == source_id, Run.status == "running", ~Run.one_vacancy())
                 .values(
                     status="failed",
                     finished_at=datetime.now(UTC),

@@ -342,6 +342,7 @@ class VacancyDetail(VacancyItem):
     company_applications_list: list[CompanyApplication] = []
     metadata_origin: dict[str, str]
     platform_title: str
+    added_by_link: bool = False  # spec 023: refreshed from the page it was added by
     # The platform's description when it is overridden by hand (spec §8.3: "show the original").
     platform_description_html: str | None = None
     platform_description_text: str | None = None
@@ -373,6 +374,35 @@ class VacancyCreate(BaseModel):
     description_text: str | None = None
     published_at: datetime | None = None  # default: now
     metadata: dict[str, Any] = {}
+
+
+class LinkSource(BaseModel):
+    id: str
+    name: str
+
+
+class LinkCheck(BaseModel):
+    """A pasted link (spec 023 §2, §7): what it points to, before loading."""
+
+    platform: str | None  # null: not recognized
+    url: str | None = None  # canonical
+    chat: str | None = None  # a Telegram post: `@username` or `c/<id>`
+    # Sources whose settings it may be loaded with, the default first (§4.1); empty: no choice.
+    sources: list[LinkSource] = []
+    existing: int | None = None  # the vacancy of this page, if stored (§3)
+    error: str | None = None  # a redirect link failed to expand
+
+
+class ByLinkRequest(BaseModel):
+    url: str = Field(min_length=1)
+    settings_source: str | None = None
+
+
+class ByLinkResult(BaseModel):
+    """A queued run, or the vacancy of the page if it is already stored (spec 023 §7)."""
+
+    run: "RunOut | None" = None
+    existing: int | None = None
 
 
 class VacancyPatch(BaseModel):
@@ -1054,3 +1084,6 @@ class SavedFilterIn(BaseModel):
 class SavedFilterPatch(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=200)
     query: str | None = Field(None, min_length=1, max_length=10_000)
+
+
+ByLinkResult.model_rebuild()
