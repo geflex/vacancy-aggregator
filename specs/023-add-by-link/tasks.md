@@ -10,4 +10,4 @@
       таких вакансий — тесты с подменёнными коннекторами.
 - [x] T5. API: `check`, `POST /by-link`, `added_by_link`, refresh для `manual` по ссылке — тесты.
 - [x] T6. Фронт: окно добавления, опрос, кнопка обновления; `tsc` + `oxlint`.
-- [ ] T7. Живая проверка на стенде (`scripts/stand.py`), спека → Implemented.
+- [x] T7. Живая проверка на стенде (`scripts/stand.py`), спека → Implemented.
