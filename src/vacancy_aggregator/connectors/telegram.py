@@ -20,12 +20,14 @@ from telethon.tl.types import (
 )
 
 from vacancy_aggregator.config import EnvSettings, parse_duration
+from vacancy_aggregator.config.models import TelegramSource
 from vacancy_aggregator.connectors.base import (
     Connector,
     ConnectorError,
     NormalizedVacancy,
     RunContext,
     StoredVacancy,
+    source_as,
 )
 from vacancy_aggregator.connectors.htmltext import fix_hrefs
 from vacancy_aggregator.connectors.telegram_links import (
@@ -248,7 +250,8 @@ class TelegramConnector(Connector):
             ) from exc
 
     async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
-        url = getattr(ctx.source, "url", "")
+        source = source_as(ctx, TelegramSource)
+        url = source.url
         try:
             target = parse_telegram_link(url)
         except InvalidTelegramLink as exc:
@@ -266,7 +269,7 @@ class TelegramConnector(Connector):
 
         last_id = int((ctx.cursor or {}).get("last_id", 0))
         now = datetime.now(UTC)
-        edit_cutoff = now - parse_duration(ctx.source.edit_window)
+        edit_cutoff = now - parse_duration(source.edit_window)
         kwargs: dict[str, Any] = {}
         if target.topic_id not in (None, GENERAL_TOPIC_ID):
             kwargs["reply_to"] = target.topic_id

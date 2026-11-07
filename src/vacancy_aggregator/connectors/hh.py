@@ -23,6 +23,7 @@ from urllib.parse import urlencode
 from patchright.async_api import Page
 from selectolax.lexbor import LexborHTMLParser
 
+from vacancy_aggregator.config.models import WebSource
 from vacancy_aggregator.connectors.base import (
     Connector,
     ConnectorError,
@@ -30,6 +31,7 @@ from vacancy_aggregator.connectors.base import (
     RunContext,
     StoredVacancy,
     on_site,
+    source_as,
 )
 from vacancy_aggregator.connectors.browser import (
     Recorder,
@@ -252,7 +254,7 @@ class HhConnector(Connector):
         old = set(old_ids)
         seen: set[str] = set()
         async with browser_context(ctx, proxy=ctx.env.hh_proxy_url) as page:
-            for preset_no, params in enumerate(ctx.source.search_params()):
+            for preset_no, params in enumerate(source_as(ctx, WebSource).search_params()):
                 if len(seen) >= ctx.max_items:
                     break
                 if preset_no:
