@@ -731,7 +731,7 @@ async def upload_file(
 ) -> CvFileOut:
     """«Загрузить файл» in the library (spec 016 §4.2)."""
 
-    async def chunks():  # type: ignore[no-untyped-def]
+    async def chunks():
         while chunk := await file.read(64 * 1024):
             yield chunk
 

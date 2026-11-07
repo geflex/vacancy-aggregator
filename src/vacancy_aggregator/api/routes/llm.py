@@ -383,7 +383,7 @@ async def cover_letter(
             raise HTTPException(422, f"резюме: {exc}") from exc
 
     system = preset.system_prompt.strip() or DEFAULT_SYSTEM_PROMPT
-    user = user_prompt(await _vacancy_input(session, vacancy), text, lang)  # type: ignore[arg-type]
+    user = user_prompt(await _vacancy_input(session, vacancy), text, lang)
     request = build_request(provider, found[0], preset.model, preset.params, system, user, pdf)
     record |= {
         "preset_id": preset_id,

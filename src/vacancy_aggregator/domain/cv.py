@@ -452,7 +452,7 @@ async def cv_matches(session: AsyncSession, registry: Registry, skills: Any) -> 
 
 
 def _own(row: CvTemplate) -> Template:
-    return Template(id=str(row.id), name=row.name, engine=row.engine, body=row.body)  # type: ignore[arg-type]
+    return Template(id=str(row.id), name=row.name, engine=row.engine, body=row.body)
 
 
 async def _template_row(session: AsyncSession, template_id: str) -> CvTemplate:
