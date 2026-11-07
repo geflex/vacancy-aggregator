@@ -57,7 +57,7 @@ async def _out(
         case((func.jsonb_typeof(skills) == "array", skills), else_=literal_column("'[]'::jsonb"))
     ).table_valued(column("value", JSONB))
     name = func.lower(func.btrim(element.c.value["name"].astext))
-    counts = dict(
+    counts: dict[str, int] = dict(
         (
             await session.execute(
                 select(name, func.count(func.distinct(Vacancy.id)))

@@ -321,7 +321,7 @@ async def _matches(
     if not mine or not vacancies:
         return {}
     group_ids = {v.group_id for v in vacancies}
-    merged = dict(
+    merged: dict[int, dict[str, Any]] = dict(
         (
             await session.execute(
                 select(VacancyGroup.id, VacancyGroup.merged).where(VacancyGroup.id.in_(group_ids))

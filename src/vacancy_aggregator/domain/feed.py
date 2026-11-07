@@ -161,7 +161,7 @@ class FeedFilters:
         """The vector the query runs on: the title (weight A), the text (B) or both (spec §8.2)."""
         if self.q_in is None:
             return Vacancy.search_vector  # type: ignore[return-value]
-        weights = literal_column("'{a}'" if self.q_in == "title" else "'{b}'")
+        weights: ColumnElement[str] = literal_column("'{a}'" if self.q_in == "title" else "'{b}'")
         return func.ts_filter(Vacancy.search_vector, weights)
 
     def search_texts(self) -> list[ColumnElement[str]]:

@@ -53,7 +53,7 @@ def _drop_key(data: Any, loc: tuple[Any, ...]) -> list[Any] | None:
     Locations of discriminated unions contain the tag (`sources.2.rvc.foo`): it is not a key of
     the data, so it is skipped.
     """
-    node, path = data, []
+    node, path = data, list[Any]()
     for i, part in enumerate(loc):
         last = i == len(loc) - 1
         if isinstance(node, dict) and part in node:

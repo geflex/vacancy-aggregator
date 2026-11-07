@@ -64,7 +64,7 @@ async def _out(
     registry = store.load()
     element = _specializations()
     name = func.lower(func.btrim(element.c.value))
-    counts = dict(
+    counts: dict[str, int] = dict(
         (
             await session.execute(
                 select(name, func.count(func.distinct(Vacancy.id)))
