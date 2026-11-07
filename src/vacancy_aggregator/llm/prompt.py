@@ -5,23 +5,16 @@ The user message is assembled here in a fixed format; the system prompt comes fr
 """
 
 from dataclasses import dataclass
+from importlib.resources import files
 
 from vacancy_aggregator.cv.model import Lang
 from vacancy_aggregator.cv.render import builtin_templates, render
 from vacancy_aggregator.cv.resolve import ResolvedCv
 
-DEFAULT_SYSTEM_PROMPT = """\
-Ты помогаешь разработчику писать сопроводительные письма к откликам на вакансии.
-
-Напиши письмо по вакансии и резюме из сообщения пользователя:
-- на языке, указанном в блоке «Язык письма»;
-- коротко: 4–7 предложений, без заголовка, темы письма и подписи с контактами;
-- покажи, чем опыт из резюме подходит под задачи и стек вакансии, с 1–2 конкретными примерами;
-- опирайся только на резюме: не выдумывай опыт, навыки, компании и цифры, которых там нет;
-- без шаблонных фраз («я давно мечтал», «ваша компания — лидер рынка») и без лести;
-- если в резюме нет требуемого навыка, не упоминай его и не оправдывайся.
-
-Ответь только текстом письма, без пояснений и Markdown-разметки."""
+# The built-in system prompt: a file, its lines are longer than the code's limit.
+DEFAULT_SYSTEM_PROMPT = (
+    files("vacancy_aggregator.llm").joinpath("default_prompt.txt").read_text("utf-8").strip()
+)
 
 LANG_NAMES: dict[Lang, str] = {"ru": "русский", "en": "английский (English)"}
 PDF_PLACEHOLDER = "Резюме — во вложенном PDF-файле «{name}»."
