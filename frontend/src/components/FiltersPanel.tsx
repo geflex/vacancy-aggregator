@@ -41,7 +41,7 @@ import { useCompanyFilter, useSkillFilter, useSpecializationFilter } from '../li
 const QUERY_HELP = (
   <Text size="sm">
     Слова ищутся с учётом словоформ. <b>AND</b> (или пробел), <b>OR</b>, <b>NOT</b> или <b>-слово</b>, скобки,{' '}
-    <b>"точная фраза"</b>, префикс <b>back*</b>.
+    <b>'фраза'</b> (слова подряд), <b>"точное совпадение"</b> (без словоформ), префикс <b>back*</b>.
     <br />
     Пример: <code>python AND (django OR fastapi) -стажёр</code>
   </Text>

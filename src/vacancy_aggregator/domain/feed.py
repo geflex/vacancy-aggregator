@@ -163,6 +163,19 @@ class FeedFilters:
         weights = literal_column("'{a}'" if self.q_in == "title" else "'{b}'")
         return func.ts_filter(Vacancy.search_vector, weights)
 
+    def search_texts(self) -> list[ColumnElement[str]]:
+        """Where `"exact"` terms look — the fields `search_vector` covers."""
+        return search_texts(self.q_in)
+
+
+def search_texts(q_in: Literal["title", "text"] | None = None) -> list[ColumnElement[str]]:
+    """The effective title and description, as in `SEARCH_VECTOR_SQL`."""
+    title = func.coalesce(Vacancy.manual_metadata["title"].astext, Vacancy.title)
+    text = func.coalesce(
+        Vacancy.manual_metadata["description_text"].astext, Vacancy.description_text, ""
+    )
+    return {"title": [title], "text": [text], None: [title, text]}[q_in]
+
 
 def _any_of(md: Any, key: str, values: list[str]) -> ColumnElement[bool]:
     """Array field contains any value, or scalar field equals any value."""
@@ -331,7 +344,7 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
     if f.platform:
         c.append(Source.platform == f.platform)
     if (node := f.parsed_query()) is not None:
-        c.append(compile_query(node, f.search_vector()))
+        c.append(compile_query(node, f.search_vector(), f.search_texts()))
     c.extend(_field_conditions(f))
     if f.has_contacts is not None:
         contacts = case(
