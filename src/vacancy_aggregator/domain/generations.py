@@ -212,6 +212,22 @@ async def summary(session: AsyncSession) -> list[SummaryRow]:
     )
     out = []
     for row in (await session.execute(query)).all():
-        values = [float(v) if v is not None else None for v in row[5:9]]
-        out.append(SummaryRow(row[0], row[1], row[2], row[3], row[4], *values, row[9], row[10]))
+        rating, input_tokens, output_tokens, duration_ms = (
+            float(v) if v is not None else None for v in row[5:9]
+        )
+        out.append(
+            SummaryRow(
+                row[0],
+                row[1],
+                row[2],
+                row[3],
+                row[4],
+                rating,
+                input_tokens,
+                output_tokens,
+                duration_ms,
+                row[9],
+                row[10],
+            )
+        )
     return out

@@ -291,18 +291,21 @@ async def generation_stream(
         else:
             yield _line({"error": error})
     finally:
-        values = {
-            "output": "".join(parts),
-            "status": status,
-            "error": error,
-            "input_tokens": usage.input_tokens,
-            "output_tokens": usage.output_tokens,
-            "duration_ms": round((time.monotonic() - started) * 1000),
-        }
+        output = "".join(parts)
+        duration_ms = round((time.monotonic() - started) * 1000)
 
         async def save() -> None:
             async with factory.begin() as session:
-                await generations.finish(session, generation_id, **values)
+                await generations.finish(
+                    session,
+                    generation_id,
+                    output=output,
+                    status=status,
+                    error=error,
+                    input_tokens=usage.input_tokens,
+                    output_tokens=usage.output_tokens,
+                    duration_ms=duration_ms,
+                )
 
         task = asyncio.create_task(save())
         _pending.add(task)

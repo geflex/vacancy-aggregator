@@ -68,7 +68,7 @@ def _seq(doc: CommentedMap, root: str) -> CommentedSeq:
     return seq
 
 
-Found = tuple[Kind, CommentedSeq, int, CommentedMap | None]  # kind, list, index, city's country
+Found = tuple[Kind, CommentedSeq, int, dict[Any, Any] | None]  # kind, list, index, city's country
 
 
 def _locate(doc: CommentedMap, name: str) -> Found:

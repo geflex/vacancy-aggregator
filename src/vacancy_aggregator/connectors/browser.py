@@ -28,6 +28,7 @@ from typing import Any
 
 from patchright.async_api import (
     BrowserContext,
+    Frame,
     Page,
     Playwright,
     Response,
@@ -279,10 +280,12 @@ async def browser_context(ctx: RunContext, *, proxy: str | None = None) -> Async
         page = context.pages[0] if context.pages else await context.new_page()
         for extra in context.pages[1:]:  # tabs restored from the previous session
             await extra.close()
-        page.on(
-            "framenavigated",
-            lambda frame: frame == page.main_frame and ctx.log.debug("page: %s", frame.url),
-        )
+
+        def log_navigation(frame: Frame) -> None:
+            if frame == page.main_frame:
+                ctx.log.debug("page: %s", frame.url)
+
+        page.on("framenavigated", log_navigation)
         token = _throttle.set(Throttle(*ctx.request_delay))
         try:
             yield page
