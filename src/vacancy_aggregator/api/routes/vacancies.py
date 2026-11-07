@@ -7,7 +7,7 @@ from typing import Annotated, Any
 import httpx
 import nh3
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import CompoundSelect, Select, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -649,12 +649,13 @@ async def bulk_delete(
     filters = await _filters(session, settings, body.filters)
     try:
         matched = base_select(filters, Vacancy.id)
+        query: Select[Any] | CompoundSelect[Any] = matched
         if body.whole_groups and filters.deduplicated:
             in_groups = select(Vacancy.id).where(
                 Vacancy.group_id.in_(base_select(filters, Vacancy.group_id).scalar_subquery())
             )
-            matched = matched.union(in_groups)
-        ids = list(await session.scalars(matched))
+            query = matched.union(in_groups)
+        ids = list(await session.scalars(query))
     except QuerySyntaxError as exc:
         raise HTTPException(422, f"Ошибка в поисковом запросе: {exc}") from exc
     released = await released_by(session, ids)

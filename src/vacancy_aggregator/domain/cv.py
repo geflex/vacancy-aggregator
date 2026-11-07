@@ -666,9 +666,9 @@ async def rename_skill(session: AsyncSession, old: str, new: str) -> None:
     for document in await cv_documents.all_documents(session):  # spec 020 §5.1
         cv_documents.rename_skill(document, old, new)
     row = await get_profile(session)
-    document = rename_in_profile(row.document, old, new)
-    if document != row.document:
-        row.document = document
+    renamed_profile = rename_in_profile(row.document, old, new)
+    if renamed_profile != row.document:
+        row.document = renamed_profile
         row.version += 1
         await session.flush()
         await new_version(session, row)

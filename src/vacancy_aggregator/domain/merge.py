@@ -100,7 +100,7 @@ def _effective(member: Member) -> dict[str, Any]:
 
 
 def _tier(member: Member, key: str) -> int:
-    keys = ("salary_from", "salary_to") if key == SALARY else (key,)
+    keys: tuple[str, ...] = ("salary_from", "salary_to") if key == SALARY else (key,)
     if any(k in member.manual_metadata for k in keys):
         return MANUAL
     if key == SALARY:

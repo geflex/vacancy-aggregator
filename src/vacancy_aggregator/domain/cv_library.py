@@ -862,7 +862,7 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
     for s in snapshots:
         variant = by_id.get(s.cv_variant_id) if s.cv_variant_id else None
         document = docs_by_id.get(s.document_id) if s.document_id else None
-        owner = variant or document
+        base = variant or document
         item = {
             "key": f"s:{s.id}",
             "kind": "snapshot",
@@ -870,8 +870,8 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "name": s.name,
             "lang": s.lang,
             "level": s.level,
-            "parent_key": _snapshot_owner(s) if owner else None,
-            "base": owner.name if owner else None,
+            "parent_key": _snapshot_owner(s) if base else None,
+            "base": base.name if base else None,
             "vacancy": None,
             "created_at": s.created_at,
             "updated_at": s.updated_at,
