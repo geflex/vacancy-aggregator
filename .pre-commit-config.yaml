@@ -1,0 +1,28 @@
+# Install: `uv run pre-commit install`; run on everything: `uv run pre-commit run -a`.
+# Local hooks through `uv run`: the versions of ruff and mypy are the ones in uv.lock.
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --fix
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types_or: [python, pyi]
+      - id: mypy
+        name: mypy
+        # The whole of src/ (pyproject.toml [tool.mypy]): errors depend on other modules too.
+        entry: uv run mypy
+        language: system
+        files: ^(src/.*\.pyi?|pyproject\.toml)$
+        pass_filenames: false
+      - id: frontend
+        name: frontend (tsc, oxlint)
+        entry: bash -c 'cd frontend && npx tsc -b && npx oxlint'
+        language: system
+        files: ^frontend/
+        pass_filenames: false

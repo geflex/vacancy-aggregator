@@ -332,7 +332,7 @@ def _show_qr(url: str, svg_path: Path) -> None:
     )
 
 
-async def _qr_login(client, svg_path: Path) -> None:  # type: ignore[no-untyped-def]
+async def _qr_login(client, svg_path: Path) -> None:
     from telethon import errors
 
     qr = await client.qr_login()

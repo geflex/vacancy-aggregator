@@ -135,7 +135,9 @@ async def _process_batch(
             result.created += 1
             metadata = {**extracted, **item.metadata}
             company = metadata.get("company")
-            if ref := (await registry.refs_of(session, [company])).get(company):
+            if isinstance(company, str) and (
+                ref := (await registry.refs_of(session, [company])).get(company)
+            ):
                 company = ref.name  # the canonical name (spec 021 §4.1)
             result.new.append(
                 NewVacancy(

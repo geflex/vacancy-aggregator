@@ -27,6 +27,7 @@ from patchright.async_api import Page
 from patchright.async_api import TimeoutError as PlaywrightTimeout
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
+from vacancy_aggregator.config.models import WebSource
 from vacancy_aggregator.connectors.base import (
     Connector,
     ConnectorError,
@@ -34,6 +35,7 @@ from vacancy_aggregator.connectors.base import (
     RunContext,
     StoredVacancy,
     on_site,
+    source_as,
 )
 from vacancy_aggregator.connectors.browser import (
     Recorder,
@@ -160,7 +162,7 @@ def parse_detail(html: str, now: datetime) -> dict[str, Any] | None:
         values = [_clean(dd.text(separator=" ")) for dd in fact.css("dd")]
         facts[fact.attributes.get("data-fact") or ""] = [v for v in values if v.strip("—– ")]
     meta = [v for key in ("format", "level", "where") for v in facts.get(key, [])]
-    salary = (facts.get("salary") or [None])[0]
+    salary = next(iter(facts.get("salary") or []), None)
     skills = [_clean(li.text()) for li in header.css("ul > li")]
     # After the heading comes a nav of the description's sections ("Обязанности 4 …").
     description = tree.css_first("[data-job-description]")
@@ -229,7 +231,7 @@ class TalantoConnector(Connector):
         old = set(old_ids)
         seen: set[str] = set()
         async with browser_context(ctx) as page:
-            for preset_no, params in enumerate(ctx.source.search_params()):
+            for preset_no, params in enumerate(source_as(ctx, WebSource).search_params()):
                 if len(seen) >= ctx.max_items:
                     break
                 if preset_no:

@@ -8,6 +8,7 @@ from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.db.models import LlmGeneration, Vacancy
+from vacancy_aggregator.db.session import rowcount
 
 STATUSES = ("running", "done", "stopped", "error")
 STALE_AFTER = timedelta(minutes=10)
@@ -75,10 +76,10 @@ async def stop_stale(session: AsyncSession) -> int:
         )
         .values(status="stopped")
     )
-    return result.rowcount or 0  # type: ignore[attr-defined]
+    return rowcount(result)
 
 
-def _filtered(query: Select[Any], f: Filters) -> Select[Any]:
+def _filtered[*Ts](query: Select[*Ts], f: Filters) -> Select[*Ts]:
     conditions = []
     if f.vacancy_id is not None:
         conditions.append(LlmGeneration.vacancy_id == f.vacancy_id)
@@ -118,7 +119,9 @@ async def list_(
         .limit(f.limit)
         .offset(f.offset)
     )
-    rows = [(g, title) for g, title in (await session.execute(query)).all()]
+    rows: list[tuple[LlmGeneration, str | None]] = [
+        (g, title) for g, title in (await session.execute(query)).all()
+    ]
     return rows, total or 0
 
 
@@ -158,7 +161,7 @@ async def rate(
 
 async def delete_many(session: AsyncSession, ids: list[int]) -> int:
     result = await session.execute(delete(LlmGeneration).where(LlmGeneration.id.in_(ids)))
-    return result.rowcount or 0  # type: ignore[attr-defined]
+    return rowcount(result)
 
 
 async def mark_applied(session: AsyncSession, generation_id: int, vacancy_id: int) -> None:
@@ -209,6 +212,22 @@ async def summary(session: AsyncSession) -> list[SummaryRow]:
     )
     out = []
     for row in (await session.execute(query)).all():
-        values = [float(v) if v is not None else None for v in row[5:9]]
-        out.append(SummaryRow(row[0], row[1], row[2], row[3], row[4], *values, row[9], row[10]))
+        rating, input_tokens, output_tokens, duration_ms = (
+            float(v) if v is not None else None for v in row[5:9]
+        )
+        out.append(
+            SummaryRow(
+                row[0],
+                row[1],
+                row[2],
+                row[3],
+                row[4],
+                rating,
+                input_tokens,
+                output_tokens,
+                duration_ms,
+                row[9],
+                row[10],
+            )
+        )
     return out

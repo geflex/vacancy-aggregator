@@ -1,6 +1,7 @@
 """Pydantic models of `config/settings.yaml` (spec §9)."""
 
 import re
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -169,7 +170,8 @@ class WebSource(SourceBase):
     """Web platform: `params` common to every search, `param_presets` laid over them (003 §2)."""
 
     params: WebParams = WebParams()
-    param_presets: list[WebParams] = []
+    # Sequence: a platform narrows the item type (HhSource), a list would be invariant.
+    param_presets: Sequence[WebParams] = []
 
     def search_params(self) -> list[dict[str, Any]]:
         """One dict per search: preset over params, `None` dropped; no presets -> params alone.

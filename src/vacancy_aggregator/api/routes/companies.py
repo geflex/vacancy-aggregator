@@ -109,7 +109,7 @@ async def duplicates(session: SessionDep) -> list[CompanyDuplicate]:
         if a not in companies or b not in companies:
             continue
         first, second = sorted((companies[a], companies[b]), key=lambda c: -c.vacancies)
-        out.append(CompanyDuplicate(a=first, b=second, reason=reason))  # type: ignore[arg-type]
+        out.append(CompanyDuplicate(a=first, b=second, reason=reason))
     # Surest hints first, then the biggest companies.
     out.sort(key=lambda d: (order[d.reason], -(d.a.vacancies + d.b.vacancies), d.a.name))
     return out

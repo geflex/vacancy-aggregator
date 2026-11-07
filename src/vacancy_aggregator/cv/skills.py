@@ -91,8 +91,8 @@ def vacancy_skills(
             included_stack |= stack | {key(s) for s, on in changes.items() if on}
     options: dict[str, dict[str, bool | str]] = {}
     for values in (profile.skill_options, o.skills or {}):
-        for skill, own in values.items():
-            options.setdefault(key(skill), {}).update(own.model_dump(exclude_none=True))
+        for skill, skill_options in values.items():
+            options.setdefault(key(skill), {}).update(skill_options.model_dump(exclude_none=True))
     in_stacks = {key(s) for c in cv.companies for s in c.skills}  # before hiding
     in_category = {key(s) for c in profile.skill_categories for s in c.skills}
     core = {key(s) for s in cv.core_skills}
@@ -115,10 +115,10 @@ def vacancy_skills(
             out.append(VacancySkill(name=name, status="core", reasons=excluded))
         elif k in included_stack:
             reasons = list(excluded)
-            own = options.get(k, {})
-            if not excluded and own.get("hide_in_skills"):
+            flags = options.get(k, {})
+            if not excluded and flags.get("hide_in_skills"):
                 reasons.append("hidden")
-            if not excluded and own.get("hide_in_stacks"):
+            if not excluded and flags.get("hide_in_stacks"):
                 reasons.append("stack_hidden")
             elif not excluded and k not in in_stacks:
                 reasons.append("removed")

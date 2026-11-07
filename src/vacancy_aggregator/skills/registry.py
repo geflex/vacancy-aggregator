@@ -124,8 +124,8 @@ class Registry:
             for m in self._text_re.finditer(text):
                 hit(self._plain[key(m.group())], m.start())
         for rx, entry in self._regexes:
-            if m := rx.search(text):
-                hit(entry, m.start())
+            if found := rx.search(text):
+                hit(entry, found.start())
         return sorted(hits, key=hits.__getitem__)
 
     def mentions(self, text: str) -> list[tuple[str, int, int]]:

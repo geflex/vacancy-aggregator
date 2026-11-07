@@ -10,6 +10,7 @@ from typing import Any, ClassVar
 from urllib.parse import SplitResult, urlsplit
 
 from vacancy_aggregator.config import EnvSettings, Settings, SourceConfig
+from vacancy_aggregator.config.models import SourceBase
 
 Cursor = dict[str, Any]
 
@@ -75,6 +76,15 @@ class RunContext:
     def set_cursor(self, cursor: Cursor) -> None:
         """Cursor to persist if the run finishes without a connector error."""
         self.new_cursor = cursor
+
+
+def source_as[S: SourceBase](ctx: RunContext, kind: type[S]) -> S:
+    """`ctx.source` as the kind of source the connector collects from."""
+    if not isinstance(ctx.source, kind):
+        raise ConnectorError(
+            f"источник {ctx.source.id!r} ({ctx.source.platform}) — не {kind.__name__}"
+        )
+    return ctx.source
 
 
 @dataclass(frozen=True)

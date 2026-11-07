@@ -503,12 +503,11 @@ class _Resolver:
                             f"orphan:companies.{cid}.{kind}.{item_id}",
                             f"переопределение удалённого элемента ({company.name})",
                         )
-        for kind, items in (
-            ("education", self.p.education),
-            ("languages", self.p.languages),
-            ("contacts", self.p.contacts),
+        for kind, ids in (
+            ("education", {i.id for i in self.p.education}),
+            ("languages", {i.id for i in self.p.languages}),
+            ("contacts", {i.id for i in self.p.contacts}),
         ):
-            ids = {i.id for i in items}
             for item_id in getattr(self.o, kind) or {}:
                 if item_id not in ids:
                     self.issue(
@@ -546,31 +545,31 @@ class _Resolver:
                 )
             )
         languages = []
-        for item in self.p.languages:
-            ref = f"languages.{item.id}"
-            own = (self.o.languages or {}).get(item.id)
+        for language in self.p.languages:
+            ref = f"languages.{language.id}"
+            own = (self.o.languages or {}).get(language.id)
             self.elements[ref] = ElementState(
                 included=not (own and own.include is False), auto=True
             )
             if own and own.include is False:
                 continue
-            level = own.level if own and own.level and not own.level.empty else item.level
+            level = own.level if own and own.level and not own.level.empty else language.level
             languages.append(
                 RLanguage(
-                    id=item.id,
-                    name=self.t(item.name, ref, "язык"),
+                    id=language.id,
+                    name=self.t(language.name, ref, "язык"),
                     level=self.t(level, ref, "уровень языка"),
                 )
             )
         contacts = []
-        for item in self.p.contacts:
-            ref = f"contacts.{item.id}"
-            own = (self.o.contacts or {}).get(item.id)
-            auto = not item.off_by_default  # spec 009 §4.2
-            included = own.include if own and own.include is not None else auto
-            self.elements[ref] = ElementState(included=included, auto=auto)
-            if included:
-                contacts.append(RContact(**item.model_dump(exclude={"off_by_default"})))
+        for contact in self.p.contacts:
+            ref = f"contacts.{contact.id}"
+            own_contact = (self.o.contacts or {}).get(contact.id)
+            auto = not contact.off_by_default  # spec 009 §4.2
+            shown = own_contact.include if own_contact and own_contact.include is not None else auto
+            self.elements[ref] = ElementState(included=shown, auto=auto)
+            if shown:
+                contacts.append(RContact(**contact.model_dump(exclude={"off_by_default"})))
 
         about = self.o.about if self.o.about and not self.o.about.empty else None
         about = about or self.p.about_by_level.get(self.level) or self.p.about

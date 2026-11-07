@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
 from vacancy_aggregator.db.models import Application, Exclusion, Vacancy, VacancyGroup
+from vacancy_aggregator.db.session import rowcount
 from vacancy_aggregator.domain.applications import Released
 from vacancy_aggregator.domain.groups import repair_groups
 
@@ -116,4 +117,4 @@ async def remove_exclusions(session: AsyncSession, ids: Sequence[int]) -> int:
     if not ids:
         return 0
     result = await session.execute(delete(Exclusion).where(Exclusion.id.in_(ids)))
-    return result.rowcount or 0
+    return rowcount(result)

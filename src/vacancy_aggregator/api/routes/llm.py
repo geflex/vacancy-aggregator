@@ -224,7 +224,9 @@ def _effective_preset(config: LlmConfig, preset_id: str | None, overrides: str |
 async def _vacancy_input(session: AsyncSession, vacancy: Vacancy) -> VacancyInput:
     md = vacancy.effective_metadata or {}
     company = md.get("company")
-    if ref := (await registry.refs_of(session, [company])).get(company):
+    if isinstance(company, str) and (
+        ref := (await registry.refs_of(session, [company])).get(company)
+    ):
         company = ref.name  # the canonical name (spec 021 §4.1)
     return VacancyInput(
         title=vacancy.effective_title,
@@ -289,18 +291,21 @@ async def generation_stream(
         else:
             yield _line({"error": error})
     finally:
-        values = {
-            "output": "".join(parts),
-            "status": status,
-            "error": error,
-            "input_tokens": usage.input_tokens,
-            "output_tokens": usage.output_tokens,
-            "duration_ms": round((time.monotonic() - started) * 1000),
-        }
+        output = "".join(parts)
+        duration_ms = round((time.monotonic() - started) * 1000)
 
         async def save() -> None:
             async with factory.begin() as session:
-                await generations.finish(session, generation_id, **values)
+                await generations.finish(
+                    session,
+                    generation_id,
+                    output=output,
+                    status=status,
+                    error=error,
+                    input_tokens=usage.input_tokens,
+                    output_tokens=usage.output_tokens,
+                    duration_ms=duration_ms,
+                )
 
         task = asyncio.create_task(save())
         _pending.add(task)
@@ -383,7 +388,7 @@ async def cover_letter(
             raise HTTPException(422, f"резюме: {exc}") from exc
 
     system = preset.system_prompt.strip() or DEFAULT_SYSTEM_PROMPT
-    user = user_prompt(await _vacancy_input(session, vacancy), text, lang)  # type: ignore[arg-type]
+    user = user_prompt(await _vacancy_input(session, vacancy), text, lang)
     request = build_request(provider, found[0], preset.model, preset.params, system, user, pdf)
     record |= {
         "preset_id": preset_id,

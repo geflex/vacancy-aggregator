@@ -10,6 +10,7 @@ from typing import Any, Literal
 from sqlalchemy import (
     ColumnElement,
     Select,
+    SQLColumnExpression,
     and_,
     case,
     cast,
@@ -160,7 +161,7 @@ class FeedFilters:
         """The vector the query runs on: the title (weight A), the text (B) or both (spec §8.2)."""
         if self.q_in is None:
             return Vacancy.search_vector  # type: ignore[return-value]
-        weights = literal_column("'{a}'" if self.q_in == "title" else "'{b}'")
+        weights: ColumnElement[str] = literal_column("'{a}'" if self.q_in == "title" else "'{b}'")
         return func.ts_filter(Vacancy.search_vector, weights)
 
     def search_texts(self) -> list[ColumnElement[str]]:
@@ -170,8 +171,10 @@ class FeedFilters:
 
 def search_texts(q_in: Literal["title", "text"] | None = None) -> list[ColumnElement[str]]:
     """The effective title and description, as in `SEARCH_VECTOR_SQL`."""
-    title = func.coalesce(Vacancy.manual_metadata["title"].astext, Vacancy.title)
-    text = func.coalesce(
+    title: ColumnElement[str] = func.coalesce(
+        Vacancy.manual_metadata["title"].astext, Vacancy.title
+    )
+    text: ColumnElement[str] = func.coalesce(
         Vacancy.manual_metadata["description_text"].astext, Vacancy.description_text, ""
     )
     return {"title": [title], "text": [text], None: [title, text]}[q_in]
@@ -416,7 +419,7 @@ def decode_cursor(cursor: str | None) -> dict[str, Any] | None:
         raise ValueError("invalid cursor") from None
 
 
-def _sort_column(sort: Sort) -> ColumnElement[Any]:
+def _sort_column(sort: Sort) -> SQLColumnExpression[Any]:
     # Vacancies without a publication date sort as if published when first seen.
     if sort == "first_seen":
         return Vacancy.first_seen_at
@@ -439,7 +442,7 @@ def paged_select(
     def after(left: Any, right: Any) -> ColumnElement[bool]:
         return left > right if ascending else left < right
 
-    if sort == "relevance":
+    if sort == "relevance" and node is not None:
         rank = rank_expression(node, f.search_vector())
         stmt = base_select(f, Vacancy, rank.label("rank")).order_by(order(rank), order(Vacancy.id))
         offset = int(pos["o"]) if pos else 0

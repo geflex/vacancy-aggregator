@@ -131,7 +131,7 @@ async def expired_positions(
     last = {g: d for g, d in last.items() if start <= d <= end}
     if not last:
         return {}
-    applied = dict(
+    applied: dict[int, date] = dict(
         (
             await session.execute(
                 select(Vacancy.group_id, func.min(_local_day(settings, Application.applied_at)))

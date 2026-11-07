@@ -452,7 +452,7 @@ async def cv_matches(session: AsyncSession, registry: Registry, skills: Any) -> 
 
 
 def _own(row: CvTemplate) -> Template:
-    return Template(id=str(row.id), name=row.name, engine=row.engine, body=row.body)  # type: ignore[arg-type]
+    return Template(id=str(row.id), name=row.name, engine=row.engine, body=row.body)
 
 
 async def _template_row(session: AsyncSession, template_id: str) -> CvTemplate:
@@ -666,9 +666,9 @@ async def rename_skill(session: AsyncSession, old: str, new: str) -> None:
     for document in await cv_documents.all_documents(session):  # spec 020 §5.1
         cv_documents.rename_skill(document, old, new)
     row = await get_profile(session)
-    document = rename_in_profile(row.document, old, new)
-    if document != row.document:
-        row.document = document
+    renamed_profile = rename_in_profile(row.document, old, new)
+    if renamed_profile != row.document:
+        row.document = renamed_profile
         row.version += 1
         await session.flush()
         await new_version(session, row)
@@ -962,7 +962,9 @@ async def _import_documents(
         else set()
     )
     for d in documents:
-        experience = d.get("experience") if isinstance(d.get("experience"), dict) else {}
+        experience = d.get("experience")
+        if not isinstance(experience, dict):
+            experience = {}
         created = CvDocument(
             name=str(d["name"]).strip(),
             body=d["body"],
