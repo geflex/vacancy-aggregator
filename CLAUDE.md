@@ -26,7 +26,10 @@
 ## Стек и команды
 
 - Python 3.13, менеджер — **uv** (не pip/poetry). Зависимости: `uv add <pkg>` / `uv add --dev <pkg>`.
-- `uv sync` · `uv run ruff check .` · `uv run ruff format .` · `uv run pytest`
+- `uv sync` · `uv run ruff check .` · `uv run ruff format .` · `uv run mypy` · `uv run pytest`
+- mypy проверяет только `src/` (настройки — `[tool.mypy]` в `pyproject.toml`), тесты пока нет.
+- Pre-commit-хуки (`.pre-commit-config.yaml`): ruff check/format, mypy, `tsc -b` + oxlint для
+  `frontend/`. Установка — `uv run pre-commit install`, прогон по всему — `uv run pre-commit run -a`.
 - БД для разработки: `docker compose up -d postgres` (порт 5434), `uv run va db upgrade`.
   Новая миграция: `uv run va db revision -m "..."` (autogenerate) — всегда вычитывай результат:
   generated-колонки и выражения в `db/models.py` и миграциях должны совпадать.
@@ -54,7 +57,8 @@
 
 ## Конвенции
 
-- Перед коммитом: `ruff check`, `ruff format`, `pytest` должны проходить.
+- Перед коммитом: `ruff check`, `ruff format`, `mypy`, `pytest` должны проходить
+  (всё, кроме `pytest`, проверяют pre-commit-хуки).
 - Закрытые задачи отмечай в `specs/001-vacancy-aggregator/tasks.md`.
 - Тесты коннекторов — на сохранённых фикстурах ответов площадок, без сетевых запросов.
 - Коммиты небольшие, сообщение в повелительном наклонении на английском.
