@@ -180,7 +180,7 @@ export function FeedPage() {
   const status = source && (source.running ? 'running' : source.last_run?.status)
 
   return (
-    <Stack gap="sm" maw={1100}>
+    <Stack gap="sm" maw={1120}>
       <PageHeader>{source ? source.name : 'Все вакансии'}</PageHeader>
       <Group justify="space-between">
         <div>
