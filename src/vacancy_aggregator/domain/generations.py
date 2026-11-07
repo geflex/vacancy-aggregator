@@ -119,7 +119,9 @@ async def list_(
         .limit(f.limit)
         .offset(f.offset)
     )
-    rows = [(g, title) for g, title in (await session.execute(query)).all()]
+    rows: list[tuple[LlmGeneration, str | None]] = [
+        (g, title) for g, title in (await session.execute(query)).all()
+    ]
     return rows, total or 0
 
 

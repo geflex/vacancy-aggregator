@@ -108,7 +108,7 @@ def parse_cards(html: str) -> list[Card]:
     for node in LexborHTMLParser(html).css(CARD):
         title = node.css_first(CARD_TITLE)
         m = _ID_RE.search(title.attributes.get("href") or "") if title else None
-        if m:
+        if title and m:
             cards.append(Card(m.group(1), title.text().strip()))
     return list({c.external_id: c for c in cards}.values())
 

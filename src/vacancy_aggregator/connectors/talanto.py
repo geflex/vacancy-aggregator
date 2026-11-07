@@ -162,7 +162,7 @@ def parse_detail(html: str, now: datetime) -> dict[str, Any] | None:
         values = [_clean(dd.text(separator=" ")) for dd in fact.css("dd")]
         facts[fact.attributes.get("data-fact") or ""] = [v for v in values if v.strip("—– ")]
     meta = [v for key in ("format", "level", "where") for v in facts.get(key, [])]
-    salary = (facts.get("salary") or [None])[0]
+    salary = next(iter(facts.get("salary") or []), None)
     skills = [_clean(li.text()) for li in header.css("ul > li")]
     # After the heading comes a nav of the description's sections ("Обязанности 4 …").
     description = tree.css_first("[data-job-description]")

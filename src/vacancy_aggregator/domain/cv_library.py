@@ -1159,6 +1159,7 @@ async def import_archive(session: AsyncSession, resumes: ResumeStore, content: b
                 CvSnapshot.content_hash.is_not(None)
             )
         )
+        if h is not None
     }
     for s in data.get("snapshots") or []:
         pdf = read(s.get("pdf"))

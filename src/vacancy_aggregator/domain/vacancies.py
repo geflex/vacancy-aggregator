@@ -99,8 +99,12 @@ def apply_place(
     location = manual["location"] if "location" in manual else metadata.get("location")
     if isinstance(location, str):
         location = [location]
-    countries = [metadata.get(k) for k in PLATFORM_COUNTRY_KEYS]
-    countries = [c for value in countries for c in (value if isinstance(value, list) else [value])]
+    countries = [
+        c
+        for value in (metadata.get(k) for k in PLATFORM_COUNTRY_KEYS)
+        for c in (value if isinstance(value, list) else [value])
+        if isinstance(c, str)
+    ]
     derived = derive_place(location or [], countries, places)
     metadata.pop("place", None)
     origin.pop("place", None)

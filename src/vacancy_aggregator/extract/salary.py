@@ -113,6 +113,8 @@ def extract_salary(text: str) -> dict[str, Any]:
                 continue  # "3-5 лет", "2 раза в месяц" next to a keyword
             prefix = (m["prefix"] or "").strip().lower()
             sep = (m["sep"] or "").strip().lower()
+            low: float | None
+            high: float | None
             if b is not None and sep in {"до", "to"} and prefix in {"от", "from"}:
                 low, high = a, b
             elif b is not None:

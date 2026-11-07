@@ -277,7 +277,7 @@ async def rename(session: AsyncSession, company_id: int, name: str) -> Company:
     )
     if other is not None:
         raise CompanyError("такое название уже у другой компании — объедините их", 409)
-    norm = await session.scalar(select(norm_of(bindparam("n", name, type_=Text))))
+    norm = (await session.scalars(select(norm_of(bindparam("n", name, type_=Text))))).one()
     owner = await session.scalar(select(CompanyName.company_id).where(CompanyName.norm == norm))
     if owner is not None and owner != company_id:
         raise CompanyError("такое написание у другой компании — объедините их", 409)
@@ -347,12 +347,14 @@ async def split(session: AsyncSession, name_id: int) -> Company:
         raise CompanyError("это единственное имя компании")
     title = name.name
     if title.lower() == old.name.lower():  # the canonical name leaves: take another one
-        old.name = await session.scalar(
-            select(CompanyName.name)
-            .where(CompanyName.company_id == old.id, CompanyName.id != name_id)
-            .order_by(CompanyName.id)
-            .limit(1)
-        )
+        old.name = (
+            await session.scalars(
+                select(CompanyName.name)
+                .where(CompanyName.company_id == old.id, CompanyName.id != name_id)
+                .order_by(CompanyName.id)
+                .limit(1)
+            )
+        ).one()  # `rest` above: there is another name
         await session.flush()
     company = Company(name=title)
     session.add(company)

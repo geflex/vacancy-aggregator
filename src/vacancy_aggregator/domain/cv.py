@@ -962,7 +962,9 @@ async def _import_documents(
         else set()
     )
     for d in documents:
-        experience = d.get("experience") if isinstance(d.get("experience"), dict) else {}
+        experience = d.get("experience")
+        if not isinstance(experience, dict):
+            experience = {}
         created = CvDocument(
             name=str(d["name"]).strip(),
             body=d["body"],

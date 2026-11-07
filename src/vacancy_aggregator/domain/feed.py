@@ -442,7 +442,7 @@ def paged_select(
     def after(left: Any, right: Any) -> ColumnElement[bool]:
         return left > right if ascending else left < right
 
-    if sort == "relevance":
+    if sort == "relevance" and node is not None:
         rank = rank_expression(node, f.search_vector())
         stmt = base_select(f, Vacancy, rank.label("rank")).order_by(order(rank), order(Vacancy.id))
         offset = int(pos["o"]) if pos else 0
