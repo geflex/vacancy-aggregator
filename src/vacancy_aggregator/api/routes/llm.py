@@ -223,7 +223,6 @@ def _effective_preset(config: LlmConfig, preset_id: str | None, overrides: str |
 
 async def _vacancy_input(session: AsyncSession, vacancy: Vacancy) -> VacancyInput:
     md = vacancy.effective_metadata or {}
-    skills = md.get("skills") if isinstance(md.get("skills"), list) else []
     company = md.get("company")
     if ref := (await registry.refs_of(session, [company])).get(company):
         company = ref.name  # the canonical name (spec 021 §4.1)
@@ -231,7 +230,6 @@ async def _vacancy_input(session: AsyncSession, vacancy: Vacancy) -> VacancyInpu
         title=vacancy.effective_title,
         company=company if isinstance(company, str) else None,
         description=vacancy.effective_description or "",
-        skills=[s["name"] for s in skills if isinstance(s, dict) and s.get("name")],
     )
 
 

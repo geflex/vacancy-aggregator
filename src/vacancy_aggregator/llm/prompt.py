@@ -4,7 +4,7 @@ The user message is assembled here in a fixed format; the system prompt comes fr
 (the built-in one when the preset has none). The resume never carries the contacts.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from vacancy_aggregator.cv.model import Lang
 from vacancy_aggregator.cv.render import builtin_templates, render
@@ -32,15 +32,12 @@ class VacancyInput:
     title: str
     company: str | None = None
     description: str = ""
-    skills: list[str] = field(default_factory=list)
 
 
 def vacancy_block(v: VacancyInput) -> str:
     lines = [f"Должность: {v.title}"]
     if v.company:
         lines.append(f"Компания: {v.company}")
-    if v.skills:
-        lines.append(f"Навыки: {', '.join(v.skills)}")
     if v.description.strip():
         lines += ["", "Описание:", v.description.strip()]
     return "\n".join(lines)

@@ -174,13 +174,12 @@ def test_user_prompt() -> None:
         title="Python dev",
         company="Foo",
         description="Пишем API",
-        skills=["FastAPI"],
     )
     prompt = user_prompt(v, "Резюме тут", "en")
     assert "Должность: Python dev" in prompt
     assert "Компания: Foo" in prompt
-    assert "Навыки: FastAPI" in prompt
-    assert "Грейд" not in prompt  # a guessed grade misleads the letter (spec 015 §4.1)
+    # neither the grade nor the skills: extracted with errors or tags for matching (015 §4.1)
+    assert "Грейд" not in prompt and "Навыки" not in prompt
     assert "Пишем API" in prompt
     assert prompt.endswith("английский (English)")
     # the resume goes first, so the prefix is shared between vacancies (spec 015 §4.1)
