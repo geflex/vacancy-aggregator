@@ -165,6 +165,8 @@ def test_resume_text_has_no_contacts() -> None:
     assert "Иван Петров" in text
     assert "Acme" in text and "Переработал алгоритм" in text
     assert "@ivan" not in text and "t.me" not in text
+    # as the TXT preview: the project apart from the achievements (spec 015 §4.1)
+    assert "Проект: Платформа\nДостижения:\n- Переработал алгоритм" in text
 
 
 def test_user_prompt() -> None:
@@ -172,15 +174,17 @@ def test_user_prompt() -> None:
         title="Python dev",
         company="Foo",
         description="Пишем API",
-        skills=["FastAPI"],
-        grade="senior",
     )
     prompt = user_prompt(v, "Резюме тут", "en")
     assert "Должность: Python dev" in prompt
     assert "Компания: Foo" in prompt
-    assert "Навыки: FastAPI" in prompt
+    # neither the grade nor the skills: extracted with errors or tags for matching (015 §4.1)
+    assert "Грейд" not in prompt and "Навыки" not in prompt
     assert "Пишем API" in prompt
     assert prompt.endswith("английский (English)")
+    # the resume goes first, so the prefix is shared between vacancies (spec 015 §4.1)
+    assert prompt.startswith("## Резюме\n\nРезюме тут")
+    assert prompt.index("## Резюме") < prompt.index("## Вакансия") < prompt.index("## Язык письма")
 
 
 # --- resume files --------------------------------------------------------------------------------
