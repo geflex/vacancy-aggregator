@@ -8,6 +8,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.db.models import Run
+from vacancy_aggregator.db.session import rowcount
 
 CHANNEL = "runs"
 
@@ -77,7 +78,7 @@ async def fail_interrupted_runs(session: AsyncSession) -> int:
         .where(Run.status == "running", Run.one_vacancy())
         .values(status="failed", finished_at=datetime.now(UTC), error="прервано: перезапуск")
     )
-    failed = result.rowcount or 0
+    failed = rowcount(result)
     source_ids = set(
         await session.scalars(
             select(Run.source_id).where(Run.status == "running", ~Run.one_vacancy())
@@ -97,7 +98,7 @@ async def fail_interrupted_runs(session: AsyncSession) -> int:
                     error="прервано: процесс сборщика был перезапущен",
                 )
             )
-            failed += result.rowcount or 0
+            failed += rowcount(result)
         finally:
             await session.scalar(select(func.pg_advisory_unlock(key)))
     return failed

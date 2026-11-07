@@ -5,7 +5,7 @@ from typing import Annotated, Any
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 
 from vacancy_aggregator.api.deps import SessionDep, StoreDep
 from vacancy_aggregator.api.schemas import (
@@ -98,7 +98,7 @@ async def list_exclusions(
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> ExclusionPage:
-    conditions = []
+    conditions: list[ColumnElement[bool]] = []
     if q:
         conditions.append(Exclusion.title.ilike(f"%{q}%") | Exclusion.company.ilike(f"%{q}%"))
     if source_id:

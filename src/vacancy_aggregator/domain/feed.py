@@ -10,6 +10,7 @@ from typing import Any, Literal
 from sqlalchemy import (
     ColumnElement,
     Select,
+    SQLColumnExpression,
     and_,
     case,
     cast,
@@ -170,8 +171,10 @@ class FeedFilters:
 
 def search_texts(q_in: Literal["title", "text"] | None = None) -> list[ColumnElement[str]]:
     """The effective title and description, as in `SEARCH_VECTOR_SQL`."""
-    title = func.coalesce(Vacancy.manual_metadata["title"].astext, Vacancy.title)
-    text = func.coalesce(
+    title: ColumnElement[str] = func.coalesce(
+        Vacancy.manual_metadata["title"].astext, Vacancy.title
+    )
+    text: ColumnElement[str] = func.coalesce(
         Vacancy.manual_metadata["description_text"].astext, Vacancy.description_text, ""
     )
     return {"title": [title], "text": [text], None: [title, text]}[q_in]
@@ -416,7 +419,7 @@ def decode_cursor(cursor: str | None) -> dict[str, Any] | None:
         raise ValueError("invalid cursor") from None
 
 
-def _sort_column(sort: Sort) -> ColumnElement[Any]:
+def _sort_column(sort: Sort) -> SQLColumnExpression[Any]:
     # Vacancies without a publication date sort as if published when first seen.
     if sort == "first_seen":
         return Vacancy.first_seen_at

@@ -4,7 +4,7 @@ import time
 from typing import Any
 
 from fastapi import APIRouter
-from sqlalchemy import case, func, literal_column, select
+from sqlalchemy import ColumnElement, case, func, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.api.deps import PlaceStoreDep, SessionDep, SpecializationStoreDep
@@ -56,7 +56,7 @@ async def facets(session: SessionDep, source_id: str | None = None) -> Facets:
     cached = _CACHE.get(source_id)
     if cached and time.monotonic() - cached[0] < _CACHE_TTL_S:
         return cached[1]
-    where = [position_hidden().is_(False)]
+    where: list[ColumnElement[bool]] = [position_hidden().is_(False)]
     if source_id:
         where.append(Vacancy.source_id == source_id)
     values: dict[str, list[tuple[str, int]]] = {}

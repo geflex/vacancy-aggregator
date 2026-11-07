@@ -8,6 +8,7 @@ from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.db.models import LlmGeneration, Vacancy
+from vacancy_aggregator.db.session import rowcount
 
 STATUSES = ("running", "done", "stopped", "error")
 STALE_AFTER = timedelta(minutes=10)
@@ -75,10 +76,10 @@ async def stop_stale(session: AsyncSession) -> int:
         )
         .values(status="stopped")
     )
-    return result.rowcount or 0  # type: ignore[attr-defined]
+    return rowcount(result)
 
 
-def _filtered(query: Select[Any], f: Filters) -> Select[Any]:
+def _filtered[*Ts](query: Select[*Ts], f: Filters) -> Select[*Ts]:
     conditions = []
     if f.vacancy_id is not None:
         conditions.append(LlmGeneration.vacancy_id == f.vacancy_id)
@@ -158,7 +159,7 @@ async def rate(
 
 async def delete_many(session: AsyncSession, ids: list[int]) -> int:
     result = await session.execute(delete(LlmGeneration).where(LlmGeneration.id.in_(ids)))
-    return result.rowcount or 0  # type: ignore[attr-defined]
+    return rowcount(result)
 
 
 async def mark_applied(session: AsyncSession, generation_id: int, vacancy_id: int) -> None:
