@@ -249,8 +249,49 @@ body {
   visibility: visible;
 }
 
+/* The filters drawer (spec 001 §8.2, B76): one column of 40px inputs under muted 14px labels. */
+/* Mantine sets the input heights on every input wrapper: override them there too. */
+.va-filters-drawer,
+.va-filters-drawer .mantine-Input-wrapper {
+  --input-height-sm: calc(2.5rem * var(--mantine-scale));
+}
+.va-filters-drawer .mantine-Drawer-content {
+  max-width: 100%;
+}
+.va-filters-drawer .mantine-Drawer-content,
+.va-filters-drawer .mantine-Drawer-header {
+  background-color: var(--va-surface);
+}
+/* «Сбросить» / «Применить» stick to the bottom of the drawer. */
+.va-filters-drawer .mantine-Drawer-body {
+  padding-bottom: 0;
+}
+.va-filters-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 3; /* above the SegmentedControl labels (z-index 2) */
+  margin-top: var(--mantine-spacing-sm);
+  padding-block: var(--mantine-spacing-sm);
+  background-color: var(--va-surface);
+  border-top: calc(0.0625rem * var(--mantine-scale)) solid var(--mantine-color-default-border);
+}
+
+/* Mantine sets the pill heights on every pill. */
+.va-filters-drawer .mantine-Pill-root {
+  --pill-height-sm: calc(1.5rem * var(--mantine-scale));
+}
+.va-filters-drawer .mantine-InputWrapper-label {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-sm);
+  margin-bottom: calc(0.4375rem * var(--mantine-scale));
+}
+.va-filters-switches {
+  border-top: calc(0.0625rem * var(--mantine-scale)) solid var(--mantine-color-default-border);
+}
+
 /* A filter that is set: its label and border in the accent colour (spec 001 §8.2, B59). */
-.va-filter-set .mantine-InputWrapper-label {
+.va-filter-set .mantine-InputWrapper-label,
+.va-filters-drawer .va-filter-set .mantine-InputWrapper-label {
   color: var(--mantine-primary-color-filled);
 }
 .va-filter-set .mantine-Input-input {

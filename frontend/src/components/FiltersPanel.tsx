@@ -4,7 +4,7 @@ import {
   Button,
   Checkbox,
   CloseButton,
-  Collapse,
+  Drawer,
   Group,
   Input,
   type InputWrapperProps,
@@ -24,7 +24,7 @@ import {
 } from '@mantine/core'
 import { DateInput } from '@mantine/dates'
 import { useDisclosure } from '@mantine/hooks'
-import { IconAdjustments, IconBan, IconSortAscending, IconSortDescending, IconExclamationMark, IconHelp, IconSearch, IconShieldCheck, IconX } from '@tabler/icons-react'
+import { IconAdjustments, IconBan, IconSortAscending, IconSortDescending, IconExclamationMark, IconHelp, IconLayoutSidebarRightCollapse, IconSearch, IconShieldCheck, IconX } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
 
@@ -59,6 +59,12 @@ function enumOptions(field: string, facetValues: [string, number][] | undefined)
   }))
 }
 
+/** The feed state as a comparable key: empty values and the key order don't matter. */
+function feedKey(f: FeedFilters): string {
+  const entries = Object.entries(f).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length))
+  return JSON.stringify(entries.sort(([a], [b]) => a.localeCompare(b)))
+}
+
 const NONE = '__none__' // «не задано» item of a list filter (spec §8.2)
 const NONE_ITEM = { value: NONE, label: 'не задано' }
 
@@ -80,7 +86,7 @@ function ModeToggle({ on, onChange, icon, color, help }: {
   help: ReactNode
 }) {
   return (
-    <Tooltip label={help} multiline maw={320}>
+    <Tooltip label={help} multiline w={320}>
       <ActionIcon size="sm" variant={on ? 'light' : 'subtle'} color={on ? color : 'gray'} aria-pressed={on} onClick={() => onChange(!on)}>
         {icon}
       </ActionIcon>
@@ -162,7 +168,7 @@ function RangeWrapper({ children, ...wrapper }: InputWrapperProps) {
 function SegmentedField({ label, className, ...props }: SegmentedControlProps & { label: string }) {
   return (
     <Input.Wrapper label={label} className={className}>
-      <Group h={36} align="center"><SegmentedControl fullWidth size="xs" w="100%" {...props} /></Group>
+      <Group h="var(--input-height-sm)" align="center"><SegmentedControl fullWidth size="xs" w="100%" {...props} /></Group>
     </Input.Wrapper>
   )
 }
@@ -209,7 +215,8 @@ function RankBy({ value, onChange }: { value: Ranked; onChange: (next: Ranked) =
 
 interface Props {
   filters: FeedFilters
-  onChange: (next: FeedFilters) => void
+  /** `push`: a new browser history entry (an explicit action), otherwise the current one is replaced. */
+  onChange: (next: FeedFilters, options?: { push?: boolean }) => void
   activeCount: number
   sourceId?: string
   /** The feed's default «Опубликовано с» (spec 014 §3.2): not a filter of its own. */
@@ -221,7 +228,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
   const companyFilter = useCompanyFilter('id')
   const skillFilter = useSkillFilter()
   const specializationFilter = useSpecializationFilter()
-  const [opened, { toggle }] = useDisclosure(activeCount > 0)
+  const [opened, { open, close }] = useDisclosure(false)
   const [q, setQ] = useState(filters.q ?? '')
   const facets = useFacets(sourceId)
   const fv = facets.data?.values ?? {}
@@ -229,22 +236,35 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
   const placeCounts = new Map((fv.place ?? []).map(([v, n]) => [placeKey(v), n]))
   const labels = useLabels()
   const catalog = labels.catalog
-  // Badges of the active filters; their fields are lit in the open panel (spec §8.2, B59).
+  // The drawer edits a draft, applied with «Применить» (B76). A new feed state (a set applied, the
+  // back button) replaces the draft.
+  const [draft, setDraft] = useState<FeedFilters>(filters)
+  const [base, setBase] = useState(filters)
+  if (base !== filters) {
+    setBase(filters)
+    setDraft(filters)
+  }
+  const openDrawer = () => (setDraft(filters), open())
+  // Badges of the applied filters; the fields set in the draft are lit in the drawer (spec §8.2, B59).
   const companyNames = new Map((facets.data?.companies ?? []).map(([id, name]) => [String(id), name]))
-  const badges = filterBadges(filters, defaultFrom, { ...labels, company: (id) => companyNames.get(id) ?? id })
-  const lit = new Set(badges.map((b) => b.field))
+  const badgeLabels = { ...labels, company: (id: string) => companyNames.get(id) ?? id }
+  const badges = filterBadges(filters, defaultFrom, badgeLabels)
+  const draftBadges = filterBadges(draft, defaultFrom, badgeLabels)
+  const lit = new Set(draftBadges.map((b) => b.field))
   const hl = (field: string) => (lit.has(field) ? 'va-filter-set' : undefined)
 
   useEffect(() => setQ(filters.q ?? ''), [filters.q])
 
-  const set = (patch: Partial<FeedFilters>) => onChange({ ...filters, ...patch })
-  const missing = filters.missing ?? []
+  // The toolbar applies at once; the drawer fields change the draft.
+  const setNow = (patch: Partial<FeedFilters>, push = false) => onChange({ ...filters, ...patch }, { push })
+  const set = (patch: Partial<FeedFilters>) => setDraft((d) => ({ ...d, ...patch }))
+  const missing = draft.missing ?? []
   const withMissing = (field: string, on: boolean) => [...missing.filter((m) => m !== field), ...(on ? [field] : [])]
   const withField = (list: string[], field: string, on: boolean) => [...list.filter((s) => s !== field), ...(on ? [field] : [])]
-  const confirmed = filters.confirmed ?? []
+  const confirmed = draft.confirmed ?? []
   // «только подтверждённые» is for metadata fields only.
   const confirmedOf = (field: string) => (field === 'priority' || field === 'published_at' ? undefined : confirmed.includes(field))
-  // Text and range filters: «не задано» replaces the value.
+  // Text and range draft: «не задано» replaces the value.
   const missingProps = (label: string, field: string) => ({
     label: (
       <MissingLabel label={label} checked={missing.includes(field)} onChange={(on) => set({ missing: withMissing(field, on) })}
@@ -254,17 +274,17 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
     labelProps: { style: { width: '100%' } },
     className: hl(field),
   })
-  // List filters: «не задано» is an item ORed with the selected values.
+  // List draft: «не задано» is an item ORed with the selected values.
   const listProps = (key: keyof FeedFilters, data: { value: string; label: string }[], field: string = key) => ({
     data: [NONE_ITEM, ...data],
-    value: [...(missing.includes(field) ? [NONE] : []), ...(((filters[key] as unknown[] | undefined) ?? []).map(String))],
+    value: [...(missing.includes(field) ? [NONE] : []), ...(((draft[key] as unknown[] | undefined) ?? []).map(String))],
     onChange: (v: string[]) => {
       const values = v.filter((x) => x !== NONE)
       set({ [key]: key === 'priority' ? values.map(Number) : values, missing: withMissing(field, v.includes(NONE)) })
     },
   })
-  const strict = filters.strict ?? []
-  const exclude = filters.exclude ?? []
+  const strict = draft.strict ?? []
+  const exclude = draft.exclude ?? []
   // List filter label: «строго» (unless `withStrict` is off) and «исключить».
   const listLabel = (label: string, field: string, withStrict = true) => ({
     label: (
@@ -281,38 +301,61 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
     className: hl(field),
   })
   const date = (value: string | null) => (value ? new Date(value).toISOString() : undefined)
-  // Where to search (B73): the last checked box can't be unchecked.
-  const inTitle = filters.q_in !== 'text'
-  const inText = filters.q_in !== 'title'
   const placeFilter = listProps('place', [])
+  const salaryProps = {
+    ...missingProps('Зарплата', 'salary'),
+    label: (
+      <MissingLabel label="Зарплата" checked={missing.includes('salary')} onChange={(on) => set({ missing: withMissing('salary', on) })}
+        confirmed={confirmed.includes('salary')}
+        onConfirmed={(on) => set({ confirmed: withField(withField(confirmed, 'salary', on), 'salary_currency', on) })} />
+    ),
+  }
+  // «Сбросить»: everything but the query, sorting and ranking; the period goes back to the default.
+  const cleared = (f: FeedFilters): FeedFilters => ({ q: f.q, q_in: f.q_in, sort: f.sort, order: f.order, rank_by: f.rank_by, rank_document: f.rank_document, published_from: defaultFrom })
+  const reset = () => onChange(cleared(filters), { push: true })
+  const changed = feedKey(draft) !== feedKey(filters)
+  const apply = () => {
+    if (changed) onChange(draft, { push: true })
+    close()
+  }
+  const count = activeCount ? ` · ${activeCount}` : ''
+  const draftCount = draftBadges.length ? ` · ${draftBadges.length}` : ''
 
   return (
     <Paper withBorder p="sm" mb="md">
-      <Group gap="xs" wrap="nowrap">
-        <TextInput
-          flex={1}
-          placeholder='Поиск: python AND (django OR fastapi) -стажёр'
-          leftSection={<IconSearch size={16} />}
-          value={q}
-          onChange={(e) => setQ(e.currentTarget.value)}
-          onKeyDown={(e) => e.key === 'Enter' && set({ q: q || undefined })}
-          onBlur={() => q !== (filters.q ?? '') && set({ q: q || undefined })}
-          rightSection={
+      {/* The search has a row of its own (B76): nothing next to it can squeeze it. */}
+      <TextInput
+        size="md"
+        styles={{ input: { fontSize: 'var(--mantine-font-size-sm)' } }}
+        placeholder='Поиск: python AND (django OR fastapi) -стажёр'
+        leftSection={<IconSearch size={16} />}
+        value={q}
+        onChange={(e) => setQ(e.currentTarget.value)}
+        onKeyDown={(e) => e.key === 'Enter' && setNow({ q: q || undefined }, true)}
+        onBlur={() => q !== (filters.q ?? '') && setNow({ q: q || undefined })}
+        rightSectionWidth={224}
+        rightSectionPointerEvents="all"
+        rightSection={
+          <Group gap="xs" wrap="nowrap">
+            {/* Where to search (B73). */}
+            <SegmentedControl size="xs" value={filters.q_in ?? 'all'} aria-label="Где искать"
+              onChange={(v) => setNow({ q_in: v === 'all' ? undefined : (v as FeedFilters['q_in']) })}
+              data={[
+                { value: 'all', label: 'везде' },
+                { value: 'title', label: 'заголовок' },
+                { value: 'text', label: 'текст' },
+              ]} />
             <Tooltip label={QUERY_HELP} multiline w={360} withArrow>
               <IconHelp size={16} style={{ cursor: 'help' }} />
             </Tooltip>
-          }
-        />
-        <Stack gap={4}>
-          <Checkbox size="xs" label="в заголовке" checked={inTitle} disabled={inTitle && !inText}
-            onChange={(e) => set({ q_in: e.currentTarget.checked ? undefined : 'text' })} />
-          <Checkbox size="xs" label="в тексте" checked={inText} disabled={inText && !inTitle}
-            onChange={(e) => set({ q_in: e.currentTarget.checked ? undefined : 'title' })} />
-        </Stack>
+          </Group>
+        }
+      />
+      <Group gap="xs" mt="xs">
         <Select
           w={220}
           value={filters.sort ?? 'match'}
-          onChange={(v) => set({ sort: (v as FeedFilters['sort']) ?? undefined })}
+          onChange={(v) => setNow({ sort: (v as FeedFilters['sort']) ?? undefined })}
           data={[
             { value: 'match', label: 'По совпадению навыков' },
             { value: 'published', label: 'По дате публикации' },
@@ -324,129 +367,164 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
         />
         <Tooltip label={filters.order === 'asc' ? 'По возрастанию' : 'По убыванию'}>
           <ActionIcon variant="default" size="lg" aria-label="Направление сортировки"
-            onClick={() => set({ order: filters.order === 'asc' ? undefined : 'asc' })}>
+            onClick={() => setNow({ order: filters.order === 'asc' ? undefined : 'asc' })}>
             {filters.order === 'asc' ? <IconSortAscending size={18} /> : <IconSortDescending size={18} />}
           </ActionIcon>
         </Tooltip>
-        {(filters.sort ?? 'match') === 'match' && <RankBy value={{ rank_by: filters.rank_by, rank_document: filters.rank_document }} onChange={set} />}
-        <SavedFilters />
-        <Button variant={opened ? 'light' : 'default'} leftSection={<IconAdjustments size={16} />} onClick={toggle}>
-          Фильтры{activeCount ? ` (${activeCount})` : ''}
-        </Button>
-        {activeCount > 0 && (
-          <Tooltip label="Сбросить фильтры">
-            <ActionIcon variant="subtle" size="lg" onClick={() => onChange({ q: filters.q, q_in: filters.q_in, sort: filters.sort, order: filters.order, rank_by: filters.rank_by, rank_document: filters.rank_document, published_from: defaultFrom })}>
-              <IconX size={18} />
-            </ActionIcon>
-          </Tooltip>
-        )}
+        {(filters.sort ?? 'match') === 'match' && <RankBy value={{ rank_by: filters.rank_by, rank_document: filters.rank_document }} onChange={setNow} />}
+        <Group gap="xs" ml="auto" wrap="nowrap">
+          <SavedFilters />
+          <Button variant={opened ? 'light' : 'default'} leftSection={<IconAdjustments size={16} />} onClick={openDrawer}>
+            Фильтры{count}
+          </Button>
+          {activeCount > 0 && (
+            <Tooltip label="Сбросить фильтры">
+              <ActionIcon variant="subtle" size="lg" aria-label="Сбросить фильтры" onClick={reset}>
+                <IconX size={18} />
+              </ActionIcon>
+            </Tooltip>
+          )}
+        </Group>
       </Group>
       {badges.length > 0 && (
         <Group gap={6} mt="xs">
           {badges.map((b) => (
             <Badge key={b.field} variant="light" size="lg" maw="100%" styles={{ label: { textTransform: 'none', fontWeight: 500 } }}
-              rightSection={<CloseButton size="xs" variant="transparent" aria-label={`Сбросить: ${b.label}`} onClick={() => onChange(b.clear(filters))} />}>
+              rightSection={<CloseButton size="xs" variant="transparent" aria-label={`Сбросить: ${b.label}`} onClick={() => onChange(b.clear(filters), { push: true })} />}>
               {b.label}
             </Badge>
           ))}
         </Group>
       )}
 
-      <Collapse expanded={opened}>
-        <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} mt="sm" spacing="sm">
-          <MultiSelect {...listLabel('Компания', 'company', false)} searchable limit={100} filter={companyFilter} {...listProps('company', (facets.data?.companies ?? []).map(([id, name, n]) => ({ value: String(id), label: `${name} (${n})` })))} />
-          {/* Countries with their cities (spec 022 §4.1): no «строго». */}
-          <PlaceSelect {...listLabel('Локация', 'place', false)} index={places} counts={placeCounts} leading={[NONE_ITEM]}
-            value={placeFilter.value} onChange={placeFilter.onChange} />
-          <MultiSelect {...listLabel('Формат', 'work_format')} {...listProps('work_format', enumOptions('work_format', fv.work_format))} />
-          <MultiSelect {...listLabel('Грейд', 'seniority')} {...listProps('seniority', enumOptions('seniority', fv.seniority))} />
-          <RangeWrapper {...missingProps('Зарплата', 'salary')}>
-            <NumberInput placeholder="от" disabled={missing.includes('salary')} thousandSeparator=" " min={0} value={filters.salary_min ?? ''} onChange={(v) => set({ salary_min: v === '' ? undefined : Number(v) })} />
-            <NumberInput placeholder="до" disabled={missing.includes('salary')} thousandSeparator=" " min={0} value={filters.salary_max ?? ''} onChange={(v) => set({ salary_max: v === '' ? undefined : Number(v) })} />
-          </RangeWrapper>
-          <Select {...missingProps('Валюта', 'salary_currency')} disabled={missing.includes('salary_currency')} clearable data={options(fv.salary_currency)} value={filters.currency ?? null} onChange={(v) => set({ currency: v ?? undefined })} />
-          <MultiSelect {...listLabel('Занятость', 'employment')} {...listProps('employment', enumOptions('employment', fv.employment))} />
-          <Select {...missingProps('Английский', 'english_level')} disabled={missing.includes('english_level')} clearable data={ENGLISH} value={filters.english_min ?? null} onChange={(v) => set({ english_min: v ?? undefined })} />
-          <RangeWrapper {...missingProps('Опыт, лет', 'experience_min')}>
-            <NumberInput placeholder="от" disabled={missing.includes('experience_min')} min={0} value={filters.experience_min ?? ''} onChange={(v) => set({ experience_min: v === '' ? undefined : Number(v) })} />
-            <NumberInput placeholder="до" disabled={missing.includes('experience_min')} min={0} value={filters.experience_max ?? ''} onChange={(v) => set({ experience_max: v === '' ? undefined : Number(v) })} />
-          </RangeWrapper>
-          <MultiSelect {...listLabel('Специализация', 'specialization')} searchable filter={specializationFilter} {...listProps('specialization', options(fv.specialization))} />
-          <MultiSelect {...listLabel('Навыки', 'skills')} searchable filter={skillFilter} {...listProps('skills', options(fv.skills))} />
-          <MultiSelect {...listLabel('Теги', 'tags')} searchable {...listProps('tags', options(fv.tags))} />
-          <RangeWrapper {...missingProps('Опубликовано', 'published_at')}>
-            <DateInput placeholder="с" disabled={missing.includes('published_at')} clearable valueFormat="DD.MM.YYYY" value={filters.published_from ? new Date(filters.published_from) : null} onChange={(v) => set({ published_from: date(v as string | null) })} />
-            <DateInput placeholder="по" disabled={missing.includes('published_at')} clearable valueFormat="DD.MM.YYYY" value={filters.published_to ? new Date(filters.published_to) : null} onChange={(v) => set({ published_to: date(v as string | null) })} />
-          </RangeWrapper>
-          <TagsInput
-            className={hl('extra')}
-            label="Доп. поля"
-            description="ключ:значение, напр. hh.schedule:FIVE"
-            data={(facets.data?.extra_keys ?? []).map((k) => `${k}:`)}
-            value={filters.extra ?? []}
-            onChange={(v) => set({ extra: v.filter((x) => x.includes(':') && !x.endsWith(':')) })}
-          />
-          <SegmentedField
-            className={hl('has_contacts')}
-            label="Контакты"
-            value={filters.has_contacts === undefined ? 'any' : String(filters.has_contacts)}
-            onChange={(v) => set({ has_contacts: v === 'any' ? undefined : v === 'true' })}
-            data={[
-              { value: 'any', label: 'Все' },
-              { value: 'true', label: 'Есть' },
-              { value: 'false', label: 'Нет' },
-            ]}
-          />
-          <MultiSelect {...listLabel('Приоритет', 'priority', false)} {...listProps('priority', (catalog?.priorities ?? []).map((p) => ({ value: String(p.value), label: p.label })))} />
-          <SegmentedField
-            className={hl('has_application')}
-            label="Отклик"
-            value={filters.has_application === undefined ? 'any' : String(filters.has_application)}
-            onChange={(v) => set({ has_application: v === 'any' ? undefined : v === 'true' })}
-            data={[
-              { value: 'any', label: 'Все' },
-              { value: 'true', label: 'Есть' },
-              { value: 'false', label: 'Нет' },
-            ]}
-          />
-          <SegmentedField
-            className={hl('applied_to_company')}
-            label="Откликался в компанию"
-            value={filters.applied_to_company === undefined ? 'any' : String(filters.applied_to_company)}
-            onChange={(v) => set({ applied_to_company: v === 'any' ? undefined : v === 'true' })}
-            data={[
-              { value: 'any', label: 'Все' },
-              { value: 'true', label: 'Да' },
-              { value: 'false', label: 'Нет' },
-            ]}
-          />
-          <SegmentedField
-            className={hl('linked')}
-            label="Слинкована"
-            value={filters.linked === undefined ? 'any' : String(filters.linked)}
-            onChange={(v) => set({ linked: v === 'any' ? undefined : v === 'pending' ? v : v === 'true' })}
-            data={[
-              { value: 'any', label: 'Все' },
-              { value: 'true', label: 'Да' },
-              { value: 'false', label: 'Нет' },
-              { value: 'pending', label: 'Подтвердить' },
-            ]}
-          />
-          <DateInput className={hl('expired_on')} label="Истекли в день" description="Без отклика к концу последнего дня" clearable valueFormat="DD.MM.YYYY"
-            value={filters.expired_on ?? null} onChange={(v) => set({ expired_on: v ?? undefined })} />
-          <MultiSelect className={hl('stage')} label="Этап" data={catalog?.stages ?? []} value={filters.stage ?? []} onChange={(v) => set({ stage: v })} />
-          <MultiSelect className={hl('outcome')} label="Итог" data={[...(catalog?.outcomes ?? []), { value: 'none', label: 'итога нет' }]}
-            value={filters.outcome ?? []} onChange={(v) => set({ outcome: v })} />
-          <Group gap="lg" style={{ gridColumn: '1 / -1' }}>
-            <Switch label="Только с ручными правками" checked={!!filters.only_overrides} onChange={(e) => set({ only_overrides: e.currentTarget.checked || undefined })} />
-            <Switch label="Показывать скрытые" checked={!!filters.show_hidden} onChange={(e) => set({ show_hidden: e.currentTarget.checked || undefined })} />
-            <Switch label="Скрыть архивные" checked={filters.show_archived === false} onChange={(e) => set({ show_archived: e.currentTarget.checked ? false : undefined })} />
-            {!sourceId && (
-              <Switch label="Без дедупликации" checked={filters.dedup === false} onChange={(e) => set({ dedup: e.currentTarget.checked ? false : undefined })} />
-            )}
-          </Group>
-        </SimpleGrid>
-      </Collapse>
+      {/* The filters live in a drawer (B76): one column, every field shown. */}
+      <Drawer.Root opened={opened} onClose={close} position="right" size={500} className="va-filters-drawer">
+        <Drawer.Overlay backgroundOpacity={0.12} />
+        <Drawer.Content>
+          <Drawer.Header>
+            <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
+              <Drawer.Title fw={600} fz="lg" style={{ whiteSpace: 'nowrap' }}>Фильтры{draftCount}</Drawer.Title>
+              <SavedFilters />
+            </Group>
+            <Group gap={4} wrap="nowrap">
+              <Tooltip label="Свернуть">
+                <ActionIcon variant="subtle" color="gray" size="lg" aria-label="Свернуть фильтры" onClick={close} data-autofocus>
+                  <IconLayoutSidebarRightCollapse size={20} />
+                </ActionIcon>
+              </Tooltip>
+            </Group>
+          </Drawer.Header>
+          {/* Ctrl+Enter applies, as in the dialogs with a form (§8). */}
+          <Drawer.Body onKeyDownCapture={(e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && (e.preventDefault(), apply())}>
+            <Stack gap={8}>
+              <MultiSelect {...listLabel('Компания', 'company', false)} searchable limit={100} filter={companyFilter} {...listProps('company', (facets.data?.companies ?? []).map(([id, name, n]) => ({ value: String(id), label: `${name} (${n})` })))} />
+              {/* Countries with their cities (spec 022 §4.1): no «строго». */}
+              <PlaceSelect {...listLabel('Локация', 'place', false)} index={places} counts={placeCounts} leading={[NONE_ITEM]}
+                value={placeFilter.value} onChange={placeFilter.onChange} />
+              <MultiSelect {...listLabel('Формат', 'work_format')} {...listProps('work_format', enumOptions('work_format', fv.work_format))} />
+              <MultiSelect {...listLabel('Грейд', 'seniority')} {...listProps('seniority', enumOptions('seniority', fv.seniority))} />
+              <MultiSelect {...listLabel('Занятость', 'employment')} {...listProps('employment', enumOptions('employment', fv.employment))} />
+              <MultiSelect {...listLabel('Специализация', 'specialization')} searchable filter={specializationFilter} {...listProps('specialization', options(fv.specialization))} />
+              <MultiSelect {...listLabel('Навыки', 'skills')} searchable filter={skillFilter} {...listProps('skills', options(fv.skills))} />
+              <Select {...missingProps('Английский', 'english_level')} disabled={missing.includes('english_level')} clearable data={ENGLISH} value={draft.english_min ?? null} onChange={(v) => set({ english_min: v ?? undefined })} />
+              {/* The currency shares the salary row (B76): its «не задано» is an item of the list,
+                  «только подтверждённые» of the salary covers it too. */}
+              <Input.Wrapper {...salaryProps}>
+                <Group gap="xs" wrap="nowrap">
+                  <NumberInput flex={1} placeholder="от" disabled={missing.includes('salary')} thousandSeparator=" " min={0} value={draft.salary_min ?? ''} onChange={(v) => set({ salary_min: v === '' ? undefined : Number(v) })} />
+                  <NumberInput flex={1} placeholder="до" disabled={missing.includes('salary')} thousandSeparator=" " min={0} value={draft.salary_max ?? ''} onChange={(v) => set({ salary_max: v === '' ? undefined : Number(v) })} />
+                  <Select w={140} placeholder="валюта" aria-label="Валюта" clearable data={[NONE_ITEM, ...options(fv.salary_currency)]}
+                    className={hl('salary_currency')}
+                    value={missing.includes('salary_currency') ? NONE : (draft.currency ?? null)}
+                    onChange={(v) => set({ currency: v && v !== NONE ? v : undefined, missing: withMissing('salary_currency', v === NONE) })} />
+                </Group>
+              </Input.Wrapper>
+              <RangeWrapper {...missingProps('Опыт, лет', 'experience_min')}>
+                <NumberInput placeholder="от" disabled={missing.includes('experience_min')} min={0} value={draft.experience_min ?? ''} onChange={(v) => set({ experience_min: v === '' ? undefined : Number(v) })} />
+                <NumberInput placeholder="до" disabled={missing.includes('experience_min')} min={0} value={draft.experience_max ?? ''} onChange={(v) => set({ experience_max: v === '' ? undefined : Number(v) })} />
+              </RangeWrapper>
+              <RangeWrapper {...missingProps('Опубликовано', 'published_at')}>
+                <DateInput placeholder="с" disabled={missing.includes('published_at')} clearable valueFormat="DD.MM.YYYY" value={draft.published_from ? new Date(draft.published_from) : null} onChange={(v) => set({ published_from: date(v as string | null) })} />
+                <DateInput placeholder="по" disabled={missing.includes('published_at')} clearable valueFormat="DD.MM.YYYY" value={draft.published_to ? new Date(draft.published_to) : null} onChange={(v) => set({ published_to: date(v as string | null) })} />
+              </RangeWrapper>
+              <DateInput className={hl('expired_on')} label="Истекли в день" description="Без отклика к концу последнего дня" clearable valueFormat="DD.MM.YYYY"
+                value={draft.expired_on ?? null} onChange={(v) => set({ expired_on: v ?? undefined })} />
+              <MultiSelect {...listLabel('Теги', 'tags')} searchable {...listProps('tags', options(fv.tags))} />
+              <MultiSelect {...listLabel('Приоритет', 'priority', false)} {...listProps('priority', (catalog?.priorities ?? []).map((p) => ({ value: String(p.value), label: p.label })))} />
+              <SegmentedField
+                className={hl('has_contacts')}
+                label="Контакты"
+                value={draft.has_contacts === undefined ? 'any' : String(draft.has_contacts)}
+                onChange={(v) => set({ has_contacts: v === 'any' ? undefined : v === 'true' })}
+                data={[
+                  { value: 'any', label: 'Все' },
+                  { value: 'true', label: 'Есть' },
+                  { value: 'false', label: 'Нет' },
+                ]}
+              />
+              <TagsInput
+                className={hl('extra')}
+                label="Доп. поля"
+                description="ключ:значение, напр. hh.schedule:FIVE"
+                data={(facets.data?.extra_keys ?? []).map((k) => `${k}:`)}
+                value={draft.extra ?? []}
+                onChange={(v) => set({ extra: v.filter((x) => x.includes(':') && !x.endsWith(':')) })}
+              />
+              <SegmentedField
+                className={hl('has_application')}
+                label="Отклик"
+                value={draft.has_application === undefined ? 'any' : String(draft.has_application)}
+                onChange={(v) => set({ has_application: v === 'any' ? undefined : v === 'true' })}
+                data={[
+                  { value: 'any', label: 'Все' },
+                  { value: 'true', label: 'Есть' },
+                  { value: 'false', label: 'Нет' },
+                ]}
+              />
+              <SegmentedField
+                className={hl('applied_to_company')}
+                label="Откликался в компанию"
+                value={draft.applied_to_company === undefined ? 'any' : String(draft.applied_to_company)}
+                onChange={(v) => set({ applied_to_company: v === 'any' ? undefined : v === 'true' })}
+                data={[
+                  { value: 'any', label: 'Все' },
+                  { value: 'true', label: 'Да' },
+                  { value: 'false', label: 'Нет' },
+                ]}
+              />
+              <MultiSelect className={hl('stage')} label="Этап" data={catalog?.stages ?? []} value={draft.stage ?? []} onChange={(v) => set({ stage: v })} />
+              <MultiSelect className={hl('outcome')} label="Итог" data={[...(catalog?.outcomes ?? []), { value: 'none', label: 'итога нет' }]}
+                value={draft.outcome ?? []} onChange={(v) => set({ outcome: v })} />
+              <SegmentedField
+                className={hl('linked')}
+                label="Слинкована"
+                value={draft.linked === undefined ? 'any' : String(draft.linked)}
+                onChange={(v) => set({ linked: v === 'any' ? undefined : v === 'pending' ? v : v === 'true' })}
+                data={[
+                  { value: 'any', label: 'Все' },
+                  { value: 'true', label: 'Да' },
+                  { value: 'false', label: 'Нет' },
+                  { value: 'pending', label: 'Подтвердить' },
+                ]}
+              />
+              <SimpleGrid cols={2} spacing="sm" verticalSpacing="xs" pt="sm" className="va-filters-switches">
+                <Switch label="Только с ручными правками" checked={!!draft.only_overrides} onChange={(e) => set({ only_overrides: e.currentTarget.checked || undefined })} />
+                <Switch label="Показывать скрытые" checked={!!draft.show_hidden} onChange={(e) => set({ show_hidden: e.currentTarget.checked || undefined })} />
+                <Switch label="Скрыть архивные" checked={draft.show_archived === false} onChange={(e) => set({ show_archived: e.currentTarget.checked ? false : undefined })} />
+                {!sourceId && (
+                  <Switch label="Без дедупликации" checked={draft.dedup === false} onChange={(e) => set({ dedup: e.currentTarget.checked ? false : undefined })} />
+                )}
+              </SimpleGrid>
+            </Stack>
+            <Group className="va-filters-footer" justify="flex-end" gap="xs">
+              <Button variant="default" onClick={() => setDraft(cleared(draft))} disabled={!draftBadges.length}>Сбросить</Button>
+              <Tooltip label="Ctrl+Enter">
+                <Button onClick={apply} disabled={!changed}>Применить</Button>
+              </Tooltip>
+            </Group>
+          </Drawer.Body>
+        </Drawer.Content>
+      </Drawer.Root>
     </Paper>
   )
 }
