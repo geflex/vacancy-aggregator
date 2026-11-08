@@ -78,7 +78,7 @@ export function useFeedFilters(defaultFrom?: string): [FeedFilters, SetFilters, 
   )
 
   // The counter on «Фильтры» is the number of badges (spec §8.2, B59).
-  const active = useMemo(() => filterBadges(filters).length, [filters])
+  const active = useMemo(() => filterBadges(filters, defaultFrom).length, [filters, defaultFrom])
   return [filters, setFilters, active]
 }
 

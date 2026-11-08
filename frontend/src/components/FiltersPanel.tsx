@@ -229,6 +229,8 @@ interface Props {
   onChange: (next: FeedFilters, options?: { push?: boolean }) => void
   activeCount: number
   sourceId?: string
+  /** The feed's default «Опубликовано с» (spec 014 §3.2). */
+  defaultFrom?: string
 }
 
 /** Badge labels: company ids by their names from the facets. */
@@ -239,7 +241,7 @@ function useBadgeLabels(sourceId?: string) {
   return { ...labels, company: (id: string) => names.get(id) ?? id }
 }
 
-export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props) {
+export function FiltersPanel({ filters, onChange, activeCount, sourceId, defaultFrom }: Props) {
   const [opened, { open, close }] = useDisclosure(false)
   const [q, setQ] = useState(filters.q ?? '')
   // The drawer edits a draft, applied with «Применить» (B76). A new feed state (a set applied, the
@@ -253,17 +255,18 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
   const openDrawer = () => (setDraft(filters), open())
   // Badges of the applied filters and the count of the draft ones (spec §8.2, B59).
   const badgeLabels = useBadgeLabels(sourceId)
-  const badges = filterBadges(filters, badgeLabels)
-  const draftBadges = filterBadges(draft, badgeLabels)
+  const badges = filterBadges(filters, defaultFrom, badgeLabels)
+  const draftBadges = filterBadges(draft, defaultFrom, badgeLabels)
 
   useEffect(() => setQ(filters.q ?? ''), [filters.q])
 
   // The toolbar applies at once; the drawer fields change the draft.
   const setNow = (patch: Partial<FeedFilters>, push = false) => onChange({ ...filters, ...patch }, { push })
-  // «Сбросить»: everything but the query, sorting and ranking. The period is cleared too: the key
-  // stays, as a missing one would bring the default back.
-  const cleared = (f: FeedFilters): FeedFilters => ({ q: f.q, q_in: f.q_in, sort: f.sort, order: f.order, rank_by: f.rank_by, rank_document: f.rank_document, published_from: undefined })
+  // «Сбросить»: everything but the query, sorting and ranking; the period goes back to the default.
+  const cleared = (f: FeedFilters): FeedFilters => ({ q: f.q, q_in: f.q_in, sort: f.sort, order: f.order, rank_by: f.rank_by, rank_document: f.rank_document, published_from: defaultFrom })
   const reset = () => onChange(cleared(filters), { push: true })
+  // The default period counts as a filter, yet alone it leaves nothing to reset.
+  const resettable = (f: FeedFilters) => feedKey(cleared(f)) !== feedKey(f)
   const changed = feedKey(draft) !== feedKey(filters)
   const apply = () => {
     if (changed) onChange(draft, { push: true })
@@ -328,7 +331,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
           <Button variant={opened ? 'light' : 'default'} leftSection={<IconAdjustments size={16} />} onClick={openDrawer}>
             Фильтры{count}
           </Button>
-          {activeCount > 0 && (
+          {resettable(filters) && (
             <Tooltip label="Сбросить фильтры">
               <ActionIcon variant="subtle" size="lg" aria-label="Сбросить фильтры" onClick={reset}>
                 <IconX size={18} />
@@ -368,9 +371,9 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
           </Drawer.Header>
           {/* Ctrl+Enter applies, as in the dialogs with a form (§8). */}
           <Drawer.Body onKeyDownCapture={(e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && (e.preventDefault(), apply())}>
-            <DrawerFields draft={draft} setDraft={setDraft} sourceId={sourceId} />
+            <DrawerFields draft={draft} setDraft={setDraft} sourceId={sourceId} defaultFrom={defaultFrom} />
             <Group className="va-filters-footer" justify="flex-end" gap="xs">
-              <Button variant="default" onClick={() => setDraft(cleared(draft))} disabled={!draftBadges.length}>Сбросить</Button>
+              <Button variant="default" onClick={() => setDraft(cleared(draft))} disabled={!resettable(draft)}>Сбросить</Button>
               <Tooltip label="Ctrl+Enter">
                 <Button onClick={apply} disabled={!changed}>Применить</Button>
               </Tooltip>
@@ -384,10 +387,11 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId }: Props
 
 /** The drawer fields: they depend on the draft only, so the toolbar and the drawer opening don't
  * render them again (B62). */
-const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId }: {
+const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, defaultFrom }: {
   draft: FeedFilters
   setDraft: Dispatch<SetStateAction<FeedFilters>>
   sourceId?: string
+  defaultFrom?: string
 }) {
   // Companies, specializations and skills are found by synonyms too (spec 008 §2.2).
   const companyFilter = useCompanyFilter('id')
@@ -400,7 +404,7 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId }: {
   const catalog = useLabels().catalog
   // The fields set in the draft are lit (spec §8.2, B59).
   const badgeLabels = useBadgeLabels(sourceId)
-  const lit = new Set(filterBadges(draft, badgeLabels).map((b) => b.field))
+  const lit = new Set(filterBadges(draft, defaultFrom, badgeLabels).map((b) => b.field))
   const hl = (field: string) => (lit.has(field) ? 'va-filter-set' : undefined)
   const set = (patch: Partial<FeedFilters>) => setDraft((d) => ({ ...d, ...patch }))
   const missing = draft.missing ?? []
