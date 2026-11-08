@@ -258,6 +258,28 @@ body {
 .va-filters-drawer .mantine-Drawer-content {
   max-width: 100%;
 }
+.va-filters-drawer .mantine-Drawer-content,
+.va-filters-drawer .mantine-Drawer-header {
+  background-color: var(--va-surface);
+}
+/* «Сбросить» / «Применить» stick to the bottom of the drawer. */
+.va-filters-drawer .mantine-Drawer-body {
+  padding-bottom: 0;
+}
+.va-filters-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 3; /* above the SegmentedControl labels (z-index 2) */
+  margin-top: var(--mantine-spacing-sm);
+  padding-block: var(--mantine-spacing-sm);
+  background-color: var(--va-surface);
+  border-top: calc(0.0625rem * var(--mantine-scale)) solid var(--mantine-color-default-border);
+}
+
+/* Mantine sets the pill heights on every pill. */
+.va-filters-drawer .mantine-Pill-root {
+  --pill-height-sm: calc(1.5rem * var(--mantine-scale));
+}
 .va-filters-drawer .mantine-InputWrapper-label {
   color: var(--mantine-color-dimmed);
   font-size: var(--mantine-font-size-sm);

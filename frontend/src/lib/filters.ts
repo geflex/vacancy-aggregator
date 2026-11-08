@@ -27,7 +27,9 @@ const ANY_TIME = 'all'
  * `defaultFrom` — «Опубликовано с» when the URL has none (spec 011 §6.5, 014 §3.2); clearing the field
  * keeps it cleared.
  */
-export function useFeedFilters(defaultFrom?: string): [FeedFilters, (next: FeedFilters) => void, number] {
+type SetFilters = (next: FeedFilters, options?: { push?: boolean }) => void
+
+export function useFeedFilters(defaultFrom?: string): [FeedFilters, SetFilters, number] {
   const [params, setParams] = useSearchParams()
 
   const filters = useMemo(() => {
@@ -55,7 +57,7 @@ export function useFeedFilters(defaultFrom?: string): [FeedFilters, (next: FeedF
   }, [params, defaultFrom])
 
   const setFilters = useCallback(
-    (next: FeedFilters) => {
+    (next: FeedFilters, options?: { push?: boolean }) => {
       const search = new URLSearchParams()
       for (const [k, v] of Object.entries(next)) {
         if (k === 'source_id') continue // part of the path
@@ -69,7 +71,8 @@ export function useFeedFilters(defaultFrom?: string): [FeedFilters, (next: FeedF
         if (Array.isArray(v)) v.forEach((x) => search.append(k, String(x)))
         else search.set(k, String(v))
       }
-      setParams(search, { replace: true })
+      // An explicit action (applying the filters, a search) is a history entry of its own (B76).
+      setParams(search, { replace: !options?.push })
     },
     [setParams, defaultFrom],
   )
