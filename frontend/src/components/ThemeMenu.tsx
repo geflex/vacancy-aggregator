@@ -17,7 +17,7 @@ export function ThemeMenu() {
   return (
     <Menu position="bottom-end" withinPortal>
       <Menu.Target>
-        <ActionIcon size="input-xs" variant="default" aria-label="Тема" title="Тема">
+        <ActionIcon size="input-xs" variant="default" radius={1000} aria-label="Тема" title="Тема">
           <Current size={16} />
         </ActionIcon>
       </Menu.Target>
