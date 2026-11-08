@@ -495,6 +495,8 @@ class CvProfileVersion(Base):
     number: Mapped[int] = mapped_column(Integer)  # the profile's `version` when saved
     document: Mapped[dict[str, Any]] = mapped_column(JSONB)
     document_hash: Mapped[str] = mapped_column(Text, index=True)
+    # A rollback: the number of the version it restored; not a FK, that one may be gone (spec 024).
+    restored_from: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = _now()
 
 

@@ -24,6 +24,7 @@ from vacancy_aggregator.api.schemas import (
     CvLibraryApplication,
     CvProfileIn,
     CvProfileOut,
+    CvProfileVersionRestore,
     CvRename,
     CvSnapshotCopy,
     CvSnapshotOut,
@@ -59,6 +60,7 @@ from vacancy_aggregator.db.models import (
 )
 from vacancy_aggregator.domain import cv as domain
 from vacancy_aggregator.domain import cv_documents as documents
+from vacancy_aggregator.domain import cv_history as history
 from vacancy_aggregator.domain import cv_library as library
 from vacancy_aggregator.domain.applications import ApplicationError
 from vacancy_aggregator.domain.cv import CvError
@@ -591,9 +593,36 @@ async def rebase(session: SessionDep, store: SkillStoreDep, variant_id: int) -> 
     return await _detail(session, variant, store.load())
 
 
+@router.get("/profile/versions", response_model=list[history.VersionRow])
+async def profile_versions(session: SessionDep) -> list[history.VersionRow]:
+    """The profile's history (spec 024 §5), newest first."""
+    return await history.list_versions(session)
+
+
 @router.get("/profile/versions/{version_id}")
 async def profile_version(session: SessionDep, version_id: int) -> dict[str, Any]:
     return domain.version_out(await _lib(domain.get_version(session, version_id)))
+
+
+@router.get("/profile/versions/{version_id}/diff", response_model=history.VersionDiff)
+async def profile_version_diff(
+    session: SessionDep, version_id: int, against: int | None = None
+) -> history.VersionDiff:
+    return await _lib(history.version_diff(session, version_id, against))
+
+
+@router.get("/profile/versions/{version_id}/restore-preview", response_model=history.RestorePreview)
+async def profile_version_restore_preview(
+    session: SessionDep, store: SkillStoreDep, version_id: int
+) -> history.RestorePreview:
+    return await _lib(history.restore_preview(session, version_id, store.load()))
+
+
+@router.post("/profile/versions/{version_id}/restore", response_model=CvProfileOut)
+async def restore_profile_version(
+    session: SessionDep, version_id: int, body: CvProfileVersionRestore
+) -> CvProfileOut:
+    return _profile_out(await _lib(history.restore_version(session, version_id, body.version)))
 
 
 @router.get("/snapshots", response_model=list[CvSnapshotOut])

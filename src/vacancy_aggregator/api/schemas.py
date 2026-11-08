@@ -715,6 +715,10 @@ class CvProfileIn(BaseModel):
     version: int | None = None
 
 
+class CvProfileVersionRestore(BaseModel):
+    version: int | None = None
+
+
 class CvVacancyRef(BaseModel):
     id: int
     title: str

@@ -164,14 +164,18 @@ async def test_snapshot_without_base(client, db) -> None:  # noqa: F811
     ]
 
 
-async def test_old_versions_are_pruned(client, db) -> None:  # noqa: F811
+async def test_old_versions_are_pruned(client, db, monkeypatch) -> None:  # noqa: F811
+    from vacancy_aggregator.domain import cv as cv_domain
+
+    assert cv_domain.KEEP_VERSIONS == 200  # spec 024 §5
+    monkeypatch.setattr(cv_domain, "KEEP_VERSIONS", 5)
     _, snapshot = await _snapshot(client, db)
     referenced = snapshot["profile_version"]["id"]
-    for i in range(55):
+    for i in range(10):
         await _save(client, _edited(f"Версия {i}"))
     async with db.begin() as s:
         ids = list(await s.scalars(select(CvProfileVersion.id)))
-    assert len(ids) == 51 and referenced in ids  # the last 50 and the referenced one
+    assert len(ids) == 6 and referenced in ids  # the last 5 and the referenced one
 
 
 async def test_rename_skill_follows_versions(client, db) -> None:  # noqa: F811
