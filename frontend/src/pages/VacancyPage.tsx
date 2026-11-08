@@ -115,7 +115,7 @@ function TitleEditor({ vacancy, onSave, onReset }: { vacancy: VacancyDetail; onS
   }
   return (
     <Group gap="xs" wrap="nowrap">
-      <Title order={3} lineClamp={1} title={vacancy.title}>{vacancy.title}</Title>
+      <Title order={4} lineClamp={1} title={vacancy.title}>{vacancy.title}</Title>
       <VacancyMatch vacancyId={vacancy.id} />
       <Tooltip label="Изменить заголовок"><ActionIcon variant="subtle" onClick={() => (setTitle(vacancy.title), setEditing(true))}><IconPencil size={16} /></ActionIcon></Tooltip>
       {overridden && (

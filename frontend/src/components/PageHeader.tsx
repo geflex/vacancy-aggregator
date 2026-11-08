@@ -8,7 +8,7 @@ const APP_NAME = 'Агрегатор вакансий'
 
 /**
  * The page title, shown in the app header and in the browser tab (spec 001 §8).
- * A string becomes an h3; anything else goes as is and then needs `title` for the tab.
+ * A string becomes an h4, the size of the app name; anything else goes as is and then needs `title` for the tab.
  */
 export function PageHeader({ children, title }: { children: ReactNode; title?: string }) {
   const slot = use(HeaderSlot)
@@ -20,5 +20,5 @@ export function PageHeader({ children, title }: { children: ReactNode; title?: s
     }
   }, [tabTitle])
   if (!slot) return null
-  return createPortal(typeof children === 'string' ? <Title order={3} lineClamp={1}>{children}</Title> : children, slot)
+  return createPortal(typeof children === 'string' ? <Title order={4} lineClamp={1}>{children}</Title> : children, slot)
 }
