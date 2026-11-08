@@ -232,7 +232,7 @@ export function FeedPage() {
         </Alert>
       )}
 
-      <FiltersPanel filters={urlFilters} onChange={setFilters} activeCount={activeCount} sourceId={sourceId} defaultFrom={defaultFrom} />
+      <FiltersPanel filters={urlFilters} onChange={setFilters} activeCount={activeCount} sourceId={sourceId} />
 
       {feed.isError && <Alert color="red">{feed.error.message}</Alert>}
       {feed.isPending && (

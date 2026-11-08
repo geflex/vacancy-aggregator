@@ -62,11 +62,7 @@ function without(field: string, keys: (keyof FeedFilters)[]) {
   }
 }
 
-/**
- * `defaultFrom` — the feed's default «Опубликовано с» (spec 014 §3.2): a badge like any other, its
- * cross clears the period; cleared on purpose — a badge «за всё время» that brings it back.
- */
-export function filterBadges(f: FeedFilters, defaultFrom?: string, labels: BadgeLabels = PLAIN): FilterBadge[] {
+export function filterBadges(f: FeedFilters, labels: BadgeLabels = PLAIN): FilterBadge[] {
   const badges: FilterBadge[] = []
   const missing = new Set(f.missing ?? [])
   const modes = (field: string, withConfirmed = true) => {
@@ -103,20 +99,11 @@ export function filterBadges(f: FeedFilters, defaultFrom?: string, labels: Badge
   scalar('experience_min', 'Опыт, лет', ['experience_min', 'experience_max'],
     experience ? range(f.experience_min?.toString(), f.experience_max?.toString()) : undefined)
 
+  // The feed's default period (spec 014 §3.2) is a value like any other.
   const from = f.published_from ? day(f.published_from) : undefined
   const to = f.published_to ? day(f.published_to) : undefined
-  const anyTime = !!defaultFrom && !f.published_from && !to
-  const published = missing.has('published_at')
-    ? 'не задано'
-    : from && to ? `${from} – ${to}` : from ? `с ${from}` : to ? `по ${to}` : anyTime ? 'за всё время' : undefined
-  if (published) {
-    const atDefault = f.published_from === defaultFrom && !to && !missing.has('published_at')
-    badges.push({
-      field: 'published_at',
-      label: `Опубликовано: ${published}`,
-      clear: (x) => ({ ...without('published_at', ['published_to'])(x), published_from: atDefault ? undefined : defaultFrom }),
-    })
-  }
+  scalar('published_at', 'Опубликовано', ['published_from', 'published_to'],
+    from && to ? `${from} – ${to}` : from ? `с ${from}` : to ? `по ${to}` : undefined)
 
   if (f.extra?.length) badges.push({ field: 'extra', label: `Доп. поля: ${f.extra.join(', ')}`, clear: (x) => ({ ...x, extra: undefined }) })
   for (const [key, label, values] of SEGMENTS) {
