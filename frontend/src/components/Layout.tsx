@@ -11,6 +11,7 @@ import { RUN_STATUS, plural } from '../lib/format'
 import { HeaderSlot } from '../lib/headerSlot'
 import { CreateVacancyModal } from './CreateVacancyModal'
 import { SourceGroups } from './SourceGroups'
+import { ThemeMenu } from './ThemeMenu'
 
 function StatusDot({ source }: { source: SourceOut }) {
   const status = source.running ? 'running' : source.last_run?.status
@@ -88,14 +89,18 @@ export function Layout() {
           </Group>
           <Group h="100%" px="md" gap="sm" wrap="nowrap" justify="space-between" style={{ flex: 1, minWidth: 0 }}>
             <Box ref={setSlot} style={{ flex: 1, minWidth: 0 }} />
-            <Group gap="sm" wrap="nowrap">
-              <DailyProgress />
-              <Button size="xs" variant="default" leftSection={<IconPlus size={14} />} onClick={creatingHandlers.open}>
-                Создать вакансию
-              </Button>
-              <Button size="xs" leftSection={<IconPlayerPlay size={14} />} loading={run.isPending} onClick={runAll}>
-                Обновить всё
-              </Button>
+            <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
+              {/* On a narrow screen these get clipped, so the theme icon stays reachable. */}
+              <Group gap="sm" wrap="nowrap" style={{ minWidth: 0, overflowX: 'clip' }}>
+                <DailyProgress />
+                <Button size="xs" variant="default" leftSection={<IconPlus size={14} />} onClick={creatingHandlers.open} style={{ flexShrink: 0 }}>
+                  Создать вакансию
+                </Button>
+                <Button size="xs" leftSection={<IconPlayerPlay size={14} />} loading={run.isPending} onClick={runAll} style={{ flexShrink: 0 }}>
+                  Обновить всё
+                </Button>
+              </Group>
+              <Box style={{ flexShrink: 0 }}><ThemeMenu /></Box>
             </Group>
           </Group>
         </Group>
