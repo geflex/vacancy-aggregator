@@ -219,7 +219,7 @@ interface Props {
   onChange: (next: FeedFilters, options?: { push?: boolean }) => void
   activeCount: number
   sourceId?: string
-  /** The feed's default «Опубликовано с» (spec 014 §3.2): not a filter of its own. */
+  /** The feed's default «Опубликовано с» (spec 014 §3.2). */
   defaultFrom?: string
 }
 
@@ -255,6 +255,8 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
   // «Сбросить»: everything but the query, sorting and ranking; the period goes back to the default.
   const cleared = (f: FeedFilters): FeedFilters => ({ q: f.q, q_in: f.q_in, sort: f.sort, order: f.order, rank_by: f.rank_by, rank_document: f.rank_document, published_from: defaultFrom })
   const reset = () => onChange(cleared(filters), { push: true })
+  // The default period counts as a filter, yet alone it leaves nothing to reset.
+  const resettable = (f: FeedFilters) => feedKey(cleared(f)) !== feedKey(f)
   const changed = feedKey(draft) !== feedKey(filters)
   const apply = () => {
     if (changed) onChange(draft, { push: true })
@@ -319,7 +321,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
           <Button variant={opened ? 'light' : 'default'} leftSection={<IconAdjustments size={16} />} onClick={openDrawer}>
             Фильтры{count}
           </Button>
-          {activeCount > 0 && (
+          {resettable(filters) && (
             <Tooltip label="Сбросить фильтры">
               <ActionIcon variant="subtle" size="lg" aria-label="Сбросить фильтры" onClick={reset}>
                 <IconX size={18} />
@@ -361,7 +363,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
           <Drawer.Body onKeyDownCapture={(e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && (e.preventDefault(), apply())}>
             <DrawerFields draft={draft} setDraft={setDraft} sourceId={sourceId} defaultFrom={defaultFrom} />
             <Group className="va-filters-footer" justify="flex-end" gap="xs">
-              <Button variant="default" onClick={() => setDraft(cleared(draft))} disabled={!draftBadges.length}>Сбросить</Button>
+              <Button variant="default" onClick={() => setDraft(cleared(draft))} disabled={!resettable(draft)}>Сбросить</Button>
               <Tooltip label="Ctrl+Enter">
                 <Button onClick={apply} disabled={!changed}>Применить</Button>
               </Tooltip>
