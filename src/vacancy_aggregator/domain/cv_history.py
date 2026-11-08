@@ -69,7 +69,7 @@ async def list_versions(session: AsyncSession) -> list[VersionRow]:
     variants = await _reference_counts(session, CvVariant.profile_version_id)
     parsed = [(row, Profile.model_validate(row.document)) for row in rows]
     current = rows[0]
-    out = []
+    out = []  # compared parsed: an old document may just lack a newer field's default
     for i, (row, profile) in enumerate(parsed):
         previous = parsed[i + 1] if i + 1 < len(parsed) else None
         report = profile_diff(previous[1], profile) if previous else None
@@ -79,7 +79,7 @@ async def list_versions(session: AsyncSession) -> list[VersionRow]:
                 number=row.number,
                 created_at=row.created_at,
                 is_current=row.id == current.id,
-                restorable=row.document_hash != current.document_hash,
+                restorable=profile != parsed[0][1],
                 restored_from=row.restored_from,
                 previous_id=previous[0].id if previous else None,
                 change_count=len(report.changes) if report else 0,
@@ -160,9 +160,10 @@ async def restore_version(
     """A new version with the old document; the ones in between stay (spec 024 §2)."""
     target = await cv_domain.get_version(session, version_id)
     # Pruning inside the save may delete the target itself: keep what is needed from it.
-    number, document, digest = target.number, target.document, target.document_hash
+    number, document = target.number, target.document
     row = await cv_domain.get_profile(session)
-    if cv_domain.document_hash(row.document) == digest and (expected in (None, row.version)):
+    same = cv_domain.parse_profile(document) == cv_domain.parse_profile(row.document)
+    if same and expected in (None, row.version):
         raise CvError(409, "профиль уже совпадает с этой версией")
     saved = await cv_domain.save_profile(session, document, expected)
     created = await cv_domain.ensure_version(session, saved)

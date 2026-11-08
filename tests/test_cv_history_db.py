@@ -121,6 +121,23 @@ async def test_restore_to_the_same_document_is_refused(client, db) -> None:  # n
     assert len(await _versions(client)) == 3
 
 
+async def test_old_document_without_a_newer_default_is_the_same(client, db) -> None:  # noqa: F811
+    from vacancy_aggregator.domain import cv as cv_domain
+
+    await _save(client, PROFILE)
+    await _save(client, _edited("Другое"))
+    await _save(client, PROFILE)
+    oldest = (await _versions(client))[-1]
+    async with db.begin() as s:
+        version = await s.get(CvProfileVersion, oldest["id"])
+        document = {k: v for k, v in version.document.items() if k != "core_skills"}
+        version.document = document
+        version.document_hash = cv_domain.document_hash(document)
+
+    assert not (await _versions(client))[-1]["restorable"]
+    assert (await _restore(client, oldest["id"], None)).status_code == 409
+
+
 async def test_unknown_version(client, db) -> None:  # noqa: F811
     assert (await client.get("/api/cv/profile/versions/999/diff")).status_code == 404
     assert (await _restore(client, 999, None)).status_code == 404
