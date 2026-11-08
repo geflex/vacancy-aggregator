@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вложенные блоки: раскладки</title>
+<style>
+/* Интерактивный макет: вложенные списки (уровни резюме, достижения, пресеты источника) не в
+   карточках-в-карточке, а в другой раскладке. Цвета — тема «Мягкий» (frontend/src/main.tsx). */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 14px; line-height: 1.45; }
+
+.scope[data-theme='light'] {
+  --body: #f4f3fa; --surface: #fff; --text: #1e1b2e; --strong: #47425c; --dimmed: #77738c; --placeholder: #a29fb6;
+  --border: #dcd9e8; --border-soft: #e8e6f1; --hover: #f1eff8; --primary: #6d5ae6; --primary-text: #5a46d4;
+  --primary-light: color-mix(in srgb, #6d5ae6 12%, transparent);
+  --input-bg: #fff; --shadow: 0 1px 2px rgba(40, 30, 90, .05), 0 4px 14px rgba(40, 30, 90, .05);
+  --overlay-shadow: 0 12px 40px rgba(30, 20, 70, .18); --backdrop: rgba(30, 27, 46, .35);
+  --tint: #f6f5fb; --red: #e03131;
+}
+.scope[data-theme='dark'] {
+  --body: #16151c; --surface: #211f2a; --text: #dddbeb; --strong: #c9c6db; --dimmed: #8d8aa2; --placeholder: #5f5c72;
+  --border: #3a3847; --border-soft: #2e2c39; --hover: #2a2834; --primary: #8f7ff3; --primary-text: #b7abf9;
+  --primary-light: color-mix(in srgb, #8f7ff3 19%, transparent);
+  --input-bg: #1b1a23; --shadow: 0 1px 2px rgba(0, 0, 0, .3);
+  --overlay-shadow: 0 12px 40px rgba(0, 0, 0, .5); --backdrop: rgba(0, 0, 0, .5);
+  --tint: #282633; --red: #ff6b6b;
+}
+.scope { background: var(--body); color: var(--text); min-height: calc(100vh - 44px); padding: 24px; }
+
+/* ---------- панель управления макетом ---------- */
+.ctl { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+  padding: 8px 16px; background: #101113; color: #e9ecef; font-size: 13px; border-bottom: 1px solid #2a2b2f; }
+.ctl .grp { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.ctl button { font: inherit; color: #ced4da; background: #1f2024; border: 1px solid #34363c; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.ctl button.on { background: #e9ecef; color: #111; border-color: #e9ecef; }
+.ctl a { color: #adb5bd; margin-left: auto; }
+.note { max-width: 900px; margin: 0 auto 20px; padding: 12px 16px; border-radius: 12px; background: var(--surface); color: var(--strong);
+  border: 1px dashed var(--border); font-size: 13px; }
+.note b { color: var(--text); }
+.note .pc { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 20px; margin-top: 6px; }
+.note .pc div::before { margin-right: 6px; }
+.note .plus::before { content: '＋'; color: #2f9e44; }
+.note .minus::before { content: '−'; color: var(--red); }
+
+/* ---------- общие элементы ---------- */
+.page { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+.coltitle { margin: 4px 0 -8px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--dimmed); font-weight: 600; }
+.card { background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); padding: 20px; }
+h5 { margin: 0; font-size: 16px; font-weight: 700; color: var(--strong); }
+.card > .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 8px; }
+.lbl { display: block; font-size: 13px; font-weight: 500; color: var(--strong); margin-bottom: 4px; }
+.sublbl { font-size: 14px; font-weight: 500; color: var(--strong); margin: 16px 0 6px; display: flex; justify-content: space-between; align-items: center; }
+.desc { font-size: 12px; color: var(--dimmed); margin-top: 2px; }
+.input { font: inherit; width: 100%; background: var(--input-bg); border: 1px solid var(--border); border-radius: 10px; height: 36px; padding: 0 12px;
+  color: var(--text); font-size: 14px; outline: none; }
+.input:focus { border-color: var(--primary); }
+.input::placeholder { color: var(--placeholder); }
+textarea.input { height: auto; min-height: 64px; padding: 8px 12px; resize: vertical; display: block; }
+.grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+.grid .full { grid-column: span 6; } .grid .half { grid-column: span 3; } .grid .third { grid-column: span 2; }
+.btn { font: inherit; font-size: 12px; font-weight: 600; height: 30px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px;
+  border-radius: 999px; border: none; cursor: pointer; background: transparent; color: var(--primary-text); white-space: nowrap; }
+.btn:hover { background: var(--primary-light); }
+.btn.light { background: var(--primary-light); }
+.btn.filled { background: var(--primary); color: #fff; height: 34px; padding: 0 16px; font-size: 13px; }
+.btn.red { color: var(--red); }
+.btn.red:hover { background: color-mix(in srgb, var(--red) 12%, transparent); }
+.icon { width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; cursor: pointer;
+  color: var(--dimmed); border: none; background: none; font: inherit; font-size: 14px; }
+.icon:hover { background: var(--hover); color: var(--text); }
+.icon.red:hover { color: var(--red); }
+.icon:disabled { opacity: .3; cursor: default; background: none; }
+.acts { display: flex; gap: 2px; align-items: center; }
+.switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--strong); }
+.switch i { width: 32px; height: 18px; border-radius: 99px; background: var(--primary); position: relative; }
+.switch i::after { content: ''; position: absolute; right: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; }
+.dim { color: var(--dimmed); }
+.ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty { color: var(--placeholder); font-style: italic; }
+
+/* ---------- строка-резюме элемента (модалка, панель, аккордеон) ---------- */
+.rows { display: flex; flex-direction: column; }
+.rowitem { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; cursor: pointer; min-width: 0; }
+.rowitem:hover { background: var(--hover); }
+.rowitem .txt { flex: 1; min-width: 0; }
+.rowitem .t { font-weight: 500; color: var(--strong); }
+.rowitem .s { font-size: 12px; color: var(--dimmed); }
+.rowitem .acts { opacity: 0; transition: opacity .1s; }
+.rowitem:hover .acts, .rowitem.open .acts { opacity: 1; }
+.chev { color: var(--dimmed); transition: transform .15s; font-size: 12px; width: 16px; text-align: center; }
+.num { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 99px;
+  background: var(--primary-light); color: var(--primary-text); font-size: 11px; font-weight: 700; flex-shrink: 0; }
+
+/* Аккордеон: строки через разделитель, раскрытая — с редактором под ней. */
+.acc .item { border-top: 1px solid var(--border-soft); }
+.acc .item:first-child { border-top: none; }
+.acc .rowitem { border-radius: 10px; margin: 2px -12px; }
+.acc .item.open .chev { transform: rotate(90deg); }
+.acc .body { padding: 4px 0 16px 0; }
+
+/* Список слева, редактор справа. */
+.md { display: grid; grid-template-columns: 230px 1fr; gap: 0; border-top: 1px solid var(--border-soft); margin: 0 -20px -20px; }
+.md .list { padding: 10px; border-right: 1px solid var(--border-soft); display: flex; flex-direction: column; gap: 2px; }
+.md .list .rowitem { padding: 8px 10px; }
+.md .list .rowitem.active { background: var(--primary-light); }
+.md .list .rowitem.active .t { color: var(--primary-text); font-weight: 600; }
+.md .detail { padding: 16px 20px 20px; min-width: 0; }
+.md .detail .dh { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.md .detail .dh .t { font-weight: 600; color: var(--strong); }
+
+/* Вкладки-пилюли над одним редактором. */
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; padding: 4px; background: var(--tint); border-radius: 12px; margin-bottom: 14px; }
+.tab { font: inherit; font-size: 13px; border: none; background: none; color: var(--strong); padding: 6px 12px; border-radius: 9px; cursor: pointer; max-width: 220px; }
+.tab:hover { background: var(--hover); }
+.tab.active { background: var(--surface); color: var(--primary-text); font-weight: 600; box-shadow: 0 1px 3px rgba(40, 30, 90, .1); }
+.tab.add { color: var(--primary-text); font-weight: 600; }
+.tabhead { display: flex; justify-content: flex-end; margin: -8px 0 6px; }
+
+/* Модалка и боковая панель. */
+.backdrop { position: fixed; inset: 0; background: var(--backdrop); z-index: 100; display: flex; align-items: flex-start; justify-content: center; padding-top: 10vh; }
+.modal { background: var(--surface); border-radius: 20px; box-shadow: var(--overlay-shadow); width: 620px; max-width: calc(100vw - 32px); padding: 20px 24px; }
+.backdrop.drawer { justify-content: flex-end; padding: 0; align-items: stretch; }
+.drawerpanel { background: var(--surface); width: 480px; max-width: 100vw; height: 100%; box-shadow: var(--overlay-shadow); display: flex; flex-direction: column; }
+.drawerpanel .db { padding: 0 24px; flex: 1; overflow: auto; }
+.ovh { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 8px; }
+.drawerpanel .ovh { padding: 18px 24px 0; }
+.ovh .t { font-size: 17px; font-weight: 700; color: var(--strong); }
+.ovf { display: flex; justify-content: space-between; align-items: center; margin-top: 18px; }
+.drawerpanel .ovf { padding: 12px 24px; margin: 0; border-top: 1px solid var(--border-soft); }
+.drawerpanel .grid .half, .drawerpanel .grid .third { grid-column: span 6; }
+</style>
+</head>
+<body>
+<div class="ctl">
+  <div class="grp" id="variants"></div>
+  <div class="grp" id="themes"></div>
+  <a href="index.html">← варианты оформления (A–E)</a>
+</div>
+<div class="scope" id="scope" data-theme="light" data-v="master">
+  <div class="note" id="note"></div>
+  <div class="page">
+    <div class="coltitle">Редактор резюме — «О себе»</div>
+    <div class="card">
+      <div class="head"><h5>Заголовок и «О себе»</h5></div>
+      <label class="lbl">«О себе» — общий текст</label>
+      <textarea class="input">Backend-разработчик, 7 лет на Python: высоконагруженные API, очереди, PostgreSQL.</textarea>
+      <div class="desc">Подстановки: {grade}, {years}, {company}</div>
+      <div class="sublbl">Уровни</div>
+      <div data-section="levels"></div>
+    </div>
+
+    <div class="coltitle">Редактор резюме — опыт</div>
+    <div class="card">
+      <div class="head"><h5>ООО «Пример» · 2021 — н.в.</h5><div class="acts"><button class="icon">↑</button><button class="icon">↓</button><button class="icon red">✕</button></div></div>
+      <div class="grid">
+        <div class="half"><label class="lbl">Должность</label><input class="input" value="Senior Python Developer"></div>
+        <div class="half"><label class="lbl">Локация</label><input class="input" value="Москва"></div>
+        <div class="full"><label class="lbl">Стек</label><input class="input" value="Python, FastAPI, PostgreSQL, Kafka, pytest"></div>
+      </div>
+      <div class="sublbl">Достижения</div>
+      <div data-section="ach"></div>
+    </div>
+
+    <div class="coltitle">Настройки источника</div>
+    <div class="card">
+      <div class="head"><h5>Настройки · hh.ru</h5><div class="acts" style="gap:12px"><span class="switch"><i></i>Включён</span><button class="btn red">Удалить</button></div></div>
+      <div class="grid">
+        <div class="half"><label class="lbl">Название</label><input class="input" value="hh.ru · Python"></div>
+        <div class="half"><label class="lbl">Расписание</label><input class="input" value="0 */3 * * *"></div>
+        <div class="half"><label class="lbl">Общие параметры: text</label><input class="input" value="python developer"></div>
+        <div class="half"><label class="lbl">Общие параметры: area</label><input class="input" value="1"></div>
+      </div>
+      <div class="sublbl">Пресеты</div>
+      <div class="desc" style="margin:-4px 0 8px">Каждый пресет накладывается на общие параметры и даёт отдельный поиск; без пресетов — один поиск по общим.</div>
+      <div data-section="presets"></div>
+    </div>
+  </div>
+  <div id="overlay"></div>
+</div>
+
+<script>
+const VARIANTS = [
+  ['master', 'F · Список + редактор', '<b>Список слева, редактор справа</b> — как на странице источников. Внутри карточки: слева элементы с краткой подписью, справа поля выбранного.',
+    ['Виден весь список и один редактор — никакой вложенности', 'Порядок и состав списка читаются сразу', 'Привычно: так уже устроены источники'],
+    ['Не видно два элемента одновременно (сравнить уровни)', 'Съедает ширину; в узкой колонке — неудобно']],
+  ['modal', 'G · Модалка', '<b>Список строк, правка в модалке.</b> В карточке только компактные строки «название + сводка»; клик открывает модалку с полями.',
+    ['Самая компактная страница', 'Фокус на одном элементе при правке'],
+    ['Лишний клик и потеря контекста страницы', 'Модалка поверх формы с общим «Сохранить» — неясно, когда сохраняется']],
+  ['drawer', 'H · Боковая панель', '<b>Список строк, правка в выезжающей справа панели</b> — тот же приём, что у фильтров ленты.',
+    ['Компактно, как G, но страница остаётся видна слева', 'Уже есть в приложении (фильтры)'],
+    ['Узкая панель — поля в одну колонку', 'Тот же лишний клик']],
+  ['accordion', 'I · Аккордеон', '<b>Строки раскрываются на месте</b>, по одной: свёрнутые — сводка, раскрытая — поля под строкой. Разделители вместо рамок.',
+    ['Контекст не теряется, правка на месте', 'Свёрнутый список короткий'],
+    ['При раскрытии страница «прыгает»', 'Граница раскрытого элемента — только линии']],
+  ['tabs', 'J · Вкладки', '<b>Переключатель элементов над одним редактором</b>: Junior | Middle | Senior, Пресет 1 | 2 | ＋. Хорошо для коротких фиксированных наборов.',
+    ['Идеально для уровней (их всегда три)', 'Очень компактно, без вложенности'],
+    ['Для длинного списка (достижения) неудобно: не видно текста, порядок двигать сложно']],
+]
+const THEMES = [['light', 'Светлая'], ['dark', 'Тёмная']]
+
+const SECTIONS = {
+  levels: {
+    fixed: true, noun: 'уровень',
+    items: [
+      { name: 'Junior', title: 'Junior Python Developer', position: 'Python Developer', grade: '', about: '' },
+      { name: 'Middle', title: 'Python Developer', position: 'Python Developer', grade: '', about: '' },
+      { name: 'Senior', title: 'Senior Python Developer', position: 'Senior Python Developer', grade: '', about: 'Веду команду из 4 человек, отвечаю за архитектуру биллинга.' },
+    ],
+    label: (it) => it.name,
+    short: (it) => it.name,
+    sub: (it) => [it.title, it.about ? 'свой «О себе»' : ''].filter(Boolean).join(' · '),
+    fields: (it) => [
+      ['title', 'Заголовок резюме', 'full'],
+      ['position', 'Должность по умолчанию в компании', 'half'],
+      ['grade', 'Грейд — «{grade}» в текстах и имени файла', 'half', it.name],
+      ['about', '«О себе» для уровня (пусто — общий текст)', 'full ta'],
+    ],
+  },
+  ach: {
+    noun: 'Достижение',
+    items: [
+      { text: 'Перевёл биллинг на асинхронные очереди: p95 ответа с 1,2 с до 180 мс', levels: 'Senior', skills: 'Kafka, FastAPI', project: '' },
+      { text: 'Внедрил контрактные тесты между 12 сервисами — инцидентов после релизов стало вдвое меньше', levels: '', skills: 'pytest', project: '' },
+      { text: 'Написал внутреннюю библиотеку ретраев, её используют 9 команд', levels: 'Middle, Senior', skills: 'Python', project: 'Платформа' },
+    ],
+    blank: () => ({ text: '', levels: '', skills: '', project: '' }),
+    label: (it) => it.text,
+    short: (it, i) => `#${i + 1}`,
+    sub: (it) => [it.levels || 'все уровни', it.skills, it.project && `проект: ${it.project}`].filter(Boolean).join(' · '),
+    fields: () => [
+      ['text', 'Текст', 'full ta'],
+      ['levels', 'Уровни', 'third', 'все'],
+      ['skills', 'Технологии (из стека)', 'third'],
+      ['project', 'Проект', 'third', 'нет'],
+    ],
+  },
+  presets: {
+    noun: 'Пресет',
+    items: [
+      { text: 'python developer', area: '1', experience: '' },
+      { text: 'backend python', area: '2', experience: 'between3And6' },
+    ],
+    blank: () => ({ text: '', area: '', experience: '' }),
+    label: (it, i) => `Пресет ${i + 1}`,
+    short: (it, i) => `Пресет ${i + 1}`,
+    sub: (it) => ['text', 'area', 'experience'].filter((k) => it[k]).map((k) => `${k}: ${it[k]}`).join(' · '),
+    fields: () => [['text', 'text', 'third'], ['area', 'area', 'third'], ['experience', 'experience', 'third']],
+  },
+}
+const ui = { sel: { levels: 0, ach: 0, presets: 0 }, open: { levels: -1, ach: -1, presets: -1 }, overlay: null }
+const scope = document.getElementById('scope')
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+
+/* ---------- куски разметки ---------- */
+function labelHTML(sec, i) {
+  const S = SECTIONS[sec], it = S.items[i], l = S.label(it, i)
+  return l ? esc(l) : `<span class="empty">Новое: ${S.noun.toLowerCase()}</span>`
+}
+function subHTML(sec, i) {
+  const S = SECTIONS[sec], s = S.sub(S.items[i], i)
+  return s ? esc(s) : '<span class="empty">не заполнено</span>'
+}
+function editor(sec, i) {
+  const S = SECTIONS[sec], it = S.items[i]
+  return `<div class="grid">${S.fields(it).map(([k, l, cls, ph]) => {
+    const attrs = `class="input" data-f="${sec}|${i}|${k}" placeholder="${esc(ph ?? '')}"`
+    const ctrl = cls.includes('ta') ? `<textarea ${attrs}>${esc(it[k])}</textarea>` : `<input ${attrs} value="${esc(it[k])}">`
+    return `<div class="${cls.replace(' ta', '')}"><label class="lbl">${esc(l)}</label>${ctrl}</div>`
+  }).join('')}</div>`
+}
+function actions(sec, i, { del = true } = {}) {
+  const S = SECTIONS[sec]
+  if (S.fixed) return ''
+  const n = S.items.length
+  return `<div class="acts">
+    <button class="icon" title="Выше" data-act="up" data-sec="${sec}" data-i="${i}" ${i === 0 ? 'disabled' : ''}>↑</button>
+    <button class="icon" title="Ниже" data-act="down" data-sec="${sec}" data-i="${i}" ${i === n - 1 ? 'disabled' : ''}>↓</button>
+    ${del ? `<button class="icon red" title="Удалить" data-act="del" data-sec="${sec}" data-i="${i}">✕</button>` : ''}
+  </div>`
+}
+function addBtn(sec, light) {
+  const S = SECTIONS[sec]
+  return S.fixed ? '' : `<button class="btn ${light ? 'light' : ''}" data-act="add" data-sec="${sec}" style="margin-top:8px">＋ ${S.noun}</button>`
+}
+function summaryRow(sec, i, act, extra = '') {
+  return `<div class="rowitem ${extra}" data-act="${act}" data-sec="${sec}" data-i="${i}">
+    ${act === 'toggle' ? '<span class="chev">▶</span>' : ''}
+    <div class="txt"><div class="t ell" data-sum="${sec}|${i}|t">${labelHTML(sec, i)}</div><div class="s ell" data-sum="${sec}|${i}|s">${subHTML(sec, i)}</div></div>
+    ${actions(sec, i)}
+    ${act === 'open' ? '<span class="dim" style="font-size:13px">✎</span>' : ''}
+  </div>`
+}
+
+/* ---------- раскладки ---------- */
+const LAYOUTS = {
+  master(sec) {
+    const S = SECTIONS[sec], i = Math.min(ui.sel[sec], S.items.length - 1)
+    const list = S.items.map((_, j) => `<div class="rowitem ${j === i ? 'active' : ''}" data-act="select" data-sec="${sec}" data-i="${j}">
+        <div class="txt"><div class="t ell" data-sum="${sec}|${j}|t">${labelHTML(sec, j)}</div><div class="s ell" data-sum="${sec}|${j}|s">${subHTML(sec, j)}</div></div></div>`).join('')
+    const detail = i < 0 ? '<div class="dim">Пусто — добавьте первый</div>' : `
+      <div class="dh"><span class="t ell" data-sum="${sec}|${i}|t">${labelHTML(sec, i)}</span>${actions(sec, i)}</div>${editor(sec, i)}`
+    return `<div class="md"><div class="list">${list}${addBtn(sec)}</div><div class="detail">${detail}</div></div>`
+  },
+  modal(sec) {
+    return `<div class="rows">${SECTIONS[sec].items.map((_, i) => summaryRow(sec, i, 'open')).join('')}</div>${addBtn(sec)}`
+  },
+  drawer(sec) { return LAYOUTS.modal(sec) },
+  accordion(sec) {
+    const S = SECTIONS[sec]
+    return `<div class="acc">${S.items.map((_, i) => {
+      const open = ui.open[sec] === i
+      return `<div class="item ${open ? 'open' : ''}">${summaryRow(sec, i, 'toggle', open ? 'open' : '')}${open ? `<div class="body">${editor(sec, i)}</div>` : ''}</div>`
+    }).join('')}</div>${addBtn(sec)}`
+  },
+  tabs(sec) {
+    const S = SECTIONS[sec], i = Math.min(ui.sel[sec], S.items.length - 1)
+    const tabs = S.items.map((it, j) => `<button class="tab ell ${j === i ? 'active' : ''}" data-act="select" data-sec="${sec}" data-i="${j}">${esc(S.short(it, j))}</button>`).join('')
+    const add = S.fixed ? '' : `<button class="tab add" data-act="add" data-sec="${sec}">＋ ${S.noun}</button>`
+    return `<div class="tabs">${tabs}${add}</div>${i < 0 ? '<div class="dim">Пусто</div>' : `${S.fixed ? '' : `<div class="tabhead">${actions(sec, i)}</div>`}${editor(sec, i)}`}`
+  },
+}
+
+function renderSections() {
+  for (const el of document.querySelectorAll('[data-section]')) el.innerHTML = LAYOUTS[scope.dataset.v](el.dataset.section)
+}
+function renderOverlay() {
+  const box = document.getElementById('overlay')
+  const o = ui.overlay
+  if (!o) { box.innerHTML = ''; return }
+  const S = SECTIONS[o.sec]
+  const head = `<div class="ovh"><span class="t ell" data-sum="${o.sec}|${o.i}|t">${labelHTML(o.sec, o.i)}</span><button class="icon" data-act="close">✕</button></div>`
+  const foot = `<div class="ovf">${S.fixed ? '<span></span>' : `<button class="btn red" data-act="del" data-sec="${o.sec}" data-i="${o.i}">Удалить</button>`}<button class="btn filled" data-act="close">Готово</button></div>`
+  box.innerHTML = o.kind === 'drawer'
+    ? `<div class="backdrop drawer" data-act="backdrop"><div class="drawerpanel">${head}<div class="db">${editor(o.sec, o.i)}</div>${foot}</div></div>`
+    : `<div class="backdrop" data-act="backdrop"><div class="modal">${head}${editor(o.sec, o.i)}${foot}</div></div>`
+  box.querySelector('.input')?.focus()
+}
+function render() { renderSections(); renderOverlay() }
+
+/* ---------- события ---------- */
+scope.addEventListener('input', (e) => {
+  const f = e.target.dataset.f
+  if (!f) return
+  const [sec, i, k] = f.split('|')
+  SECTIONS[sec].items[+i][k] = e.target.value
+  for (const el of document.querySelectorAll(`[data-sum^="${sec}|${i}|"]`)) el.innerHTML = el.dataset.sum.endsWith('|t') ? labelHTML(sec, +i) : subHTML(sec, +i)
+  // Вкладки показывают короткие имена — тоже обновляем.
+  if (scope.dataset.v === 'tabs') for (const t of document.querySelectorAll(`.tab[data-sec="${sec}"][data-i="${i}"]`)) t.textContent = SECTIONS[sec].short(SECTIONS[sec].items[+i], +i)
+})
+scope.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]')
+  if (!el) return
+  const { act, sec } = el.dataset, i = +el.dataset.i
+  const S = SECTIONS[sec]
+  if (act === 'backdrop') { if (e.target === el) { ui.overlay = null; render() } return }
+  e.stopPropagation()
+  switch (act) {
+    case 'select': ui.sel[sec] = i; break
+    case 'toggle': ui.open[sec] = ui.open[sec] === i ? -1 : i; break
+    case 'open': ui.overlay = { kind: scope.dataset.v, sec, i }; break
+    case 'close': ui.overlay = null; break
+    case 'add': {
+      S.items.push(S.blank()); const n = S.items.length - 1
+      ui.sel[sec] = n; ui.open[sec] = n
+      if (['modal', 'drawer'].includes(scope.dataset.v)) ui.overlay = { kind: scope.dataset.v, sec, i: n }
+      break
+    }
+    case 'del':
+      if (!confirm('Удалить?')) return
+      S.items.splice(i, 1); ui.overlay = null
+      ui.sel[sec] = Math.max(0, Math.min(ui.sel[sec], S.items.length - 1)); ui.open[sec] = -1
+      break
+    case 'up': case 'down': {
+      const j = act === 'up' ? i - 1 : i + 1
+      ;[S.items[i], S.items[j]] = [S.items[j], S.items[i]]
+      if (ui.sel[sec] === i) ui.sel[sec] = j
+      if (ui.open[sec] === i) ui.open[sec] = j
+      break
+    }
+  }
+  render()
+  if (act === 'add' && !ui.overlay) document.querySelector(`[data-section="${sec}"] [data-f^="${sec}|${S.items.length - 1}|"]`)?.focus()
+})
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui.overlay) { ui.overlay = null; render() } })
+
+/* ---------- переключатели макета ---------- */
+function buttons(id, items, attr) {
+  const box = document.getElementById(id)
+  for (const [key, label] of items) {
+    const b = document.createElement('button')
+    b.textContent = label; b.dataset.key = key
+    b.onclick = () => { scope.dataset[attr] = key; ui.overlay = null; sync() }
+    box.append(b)
+  }
+}
+function sync() {
+  for (const b of document.querySelectorAll('#variants button')) b.classList.toggle('on', b.dataset.key === scope.dataset.v)
+  for (const b of document.querySelectorAll('#themes button')) b.classList.toggle('on', b.dataset.key === scope.dataset.theme)
+  const [, , text, plus, minus] = VARIANTS.find(([k]) => k === scope.dataset.v)
+  document.getElementById('note').innerHTML = `${text}<div class="pc"><div>${plus.map((p) => `<div class="plus">${p}</div>`).join('')}</div><div>${minus.map((m) => `<div class="minus">${m}</div>`).join('')}</div></div>`
+  history.replaceState(null, '', `#${scope.dataset.v}-${scope.dataset.theme}`)
+  render()
+}
+buttons('variants', VARIANTS.map(([k, l]) => [k, l]), 'v')
+buttons('themes', THEMES, 'theme')
+const [hv, ht] = location.hash.slice(1).split('-')
+if (VARIANTS.some(([k]) => k === hv)) scope.dataset.v = hv
+if (THEMES.some(([k]) => k === ht)) scope.dataset.theme = ht
+ui.open.levels = 0
+sync()
+</script>
+</body>
+</html>

@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вложенные блоки: варианты</title>
+<style>
+/* Макет: как отделять вложенные блоки (уровни, достижения, пресеты) внутри карточки раздела,
+   не ставя карточку на карточку. Цвета — из темы «Мягкий» (frontend/src/main.tsx). */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 14px; line-height: 1.45; }
+
+.scope[data-theme='light'] {
+  --body: #f4f3fa; --surface: #fff; --text: #1e1b2e; --strong: #47425c; --dimmed: #77738c; --placeholder: #a29fb6;
+  --border: #dcd9e8; --border-soft: #e8e6f1; --hover: #ebe9f5; --primary: #6d5ae6; --primary-light: color-mix(in srgb, #6d5ae6 13%, transparent);
+  --input-bg: #fff; --shadow: 0 1px 2px rgba(40, 30, 90, .05), 0 4px 14px rgba(40, 30, 90, .05);
+  --tint: #f6f5fb; --tint-strong: #efedf8; --red: #e03131;
+}
+.scope[data-theme='dark'] {
+  --body: #16151c; --surface: #211f2a; --text: #dddbeb; --strong: #c9c6db; --dimmed: #8d8aa2; --placeholder: #5f5c72;
+  --border: #3a3847; --border-soft: #2e2c39; --hover: #2e2c39; --primary: #8f7ff3; --primary-light: color-mix(in srgb, #8f7ff3 19%, transparent);
+  --input-bg: #1b1a23; --shadow: 0 1px 2px rgba(0, 0, 0, .3);
+  --tint: #282633; --tint-strong: #2e2c39; --red: #ff6b6b;
+}
+.scope { background: var(--body); color: var(--text); min-height: calc(100vh - 44px); padding: 24px; }
+
+/* ---------- панель управления макетом ---------- */
+.ctl { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+  padding: 8px 16px; background: #101113; color: #e9ecef; font-size: 13px; border-bottom: 1px solid #2a2b2f; }
+.ctl .grp { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.ctl button { font: inherit; color: #ced4da; background: #1f2024; border: 1px solid #34363c; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.ctl button.on { background: #e9ecef; color: #111; border-color: #e9ecef; }
+.note { max-width: 1100px; margin: 0 auto 20px; padding: 12px 16px; border-radius: 12px; background: var(--surface); color: var(--strong);
+  border: 1px dashed var(--border); font-size: 13px; }
+.note b { color: var(--text); }
+.note ul { margin: 6px 0 0; padding-left: 18px; }
+
+/* ---------- общие элементы ---------- */
+.page { max-width: 1100px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+.col { display: flex; flex-direction: column; gap: 20px; }
+.pagetitle { grid-column: 1 / -1; margin: 0; font-size: 20px; font-weight: 700; color: var(--strong); }
+.coltitle { margin: 0 0 -8px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--dimmed); font-weight: 600; }
+.card { background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); padding: 20px; }
+h5 { margin: 0 0 14px; font-size: 16px; font-weight: 700; color: var(--strong); }
+.stack { display: flex; flex-direction: column; gap: 10px; }
+.stack.tight { gap: 6px; }
+.row { display: flex; gap: 8px; align-items: center; }
+.row.top { align-items: flex-start; }
+.grow > * { flex: 1; min-width: 0; }
+.between { justify-content: space-between; }
+.lbl { font-size: 14px; font-weight: 500; color: var(--strong); margin-bottom: 4px; }
+.lbl.xs { font-size: 12px; font-weight: 500; }
+.desc { font-size: 12px; color: var(--dimmed); margin-top: 2px; }
+.input { background: var(--input-bg); border: 1px solid var(--border); border-radius: 10px; height: 36px; padding: 0 12px;
+  display: flex; align-items: center; color: var(--text); font-size: 14px; white-space: nowrap; overflow: hidden; }
+.input.xs { height: 30px; font-size: 12px; border-radius: 8px; padding: 0 10px; }
+.input.ta { height: auto; min-height: 64px; align-items: flex-start; padding: 8px 12px; white-space: normal; }
+.input .ph { color: var(--placeholder); }
+.bi { display: flex; gap: 6px; }
+.bi .input { flex: 1; }
+.lang { display: inline-flex; font-size: 11px; color: var(--dimmed); background: var(--hover); border-radius: 6px; padding: 2px; margin-left: 6px; vertical-align: 1px; }
+.lang span { padding: 0 6px; border-radius: 4px; }
+.lang span.on { background: var(--surface); color: var(--text); }
+.btn { font: inherit; font-size: 12px; font-weight: 600; height: 30px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px;
+  border-radius: 999px; border: none; cursor: pointer; background: transparent; color: var(--primary); width: fit-content; }
+.btn.light { background: var(--primary-light); }
+.ia { display: flex; flex-direction: column; gap: 2px; color: var(--dimmed); font-size: 13px; }
+.ia span { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; cursor: pointer; }
+.ia span:hover { background: var(--hover); }
+.ia .del { color: var(--red); }
+.switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--strong); }
+.switch i { width: 32px; height: 18px; border-radius: 99px; background: var(--primary); position: relative; }
+.switch i::after { content: ''; position: absolute; right: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; }
+.pill { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px;
+  background: var(--primary-light); color: var(--primary); font-size: 11px; font-weight: 700; }
+.chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.chip { font-size: 11px; background: var(--hover); color: var(--strong); border-radius: 99px; padding: 1px 8px; }
+
+/* ---------- вложенный блок: оформление по вариантам ---------- */
+.sub-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin-bottom: 8px; }
+.sub-title { font-size: 13px; font-weight: 600; color: var(--strong); display: flex; align-items: center; gap: 8px; }
+
+/* 0. Сейчас: такая же карточка внутри карточки. */
+[data-v='now'] .sub { background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); padding: 10px; }
+
+/* A. Подложка: тонированный фон без тени, поля остаются белыми и «всплывают». */
+[data-v='tint'] .sub { background: var(--tint); border-radius: 12px; padding: 12px; }
+
+/* B. Рамка: тонкая обводка без тени и без заливки. */
+[data-v='outline'] .sub { border: 1px solid var(--border-soft); border-radius: 12px; padding: 12px; }
+[data-theme='light'][data-v='outline'] .sub { border-color: #e4e1ef; }
+
+/* C. Разделители: без рамки, элементы списка разделены линиями, у каждого — номер. */
+[data-v='divide'] .subs { gap: 0 !important; }
+[data-v='divide'] .sub { padding: 14px 0; border-top: 1px solid var(--border-soft); }
+[data-v='divide'] .sub:first-child { border-top: none; padding-top: 4px; }
+[data-v='divide'] .subs + .btn, [data-v='divide'] .subs + .after { margin-top: 4px; }
+
+/* D. Полоса слева: акцентная линия у края блока, лёгкая подложка только при наведении. */
+[data-v='rail'] .sub { border-left: 3px solid color-mix(in srgb, var(--primary) 35%, transparent); padding: 4px 0 4px 14px; border-radius: 2px; }
+[data-v='rail'] .sub:hover { border-left-color: var(--primary); }
+
+/* E. Без обёртки: заголовок раздела — на фоне страницы, каждый элемент сам карточка (один уровень). */
+[data-v='flat'] .wrap { background: transparent; box-shadow: none; padding: 0; }
+[data-v='flat'] .wrap > h5 { margin: 4px 0 10px 4px; }
+[data-v='flat'] .wrap > .stack { gap: 12px; }
+[data-v='flat'] .sub, [data-v='flat'] .solo { background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); padding: 16px; }
+[data-v='flat'] .solo-inner .sub { background: var(--tint); box-shadow: none; border-radius: 12px; padding: 12px; }
+
+/* В вариантах C/D номер элемента — плашкой, в остальных — текстом. */
+.num-pill { display: none; }
+[data-v='divide'] .num-pill, [data-v='rail'] .num-pill { display: inline-flex; }
+[data-v='divide'] .num-text, [data-v='rail'] .num-text { display: none; }
+</style>
+</head>
+<body>
+<div class="ctl">
+  <div class="grp" id="variants"></div>
+  <div class="grp" id="themes"></div>
+  <a href="layouts.html" style="color:#adb5bd;margin-left:auto">раскладки (F–J) →</a>
+</div>
+<div class="scope" id="scope" data-theme="light" data-v="now">
+  <div class="note" id="note"></div>
+  <div class="page">
+    <h2 class="pagetitle">Резюме · Профиль и Источник · hh.ru</h2>
+    <div class="col">
+      <div class="coltitle">Редактор резюме — «О себе»</div>
+      <div class="card wrap">
+        <h5>Заголовок и «О себе»</h5>
+        <div class="stack">
+          <div class="solo">
+            <div class="lbl">«О себе» — общий текст <span class="lang"><span class="on">RU</span><span>EN</span></span></div>
+            <div class="input ta">Backend-разработчик, 7 лет на Python: высоконагруженные API, очереди, PostgreSQL…</div>
+            <div class="desc">Подстановки: {grade}, {years}, {company}</div>
+          </div>
+          <div class="stack subs" id="levels"></div>
+        </div>
+      </div>
+
+      <div class="coltitle">Редактор резюме — опыт</div>
+      <div class="card wrap">
+        <h5>Опыт работы</h5>
+        <div class="stack">
+          <div class="solo solo-inner">
+            <div class="row between" style="margin-bottom:10px">
+              <div class="sub-title" style="font-size:14px">ООО «Пример» · 2021 — н.в.</div>
+              <div class="row" style="color:var(--dimmed);font-size:13px">↑ ↓ <span style="color:var(--red)">✕</span></div>
+            </div>
+            <div class="stack">
+              <div class="row grow"><div class="input"><span>Senior Python Developer</span></div><div class="input"><span>Москва</span></div></div>
+              <div class="input"><span class="ph">Стек: Python, FastAPI, PostgreSQL, Kafka</span></div>
+              <div>
+                <div class="lbl">Достижения</div>
+                <div class="stack subs" id="achievements"></div>
+                <button class="btn after">＋ Достижение</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col">
+      <div class="coltitle">Настройки источника</div>
+      <div class="card wrap">
+        <div class="row between" style="margin-bottom:14px">
+          <h5 style="margin:0">Настройки · hh.ru</h5>
+          <div class="row"><span class="switch"><i></i>Включён</span><button class="btn" style="color:var(--red)">🗑 Удалить</button></div>
+        </div>
+        <div class="stack">
+          <div class="solo">
+            <div class="stack">
+              <div class="row grow">
+                <div><div class="lbl">Название</div><div class="input">hh.ru · Python</div></div>
+                <div><div class="lbl">Расписание</div><div class="input">0 */3 * * *</div></div>
+              </div>
+              <div><div class="lbl">Общие параметры поиска</div><div class="row grow"><div class="input">text: python developer</div><div class="input">area: 1</div></div></div>
+            </div>
+          </div>
+          <div class="solo solo-inner">
+            <div class="lbl">Пресеты</div>
+            <div class="desc" style="margin:0 0 10px">Каждый пресет накладывается на общие параметры и даёт отдельный поиск; без пресетов — один поиск по общим.</div>
+            <div class="stack subs" id="presets"></div>
+            <button class="btn light after" style="margin-top:10px">＋ Добавить пресет</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const VARIANTS = [
+  ['now', '0 · Сейчас', 'Как сейчас: вложенная карточка — тот же белый фон, скругление 16px и тень. Тень на белом почти не видна, блоки сливаются с родителем.'],
+  ['tint', 'A · Подложка', '<b>Тонированная подложка</b> без тени (как колонки доски), скругление поменьше (12px). Белые поля «всплывают» над подложкой, группа читается сразу. Тот же приём, что у доски заявок, — в стиле уже есть.'],
+  ['outline', 'B · Рамка', '<b>Тонкая рамка</b> без тени и заливки. Самый нейтральный: граница ясна, но визуально это «ещё одна рамка» рядом с рамками полей — при большом числе блоков шумнее, чем A.'],
+  ['divide', 'C · Разделители', '<b>Без контейнера:</b> элементы списка разделены линиями, у каждого — номер-плашка. Самый лёгкий и компактный вариант; хорош для однотипных списков (достижения, пресеты), но группа «уровень» выделяется слабее.'],
+  ['rail', 'D · Полоса слева', '<b>Акцентная полоса</b> у левого края блока (ярче при наведении), без фона. Хорошо видна вложенность и принадлежность полей блоку, экономит ширину; минус — фиолетовых акцентов на странице становится больше.'],
+  ['flat', 'E · Без обёртки', '<b>Убрать внешнюю карточку:</b> заголовок раздела лежит на фоне страницы, а каждый элемент — сам карточка (вложенность одна). Там, где внутри элемента есть ещё список (достижения в месте работы), он оформлен подложкой из A.'],
+]
+const THEMES = [['light', 'Светлая'], ['dark', 'Тёмная']]
+const scope = document.getElementById('scope')
+
+function buttons(id, items, attr) {
+  const box = document.getElementById(id)
+  for (const [key, label] of items) {
+    const b = document.createElement('button')
+    b.textContent = label
+    b.onclick = () => { scope.dataset[attr] = key; sync() }
+    b.dataset.key = key
+    box.append(b)
+  }
+}
+function sync() {
+  for (const b of document.querySelectorAll('#variants button')) b.classList.toggle('on', b.dataset.key === scope.dataset.v)
+  for (const b of document.querySelectorAll('#themes button')) b.classList.toggle('on', b.dataset.key === scope.dataset.theme)
+  document.getElementById('note').innerHTML = VARIANTS.find(([k]) => k === scope.dataset.v)[2]
+  location.hash = `${scope.dataset.v}-${scope.dataset.theme}`
+}
+
+const actions = '<div class="ia"><span>↑</span><span>↓</span><span class="del">✕</span></div>'
+const levels = [['Junior', 'Junior Python Developer'], ['Middle', 'Python Developer'], ['Senior', 'Senior Python Developer']]
+document.getElementById('levels').innerHTML = levels.map(([lvl, title], i) => `
+  <div class="sub">
+    <div class="sub-title" style="margin-bottom:6px"><span class="pill num-pill">${i + 1}</span>${lvl}</div>
+    <div class="stack tight">
+      <div><div class="lbl xs">Заголовок резюме</div><div class="input xs">${title}</div></div>
+      <div class="row grow">
+        <div><div class="lbl xs">Должность по умолчанию</div><div class="input xs">${title}</div></div>
+        <div><div class="lbl xs">Грейд — «{grade}»</div><div class="input xs"><span class="ph">${lvl}</span></div></div>
+      </div>
+      <div><div class="lbl xs">«О себе» для уровня (пусто — общий текст)</div><div class="input xs ta" style="min-height:44px"><span class="ph"></span></div></div>
+    </div>
+  </div>`).join('')
+
+const ach = [
+  ['Перевёл биллинг на асинхронные очереди: p95 ответа с 1,2 с до 180 мс', ['Senior'], ['Kafka', 'FastAPI']],
+  ['Внедрил контрактные тесты между 12 сервисами, инцидентов после релизов стало вдвое меньше', [], ['pytest']],
+]
+document.getElementById('achievements').innerHTML = ach.map(([text, lv, sk], i) => `
+  <div class="sub">
+    <div class="row top">
+      <div class="stack tight" style="flex:1;min-width:0">
+        <div class="row" style="gap:8px;align-items:flex-start"><span class="pill num-pill" style="margin-top:8px">${i + 1}</span><div class="input ta" style="min-height:52px;flex:1">${text}</div></div>
+        <div class="row grow">
+          <div class="input xs">${lv.length ? lv.join(', ') : '<span class="ph">Уровни: все</span>'}</div>
+          <div class="input xs">${sk.join(', ')}</div>
+          <div class="input xs"><span class="ph">Проект: нет</span></div>
+        </div>
+      </div>
+      ${actions}
+    </div>
+  </div>`).join('')
+
+const presets = [['python developer', '1', 'Москва'], ['backend python', '2', 'Санкт-Петербург']]
+document.getElementById('presets').innerHTML = presets.map(([text, area, city], i) => `
+  <div class="sub">
+    <div class="sub-head">
+      <div class="sub-title"><span class="pill num-pill">${i + 1}</span><span class="num-text" style="color:var(--dimmed);font-weight:500">Пресет ${i + 1}</span><span class="num-pill" style="font-weight:500;color:var(--dimmed)">${city}</span></div>
+      <span style="color:var(--red);cursor:pointer">🗑</span>
+    </div>
+    <div class="lbl xs">Параметры пресета</div>
+    <div class="row grow"><div class="input xs">text: ${text}</div><div class="input xs">area: ${area}</div><div class="input xs"><span class="ph">experience</span></div></div>
+  </div>`).join('')
+
+buttons('variants', VARIANTS.map(([k, l]) => [k, l]), 'v')
+buttons('themes', THEMES, 'theme')
+const [hv, ht] = location.hash.slice(1).split('-')
+if (VARIANTS.some(([k]) => k === hv)) scope.dataset.v = hv
+if (THEMES.some(([k]) => k === ht)) scope.dataset.theme = ht
+sync()
+</script>
+</body>
+</html>

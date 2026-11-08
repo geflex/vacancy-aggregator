@@ -297,7 +297,8 @@ function HistoryPopover({ items, total, disabled, onInsert, onLoad }: {
           История ({total})
         </Button>
       </Popover.Target>
-      <Popover.Dropdown p="xs">
+      {/* The modal's background, not Mantine's white: the history cards stand out (spec 001 §8.0). */}
+      <Popover.Dropdown p="xs" bg="var(--mantine-color-body)">
         <ScrollArea.Autosize mah={420}>
           <Stack gap="xs">
             {items.map((g) => (

@@ -1,7 +1,7 @@
-import { Alert, Anchor, Badge, Button, Card, Checkbox, Code, Group, Loader, Modal, Pagination, Rating, ScrollArea, Select, SimpleGrid, Spoiler, Stack, Table, Text, Textarea, Title } from '@mantine/core'
+import { Alert, Anchor, Badge, Box, Button, Card, Checkbox, Code, Collapse, Group, Loader, Modal, Pagination, Rating, ScrollArea, Select, SimpleGrid, Stack, Table, Text, Textarea, Title, UnstyledButton } from '@mantine/core'
 import { modals } from '@mantine/modals'
-import { IconArrowsDiff, IconTrash } from '@tabler/icons-react'
-import { useEffect, useState } from 'react'
+import { IconArrowsDiff, IconChevronDown, IconChevronRight, IconTrash } from '@tabler/icons-react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
 import { useDeleteGenerations, useGeneration, useGenerations, useGenerationSummary, useLlmConfig, useRateGeneration } from '../api/llm'
@@ -163,6 +163,22 @@ export function GenerationsPage() {
   )
 }
 
+/** A card in a modal that folds to its title, a chevron on the left (spec 015 §5.2). */
+function FoldCard({ title, defaultOpened = false, children }: { title: string; defaultOpened?: boolean; children: ReactNode }) {
+  const [opened, setOpened] = useState(defaultOpened)
+  return (
+    <Card withBorder p="sm">
+      <UnstyledButton w="100%" onClick={() => setOpened((o) => !o)}>
+        <Group gap={6} wrap="nowrap">
+          {opened ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
+          <Text size="sm" fw={500}>{title}</Text>
+        </Group>
+      </UnstyledButton>
+      <Collapse expanded={opened}><Box mt="xs">{children}</Box></Collapse>
+    </Card>
+  )
+}
+
 function DetailModal({ id, onClose }: { id: number | null; onClose: () => void }) {
   const detail = useGeneration(id)
   const rate = useRateGeneration()
@@ -200,14 +216,9 @@ function DetailModal({ id, onClose }: { id: number | null; onClose: () => void }
             <Textarea style={{ flex: 1 }} size="xs" label="Заметка" autosize minRows={2} value={note} onChange={(e) => setNote(e.currentTarget.value)}
               onBlur={() => note !== g.note && rate.mutate({ id: g.id, note })} />
           </Group>
-          <Text size="xs" fw={500}>Параметры запроса</Text>
-          <Code block>{JSON.stringify(g.params, null, 2)}</Code>
-          <Spoiler maxHeight={0} showLabel="Системный промпт" hideLabel="Скрыть системный промпт">
-            <Code block>{g.system_prompt}</Code>
-          </Spoiler>
-          <Spoiler maxHeight={0} showLabel="Сообщение пользователя (вакансия и резюме)" hideLabel="Скрыть сообщение пользователя">
-            <Code block>{g.user_prompt}</Code>
-          </Spoiler>
+          <FoldCard title="Параметры запроса" defaultOpened><Code block>{JSON.stringify(g.params, null, 2)}</Code></FoldCard>
+          <FoldCard title="Системный промпт"><Code block>{g.system_prompt}</Code></FoldCard>
+          <FoldCard title="Сообщение пользователя (вакансия и резюме)"><Code block>{g.user_prompt}</Code></FoldCard>
           <Group justify="flex-end">
             <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={del}>Удалить</Button>
           </Group>
