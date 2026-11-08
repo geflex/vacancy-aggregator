@@ -1,0 +1,40 @@
+import { Accordion, Group, Text } from '@mantine/core'
+import type { ReactNode } from 'react'
+
+/**
+ * A list of items inside a card (spec 001 §8.0): a collapsed row is a title and a summary, with the
+ * item's buttons on the right; rows are divided by lines; one item at a time is open, its fields
+ * below the row. The open item is the caller's, so a new item can be opened at once.
+ */
+export function ItemAccordion<T>({ items, keyOf, title, summary, actions, children, value, onChange }: {
+  items: T[]
+  keyOf: (item: T, index: number) => string
+  /** Empty — «placeholder» in the dimmed colour. */
+  title: (item: T, index: number) => ReactNode
+  summary: (item: T, index: number) => ReactNode
+  actions: (item: T, index: number) => ReactNode
+  children: (item: T, index: number) => ReactNode
+  value: string | null
+  onChange: (value: string | null) => void
+}) {
+  if (!items.length) return null
+  return (
+    <Accordion value={value} onChange={onChange} chevronPosition="left" className="va-item-accordion">
+      {items.map((item, i) => {
+        const key = keyOf(item, i)
+        return (
+          <Accordion.Item key={key} value={key}>
+            <Group wrap="nowrap" gap={4}>
+              <Accordion.Control>
+                <Text size="sm" fw={500} truncate>{title(item, i)}</Text>
+                <Text size="xs" c="dimmed" truncate>{summary(item, i)}</Text>
+              </Accordion.Control>
+              {actions(item, i)}
+            </Group>
+            <Accordion.Panel>{children(item, i)}</Accordion.Panel>
+          </Accordion.Item>
+        )
+      })}
+    </Accordion>
+  )
+}

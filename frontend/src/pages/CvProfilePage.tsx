@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Card, Center, Checkbox, Group, Loader, MultiSelect, Select, Stack, Tabs, Text, TextInput, Title } from '@mantine/core'
+import { ActionIcon, Button, Card, Center, Checkbox, Group, Loader, MultiSelect, SegmentedControl, Select, Stack, Tabs, Text, TextInput, Title } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import { IconChevronDown, IconChevronRight, IconPlus } from '@tabler/icons-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -8,6 +8,7 @@ import { useCvProfile, useSaveCvProfile, useSkills } from '../api/hooks'
 import type { CvAchievement, CvCompany, CvContactKind, CvLevel, CvProfileDocument, CvSkillCategory, CvSkillOptions, CvText } from '../api/types'
 import { ContactIcon } from '../components/cv/ContactIcon'
 import { BiText, ItemActions, SubstitutionsHint } from '../components/cv/fields'
+import { ItemAccordion } from '../components/ItemAccordion'
 import { SkillOptionsTable } from '../components/cv/SkillOptionsTable'
 import { SortableSkills } from '../components/cv/SortableSkills'
 import { PageHeader } from '../components/PageHeader'
@@ -40,6 +41,9 @@ const LABEL_NAMES: Record<string, string> = {
 }
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
+
+/** Russian text, else English (a summary row of a list item). */
+const anyText = (t: CvText | null | undefined) => textOf(t) || textOf(t, 'en')
 
 type Doc = CvProfileDocument
 type Update = (change: (doc: Doc) => Doc) => void
@@ -108,6 +112,9 @@ function useLocationOptions(doc: Doc) {
 function HeaderTab({ doc, update }: { doc: Doc; update: Update }) {
   const locations = useLocationOptions(doc)
   const setContacts = (contacts: Doc['contacts']) => update((d) => ({ ...d, contacts }))
+  // Levels are a switch over one editor (spec 001 §8.0).
+  const [level, setLevel] = useState<CvLevel>('junior')
+  const levelLabel = LEVELS.find((l) => l.value === level)?.label ?? level
   return (
     <Stack>
       <Card withBorder>
@@ -151,22 +158,21 @@ function HeaderTab({ doc, update }: { doc: Doc; update: Update }) {
         <Stack gap="sm">
           <BiText label="«О себе» — общий текст" multiline value={doc.about} description={<SubstitutionsHint />}
             onChange={(about) => update((d) => ({ ...d, about }))} />
-          {LEVELS.map(({ value: level, label }) => (
-            <Card key={level} withBorder padding="xs">
-              <Text size="sm" fw={500} mb={4}>{label}</Text>
-              <Stack gap={6}>
-                <BiText label={<Text size="xs">Заголовок резюме</Text>} value={doc.levels[level].title}
-                  onChange={(title) => update((d) => ({ ...d, levels: { ...d.levels, [level]: { ...d.levels[level], title } } }))} />
-                <BiText label={<Text size="xs">Должность по умолчанию в компании</Text>} value={doc.levels[level].position}
-                  onChange={(position) => update((d) => ({ ...d, levels: { ...d.levels, [level]: { ...d.levels[level], position } } }))} />
-                <BiText label={<Text size="xs">Грейд — «{'{grade}'}» в текстах и имени файла</Text>} value={doc.levels[level].grade}
-                  placeholder={{ ru: label, en: label }}
-                  onChange={(grade) => update((d) => ({ ...d, levels: { ...d.levels, [level]: { ...d.levels[level], grade: isEmptyText(grade) ? null : grade } } }))} />
-                <BiText label={<Text size="xs">«О себе» для уровня (пусто — общий текст)</Text>} multiline value={doc.about_by_level[level]}
-                  onChange={(text) => update((d) => ({ ...d, about_by_level: { ...d.about_by_level, [level]: text } }))} />
-              </Stack>
-            </Card>
-          ))}
+          <div>
+            <Text size="sm" fw={500} mb={4}>Уровни</Text>
+            <SegmentedControl data={LEVELS} value={level} onChange={(v) => setLevel(v as CvLevel)} mb="xs" />
+            <Stack gap={6}>
+              <BiText label={<Text size="xs">Заголовок резюме</Text>} value={doc.levels[level].title}
+                onChange={(title) => update((d) => ({ ...d, levels: { ...d.levels, [level]: { ...d.levels[level], title } } }))} />
+              <BiText label={<Text size="xs">Должность по умолчанию в компании</Text>} value={doc.levels[level].position}
+                onChange={(position) => update((d) => ({ ...d, levels: { ...d.levels, [level]: { ...d.levels[level], position } } }))} />
+              <BiText label={<Text size="xs">Грейд — «{'{grade}'}» в текстах и имени файла</Text>} value={doc.levels[level].grade}
+                placeholder={{ ru: levelLabel, en: levelLabel }}
+                onChange={(grade) => update((d) => ({ ...d, levels: { ...d.levels, [level]: { ...d.levels[level], grade: isEmptyText(grade) ? null : grade } } }))} />
+              <BiText label={<Text size="xs">«О себе» для уровня (пусто — общий текст)</Text>} multiline value={doc.about_by_level[level]}
+                onChange={(text) => update((d) => ({ ...d, about_by_level: { ...d.about_by_level, [level]: text } }))} />
+            </Stack>
+          </div>
         </Stack>
       </Card>
     </Stack>
@@ -230,6 +236,8 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
   const skills = useSkillNames()
   const set = (patch: Partial<CvCompany>) => onChange({ ...c, ...patch })
   const setAchievements = (achievements: CvAchievement[]) => set({ achievements })
+  // One achievement at a time is open; a new one is open at once (spec 001 §8.0).
+  const [openAchievement, setOpenAchievement] = useState<string | null>(null)
   const position = (level: CvLevel) => c.positions.find((p) => p.level === level)
   const togglePosition = (level: CvLevel, on: boolean) =>
     set({
@@ -330,31 +338,41 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
         <div>
           <Text size="sm" fw={500} mb={4}>Достижения</Text>
           <Stack gap="xs">
-            {c.achievements.map((a, i) => (
-              <Card key={a.id} withBorder padding="xs">
-                <Group gap="xs" wrap="nowrap" align="flex-start">
-                  <Stack gap={6} style={{ flex: 1 }}>
-                    <BiText value={a.text} multiline description={i === 0 ? <SubstitutionsHint /> : undefined}
-                      onChange={(text) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, text } : x)))} />
-                    <Group gap="xs" grow>
-                      <MultiSelect size="xs" placeholder="Уровни: все" data={LEVELS} value={a.levels}
-                        onChange={(levels) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, levels: levels as CvLevel[] } : x)))} />
-                      <MultiSelect size="xs" placeholder="Технологии (из стека)" data={c.stack} value={a.skills} searchable filter={skillFilter}
-                        onChange={(s) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, skills: s } : x)))} />
-                      <Select size="xs" placeholder="Проект: нет" clearable value={a.project ?? null}
-                        data={c.projects.map((p) => ({ value: p.id, label: textOf(p.text) || textOf(p.text, 'en') || 'без текста' }))}
-                        title="Исключение проекта в варианте скрывает его достижения"
-                        onChange={(project) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, project } : x)))} />
-                    </Group>
-                  </Stack>
-                  <ItemActions index={i} count={c.achievements.length} onMove={(x, y) => setAchievements(moved(c.achievements, x, y))}
-                    onDelete={() => setAchievements(c.achievements.filter((_, j) => j !== i))} />
-                </Group>
-              </Card>
-            ))}
+            <ItemAccordion items={c.achievements} keyOf={(a) => a.id} value={openAchievement} onChange={setOpenAchievement}
+              title={(a) => anyText(a.text) || <Text span inherit c="dimmed">Новое достижение</Text>}
+              summary={(a) => [
+                a.levels.length ? LEVELS.filter((l) => a.levels.includes(l.value)).map((l) => l.label).join(', ') : 'все уровни',
+                a.skills.join(', '),
+                a.project && `проект: ${anyText(c.projects.find((p) => p.id === a.project)?.text) || 'без текста'}`,
+              ].filter(Boolean).join(' · ')}
+              actions={(_, i) => (
+                <ItemActions index={i} count={c.achievements.length} onMove={(x, y) => setAchievements(moved(c.achievements, x, y))}
+                  onDelete={() => setAchievements(c.achievements.filter((_, j) => j !== i))} />
+              )}>
+              {(a, i) => (
+                <Stack gap={6}>
+                  <BiText value={a.text} multiline description={i === 0 ? <SubstitutionsHint /> : undefined}
+                    onChange={(text) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, text } : x)))} />
+                  <Group gap="xs" grow>
+                    <MultiSelect size="xs" placeholder="Уровни: все" data={LEVELS} value={a.levels}
+                      onChange={(levels) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, levels: levels as CvLevel[] } : x)))} />
+                    <MultiSelect size="xs" placeholder="Технологии (из стека)" data={c.stack} value={a.skills} searchable filter={skillFilter}
+                      onChange={(s) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, skills: s } : x)))} />
+                    <Select size="xs" placeholder="Проект: нет" clearable value={a.project ?? null}
+                      data={c.projects.map((p) => ({ value: p.id, label: anyText(p.text) || 'без текста' }))}
+                      title="Исключение проекта в варианте скрывает его достижения"
+                      onChange={(project) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, project } : x)))} />
+                  </Group>
+                </Stack>
+              )}
+            </ItemAccordion>
             {missing.length > 0 && <Text size="xs" c="red">Технологии достижений не в стеке: {[...new Set(missing)].join(', ')}</Text>}
             <Button size="xs" variant="subtle" w="fit-content" leftSection={<IconPlus size={14} />}
-              onClick={() => setAchievements([...c.achievements, { id: newId(), text: {}, levels: [], skills: [] }])}>Достижение</Button>
+              onClick={() => {
+                const id = newId()
+                setAchievements([...c.achievements, { id, text: {}, levels: [], skills: [] }])
+                setOpenAchievement(id)
+              }}>Достижение</Button>
           </Stack>
         </div>
       </Stack>
@@ -367,35 +385,42 @@ function EducationTab({ doc, update }: { doc: Doc; update: Update }) {
   const setEducation = (education: Doc['education']) => update((d) => ({ ...d, education }))
   const setLanguages = (languages: Doc['languages']) => update((d) => ({ ...d, languages }))
   const year = (v: string) => (v.trim() ? Number(v) : null)
+  const [openEducation, setOpenEducation] = useState<string | null>(null)
   return (
     <Stack>
       <Card withBorder>
         <Title order={5} mb="sm">Образование</Title>
         <Stack gap="xs">
-          {doc.education.map((e, i) => (
-            <Card key={e.id} withBorder padding="xs">
-              <Group gap="xs" wrap="nowrap" align="flex-start">
-                <Stack gap={6} style={{ flex: 1 }}>
-                  <BiText value={e.name} placeholder={{ ru: 'Учреждение', en: 'Institution' }}
-                    onChange={(name) => setEducation(doc.education.map((x, j) => (j === i ? { ...x, name } : x)))} />
-                  <BiText value={e.qualification} placeholder={{ ru: 'Квалификация', en: 'Qualification' }}
-                    onChange={(qualification) => setEducation(doc.education.map((x, j) => (j === i ? { ...x, qualification } : x)))} />
-                  <Group gap="xs">
-                    <Select size="xs" placeholder="Локация" data={locations} value={e.location ?? null} clearable w={200}
-                      onChange={(location) => setEducation(doc.education.map((x, j) => (j === i ? { ...x, location } : x)))} />
-                    <TextInput size="xs" placeholder="Начало (год)" w={110} value={e.start ?? ''}
-                      onChange={(ev) => setEducation(doc.education.map((x, j) => (j === i ? { ...x, start: year(ev.currentTarget.value) } : x)))} />
-                    <TextInput size="xs" placeholder="Конец (год)" w={110} value={e.end}
-                      onChange={(ev) => setEducation(doc.education.map((x, j) => (j === i ? { ...x, end: year(ev.currentTarget.value) ?? 0 } : x)))} />
-                  </Group>
-                </Stack>
-                <ItemActions index={i} count={doc.education.length} onMove={(a, b) => setEducation(moved(doc.education, a, b))}
-                  onDelete={() => setEducation(doc.education.filter((_, j) => j !== i))} />
-              </Group>
-            </Card>
-          ))}
+          <ItemAccordion items={doc.education} keyOf={(e) => e.id} value={openEducation} onChange={setOpenEducation}
+            title={(e) => anyText(e.name) || <Text span inherit c="dimmed">Новое образование</Text>}
+            summary={(e) => [anyText(e.qualification), [e.start, e.end].filter((y) => y != null).join(' — ')].filter(Boolean).join(' · ')}
+            actions={(_, i) => (
+              <ItemActions index={i} count={doc.education.length} onMove={(a, b) => setEducation(moved(doc.education, a, b))}
+                onDelete={() => setEducation(doc.education.filter((_, j) => j !== i))} />
+            )}>
+            {(e, i) => (
+              <Stack gap={6}>
+                <BiText value={e.name} placeholder={{ ru: 'Учреждение', en: 'Institution' }}
+                  onChange={(name) => setEducation(doc.education.map((x, j) => (j === i ? { ...x, name } : x)))} />
+                <BiText value={e.qualification} placeholder={{ ru: 'Квалификация', en: 'Qualification' }}
+                  onChange={(qualification) => setEducation(doc.education.map((x, j) => (j === i ? { ...x, qualification } : x)))} />
+                <Group gap="xs">
+                  <Select size="xs" placeholder="Локация" data={locations} value={e.location ?? null} clearable w={200}
+                    onChange={(location) => setEducation(doc.education.map((x, j) => (j === i ? { ...x, location } : x)))} />
+                  <TextInput size="xs" placeholder="Начало (год)" w={110} value={e.start ?? ''}
+                    onChange={(ev) => setEducation(doc.education.map((x, j) => (j === i ? { ...x, start: year(ev.currentTarget.value) } : x)))} />
+                  <TextInput size="xs" placeholder="Конец (год)" w={110} value={e.end}
+                    onChange={(ev) => setEducation(doc.education.map((x, j) => (j === i ? { ...x, end: year(ev.currentTarget.value) ?? 0 } : x)))} />
+                </Group>
+              </Stack>
+            )}
+          </ItemAccordion>
           <Button size="xs" variant="subtle" w="fit-content" leftSection={<IconPlus size={14} />}
-            onClick={() => setEducation([...doc.education, { id: newId(), name: {}, qualification: {}, end: new Date().getFullYear() }])}>
+            onClick={() => {
+              const id = newId()
+              setEducation([...doc.education, { id, name: {}, qualification: {}, end: new Date().getFullYear() }])
+              setOpenEducation(id)
+            }}>
             Образование
           </Button>
         </Stack>

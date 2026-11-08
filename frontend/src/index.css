@@ -401,3 +401,28 @@ strong,
 .mantine-SegmentedControl-label[data-active] * {
   color: var(--va-strong);
 }
+
+/* A list of items inside a card (spec 001 §8.0, ItemAccordion): rows divided by lines, a compact
+   row with a hover plate; the summary is truncated to one line. */
+.va-item-accordion .mantine-Accordion-item {
+  border-bottom: calc(0.0625rem * var(--mantine-scale)) solid var(--mantine-color-default-border);
+}
+.va-item-accordion .mantine-Accordion-item:last-of-type {
+  border-bottom: none;
+}
+.va-item-accordion .mantine-Accordion-control {
+  flex: 1;
+  min-width: 0;
+  padding-inline: var(--mantine-spacing-xs);
+  border-radius: var(--mantine-radius-md);
+}
+.va-item-accordion .mantine-Accordion-chevron[data-position='left'] {
+  margin-inline: 0 var(--mantine-spacing-xs);
+}
+.va-item-accordion .mantine-Accordion-label {
+  min-width: 0;
+  padding-block: calc(0.4375rem * var(--mantine-scale));
+}
+.va-item-accordion .mantine-Accordion-content {
+  padding: 4px 0 var(--mantine-spacing-sm);
+}

@@ -26,6 +26,7 @@ import { type ReactNode, useMemo, useState } from 'react'
 import { type ApiError, api, toQuery } from '../api/client'
 import { useAreas } from '../api/hooks'
 import type { Area, SourceDocument } from '../api/types'
+import { ItemAccordion } from './ItemAccordion'
 import { PLATFORM_LABELS } from '../lib/format'
 import { type Doc, setPath } from '../lib/settings'
 
@@ -219,6 +220,8 @@ function PresetsEditor({ platform, presets, onChange }: {
   // Stable keys: a removed preset must not leave its rows in the next one's editor.
   const [keys, setKeys] = useState(() => presets.map((_, i) => i))
   const [nextKey, setNextKey] = useState(presets.length)
+  // One preset at a time is open; a new one is open at once (spec 001 §8.0).
+  const [open, setOpen] = useState<string | null>(null)
   const update = (list: Doc[], nextKeys: number[]) => {
     setKeys(nextKeys)
     onChange(list.length ? list : undefined)
@@ -229,21 +232,23 @@ function PresetsEditor({ platform, presets, onChange }: {
       <Text size="xs" c="dimmed">
         Каждый пресет накладывается на общие параметры и даёт отдельный поиск; без пресетов — один поиск по общим.
       </Text>
-      {presets.map((preset, i) => (
-        <Card key={keys[i]} withBorder p="xs">
-          <Group justify="space-between" mb={4}>
-            <Text size="sm" c="dimmed">Пресет {i + 1}</Text>
-            <ActionIcon color="red" variant="subtle" onClick={() => update(presets.filter((_, j) => j !== i), keys.filter((_, j) => j !== i))}>
-              <IconTrash size={14} />
-            </ActionIcon>
-          </Group>
+      <ItemAccordion items={presets} keyOf={(_, i) => String(keys[i])} value={open} onChange={setOpen}
+        title={(_, i) => `Пресет ${i + 1}`}
+        summary={(preset) => Object.entries(preset).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`).join(' · ')
+          || 'без своих параметров'}
+        actions={(_, i) => (
+          <ActionIcon color="red" variant="subtle" title="Удалить" onClick={() => update(presets.filter((_, j) => j !== i), keys.filter((_, j) => j !== i))}>
+            <IconTrash size={14} />
+          </ActionIcon>
+        )}>
+        {(preset, i) => (
           <ParamsEditor platform={platform} value={preset} label="Параметры пресета"
             onChange={(p) => update(presets.map((x, j) => (j === i ? p ?? {} : x)), keys)} />
-        </Card>
-      ))}
+        )}
+      </ItemAccordion>
       <Group>
         <Button size="xs" variant="light" leftSection={<IconPlus size={14} />}
-          onClick={() => (update([...presets, {}], [...keys, nextKey]), setNextKey(nextKey + 1))}>
+          onClick={() => (update([...presets, {}], [...keys, nextKey]), setOpen(String(nextKey)), setNextKey(nextKey + 1))}>
           Добавить пресет
         </Button>
       </Group>
