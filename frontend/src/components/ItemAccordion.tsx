@@ -6,8 +6,10 @@ import type { ReactNode } from 'react'
  * item's buttons on the right; rows are divided by lines; one item at a time is open, its fields
  * below the row. The open item is the caller's, so a new item can be opened at once.
  */
-export function ItemAccordion<T>({ items, keyOf, title, summary, actions, children, value, onChange }: {
+export function ItemAccordion<T>({ items, keyOf, leading, title, summary, actions, children, value, onChange }: {
   items: T[]
+  /** Before the chevron, outside the row's button (e.g. a checkbox). */
+  leading?: (item: T, index: number) => ReactNode
   keyOf: (item: T, index: number) => string
   /** Empty — «placeholder» in the dimmed colour. */
   title: (item: T, index: number) => ReactNode
@@ -25,6 +27,7 @@ export function ItemAccordion<T>({ items, keyOf, title, summary, actions, childr
         return (
           <Accordion.Item key={key} value={key}>
             <Group wrap="nowrap" gap={4}>
+              {leading?.(item, i)}
               <Accordion.Control>
                 <Text size="sm" fw={500} truncate>{title(item, i)}</Text>
                 <Text size="xs" c="dimmed" truncate>{summary(item, i)}</Text>
