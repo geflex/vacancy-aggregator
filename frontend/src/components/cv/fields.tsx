@@ -15,6 +15,10 @@ type BiTextProps = {
 
 type Lang = 'ru' | 'en'
 
+/** The browser sizes a textarea by its text (B62): `autosize` measures every field with a hidden
+ * copy on mounting — a resume company with its achievements opened ~50 ms slower. */
+const FIELD_SIZING = typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content')
+
 /** Yandex Translator with the other language's text (spec 010 §7.3). */
 function translateUrl(from: Lang, to: Lang, text: string): string {
   const query = new URLSearchParams({ source_lang: from, target_lang: to, text })
@@ -51,7 +55,10 @@ export function BiText({ label, value, onChange, multiline, description, placeho
       rightSectionPointerEvents: 'all' as const,
       style: { flex: 1 },
     }
-    return multiline ? <Textarea {...props} autosize minRows={1} /> : <TextInput {...props} />
+    if (!multiline) return <TextInput {...props} />
+    return FIELD_SIZING
+      ? <Textarea {...props} rows={1} styles={{ input: { fieldSizing: 'content' } as React.CSSProperties }} />
+      : <Textarea {...props} autosize minRows={1} />
   }
   return (
     <div>

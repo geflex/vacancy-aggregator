@@ -94,6 +94,9 @@ const theme = createTheme({
       ['Autocomplete', 'DateInput', 'FileInput', 'JsonInput', 'MultiSelect', 'NumberInput', 'Select', 'TagsInput', 'TextInput', 'Textarea', 'InputWrapper']
         .map((name) => [name, belowHint]),
     ),
+    // Dropdowns mount on opening (B62): kept mounted, each hidden one is positioned (and re-rendered)
+    // as soon as its field appears — the main cost of opening the filters and the resume companies.
+    Combobox: { defaultProps: { keepMounted: false } },
     Button: { defaultProps: { radius: 1000 } },
     Badge: { defaultProps: { tt: 'none' } },
     Card: { defaultProps: { radius: 'lg' } },
