@@ -120,7 +120,8 @@ function HeaderTab({ doc, update }: { doc: Doc; update: Update }) {
       <Card withBorder>
         <Stack gap="sm">
           <BiText label="Имя" value={doc.name} onChange={(name) => update((d) => ({ ...d, name }))} />
-          <Select label="Локация" data={locations} value={doc.location ?? null} clearable maw={360}
+          {/* Same size as the bilingual fields around it (spec 001 §8.0). */}
+          <Select size="xs" label={<Text span size="sm" fw={500}>Локация</Text>} data={locations} value={doc.location ?? null} clearable maw={360}
             onChange={(location) => update((d) => ({ ...d, location }))} description="Список локаций — во вкладке «Справочники»" />
         </Stack>
       </Card>
@@ -160,7 +161,7 @@ function HeaderTab({ doc, update }: { doc: Doc; update: Update }) {
             onChange={(about) => update((d) => ({ ...d, about }))} />
           <div>
             <Text size="sm" fw={500} mb={4}>Уровни</Text>
-            <SegmentedControl data={LEVELS} value={level} onChange={(v) => setLevel(v as CvLevel)} mb="xs" />
+            <SegmentedControl size="xs" data={LEVELS} value={level} onChange={(v) => setLevel(v as CvLevel)} mb="xs" />
             <Stack gap={6}>
               <BiText label={<Text size="xs">Заголовок резюме</Text>} value={doc.levels[level].title}
                 onChange={(title) => update((d) => ({ ...d, levels: { ...d.levels, [level]: { ...d.levels[level], title } } }))} />
