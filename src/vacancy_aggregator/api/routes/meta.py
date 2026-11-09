@@ -32,7 +32,7 @@ FACET_FIELDS = (
     "tags",
     "salary_currency",
 )
-FACET_LIMIT = 200  # but companies: the filter lists every one (spec §8.2)
+FACET_LIMIT = 200  # but companies and skills: the filter lists every one (spec §8.2)
 _CACHE: dict[str | None, tuple[float, Facets]] = {}
 _CACHE_TTL_S = 60
 
@@ -81,7 +81,7 @@ async def facets(session: SessionDep, source_id: str | None = None) -> Facets:
             .where(*where, Vacancy.effective_metadata.has_key(key))
             .group_by(value)
             .order_by(func.count().desc(), value)
-            .limit(FACET_LIMIT)
+            .limit(None if key == "skills" else FACET_LIMIT)
         )
         values[key] = [(v, n) for v, n in (await session.execute(stmt)).all() if v]
     extra_keys = sorted(

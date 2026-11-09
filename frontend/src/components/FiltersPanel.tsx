@@ -467,7 +467,7 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId }: {
       <MultiSelect {...listLabel('Грейд', 'seniority')} {...listProps('seniority', enumOptions('seniority', fv.seniority))} />
       <MultiSelect {...listLabel('Занятость', 'employment')} {...listProps('employment', enumOptions('employment', fv.employment))} />
       <MultiSelect {...listLabel('Специализация', 'specialization')} searchable filter={specializationFilter} {...listProps('specialization', options(fv.specialization))} />
-      <MultiSelect {...listLabel('Навыки', 'skills')} searchable filter={skillFilter} {...listProps('skills', options(fv.skills))} />
+      <MultiSelect {...listLabel('Навыки', 'skills')} searchable limit={100} filter={skillFilter} {...listProps('skills', options(fv.skills))} />
       <RangeWrapper {...(ranked.empty ? { label: MATCH_LABEL, className: hl('match') } : missingProps(MATCH_LABEL, 'match'))}
         description={ranked.empty ? 'Заполните профиль резюме' : `Считается ${ranked.by}`}>
         <NumberInput placeholder="от" disabled={matchOff} min={0} max={100} allowDecimal={false} allowNegative={false} clampBehavior="strict" value={draft.match_min ?? ''} onChange={(v) => set({ match_min: v === '' ? undefined : Number(v) })} />
