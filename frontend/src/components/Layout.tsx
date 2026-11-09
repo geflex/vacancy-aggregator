@@ -1,13 +1,13 @@
-import { AppShell, Box, Burger, Button, Group, NavLink, RingProgress, ScrollArea, Text, Title, Tooltip, UnstyledButton } from '@mantine/core'
+import { AppShell, Box, Burger, Button, Group, NavLink, RingProgress, ScrollArea, Text, ThemeIcon, Title, Tooltip, UnstyledButton } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
-import { IconChartBar, IconFileCv, IconLayoutKanban, IconList, IconPlayerPlay, IconPlus, IconServer, IconSettings, IconSparkles } from '@tabler/icons-react'
+import { IconChartBar, IconCheck, IconFileCv, IconLayoutKanban, IconList, IconPlayerPlay, IconPlus, IconServer, IconSettings, IconSparkles } from '@tabler/icons-react'
 import { useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 
 import { useRunSources, useSources, useToday } from '../api/hooks'
 import type { SourceOut } from '../api/types'
-import { goalColor } from '../lib/deadline'
+import { goalColor, goalColorVar } from '../lib/deadline'
 import { RUN_STATUS, plural } from '../lib/format'
 import { HeaderSlot } from '../lib/headerSlot'
 import { CreateVacancyModal } from './CreateVacancyModal'
@@ -40,11 +40,13 @@ function DailyProgress() {
     <Tooltip label={hint} multiline style={{ whiteSpace: 'pre-line' }}>
       <UnstyledButton component={Link} to="/stats">
         <Group gap={6} wrap="nowrap">
-          {t.goal !== null && (
+          {t.goal !== null && (done ? (
+            <ThemeIcon size={28} radius="xl" color="green" aria-label="Цель выполнена"><IconCheck size={18} stroke={3} /></ThemeIcon>
+          ) : (
             <RingProgress size={28} thickness={4} roundCaps
               sections={[{ value: Math.min(100, (t.applications / t.goal) * 100), color: goalColor(t.applications, t.goal) }]} />
-          )}
-          <Text size="sm" fw={600} c={done ? 'green' : undefined} style={{ whiteSpace: 'nowrap' }}>
+          ))}
+          <Text size="sm" fw={600} c={t.goal !== null ? goalColorVar(t.applications, t.goal) : undefined} style={{ whiteSpace: 'nowrap' }}>
             {t.goal !== null ? `${t.applications} / ${t.goal}` : `Сегодня: ${t.applications}`}
           </Text>
         </Group>

@@ -59,6 +59,11 @@ export function goalColor(applications: number, goal: number): string {
   return share < 0.5 ? 'red' : share < 1 ? 'yellow' : 'green'
 }
 
+/** The same colour as a CSS value, for text next to the bar: `c="yellow"` alone is a different shade. */
+export function goalColorVar(applications: number, goal: number): string {
+  return `var(--mantine-color-${goalColor(applications, goal)}-filled)`
+}
+
 /** The feed's badge (spec 014 §3.1); none while the deadline is far. */
 export function deadlineBadge(d: Deadline): string | null {
   if (d.status === 'overdue') return 'просрочена'
