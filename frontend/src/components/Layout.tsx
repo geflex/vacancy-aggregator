@@ -7,6 +7,7 @@ import { Link, Outlet, useLocation } from 'react-router'
 
 import { useRunSources, useSources, useToday } from '../api/hooks'
 import type { SourceOut } from '../api/types'
+import { goalColor } from '../lib/deadline'
 import { RUN_STATUS, plural } from '../lib/format'
 import { HeaderSlot } from '../lib/headerSlot'
 import { CreateVacancyModal } from './CreateVacancyModal'
@@ -31,7 +32,6 @@ function DailyProgress() {
   const t = today.data
   if (!t) return null
   const done = t.goal !== null && t.applications >= t.goal
-  const color = done ? 'green' : 'var(--mantine-primary-color-filled)'
   const hint = [
     `Откликов сегодня: ${t.applications}${t.goal !== null ? ` из ${t.goal}` : ''}`,
     t.expiring ? `Истекает сегодня: ${plural(t.expiring, 'вакансия', 'вакансии', 'вакансий')}` : null,
@@ -42,7 +42,7 @@ function DailyProgress() {
         <Group gap={6} wrap="nowrap">
           {t.goal !== null && (
             <RingProgress size={28} thickness={4} roundCaps
-              sections={[{ value: Math.min(100, (t.applications / t.goal) * 100), color }]} />
+              sections={[{ value: Math.min(100, (t.applications / t.goal) * 100), color: goalColor(t.applications, t.goal) }]} />
           )}
           <Text size="sm" fw={600} c={done ? 'green' : undefined} style={{ whiteSpace: 'nowrap' }}>
             {t.goal !== null ? `${t.applications} / ${t.goal}` : `Сегодня: ${t.applications}`}

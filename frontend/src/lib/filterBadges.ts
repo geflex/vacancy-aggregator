@@ -62,11 +62,18 @@ function without(field: string, keys: (keyof FeedFilters)[]) {
   }
 }
 
+/** The relative «Опубликовано» (spec 001 §8.2). */
+function daysAgo(from?: number, to?: number): string {
+  if (to === undefined) return `за ${from} дн.`
+  if (from === undefined) return `до ${to} дн. назад`
+  return from === to ? `${from} дн. назад` : `${from}–${to} дн. назад`
+}
+
 /**
- * `defaultFrom` — the feed's default «Опубликовано с» (spec 014 §3.2): a badge like any other, its
+ * `defaultDays` — the feed's default period, days back (spec 014 §3.2): a badge like any other, its
  * cross clears the period; cleared on purpose — a badge «за всё время» that brings it back.
  */
-export function filterBadges(f: FeedFilters, defaultFrom?: string, labels: BadgeLabels = PLAIN): FilterBadge[] {
+export function filterBadges(f: FeedFilters, defaultDays?: number, labels: BadgeLabels = PLAIN): FilterBadge[] {
   const badges: FilterBadge[] = []
   const missing = new Set(f.missing ?? [])
   const modes = (field: string, withConfirmed = true) => {
@@ -108,16 +115,22 @@ export function filterBadges(f: FeedFilters, defaultFrom?: string, labels: Badge
 
   const from = f.published_from ? day(f.published_from) : undefined
   const to = f.published_to ? day(f.published_to) : undefined
-  const anyTime = !!defaultFrom && !f.published_from && !to
+  const daysFrom = f.published_days_from
+  const daysTo = f.published_days_to
+  const relative = daysFrom !== undefined || daysTo !== undefined
+  const anyTime = defaultDays !== undefined && !relative && !f.published_from && !to
   const published = missing.has('published_at')
     ? 'не задано'
-    : from && to ? `${from} – ${to}` : from ? `с ${from}` : to ? `по ${to}` : anyTime ? 'за всё время' : undefined
+    : relative ? daysAgo(daysFrom, daysTo) : from && to ? `${from} – ${to}` : from ? `с ${from}` : to ? `по ${to}` : anyTime ? 'за всё время' : undefined
   if (published) {
-    const atDefault = f.published_from === defaultFrom && !to && !missing.has('published_at')
+    const atDefault = daysFrom === defaultDays && daysTo === undefined && relative && !missing.has('published_at')
     badges.push({
       field: 'published_at',
       label: `Опубликовано: ${published}`,
-      clear: (x) => ({ ...without('published_at', ['published_to'])(x), published_from: atDefault ? undefined : defaultFrom }),
+      clear: (x) => ({
+        ...without('published_at', ['published_from', 'published_to', 'published_days_to'])(x),
+        published_days_from: atDefault ? undefined : defaultDays,
+      }),
     })
   }
 

@@ -43,6 +43,22 @@ export function deadlinePeriodStart(policy: TodayStats | undefined): string | un
   return dayjs.tz(policy.day, policy.timezone).subtract(policy.deadline_days, 'day').startOf('day').toISOString()
 }
 
+/** The dates of the relative «Опубликовано» (spec 001 §8.2): from the start of one day to the end of another. */
+export function daysAgoPeriod(policy: TodayStats | undefined, from?: number, to?: number): { published_from?: string; published_to?: string } {
+  if (!policy) return {}
+  const ago = (n: number) => dayjs.tz(policy.day, policy.timezone).subtract(n, 'day')
+  return {
+    published_from: from === undefined ? undefined : ago(from).startOf('day').toISOString(),
+    published_to: to === undefined ? undefined : ago(to).endOf('day').toISOString(),
+  }
+}
+
+/** The colour of the progress against the daily goal (spec 014 §4). */
+export function goalColor(applications: number, goal: number): string {
+  const share = applications / goal
+  return share < 0.5 ? 'red' : share < 1 ? 'yellow' : 'green'
+}
+
 /** The feed's badge (spec 014 §3.1); none while the deadline is far. */
 export function deadlineBadge(d: Deadline): string | null {
   if (d.status === 'overdue') return 'просрочена'

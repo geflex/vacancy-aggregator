@@ -1,7 +1,8 @@
 import { useCallback, useMemo } from 'react'
 import { useSearchParams } from 'react-router'
 
-import type { FeedFilters } from '../api/types'
+import type { FeedFilters, TodayStats } from '../api/types'
+import { daysAgoPeriod, deadlinePeriodStart } from './deadline'
 import { filterBadges } from './filterBadges'
 
 const LIST_KEYS = ['company', 'place', 'work_format', 'employment', 'seniority', 'specialization', 'skills', 'tags', 'stage', 'outcome', 'extra', 'missing', 'strict', 'exclude', 'confirmed'] as const
@@ -21,16 +22,22 @@ const SCALAR_FIELDS = new Set(['salary', 'salary_currency', 'english_level', 'ex
 // «Опубликовано с» cleared on purpose: no limit instead of the default period (spec 011 §6.5).
 const ANY_TIME = 'all'
 
+function daysParam(params: URLSearchParams, key: string): number | undefined {
+  const value = params.get(key)
+  return value !== null && /^\d+$/.test(value) ? Number(value) : undefined
+}
 
 /**
  * Feed filters live in the URL, so a filtered feed can be bookmarked (spec §8.2).
- * `defaultFrom` — «Опубликовано с» when the URL has none (spec 011 §6.5, 014 §3.2); clearing the field
- * keeps it cleared.
+ * `policy` — gives the default period when the URL has none: the deadline in days back
+ * (spec 014 §3.2, 001 §8.2); clearing the field keeps it cleared.
  */
 type SetFilters = (next: FeedFilters, options?: { push?: boolean }) => void
 
-export function useFeedFilters(defaultFrom?: string): [FeedFilters, SetFilters, number] {
+export function useFeedFilters(policy?: TodayStats): [FeedFilters, SetFilters, number] {
   const [params, setParams] = useSearchParams()
+  const defaultDays = policy?.deadline_days
+  const defaultFrom = deadlinePeriodStart(policy)
 
   const filters = useMemo(() => {
     const f: Record<string, unknown> = {}
@@ -49,36 +56,51 @@ export function useFeedFilters(defaultFrom?: string): [FeedFilters, SetFilters, 
     for (const k of BOOL_KEYS) if (params.get(k)) f[k] = params.get(k) === 'true'
     for (const k of STRING_KEYS) if (params.get(k)) f[k] = params.get(k)
     const from = params.get('published_from')
-    // The key stays even when cleared, so spreading the filters keeps it cleared.
-    f.published_from = from === ANY_TIME ? undefined : from || defaultFrom
+    const daysFrom = daysParam(params, 'published_days_from')
+    const daysTo = daysParam(params, 'published_days_to')
+    if (daysFrom !== undefined || daysTo !== undefined) {
+      f.published_days_from = daysFrom
+      f.published_days_to = daysTo
+      delete f.published_to
+    } else if (from === ANY_TIME) {
+      // Cleared on purpose: no limit instead of the default period.
+    } else if (from) {
+      f.published_from = from
+    } else if (f.published_to) {
+      f.published_from = defaultFrom // a link with only «по», made before the relative mode
+    } else {
+      f.published_days_from = defaultDays
+    }
     const linked = params.get('linked') // true | false | pending (spec 004 §4)
     if (linked) f.linked = linked === 'pending' ? linked : linked === 'true'
     return f as FeedFilters
-  }, [params, defaultFrom])
+  }, [params, defaultDays, defaultFrom])
 
   const setFilters = useCallback(
     (next: FeedFilters, options?: { push?: boolean }) => {
       const search = new URLSearchParams()
+      const relative = next.published_days_from !== undefined || next.published_days_to !== undefined
+      const atDefault = next.published_days_from === defaultDays && next.published_days_to === undefined
       for (const [k, v] of Object.entries(next)) {
         if (k === 'source_id') continue // part of the path
-        if (k === 'published_from') {
-          // Absent — the default period; present but empty — cleared on purpose.
-          if (!v && defaultFrom) search.set(k, ANY_TIME)
-          else if (v && v !== defaultFrom) search.set(k, String(v))
-          continue
-        }
+        // The default period is left out of the URL.
+        if ((k === 'published_days_from' || k === 'published_days_to') && atDefault) continue
+        // The dates don't apply in the relative mode; an empty «с» is written below.
+        if ((k === 'published_from' || k === 'published_to') && relative) continue
         if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) continue
         if (Array.isArray(v)) v.forEach((x) => search.append(k, String(x)))
         else search.set(k, String(v))
       }
+      // Absent — the default period; `all` — cleared on purpose.
+      if (!relative && !next.published_from && defaultDays !== undefined) search.set('published_from', ANY_TIME)
       // An explicit action (applying the filters, a search) is a history entry of its own (B76).
       setParams(search, { replace: !options?.push })
     },
-    [setParams, defaultFrom],
+    [setParams, defaultDays],
   )
 
   // The counter on «Фильтры» is the number of badges (spec §8.2, B59).
-  const active = useMemo(() => filterBadges(filters, defaultFrom).length, [filters, defaultFrom])
+  const active = useMemo(() => filterBadges(filters, defaultDays).length, [filters, defaultDays])
   return [filters, setFilters, active]
 }
 
@@ -87,8 +109,9 @@ export function useFeedFilters(defaultFrom?: string): [FeedFilters, SetFilters, 
  * doesn't refetch it (spec §8.2) — «где искать» without a query; «строго» and «только
  * подтверждённые» without values (or, for a text/range field, with «не задано», which replaces
  * the value); «исключить» without values and «не задано». The URL keeps them all.
+ * The relative period becomes dates here (spec 001 §8.2): the API knows only those.
  */
-export function feedQuery(f: FeedFilters): FeedFilters {
+export function feedQuery(f: FeedFilters, policy?: TodayStats): FeedFilters {
   const missing = f.missing ?? []
   const hasValue = (field: string) => (FIELD_KEYS[field] ?? []).some((k) => {
     const v = f[k]
@@ -99,9 +122,11 @@ export function feedQuery(f: FeedFilters): FeedFilters {
     return kept?.length ? kept : undefined
   }
   const exclude = keep(f.exclude, (x) => hasValue(x) || missing.includes(x))
-  const { q_in, ...rest } = f
+  const { q_in, published_days_from: daysFrom, published_days_to: daysTo, ...rest } = f
+  const relative = daysFrom !== undefined || daysTo !== undefined
   return {
     ...rest,
+    ...(relative ? daysAgoPeriod(policy, daysFrom, daysTo) : {}),
     ...(f.q ? { q_in } : {}),
     strict: keep(f.strict, hasValue),
     exclude,

@@ -1,9 +1,7 @@
 import {
   ActionIcon,
-  Badge,
   Button,
   Checkbox,
-  CloseButton,
   Drawer,
   Group,
   Input,
@@ -24,16 +22,19 @@ import {
 } from '@mantine/core'
 import { DateInput } from '@mantine/dates'
 import { useDisclosure } from '@mantine/hooks'
-import { IconAdjustments, IconBan, IconSortAscending, IconSortDescending, IconExclamationMark, IconHelp, IconLayoutSidebarRightCollapse, IconSearch, IconShieldCheck, IconX } from '@tabler/icons-react'
+import { IconAdjustments, IconBan, IconCalendar, IconSortAscending, IconSortDescending, IconExclamationMark, IconHelp, IconLayoutSidebarRightCollapse, IconSearch, IconShieldCheck, IconX } from '@tabler/icons-react'
 import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import { memo, useEffect, useState } from 'react'
 
 import { useCvDocuments, useCvProfile, useCvVariants, useFacets } from '../api/hooks'
 import type { FeedFilters } from '../api/types'
 import { useLabels } from '../lib/applications'
+import { useBadgeLabels } from '../lib/badgeLabels'
 import { filterBadges } from '../lib/filterBadges'
 import { VALUE_LABELS } from '../lib/format'
 import { placeKey, usePlaceIndex } from '../lib/places'
+import { type ChangeFilters, FilterChip } from './FilterChip'
+import { HelpLabel } from './HelpLabel'
 import { PlaceSelect } from './PlaceSelect'
 import { SavedFilters } from './SavedFilters'
 import { useCompanyFilter, useSkillFilter, useSpecializationFilter } from '../lib/synonyms'
@@ -46,6 +47,10 @@ const QUERY_HELP = (
     Пример: <code>python AND (django OR fastapi) -стажёр</code>
   </Text>
 )
+
+const EXPIRED_HELP = 'Позиции без отклика, у которых этот день был последним. Смена срока отклика в настройках прошлые дни не пересчитывает. Срок увеличили — ещё не истёкшие позиции истекут позже. Срок уменьшили — позиции, уже просроченные по новому сроку, попадут в день изменения.'
+
+const DATES_HELP = <Text size="sm">Точные даты вместо «дней назад».</Text>
 
 function options(values: [string, number][] | undefined, field?: string) {
   return (values ?? []).map(([v, n]) => ({ value: v, label: `${(field && VALUE_LABELS[field]?.[v]) ?? v} (${n})` }))
@@ -101,8 +106,9 @@ function ConfirmedToggle({ on, onChange }: { on?: boolean; onChange: (on: boolea
 }
 
 /** A field label with a «не задано» checkbox (and «только подтверждённые»), for text and range filters. */
-function MissingLabel({ label, checked, onChange, confirmed, onConfirmed }: {
+function MissingLabel({ label, checked, onChange, confirmed, onConfirmed, extra }: {
   label: string
+  extra?: ReactNode
   checked: boolean
   onChange: (on: boolean) => void
   confirmed?: boolean
@@ -112,6 +118,7 @@ function MissingLabel({ label, checked, onChange, confirmed, onConfirmed }: {
     <Group component="span" gap={6} wrap="nowrap" justify="space-between">
       <span>{label}</span>
       <Group component="span" gap={6} wrap="nowrap">
+        {extra}
         <ConfirmedToggle on={confirmed} onChange={onConfirmed} />
         <Checkbox size="xs" label="не задано" styles={{ label: { fontWeight: 400 } }} checked={checked} onChange={(e) => onChange(e.currentTarget.checked)} />
       </Group>
@@ -226,22 +233,14 @@ function RankBy({ value, onChange }: { value: Ranked; onChange: (next: Ranked) =
 interface Props {
   filters: FeedFilters
   /** `push`: a new browser history entry (an explicit action), otherwise the current one is replaced. */
-  onChange: (next: FeedFilters, options?: { push?: boolean }) => void
+  onChange: ChangeFilters
   activeCount: number
   sourceId?: string
-  /** The feed's default «Опубликовано с» (spec 014 §3.2). */
-  defaultFrom?: string
+  /** The feed's default period, days back (spec 014 §3.2). */
+  defaultDays?: number
 }
 
-/** Badge labels: company ids by their names from the facets. */
-function useBadgeLabels(sourceId?: string) {
-  const labels = useLabels()
-  const companies = useFacets(sourceId).data?.companies
-  const names = new Map((companies ?? []).map(([id, name]) => [String(id), name]))
-  return { ...labels, company: (id: string) => names.get(id) ?? id }
-}
-
-export function FiltersPanel({ filters, onChange, activeCount, sourceId, defaultFrom }: Props) {
+export function FiltersPanel({ filters, onChange, activeCount, sourceId, defaultDays }: Props) {
   const [opened, { open, close }] = useDisclosure(false)
   const [q, setQ] = useState(filters.q ?? '')
   // The drawer edits a draft, applied with «Применить» (B76). A new feed state (a set applied, the
@@ -255,15 +254,15 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
   const openDrawer = () => (setDraft(filters), open())
   // Badges of the applied filters and the count of the draft ones (spec §8.2, B59).
   const badgeLabels = useBadgeLabels(sourceId)
-  const badges = filterBadges(filters, defaultFrom, badgeLabels)
-  const draftBadges = filterBadges(draft, defaultFrom, badgeLabels)
+  const badges = filterBadges(filters, defaultDays, badgeLabels)
+  const draftBadges = filterBadges(draft, defaultDays, badgeLabels)
 
   useEffect(() => setQ(filters.q ?? ''), [filters.q])
 
   // The toolbar applies at once; the drawer fields change the draft.
   const setNow = (patch: Partial<FeedFilters>, push = false) => onChange({ ...filters, ...patch }, { push })
   // «Сбросить»: everything but the query, sorting and ranking; the period goes back to the default.
-  const cleared = (f: FeedFilters): FeedFilters => ({ q: f.q, q_in: f.q_in, sort: f.sort, order: f.order, rank_by: f.rank_by, rank_document: f.rank_document, published_from: defaultFrom })
+  const cleared = (f: FeedFilters): FeedFilters => ({ q: f.q, q_in: f.q_in, sort: f.sort, order: f.order, rank_by: f.rank_by, rank_document: f.rank_document, published_days_from: defaultDays })
   const reset = () => onChange(cleared(filters), { push: true })
   // The default period counts as a filter, yet alone it leaves nothing to reset.
   const resettable = (f: FeedFilters) => feedKey(cleared(f)) !== feedKey(f)
@@ -343,10 +342,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
       {badges.length > 0 && (
         <Group gap={6} mt="xs">
           {badges.map((b) => (
-            <Badge key={b.field} variant="light" size="lg" maw="100%" styles={{ label: { textTransform: 'none', fontWeight: 500 } }}
-              rightSection={<CloseButton size="xs" variant="transparent" aria-label={`Сбросить: ${b.label}`} onClick={() => onChange(b.clear(filters), { push: true })} />}>
-              {b.label}
-            </Badge>
+            <FilterChip key={b.field} badge={b} filters={filters} onChange={onChange} />
           ))}
         </Group>
       )}
@@ -371,7 +367,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
           </Drawer.Header>
           {/* Ctrl+Enter applies, as in the dialogs with a form (§8). */}
           <Drawer.Body onKeyDownCapture={(e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && (e.preventDefault(), apply())}>
-            <DrawerFields draft={draft} setDraft={setDraft} sourceId={sourceId} defaultFrom={defaultFrom} />
+            <DrawerFields draft={draft} setDraft={setDraft} sourceId={sourceId} defaultDays={defaultDays} />
             <Group className="va-filters-footer" justify="flex-end" gap="xs">
               <Button variant="default" onClick={() => setDraft(cleared(draft))} disabled={!resettable(draft)}>Сбросить</Button>
               <Tooltip label="Ctrl+Enter">
@@ -387,11 +383,11 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
 
 /** The drawer fields: they depend on the draft only, so the toolbar and the drawer opening don't
  * render them again (B62). */
-const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, defaultFrom }: {
+const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, defaultDays }: {
   draft: FeedFilters
   setDraft: Dispatch<SetStateAction<FeedFilters>>
   sourceId?: string
-  defaultFrom?: string
+  defaultDays?: number
 }) {
   // Companies, specializations and skills are found by synonyms too (spec 008 §2.2).
   const companyFilter = useCompanyFilter('id')
@@ -404,8 +400,9 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, def
   const catalog = useLabels().catalog
   // The fields set in the draft are lit (spec §8.2, B59).
   const badgeLabels = useBadgeLabels(sourceId)
-  const lit = new Set(filterBadges(draft, defaultFrom, badgeLabels).map((b) => b.field))
+  const lit = new Set(filterBadges(draft, defaultDays, badgeLabels).map((b) => b.field))
   const hl = (field: string) => (lit.has(field) ? 'va-filter-set' : undefined)
+  const [datesChosen, setDatesChosen] = useState(false)
   const set = (patch: Partial<FeedFilters>) => setDraft((d) => ({ ...d, ...patch }))
   const missing = draft.missing ?? []
   const withMissing = (field: string, on: boolean) => [...missing.filter((m) => m !== field), ...(on ? [field] : [])]
@@ -414,9 +411,9 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, def
   // «только подтверждённые» is for metadata fields only.
   const confirmedOf = (field: string) => (field === 'priority' || field === 'published_at' || field === 'match' ? undefined : confirmed.includes(field))
   // Text and range draft: «не задано» replaces the value.
-  const missingProps = (label: string, field: string) => ({
+  const missingProps = (label: string, field: string, extra?: ReactNode) => ({
     label: (
-      <MissingLabel label={label} checked={missing.includes(field)} onChange={(on) => set({ missing: withMissing(field, on) })}
+      <MissingLabel label={label} extra={extra} checked={missing.includes(field)} onChange={(on) => set({ missing: withMissing(field, on) })}
         confirmed={confirmedOf(field)} onConfirmed={(on) => set({ confirmed: withField(confirmed, field, on) })} />
     ),
     labelElement: 'div' as const,
@@ -450,6 +447,17 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, def
     className: hl(field),
   })
   const date = (value: string | null) => (value ? new Date(value).toISOString() : undefined)
+  // «Опубликовано»: days back by default, exact dates by the icon in the label (spec 001 §8.2).
+  const hasDays = draft.published_days_from !== undefined || draft.published_days_to !== undefined
+  const hasDates = !!draft.published_from || !!draft.published_to
+  if (hasDays && datesChosen) setDatesChosen(false)
+  const dateMode = hasDates || (datesChosen && !hasDays)
+  const switchPeriod = (toDates: boolean) => {
+    setDatesChosen(toDates)
+    set({ published_from: undefined, published_to: undefined, published_days_from: undefined, published_days_to: undefined })
+  }
+  const publishedProps = missingProps('Опубликовано', 'published_at',
+    <ModeToggle on={dateMode} onChange={switchPeriod} icon={<IconCalendar size={14} />} color="blue" help={DATES_HELP} />)
   const ranked = useRanked(draft)
   const matchOff = ranked.empty || missing.includes('match')
   const placeFilter = listProps('place', [])
@@ -494,11 +502,18 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, def
         <NumberInput placeholder="от" disabled={missing.includes('experience_min')} min={0} value={draft.experience_min ?? ''} onChange={(v) => set({ experience_min: v === '' ? undefined : Number(v) })} />
         <NumberInput placeholder="до" disabled={missing.includes('experience_min')} min={0} value={draft.experience_max ?? ''} onChange={(v) => set({ experience_max: v === '' ? undefined : Number(v) })} />
       </RangeWrapper>
-      <RangeWrapper {...missingProps('Опубликовано', 'published_at')}>
-        <DateInput placeholder="с" disabled={missing.includes('published_at')} clearable valueFormat="DD.MM.YYYY" value={draft.published_from ? new Date(draft.published_from) : null} onChange={(v) => set({ published_from: date(v as string | null) })} />
-        <DateInput placeholder="по" disabled={missing.includes('published_at')} clearable valueFormat="DD.MM.YYYY" value={draft.published_to ? new Date(draft.published_to) : null} onChange={(v) => set({ published_to: date(v as string | null) })} />
-      </RangeWrapper>
-      <DateInput className={hl('expired_on')} label="Истекли в день" description="Без отклика к концу последнего дня" clearable valueFormat="DD.MM.YYYY"
+      {dateMode ? (
+        <RangeWrapper {...publishedProps}>
+          <DateInput placeholder="с" disabled={missing.includes('published_at')} clearable valueFormat="DD.MM.YYYY" value={draft.published_from ? new Date(draft.published_from) : null} onChange={(v) => set({ published_from: date(v as string | null) })} />
+          <DateInput placeholder="по" disabled={missing.includes('published_at')} clearable valueFormat="DD.MM.YYYY" value={draft.published_to ? new Date(draft.published_to) : null} onChange={(v) => set({ published_to: date(v as string | null) })} />
+        </RangeWrapper>
+      ) : (
+        <RangeWrapper {...publishedProps}>
+          <NumberInput placeholder="от" suffix=" дн. назад" disabled={missing.includes('published_at')} min={0} allowDecimal={false} allowNegative={false} value={draft.published_days_from ?? ''} onChange={(v) => set({ published_days_from: v === '' ? undefined : Number(v) })} />
+          <NumberInput placeholder="до" suffix=" дн. назад" disabled={missing.includes('published_at')} min={0} allowDecimal={false} allowNegative={false} value={draft.published_days_to ?? ''} onChange={(v) => set({ published_days_to: v === '' ? undefined : Number(v) })} />
+        </RangeWrapper>
+      )}
+      <DateInput className={hl('expired_on')} label={<HelpLabel label="Истекли в день" help={EXPIRED_HELP} />} description="Без отклика к концу последнего дня" clearable valueFormat="DD.MM.YYYY"
         value={draft.expired_on ?? null} onChange={(v) => set({ expired_on: v ?? undefined })} />
       <MultiSelect {...listLabel('Теги', 'tags')} searchable limit={100} {...listProps('tags', options(fv.tags))} />
       <MultiSelect {...listLabel('Приоритет', 'priority', false)} {...listProps('priority', (catalog?.priorities ?? []).map((p) => ({ value: String(p.value), label: p.label })))} />
