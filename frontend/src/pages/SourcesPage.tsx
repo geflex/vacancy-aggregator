@@ -270,7 +270,7 @@ function SourceDetail({ source, settings }: { source: SourceOut; settings: Retur
         )}
       </Card>
 
-      {draft && <SourceForm source={draft} onChange={setDraft} onRemove={onRemove} />}
+      {draft && <SourceForm source={draft} defaults={settings.data!.effective} onChange={setDraft} onRemove={onRemove} />}
 
       <Card withBorder p={0}>
         <Group justify="space-between" p="sm">
