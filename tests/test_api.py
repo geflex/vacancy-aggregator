@@ -195,6 +195,27 @@ async def test_feed_filters_search_and_paging(client) -> None:
     assert [i["id"] for i in up["items"] + tail.json()["items"]] == newest[::-1]
 
 
+async def test_facets_list_every_skill_and_tag(client, db, monkeypatch) -> None:
+    """Rare skills and tags stay selectable: the facet limit does not cut them (spec §8.2)."""
+    async with db.begin() as s:
+        tagged = Vacancy(
+            source_id="hh",
+            external_id="tagged",
+            title="Tagged",
+            description_text="text",
+            source_metadata={"tags": ["a", "b"]},
+        )
+        s.add(tagged)
+        await s.flush()
+        await index_vacancy(s, tagged.id)
+    monkeypatch.setattr("vacancy_aggregator.api.routes.meta._CACHE", {})
+    monkeypatch.setattr("vacancy_aggregator.api.routes.meta.FACET_LIMIT", 1)
+    facets = (await client.get("/api/metadata/facets")).json()["values"]
+    assert {name for name, _ in facets["skills"]} == {"Python", "Django", "Java"}
+    assert {name for name, _ in facets["tags"]} == {"a", "b"}
+    assert len(facets["work_format"]) == 1  # the others are still limited
+
+
 async def test_missing_field_filters(client) -> None:
     no_company = ["Senior Python Developer@tg", "Старый Python стажёр@tg"]
     assert await ids(client, missing="company") == no_company

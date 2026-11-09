@@ -453,6 +453,8 @@ export interface FeedFilters {
   english_min?: string
   experience_min?: number
   experience_max?: number
+  match_min?: number // the skill match range, 0…100 (spec 011 §6.7)
+  match_max?: number
   specialization?: string[]
   skills?: string[]
   tags?: string[]

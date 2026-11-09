@@ -6,7 +6,7 @@ import { filterBadges } from './filterBadges'
 
 const LIST_KEYS = ['company', 'place', 'work_format', 'employment', 'seniority', 'specialization', 'skills', 'tags', 'stage', 'outcome', 'extra', 'missing', 'strict', 'exclude', 'confirmed'] as const
 const NUMBER_LIST_KEYS = ['priority'] as const
-const NUMBER_KEYS = ['salary_min', 'salary_max', 'experience_min', 'experience_max', 'rank_by', 'rank_document'] as const
+const NUMBER_KEYS = ['salary_min', 'salary_max', 'experience_min', 'experience_max', 'match_min', 'match_max', 'rank_by', 'rank_document'] as const
 const BOOL_KEYS = ['has_contacts', 'has_application', 'applied_to_company', 'only_overrides', 'show_hidden', 'show_archived', 'dedup'] as const
 const STRING_KEYS = ['q', 'q_in', 'currency', 'english_min', 'published_to', 'sort', 'order', 'expired_on'] as const
 // Filter keys of each field of missing/strict/exclude/confirmed; list fields first.

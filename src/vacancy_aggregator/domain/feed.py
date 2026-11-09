@@ -149,6 +149,8 @@ class FeedFilters:
     extra: dict[str, str] = field(default_factory=dict)  # extra.<key> contains value
     # Only these positions; set by the API from `expired_on` (spec 014 §5.2).
     group_ids: list[int] | None = None
+    # Only these vacancies; set by the API from the skill match range (spec 011 §6.7).
+    vacancy_ids: list[int] | None = None
 
     @property
     def deduplicated(self) -> bool:
@@ -388,6 +390,8 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
         c.append(MD[key].astext.ilike(f"%{value}%"))
     if f.group_ids is not None:
         c.append(Vacancy.group_id.in_(f.group_ids) if f.group_ids else false())
+    if f.vacancy_ids is not None:
+        c.append(Vacancy.id.in_(f.vacancy_ids) if f.vacancy_ids else false())
     if f.deduplicated:
         c.append(is_group_representative())
     return c

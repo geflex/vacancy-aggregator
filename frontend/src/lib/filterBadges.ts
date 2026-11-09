@@ -90,6 +90,9 @@ export function filterBadges(f: FeedFilters, labels: BadgeLabels = PLAIN): Filte
     const text = missing.has(field) ? 'не задано' : value
     if (text) badges.push({ field, label: `${label}${modes(field)}: ${text}`, clear: without(field, keys) })
   }
+  const matchRange = f.match_min !== undefined || f.match_max !== undefined
+  scalar('match', 'Совпадение', ['match_min', 'match_max'],
+    matchRange ? range(f.match_min === undefined ? undefined : `${f.match_min}%`, f.match_max === undefined ? undefined : `${f.match_max}%`) : undefined)
   const salary = f.salary_min !== undefined || f.salary_max !== undefined
   scalar('salary', 'Зарплата', ['salary_min', 'salary_max'],
     salary ? range(f.salary_min === undefined ? undefined : num(f.salary_min), f.salary_max === undefined ? undefined : num(f.salary_max)) : undefined)
