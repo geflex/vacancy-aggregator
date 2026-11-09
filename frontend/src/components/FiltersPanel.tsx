@@ -179,11 +179,21 @@ const ENGLISH = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2', 'native'].map((v) => ({ val
 /** A variant or a TeX document (spec 020 §5.1) to rank by; none — the profile. */
 type Ranked = { rank_by?: number; rank_document?: number }
 
-function RankBy({ value, onChange }: { value: Ranked; onChange: (next: Ranked) => void }) {
+const MATCH_LABEL = 'Совпадение навыков, %'
+
+function useRanked(value: Ranked) {
   const variants = useCvVariants().data ?? []
   const documents = useCvDocuments().data ?? []
   const profile = useCvProfile().data?.document
   const empty = !!profile && !profile.core_skills.length && !profile.companies.some((c) => c.stack.length)
+  const document = value.rank_document != null ? documents.find((d) => d.id === value.rank_document) : undefined
+  const variant = value.rank_by != null ? variants.find((v) => v.id === value.rank_by) : undefined
+  const by = document ? `по документу «${document.name}»` : variant ? `по варианту «${variant.name}»` : 'по профилю'
+  return { variants, documents, empty, by }
+}
+
+function RankBy({ value, onChange }: { value: Ranked; onChange: (next: Ranked) => void }) {
+  const { variants, documents, empty } = useRanked(value)
   if (empty) {
     return <Text size="xs" c="dimmed" maw={180}>Не по чему ранжировать — заполните профиль резюме; пока по дате</Text>
   }
@@ -398,7 +408,7 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId }: {
   const withField = (list: string[], field: string, on: boolean) => [...list.filter((s) => s !== field), ...(on ? [field] : [])]
   const confirmed = draft.confirmed ?? []
   // «только подтверждённые» is for metadata fields only.
-  const confirmedOf = (field: string) => (field === 'priority' || field === 'published_at' ? undefined : confirmed.includes(field))
+  const confirmedOf = (field: string) => (field === 'priority' || field === 'published_at' || field === 'match' ? undefined : confirmed.includes(field))
   // Text and range draft: «не задано» replaces the value.
   const missingProps = (label: string, field: string) => ({
     label: (
@@ -436,6 +446,8 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId }: {
     className: hl(field),
   })
   const date = (value: string | null) => (value ? new Date(value).toISOString() : undefined)
+  const ranked = useRanked(draft)
+  const matchOff = ranked.empty || missing.includes('match')
   const placeFilter = listProps('place', [])
   const salaryProps = {
     ...missingProps('Зарплата', 'salary'),
@@ -456,6 +468,11 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId }: {
       <MultiSelect {...listLabel('Занятость', 'employment')} {...listProps('employment', enumOptions('employment', fv.employment))} />
       <MultiSelect {...listLabel('Специализация', 'specialization')} searchable filter={specializationFilter} {...listProps('specialization', options(fv.specialization))} />
       <MultiSelect {...listLabel('Навыки', 'skills')} searchable filter={skillFilter} {...listProps('skills', options(fv.skills))} />
+      <RangeWrapper {...(ranked.empty ? { label: MATCH_LABEL, className: hl('match') } : missingProps(MATCH_LABEL, 'match'))}
+        description={ranked.empty ? 'Заполните профиль резюме' : `Считается ${ranked.by}`}>
+        <NumberInput placeholder="от" disabled={matchOff} min={0} max={100} allowDecimal={false} allowNegative={false} clampBehavior="strict" value={draft.match_min ?? ''} onChange={(v) => set({ match_min: v === '' ? undefined : Number(v) })} />
+        <NumberInput placeholder="до" disabled={matchOff} min={0} max={100} allowDecimal={false} allowNegative={false} clampBehavior="strict" value={draft.match_max ?? ''} onChange={(v) => set({ match_max: v === '' ? undefined : Number(v) })} />
+      </RangeWrapper>
       <Select {...missingProps('Английский', 'english_level')} disabled={missing.includes('english_level')} clearable data={ENGLISH} value={draft.english_min ?? null} onChange={(v) => set({ english_min: v ?? undefined })} />
       {/* The currency shares the salary row (B76): its «не задано» is an item of the list,
           «только подтверждённые» of the salary covers it too. */}

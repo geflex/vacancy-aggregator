@@ -387,6 +387,67 @@ async def test_feed_ranked_by_skills(client, db) -> None:
     assert [x["id"] for x in (await feed(rank_by=999))["items"]] == [2, 4, 1, 3]
 
 
+async def test_feed_filtered_by_match(client, db) -> None:
+    """The score range narrows the feed, its total and paging, and the bulk actions (011 §6.7)."""
+    async with db.begin() as s:
+        for external_id, skills in [
+            ("2", [{"name": "FastAPI"}, {"name": "PostgreSQL", "min_years": 1}]),
+            ("3", []),
+            ("4", [{"name": "PostgreSQL", "min_years": 4}, {"name": "Go", "optional": True}]),
+        ]:
+            item = NormalizedVacancy(
+                external_id=external_id, title="Python", metadata={"skills": skills}
+            )
+            await vacancies.upsert_vacancy(s, "hh", item, {})
+
+    async def feed(**params):
+        return (await client.get("/api/vacancies", params=params)).json()
+
+    async def ids(**params):
+        return sorted(v["id"] for v in (await feed(**params))["items"])
+
+    async def bulk(action, **filters):
+        body = {"filters": filters, "dry_run": True}
+        return (await client.post(f"/api/vacancies/{action}", json=body)).json()["count"]
+
+    # An empty profile has no scores: neither the feed nor the bulk actions are narrowed.
+    assert (await feed(match_min=60))["total"] == 4
+    assert await bulk("hide", match_min=60) == 4
+    assert (await feed(missing="match"))["total"] == 4
+
+    await client.put("/api/cv/profile", json={"document": PROFILE})  # 2: 100; 4, 1: 33; 3: none
+    assert await ids(match_min=33) == [1, 2, 4]  # the bound is included, no score is out
+    assert await ids(match_min=34) == [2]
+    assert await ids(match_max=33) == [1, 4]
+    assert await ids(match_min=34, match_max=99) == []
+    assert await ids(missing="match") == [3]
+    assert await ids(missing="match", match_min=34) == [3]  # «не задано» replaces the range
+    for bad in ({"match_min": -1}, {"match_max": 101}):
+        assert (await client.get("/api/vacancies", params=bad)).status_code == 422
+
+    # Any sort: the total and the cursor agree with the range.
+    for sort in ("match", "published"):
+        first = await feed(sort=sort, match_max=33, limit=1)
+        rest = await feed(sort=sort, match_max=33, limit=1, cursor=first["next_cursor"])
+        assert first["total"] == 2
+        assert {v["id"] for v in first["items"] + rest["items"]} == {1, 4}
+        assert rest["next_cursor"] is None
+
+    # Scored by «Ранжировать по», like the badge: the variant raises 1 to 100 and 4 to 67.
+    extra = {"core_skills": {"Kafka": True, "Go": True}}
+    v = (await client.post("/api/cv/variants", json={"name": "A", "overrides": extra})).json()
+    assert await ids(match_min=60, rank_by=v["id"]) == [1, 2, 4]
+
+    # The bulk actions touch exactly what the feed shows, with the same score.
+    assert await bulk("hide", match_min=34) == 1
+    assert await bulk("delete", match_min=34) == 1
+    assert await bulk("hide", missing=["match"]) == 1
+    assert await bulk("hide", match_min=60, rank_by=v["id"]) == 3
+    hidden = {"filters": {"match_min": 34}, "dry_run": False}
+    assert (await client.post("/api/vacancies/hide", json=hidden)).json()["count"] == 1
+    assert await ids() == [1, 3, 4]
+
+
 async def test_text_templates(client) -> None:
     """Markdown and TXT through the variant's own templates (spec 010 §4.1)."""
     await client.put("/api/cv/profile", json={"document": PROFILE})

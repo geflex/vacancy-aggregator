@@ -15,6 +15,8 @@ from vacancy_aggregator.domain.feed import (
     StrictField,
 )
 
+_ROUTE_RESOLVED = {"extra", "expired_on", "match_min", "match_max", "rank_by", "rank_document"}
+
 
 class FeedQuery(BaseModel):
     """Feed filters as query parameters (spec §8.2). `extra` items are `key:value`."""
@@ -48,7 +50,7 @@ class FeedQuery(BaseModel):
     published_to: datetime | None = None
     only_overrides: bool = False
     linked: bool | Literal["pending"] | None = None
-    missing: list[MissingField] = []
+    missing: list[MissingField | Literal["match"]] = []  # "match": no score (spec 011 §6.7)
     strict: list[StrictField] = []
     exclude: list[ExcludeField] = []
     confirmed: list[ConfirmedField] = []
@@ -56,10 +58,20 @@ class FeedQuery(BaseModel):
     show_archived: bool = True
     extra: list[str] = []
     expired_on: date | None = None  # positions expired that day (spec 014 §5.2)
+    match_min: int | None = Field(None, ge=0, le=100)  # the skill match range (spec 011 §6.7)
+    match_max: int | None = Field(None, ge=0, le=100)
+    rank_by: int | None = None  # a resume variant; none — the profile (spec 011 §6.3)
+    rank_document: int | None = None  # a TeX document, instead of a variant (spec 020 §5.1)
+
+    @property
+    def filters_by_match(self) -> bool:
+        return "match" in self.missing or self.match_min is not None or self.match_max is not None
 
     def to_filters(self) -> FeedFilters:
-        """`expired_on` is resolved to positions by the route (it needs the settings)."""
-        data = self.model_dump(include=set(FeedQuery.model_fields) - {"extra", "expired_on"})
+        """Without what the route resolves: `expired_on` (it needs the settings) and the skill
+        match (it is computed in Python, spec 011 §6.4)."""
+        data = self.model_dump(include=set(FeedQuery.model_fields) - _ROUTE_RESOLVED)
+        data["missing"] = [m for m in self.missing if m != "match"]
         extra = dict(item.split(":", 1) for item in self.extra if ":" in item)
         return FeedFilters(**data, extra=extra)
 
@@ -67,8 +79,6 @@ class FeedQuery(BaseModel):
 class FeedPageQuery(FeedQuery):
     sort: Literal["published", "first_seen", "relevance", "priority", "match"] = "match"
     order: Literal["desc", "asc"] = "desc"  # the sort direction (spec §8.1)
-    rank_by: int | None = None  # a resume variant; none — the profile (spec 011 §6.3)
-    rank_document: int | None = None  # a TeX document, instead of a variant (spec 020 §5.1)
     cursor: str | None = None
     limit: int = Field(30, ge=1, le=100)
 

@@ -99,6 +99,7 @@ from vacancy_aggregator.similarity.search import (
     stale_condition,
     store_similar,
 )
+from vacancy_aggregator.skills import SkillStore
 from vacancy_aggregator.skills.registry import Registry
 
 router = APIRouter(tags=["vacancies"])
@@ -269,6 +270,36 @@ async def _filters(session: AsyncSession, settings: Settings, query: FeedQuery) 
     return filters
 
 
+def _in_match_range(score: int | None, query: FeedQuery) -> bool:
+    """Spec 011 §6.7: «не задано» — only without a score, a range — only scored, bounds included."""
+    if "match" in query.missing:
+        return score is None
+    if score is None:
+        return False
+    low, high = query.match_min, query.match_max
+    return (low is None or score >= low) and (high is None or score <= high)
+
+
+async def _ranked_filters(
+    session: AsyncSession, settings: Settings, store: SkillStore, query: FeedQuery
+) -> tuple[FeedFilters, Registry, Experience]:
+    """The filters with the skill match resolved to vacancies, shared by everything the feed's
+    filters drive. An empty profile has no scores, so the range is not applied (spec 011 §6.7)."""
+    filters = await _filters(session, settings, query)
+    registry = store.load()
+    mine = await ranking_experience(session, registry, query.rank_by, query.rank_document)
+    if query.filters_by_match and mine:
+        try:
+            rows = (await session.execute(match_select(filters))).all()
+        except QuerySyntaxError as exc:
+            raise HTTPException(422, f"Ошибка в поисковом запросе: {exc}") from exc
+        scored = ((r.id, match(r.skills, mine, registry)) for r in rows)
+        filters.vacancy_ids = [
+            i for i, m in scored if _in_match_range(m.score if m else None, query)
+        ]
+    return filters, registry, mine
+
+
 def _feed_key(source_id: str | None) -> str:
     return f"source:{source_id}" if source_id else "all"
 
@@ -280,9 +311,7 @@ async def feed(
     settings: SettingsDep,
     query: Annotated[FeedPageQuery, Query()],
 ) -> FeedPage:
-    filters = await _filters(session, settings, query)
-    registry = store.load()
-    mine = await ranking_experience(session, registry, query.rank_by, query.rank_document)
+    filters, registry, mine = await _ranked_filters(session, settings, store, query)
     sort = query.sort
     if sort == "match" and not mine:  # an empty profile: nothing to rank by (spec 011 §6.3)
         sort = "published"
@@ -641,12 +670,13 @@ async def delete_vacancy(
 async def bulk_delete(
     session: SessionDep,
     settings: SettingsDep,
+    store: SkillStoreDep,
     resumes: ResumesDep,
     tasks: BackgroundTasks,
     body: BulkDeleteRequest,
 ) -> CountResult:
     """Delete everything matching the filters; `dry_run` only counts (for the confirmation)."""
-    filters = await _filters(session, settings, body.filters)
+    filters, _, _ = await _ranked_filters(session, settings, store, body.filters)
     try:
         matched = base_select(filters, Vacancy.id)
         query: Select[Any] | CompoundSelect[Any] = matched
@@ -668,13 +698,13 @@ async def bulk_delete(
 
 @router.post("/vacancies/hide", response_model=CountResult)
 async def bulk_hide(
-    session: SessionDep, settings: SettingsDep, body: BulkHideRequest
+    session: SessionDep, settings: SettingsDep, store: SkillStoreDep, body: BulkHideRequest
 ) -> CountResult:
     """Hide the positions of everything matching the filters (spec §8.3); `dry_run` only counts.
 
     Hiding belongs to the position, so a whole group is hidden; hidden ones are left as they are.
     """
-    filters = await _filters(session, settings, body.filters)
+    filters, _, _ = await _ranked_filters(session, settings, store, body.filters)
     try:
         matched = base_select(filters, VacancyGroup.id).where(VacancyGroup.hidden.is_(False))
         group_ids = list(await session.scalars(matched.distinct()))
