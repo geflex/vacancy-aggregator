@@ -25,7 +25,8 @@ import { type ReactNode, useMemo, useState } from 'react'
 
 import { type ApiError, api, toQuery } from '../api/client'
 import { useAreas } from '../api/hooks'
-import type { Area, SourceDocument } from '../api/types'
+import type { Area, SettingsOut, SourceDocument } from '../api/types'
+import { HelpLabel } from './HelpLabel'
 import { ItemAccordion } from './ItemAccordion'
 import { PLATFORM_LABELS } from '../lib/format'
 import { type Doc, setPath } from '../lib/settings'
@@ -48,10 +49,11 @@ export function SaveErrors({ error, onReload }: { error: unknown; onReload?: () 
 }
 
 /** request_delay = [min, max]; clearing both removes the key (default or the global value). */
-export function DelayInput({ value, onChange, placeholder }: {
+export function DelayInput({ value, onChange, placeholder, description }: {
   value: [number, number] | undefined
   onChange: (v: [number, number] | undefined) => void
   placeholder: [number, number]
+  description?: string
 }) {
   const [low, high] = value ?? [undefined, undefined]
   const update = (i: 0 | 1, v: string | number) => {
@@ -61,7 +63,7 @@ export function DelayInput({ value, onChange, placeholder }: {
     else onChange([next[0] ?? next[1]!, next[1] ?? next[0]!])
   }
   return (
-    <Input.Wrapper label="Пауза между страницами, с">
+    <Input.Wrapper label="Пауза между страницами, с" description={description}>
       <Group grow gap="xs" wrap="nowrap">
         <NumberInput leftSection="от" min={0} max={300} step={0.5} decimalScale={1}
           placeholder={String(placeholder[0])} value={low ?? ''} onChange={(v) => update(0, v)} />
@@ -291,8 +293,20 @@ export function SaveButtons({ dirty, saving, onSave, onCancel }: {
   )
 }
 
-/** One source's settings (the card of a source, spec 001 §8.4). */
-export function SourceForm({ source, onChange, onRemove }: { source: SourceDocument; onChange: (s: SourceDocument) => void; onRemove: () => void }) {
+const EDIT_WINDOW_HELP = 'На сколько назад каждый прогон перечитывает уже известные посты, чтобы подхватить правки. '
+  + 'Посты старше окна и старше последнего собранного не читаются, даже если вакансия удалена с «Не исключать» '
+  + 'или порог «Не собирать вакансии старше» больше. Чтобы собрать старые посты заново, временно увеличьте окно и этот порог.'
+
+/** A placeholder of an empty field: the value it inherits (spec 001 §8.4). */
+const inherited = (value: unknown) => `${value ?? 'нет'} (как в настройках)`
+
+/** One source's settings (the card of a source, spec 001 §8.4); `defaults`: the saved global settings. */
+export function SourceForm({ source, defaults, onChange, onRemove }: {
+  source: SourceDocument
+  defaults: SettingsOut['effective']
+  onChange: (s: SourceDocument) => void
+  onRemove: () => void
+}) {
   const set = (key: string, value: unknown) => onChange(setPath(source, [key], value) as SourceDocument)
   const tg = source.platform === 'telegram'
   return (
@@ -307,13 +321,14 @@ export function SourceForm({ source, onChange, onRemove }: { source: SourceDocum
       <SimpleGrid cols={{ base: 1, md: 3 }}>
         <TextInput label="ID" description="латиница, цифры, - и _" value={source.id} onChange={(e) => set('id', e.currentTarget.value)} />
         <TextInput label="Название" value={(source.name as string) ?? ''} onChange={(e) => set('name', e.currentTarget.value)} />
-        <TextInput label="Расписание" placeholder="по умолчанию" value={(source.schedule as string) ?? ''} onChange={(e) => set('schedule', e.currentTarget.value)} />
-        <TextInput label="Разброс запуска" placeholder="как в настройках" value={(source.schedule_jitter as string) ?? ''} onChange={(e) => set('schedule_jitter', e.currentTarget.value)} />
+        <TextInput label="Расписание" placeholder={inherited(defaults.default_schedule)} value={(source.schedule as string) ?? ''} onChange={(e) => set('schedule', e.currentTarget.value)} />
+        <TextInput label="Разброс запуска" placeholder={inherited(defaults.schedule_jitter)} value={(source.schedule_jitter as string) ?? ''} onChange={(e) => set('schedule_jitter', e.currentTarget.value)} />
+        <TextInput label="Не собирать вакансии старше" placeholder={inherited(defaults.max_age)} value={(source.max_age as string) ?? ''} onChange={(e) => set('max_age', e.currentTarget.value)} />
+        {tg && <TextInput label={<HelpLabel label="Окно правок" help={EDIT_WINDOW_HELP} />} placeholder="3d (по умолчанию)" value={(source.edit_window as string) ?? ''} onChange={(e) => set('edit_window', e.currentTarget.value)} />}
         {tg && (
           <TextInput label="Канал / топик" description="@channel, @forum/1 или ссылка t.me" placeholder="@job_python" style={{ gridColumn: 'span 2' }}
             value={(source.url as string) ?? ''} onChange={(e) => set('url', e.currentTarget.value)} />
         )}
-        {tg && <TextInput label="Окно правок" placeholder="3d" value={(source.edit_window as string) ?? ''} onChange={(e) => set('edit_window', e.currentTarget.value)} />}
         {tg && (
           <MultiSelect label="Данные по ссылкам на" description="пост со ссылкой на одну вакансию площадки берёт её данные"
             placeholder="не переходить" data={(['hh', 'talanto', 'hirify', 'rvc', 'habr', 'geekjob', 'getmatch', 'telegraph'] as const).map((p) => ({ value: p, label: PLATFORM_LABELS[p] }))}
@@ -326,13 +341,13 @@ export function SourceForm({ source, onChange, onRemove }: { source: SourceDocum
       </SimpleGrid>
       {!tg && (
         <SimpleGrid cols={{ base: 1, md: 3 }} mt="sm">
-          <DelayInput value={source.request_delay as [number, number] | undefined} placeholder={[1.5, 4]}
+          <DelayInput value={source.request_delay as [number, number] | undefined} placeholder={defaults.request_delay} description="пусто — как в настройках"
             onChange={(v) => set('request_delay', v)} />
-          <NumberInput label="Макс. новых за прогон" placeholder="как в настройках" min={1}
+          <NumberInput label="Макс. новых за прогон" placeholder={inherited(defaults.max_items_per_run)} min={1}
             value={(source.max_items_per_run as number) ?? ''} onChange={(v) => set('max_items_per_run', v === '' ? undefined : Number(v))} />
           <Select label="Блокировать аналитику" value={source.block_resources === undefined ? 'default' : String(source.block_resources)}
             onChange={(v) => set('block_resources', v === 'default' || v === null ? undefined : v === 'true')} allowDeselect={false}
-            data={[{ value: 'default', label: 'как в настройках' }, { value: 'true', label: 'да' }, { value: 'false', label: 'нет' }]} />
+            data={[{ value: 'default', label: inherited(defaults.block_resources ? 'да' : 'нет') }, { value: 'true', label: 'да' }, { value: 'false', label: 'нет' }]} />
         </SimpleGrid>
       )}
       {!tg && (
