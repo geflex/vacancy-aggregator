@@ -13,6 +13,7 @@ import { SkillOptionsTable } from '../components/cv/SkillOptionsTable'
 import { SortableSkills } from '../components/cv/SortableSkills'
 import { PageHeader } from '../components/PageHeader'
 import { SaveErrors } from '../components/SettingsForm'
+import { ProfileHistory } from '../components/cv/ProfileHistory'
 import { SubmitButton } from '../components/SubmitButton'
 import { CONTACT_KINDS } from '../lib/contacts'
 import { LEVELS, isEmptyText, moved, newId, textOf } from '../lib/cv'
@@ -26,6 +27,7 @@ const TABS = [
   { value: 'experience', label: 'Опыт' },
   { value: 'education', label: 'Образование и языки' },
   { value: 'catalogs', label: 'Справочники' },
+  { value: 'history', label: 'История' },
 ]
 
 const LABEL_NAMES: Record<string, string> = {
@@ -93,14 +95,17 @@ export function CvProfilePage() {
         <Tabs.Panel value="experience"><ExperienceTab doc={draft} update={update} /></Tabs.Panel>
         <Tabs.Panel value="education"><EducationTab doc={draft} update={update} /></Tabs.Panel>
         <Tabs.Panel value="catalogs"><CatalogsTab doc={draft} update={update} /></Tabs.Panel>
+        <Tabs.Panel value="history"><ProfileHistory dirty={dirty} profileVersion={profile.data?.version ?? null} /></Tabs.Panel>
       </Tabs>
-      <Card withBorder shadow="md" pos="fixed" bottom={16} right={24} style={{ zIndex: 100 }} py="xs">
-        <Group gap="sm">
-          <Text size="sm" c={dirty ? undefined : 'dimmed'}>{dirty ? 'Есть несохранённые правки' : 'Сохранено'}</Text>
-          <Button size="xs" variant="subtle" disabled={!dirty} onClick={() => setDraft(null)}>Отменить</Button>
-          <SubmitButton size="xs" disabled={!dirty} loading={save.isPending} onClick={submit}>Сохранить</SubmitButton>
-        </Group>
-      </Card>
+      {tab !== 'history' && (
+        <Card withBorder shadow="md" pos="fixed" bottom={16} right={24} style={{ zIndex: 100 }} py="xs">
+          <Group gap="sm">
+            <Text size="sm" c={dirty ? undefined : 'dimmed'}>{dirty ? 'Есть несохранённые правки' : 'Сохранено'}</Text>
+            <Button size="xs" variant="subtle" disabled={!dirty} onClick={() => setDraft(null)}>Отменить</Button>
+            <SubmitButton size="xs" disabled={!dirty} loading={save.isPending} onClick={submit}>Сохранить</SubmitButton>
+          </Group>
+        </Card>
+      )}
     </Stack>
   )
 }

@@ -124,7 +124,7 @@ async def save_profile(
     return row
 
 
-KEEP_VERSIONS = 50  # besides the referenced ones (spec 017 §3)
+KEEP_VERSIONS = 200  # besides the referenced ones (spec 017 §3, 024 §5)
 
 
 def document_hash(document: dict[str, Any]) -> str:
@@ -133,17 +133,15 @@ def document_hash(document: dict[str, Any]) -> str:
 
 
 async def ensure_version(session: AsyncSession, row: CvProfile | None = None) -> CvProfileVersion:
-    """The version holding the current profile document; stored if there is none yet."""
+    """The latest version if it holds the current document, else a new one. Only the latest
+    counts: going back to an earlier document is a new version (spec 024 §3)."""
     row = row or await get_profile(session)
     digest = document_hash(row.document)
-    existing = await session.scalar(
-        select(CvProfileVersion)
-        .where(CvProfileVersion.document_hash == digest)
-        .order_by(CvProfileVersion.id.desc())
-        .limit(1)
+    latest = await session.scalar(
+        select(CvProfileVersion).order_by(CvProfileVersion.id.desc()).limit(1)
     )
-    if existing is not None:
-        return existing
+    if latest is not None and latest.document_hash == digest:
+        return latest
     version = CvProfileVersion(number=row.version, document=row.document, document_hash=digest)
     session.add(version)
     await session.flush()

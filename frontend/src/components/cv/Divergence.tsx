@@ -15,12 +15,12 @@ const KIND: Record<CvChange['kind'], { label: string; color: string }> = {
 }
 
 /** What changes in the resume between two profiles (spec 017 §7). */
-export function DivergenceReport({ report }: { report: CvDivergence }) {
+export function DivergenceReport({ report, emptyText = 'Итог не изменится.' }: { report: CvDivergence; emptyText?: string }) {
   const [diffOpen, setDiffOpen] = useState(false)
   const empty =
     !report.changes.length && !report.skills_added.length && !report.skills_removed.length &&
     !report.orphans.length && !report.new_errors.length && !report.text_diff
-  if (empty) return <Text size="sm" c="dimmed">Итог не изменится.</Text>
+  if (empty) return <Text size="sm" c="dimmed">{emptyText}</Text>
   const sections = [...new Set(report.changes.map((c) => c.section))]
   return (
     <Stack gap="xs">

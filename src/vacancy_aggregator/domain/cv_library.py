@@ -483,7 +483,8 @@ async def _pin(session: AsyncSession, snapshot: CvSnapshot, base: str) -> int | 
     if base == "current":
         return None
     current = await cv_domain.ensure_version(session)
-    return None if current.id == version_id else version_id
+    version = await cv_domain.get_version(session, version_id)
+    return None if current.document_hash == version.document_hash else version_id
 
 
 async def copy_snapshot(
@@ -635,7 +636,7 @@ async def snapshot_divergence(
         version_number=version.number,
         version_date=version.created_at,
         current_number=current.number,
-        same_version=version.id == current.id,
+        same_version=version.document_hash == current.document_hash,  # spec 024 §3
         report=report,
     )
 

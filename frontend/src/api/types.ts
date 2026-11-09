@@ -1019,6 +1019,31 @@ export interface CvDivergence {
   text_diff: string
 }
 
+export interface CvProfileVersionRow {
+  id: number
+  number: number
+  created_at: string
+  is_current: boolean
+  restorable: boolean
+  restored_from: number | null
+  previous_id: number | null
+  change_count: number
+  sections: string[]
+  snapshots: number
+  variants: number
+}
+
+export interface CvVersionDiff {
+  against_number: number | null
+  against_date: string | null
+  report: CvDivergence | null
+}
+
+export interface CvRestorePreview {
+  report: CvDivergence
+  variants: { id: number; name: string; orphans: number; new_errors: number }[]
+}
+
 export interface CvVariantDivergence {
   pinned: boolean
   version_number: number | null

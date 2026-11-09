@@ -20,6 +20,9 @@ import type {
   CvOverrides,
   CvProfileDocument,
   CvProfileOut,
+  CvProfileVersionRow,
+  CvRestorePreview,
+  CvVersionDiff,
   CvSnapshotDivergence,
   CvSnapshotOut,
   CvVariantDivergence,
@@ -496,6 +499,9 @@ export function useEditPlaces() {
 
 export const cvKeys = {
   profile: ['cv', 'profile'] as const,
+  profileVersions: ['cv', 'profile-versions'] as const,
+  versionDiff: (id: number) => ['cv', 'profile-version-diff', id] as const,
+  restorePreview: (id: number) => ['cv', 'profile-restore-preview', id] as const,
   variants: ['cv', 'variants'] as const,
   variant: (id: number) => ['cv', 'variant', id] as const,
   vacancySkills: (id: number) => ['cv', 'vacancy-skills', id] as const,
@@ -522,6 +528,33 @@ export function useSaveCvProfile() {
     meta: { silent: true },
     mutationFn: (body: { document: CvProfileDocument; version: number | null }) =>
       api<CvProfileOut>('/cv/profile', { method: 'PUT', json: body }),
+    onSuccess: (data) => {
+      qc.setQueryData(cvKeys.profile, data)
+      qc.invalidateQueries({ queryKey: ['cv'], predicate: (q) => q.queryKey[1] !== 'profile' })
+    },
+  })
+}
+
+// --- the profile's history (spec 024) ---
+
+export function useCvProfileVersions() {
+  return useQuery({ queryKey: cvKeys.profileVersions, queryFn: () => api<CvProfileVersionRow[]>('/cv/profile/versions') })
+}
+
+export function useCvVersionDiff(id: number) {
+  return useQuery({ queryKey: cvKeys.versionDiff(id), queryFn: () => api<CvVersionDiff>(`/cv/profile/versions/${id}/diff`) })
+}
+
+export function useCvRestorePreview(id: number) {
+  return useQuery({ queryKey: cvKeys.restorePreview(id), queryFn: () => api<CvRestorePreview>(`/cv/profile/versions/${id}/restore-preview`), gcTime: 0 })
+}
+
+export function useRestoreCvVersion() {
+  const qc = useQueryClient()
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: ({ id, version }: { id: number; version: number | null }) =>
+      api<CvProfileOut>(`/cv/profile/versions/${id}/restore`, { method: 'POST', json: { version } }),
     onSuccess: (data) => {
       qc.setQueryData(cvKeys.profile, data)
       qc.invalidateQueries({ queryKey: ['cv'], predicate: (q) => q.queryKey[1] !== 'profile' })
