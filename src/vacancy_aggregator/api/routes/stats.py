@@ -11,7 +11,7 @@ from vacancy_aggregator.domain import stats
 router = APIRouter(tags=["stats"])
 
 DEFAULT_DAYS = 30
-MAX_DAYS = 366
+MAX_DAYS = 400  # a year, extended back to the start of a week or month (spec 014 §5)
 
 
 @router.get("/stats/today", response_model=TodayStats)

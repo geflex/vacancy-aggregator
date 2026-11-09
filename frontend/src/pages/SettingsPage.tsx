@@ -35,6 +35,7 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router'
 import { api, toQuery } from '../api/client'
 import { useDedupStatus, useExclusions, useInvalidateVacancies, useSaveSettings, useSettings, useSources } from '../api/hooks'
 import type { SettingsDocument } from '../api/types'
+import { HelpLabel } from '../components/HelpLabel'
 import { PageHeader } from '../components/PageHeader'
 import { DelayInput, SaveButtons, SaveErrors, Sticky, SwitchField } from '../components/SettingsForm'
 import { SkillsTab } from '../components/SkillsTab'
@@ -44,6 +45,9 @@ import { SpecializationsTab } from '../components/SpecializationsTab'
 import { LlmTab } from '../components/llm/LlmTab'
 import { formatDate } from '../lib/format'
 import { type Doc, setPath } from '../lib/settings'
+
+const DEADLINE_HELP = 'Действует с дня изменения, прошлые дни статистики и фильтра «Истекли в день» не пересчитываются. Увеличили — ещё не истёкшие позиции истекут позже, уже истёкшие останутся в своих днях. Уменьшили — позиции, уже просроченные по новому сроку, попадут в «Истекло без отклика» и в фильтр за день изменения. Период ленты по умолчанию и сроки на карточках сразу считаются по новому значению. С галочкой «Пересчитать прошлые дни» статистика считается так, будто новый срок действовал всегда.'
+const GOAL_HELP = 'Действует с дня изменения: у прошлых дней в статистике остаётся цель, действовавшая тогда.'
 
 /** Auto-linking settings (spec 004 §3.1) with a preview by the stored pairs and the recomputation status. */
 function AutoLinkSettings({ dedup, set }: { dedup: Doc; set: (path: string, value: unknown, keepNull?: boolean) => void }) {
@@ -79,7 +83,13 @@ function AutoLinkSettings({ dedup, set }: { dedup: Doc; set: (path: string, valu
 
 const TIME_ZONES = Intl.supportedValuesOf('timeZone')
 
-function GeneralTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
+function GeneralTab({ doc, setDoc, deadlineChanged, recalculate, setRecalculate }: {
+  doc: Doc
+  setDoc: (d: Doc) => void
+  deadlineChanged: boolean
+  recalculate: boolean
+  setRecalculate: (on: boolean) => void
+}) {
   const set = (path: string, value: unknown, keepNull = false) => setDoc(setPath(doc, path.split('.'), value, keepNull))
   const n = doc.notifications ?? {}
   return (
@@ -111,15 +121,19 @@ function GeneralTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
       <Card withBorder>
         <Title order={5} mb="sm">Отклики</Title>
         <SimpleGrid cols={{ base: 1, md: 4 }}>
-          <NumberInput label="Срок отклика, дней" description="после публикации; он же период ленты по умолчанию" placeholder="7" min={1} max={365}
+          <NumberInput label={<HelpLabel label="Срок отклика, дней" help={DEADLINE_HELP} />} description="после публикации; он же период ленты по умолчанию" placeholder="7" min={1} max={365}
             value={doc.applications?.deadline_days ?? ''} onChange={(v) => set('applications.deadline_days', v === '' ? undefined : Number(v))} />
           <NumberInput label="Подсвечивать за, дней" description="до последнего дня; 0 — только в последний день" placeholder="1" min={0} max={365}
             value={doc.applications?.deadline_warn_days ?? ''} onChange={(v) => set('applications.deadline_warn_days', v === '' ? undefined : Number(v))} />
-          <NumberInput label="Цель: откликов в день" description="0 — без цели" placeholder="0" min={0} max={1000}
+          <NumberInput label={<HelpLabel label="Цель: откликов в день" help={GOAL_HELP} />} description="0 — без цели" placeholder="0" min={0} max={1000}
             value={doc.applications?.daily_goal ?? ''} onChange={(v) => set('applications.daily_goal', v === '' ? undefined : Number(v))} />
           <Select label="Часовой пояс" description="для дней срока, цели и статистики" placeholder="Europe/Moscow" searchable clearable
             data={TIME_ZONES} value={doc.timezone ?? null} onChange={(v) => set('timezone', v ?? undefined)} />
         </SimpleGrid>
+        {deadlineChanged && (
+          <Checkbox mt="sm" label="Пересчитать прошлые дни" checked={recalculate} onChange={(e) => setRecalculate(e.currentTarget.checked)}
+            description="Статистика и фильтр «Истекли в день» будут считаться так, будто новый срок действовал всегда: вакансии, ещё открытые по нему, перестанут быть истёкшими. Прежние значения срока забудутся." />
+        )}
       </Card>
       <Card withBorder>
         <Title order={5}>Темп сбора</Title>
@@ -275,6 +289,7 @@ export function SettingsPage() {
   const save = useSaveSettings()
   const [doc, setDoc] = useState<Doc | null>(null)
   const [text, setText] = useState('')
+  const [recalculate, setRecalculate] = useState(false)
 
   useEffect(() => {
     if (settings.data) {
@@ -296,11 +311,21 @@ export function SettingsPage() {
   }
   const editable = tab === 'general' || tab === 'yaml'
   const dirty = tab === 'yaml' ? text !== data.raw : JSON.stringify(doc) !== JSON.stringify(data.document)
+  const deadlineChanged = (doc.applications?.deadline_days ?? null) !== ((data.document as Doc).applications?.deadline_days ?? null)
   const onSave = () =>
     tab === 'yaml'
       ? save.mutate({ text, version: data.version }, { onSuccess: () => notifications.show({ message: 'settings.yaml сохранён' }) })
-      : save.mutate({ document: doc as SettingsDocument, version: data.version }, { onSuccess: () => notifications.show({ message: 'Настройки сохранены в settings.yaml' }) })
-  const onCancel = () => (tab === 'yaml' ? setText(data.raw) : setDoc(data.document))
+      : save.mutate({ document: doc as SettingsDocument, version: data.version, recalculate_deadline: deadlineChanged && recalculate }, {
+        onSuccess: () => {
+          setRecalculate(false)
+          notifications.show({ message: 'Настройки сохранены в settings.yaml' })
+        },
+      })
+  const onCancel = () => {
+    setRecalculate(false)
+    if (tab === 'yaml') setText(data.raw)
+    else setDoc(data.document)
+  }
 
   return (
     <Stack maw={1200}>
@@ -337,7 +362,7 @@ export function SettingsPage() {
           <Text size="sm" c="dimmed" mb="sm">
             Источники и их параметры — на странице <Anchor component={Link} to="/sources" size="sm">«Источники и прогоны»</Anchor>.
           </Text>
-          <GeneralTab doc={doc} setDoc={setDoc} />
+          <GeneralTab doc={doc} setDoc={setDoc} deadlineChanged={deadlineChanged} recalculate={recalculate} setRecalculate={setRecalculate} />
         </Tabs.Panel>
         <Tabs.Panel value="yaml"><YamlTab text={text} setText={setText} path={data.path} /></Tabs.Panel>
         <Tabs.Panel value="skills">{tab === 'skills' && <SkillsTab />}</Tabs.Panel>

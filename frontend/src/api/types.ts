@@ -466,6 +466,9 @@ export interface FeedFilters {
   outcome?: string[] // 'none': applied, no outcome yet
   published_from?: string
   published_to?: string
+  // Days back, the period's relative mode (spec 001 §8.2): resolved into the dates above by feedQuery.
+  published_days_from?: number
+  published_days_to?: number
   only_overrides?: boolean
   linked?: boolean | 'pending'
   missing?: string[] // fields filtered as «не задано»

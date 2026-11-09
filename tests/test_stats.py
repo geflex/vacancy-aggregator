@@ -300,6 +300,27 @@ async def test_api_today_and_daily(client: httpx.AsyncClient, db) -> None:
 
 
 @pytest.mark.db
+async def test_rewritten_deadline_unexpires_position(clean: AsyncSession) -> None:
+    """Spec 014 §7.13: open by the new deadline — no longer expired."""
+    session = clean
+    await stats.record_history(session, settings(2), d(1))
+    session.add(Source(id="hh", platform="hh", name="hh.ru"))
+    session.add(
+        Vacancy(source_id="hh", external_id="p", title="p", published_at=at(1), first_seen_at=at(1))
+    )
+    await session.flush()
+    before = await stats.expired_positions(session, settings(2), d(3), d(3))
+    assert len(before[d(3)]) == 1
+    # Without the rewrite the raised deadline leaves the past alone.
+    await stats.record_history(session, settings(7), d(10))
+    kept = await stats.expired_positions(session, settings(7), d(3), d(8))
+    assert len(kept[d(3)]) == 1
+    await stats.rewrite_deadline_history(session, settings(7))
+    after = await stats.expired_positions(session, settings(7), d(3), d(8))
+    assert after.get(d(3)) is None and len(after[d(8)]) == 1
+
+
+@pytest.mark.db
 async def test_api_settings_save_records_history(client: httpx.AsyncClient, db) -> None:
     await client.get("/api/stats/today")  # the first record
     current = (await client.get("/api/settings")).json()
@@ -314,6 +335,19 @@ async def test_api_settings_save_records_history(client: httpx.AsyncClient, db) 
     today = datetime.now(MINSK).date()
     assert ("deadline_days", MIN, 5) in history
     assert ("deadline_days", today, 7) in history
+    # «Пересчитать прошлые дни»: one value for all time, the goal's history stays.
+    current = (await client.get("/api/settings")).json()
+    document = current["document"]
+    document["applications"]["deadline_days"] = 9
+    resp = await client.put(
+        "/api/settings",
+        json={"document": document, "version": current["version"], "recalculate_deadline": True},
+    )
+    assert resp.status_code == 200
+    async with db() as s:
+        history = await _history(s)
+    assert [h for h in history if h[0] == "deadline_days"] == [("deadline_days", MIN, 9)]
+    assert [h for h in history if h[0] == "daily_goal"]
     # A manual edit of the file is recorded on the next stats request.
     path = client.store.path  # type: ignore[attr-defined]
     path.write_text(path.read_text().replace("daily_goal: 2", "daily_goal: 4"))

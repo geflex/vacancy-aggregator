@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -88,6 +88,16 @@ async def record_history(
         )
         changed = True
     return await load_history(session) if changed else history
+
+
+async def rewrite_deadline_history(session: AsyncSession, settings: Settings) -> None:
+    """Past days as if the current deadline had always been in effect (§2.1)."""
+    await session.execute(delete(SettingHistory).where(SettingHistory.key == DEADLINE))
+    await session.execute(
+        insert(SettingHistory).values(
+            key=DEADLINE, day=date.min, value=settings.applications.deadline_days
+        )
+    )
 
 
 def _bounds(settings: Settings, start: date, end: date) -> tuple[datetime, datetime]:

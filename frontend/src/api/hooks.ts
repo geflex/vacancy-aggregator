@@ -293,7 +293,7 @@ export function useRunSources() {
 export function useSaveSettings() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (payload: ({ document: SettingsDocument } | { text: string }) & { version: string }) =>
+    mutationFn: (payload: ({ document: SettingsDocument; recalculate_deadline?: boolean } | { text: string }) & { version: string }) =>
       'text' in payload
         ? api<SettingsOut>('/settings/raw', { method: 'PUT', json: payload })
         : api<SettingsOut>('/settings', { method: 'PUT', json: payload }),

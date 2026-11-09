@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Center, Checkbox, Group, Loader, Stack, Text } from '@mantine/core'
+import { Alert, Anchor, Button, Center, Checkbox, Group, Loader, Stack, Text, Title } from '@mantine/core'
 import { useIntersection } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
@@ -12,9 +12,9 @@ import { useDedupStatus, useFeed, useInvalidateVacancies, useMarkSeen, useRunSou
 import type { FeedFilters } from '../api/types'
 import { DontExclude } from '../components/DontExclude'
 import { FiltersPanel } from '../components/FiltersPanel'
+import { HeaderFilterBadges } from '../components/HeaderFilterBadges'
 import { PageHeader } from '../components/PageHeader'
 import { VacancyCard } from '../components/VacancyCard'
-import { deadlinePeriodStart } from '../lib/deadline'
 import { feedQuery, useFeedFilters } from '../lib/filters'
 import { fromNow, RUN_STATUS } from '../lib/format'
 
@@ -146,11 +146,11 @@ function useBulkHide(filters: FeedFilters) {
 export function FeedPage() {
   const { sourceId } = useParams()
   const today = useToday()
-  // «Опубликовано с» by default — the apply deadline back from today (spec 014 §3.2).
-  const defaultFrom = deadlinePeriodStart(today.data)
-  const [urlFilters, setFilters, activeCount] = useFeedFilters(defaultFrom)
+  // The period by default — the apply deadline back from today (spec 014 §3.2).
+  const defaultDays = today.data?.deadline_days
+  const [urlFilters, setFilters, activeCount] = useFeedFilters(today.data)
   // Options that change nothing stay in the URL but don't refetch the feed (spec §8.2).
-  const filters: FeedFilters = { ...feedQuery(urlFilters), source_id: sourceId }
+  const filters: FeedFilters = { ...feedQuery(urlFilters, today.data), source_id: sourceId }
   const feed = useFeed(filters, !today.isPending)
   const sources = useSources()
   const run = useRunSources()
@@ -178,10 +178,16 @@ export function FeedPage() {
   const total = feed.data?.pages[0]?.total
   const pendingGroups = useDedupStatus(sourceId).data?.pending_groups ?? 0
   const status = source && (source.running ? 'running' : source.last_run?.status)
+  const title = source ? source.name : 'Все вакансии'
 
   return (
     <Stack gap="sm" maw={1120}>
-      <PageHeader>{source ? source.name : 'Все вакансии'}</PageHeader>
+      <PageHeader title={title}>
+        <Group gap="md" wrap="nowrap">
+          <Title order={4} lineClamp={1} maw={280}>{title}</Title>
+          <HeaderFilterBadges filters={urlFilters} onChange={setFilters} sourceId={sourceId} defaultDays={defaultDays} />
+        </Group>
+      </PageHeader>
       <Group justify="space-between">
         <div>
           <Text size="sm" c="dimmed">
@@ -232,7 +238,7 @@ export function FeedPage() {
         </Alert>
       )}
 
-      <FiltersPanel filters={urlFilters} onChange={setFilters} activeCount={activeCount} sourceId={sourceId} defaultFrom={defaultFrom} />
+      <FiltersPanel filters={urlFilters} onChange={setFilters} activeCount={activeCount} sourceId={sourceId} defaultDays={defaultDays} />
 
       {feed.isError && <Alert color="red">{feed.error.message}</Alert>}
       {feed.isPending && (

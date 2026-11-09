@@ -533,6 +533,9 @@ class SettingsOut(BaseModel):
 class SettingsDocument(BaseModel):
     document: dict[str, Any]
     version: str | None = None
+    recalculate_deadline: bool = (
+        False  # past days as if the deadline had always been this (014 §2.1)
+    )
 
 
 class SettingsRaw(BaseModel):
