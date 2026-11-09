@@ -41,7 +41,7 @@ function DailyProgress() {
       <UnstyledButton component={Link} to="/stats">
         <Group gap={6} wrap="nowrap">
           {t.goal !== null && (done ? (
-            <ThemeIcon size="1.25rem" radius="xl" color="green" aria-label="Цель выполнена"><IconCheck size={15} stroke={3} /></ThemeIcon>
+            <ThemeIcon size="1.25rem" radius="xl" color="green" aria-label="Цель выполнена"><IconCheck size={14} stroke={3} /></ThemeIcon>
           ) : (
             <RingProgress size={28} thickness={4} roundCaps
               sections={[{ value: Math.min(100, (t.applications / t.goal) * 100), color: goalColor(t.applications, t.goal) }]} />
