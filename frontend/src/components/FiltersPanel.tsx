@@ -496,7 +496,7 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId }: {
       </RangeWrapper>
       <DateInput className={hl('expired_on')} label="Истекли в день" description="Без отклика к концу последнего дня" clearable valueFormat="DD.MM.YYYY"
         value={draft.expired_on ?? null} onChange={(v) => set({ expired_on: v ?? undefined })} />
-      <MultiSelect {...listLabel('Теги', 'tags')} searchable {...listProps('tags', options(fv.tags))} />
+      <MultiSelect {...listLabel('Теги', 'tags')} searchable limit={100} {...listProps('tags', options(fv.tags))} />
       <MultiSelect {...listLabel('Приоритет', 'priority', false)} {...listProps('priority', (catalog?.priorities ?? []).map((p) => ({ value: String(p.value), label: p.label })))} />
       <SegmentedField
         className={hl('has_contacts')}
