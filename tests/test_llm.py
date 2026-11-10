@@ -47,21 +47,11 @@ CONFIG = {
 
 
 def test_repo_llm_yaml_is_valid() -> None:
+    """Only that the file parses: its providers and presets are the user's, edited from the UI
+    (CLAUDE.md, backlog B87)."""
     store = LlmStore(ROOT / "config" / "llm.yaml")
-    config = store.load()
+    store.load()
     assert store.errors == []
-    assert config.default_preset and config.preset(config.default_preset)
-    analyst = config.default_analyst_preset
-    assert analyst and config.analyst_preset(analyst)
-    assert {p.id for p in config.providers} >= {
-        "anthropic",
-        "openai",
-        "xai",
-        "deepseek",
-        "qwen",
-        "moonshot",
-        "zhipu",
-    }
 
 
 def test_parse_config_errors() -> None:
