@@ -9,7 +9,7 @@ import { ApiError } from '../api/client'
 import type { AnalystAttempt, AnalystResult } from '../api/types'
 import { SqlCode } from '../components/analyst/SqlCode'
 import { PageHeader } from '../components/PageHeader'
-import { applyEvent, RUN_STATUS, type RunView, runLine, startView, STEP_LABELS, viewOf } from '../lib/analyst'
+import { applyEvent, plural, RUN_STATUS, type RunView, runLine, startView, STEP_LABELS, viewOf } from '../lib/analyst'
 import { formatDate } from '../lib/format'
 
 const HISTORY_PAGE = 30
@@ -102,7 +102,7 @@ export function AnalystPage() {
         </Stack>
       </Card>
 
-      {shown && <RunCard view={shown} onAgain={(q) => { setQuestion(q); void ask(q) }} />}
+      {shown && <RunCard view={shown} canAsk={!unavailable} onAgain={(q) => { setQuestion(q); void ask(q) }} />}
       {!shown && openId !== null && saved.isPending && <Group justify="center"><Loader size="sm" /></Group>}
 
       <History limit={historyLimit} onMore={() => setHistoryLimit(historyLimit + HISTORY_PAGE)} openId={shown?.id ?? null} onOpen={open} />
@@ -110,7 +110,7 @@ export function AnalystPage() {
   )
 }
 
-function RunCard({ view, onAgain }: { view: RunView; onAgain: (question: string) => void }) {
+function RunCard({ view, canAsk, onAgain }: { view: RunView; canAsk: boolean; onAgain: (question: string) => void }) {
   const running = view.status === 'running'
   const [stepsOpen, setStepsOpen] = useState(false)
   const mark = useMarkRun()
@@ -161,7 +161,7 @@ function RunCard({ view, onAgain }: { view: RunView; onAgain: (question: string)
             <Group justify="space-between">
               <Checkbox size="xs" label="Неверный ответ — кандидат в eval-набор" checked={wrong}
                 onChange={(e) => mark.mutate({ id: view.id!, wrong: e.currentTarget.checked })} />
-              <Button size="xs" variant="subtle" leftSection={<IconRefresh size={14} />} onClick={() => onAgain(view.question)}>Спросить снова</Button>
+              <Button size="xs" variant="subtle" disabled={!canAsk} leftSection={<IconRefresh size={14} />} onClick={() => onAgain(view.question)}>Спросить снова</Button>
             </Group>
           </>
         )}
@@ -178,7 +178,7 @@ function AttemptRow({ attempt }: { attempt: AnalystAttempt }) {
       {attempt.error ? (
         <Text size="xs" c="red" style={{ whiteSpace: 'pre-wrap' }}>{attempt.error}</Text>
       ) : (
-        <Text size="xs" c="dimmed">→ {attempt.rows} строк{attempt.empty ? ' — результат пуст, пробую иначе' : ''}</Text>
+        <Text size="xs" c="dimmed">→ {attempt.rows} {plural(attempt.rows ?? 0, 'строка', 'строки', 'строк')}{attempt.empty ? ' — результат пуст, пробую иначе' : ''}</Text>
       )}
     </Stack>
   )
@@ -217,7 +217,7 @@ function ResultTable({ result }: { result: AnalystResult }) {
         </Table>
       </Table.ScrollContainer>
       <Text size="xs" c="dimmed">
-        {result.rows.length} строк{result.truncated ? ' — показаны первые, остальные отброшены лимитом' : ''}
+        {result.rows.length} {plural(result.rows.length, 'строка', 'строки', 'строк')}{result.truncated ? ' — показаны первые, остальные отброшены лимитом' : ''}
       </Text>
     </Stack>
   )

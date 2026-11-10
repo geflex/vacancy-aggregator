@@ -77,4 +77,13 @@
 
 ## Базовая линия evals
 
-Заполняется после первого прогона (критерий приёмки 2).
+Заполняется после первого прогона (критерий приёмки 2). Прогон — на стенде с ключом:
+
+```
+DATABASE_URL=…/va_stand_<worktree> VA_CONFIG_PATH=<worktree>/.stand/config/settings.yaml \
+VA_DATA_DIR=<worktree>/.stand/data VA_ANALYST_DB_PASSWORD=<пароль стенда> ANTHROPIC_API_KEY=… \
+EVAL_RUNS=3 uv run pytest -m eval tests/test_analyst_eval.py -s
+```
+
+Ожидаемая стоимость полного прогона (25 кейсов × 3) на Haiku 5.5 — ~$0.2: описание схемы ~2,3 тыс.
+токенов, 2–4 вызова на вопрос.
