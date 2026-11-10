@@ -27,6 +27,7 @@ import { Link, useSearchParams } from 'react-router'
 import { useCompanies, useCompany, useCompanyDuplicates, useEditCompany } from '../api/hooks'
 import type { Company, CompanyDuplicate } from '../api/types'
 import { CompanyApplications, CompanyNotesEditor } from './Company'
+import { SortHeader } from './CountSortHeader'
 import { SaveErrors } from './SettingsForm'
 import { useCompanyFilter } from '../lib/synonyms'
 
@@ -38,6 +39,16 @@ const REASONS: Record<CompanyDuplicate['reason'], string> = {
   similar: 'похожие',
 }
 type Sort = 'name' | 'vacancies' | 'applications'
+type Order = 'asc' | 'desc'
+/** The direction a column starts with when picked (spec 021 §5). */
+const FIRST: Record<Sort, Order> = { name: 'asc', vacancies: 'desc', applications: 'desc' }
+const ascending: Record<Sort, (a: Company, b: Company) => number> = {
+  name: (a, b) => a.name.localeCompare(b.name, 'ru'),
+  vacancies: (a, b) => a.vacancies - b.vacancies,
+  applications: (a, b) => a.applications - b.applications,
+}
+/** Ties: more vacancies first, then by name — whatever the direction. */
+const tie = (a: Company, b: Company) => b.vacancies - a.vacancies || a.name.localeCompare(b.name, 'ru')
 
 const lower = (s: string) => s.toLowerCase().replaceAll('ё', 'е')
 const feedLink = (c: Company) => `/?company=${c.id}`
@@ -49,7 +60,7 @@ export function CompaniesTab() {
   const edit = useEditCompany()
   const [params, setParams] = useSearchParams()
   const [q, setQ] = useState('')
-  const [sort, setSort] = useState<Sort>('vacancies')
+  const [sort, setSort] = useState<{ by: Sort; order: Order }>({ by: 'vacancies', order: 'desc' })
   const [only, setOnly] = useState<string[]>([])
   const [limit, setLimit] = useState(PAGE)
   const [allDuplicates, setAllDuplicates] = useState(false)
@@ -70,13 +81,21 @@ export function CompaniesTab() {
         (!only.includes('applications') || c.applications > 0) &&
         (!only.includes('notes') || c.notes.trim() !== ''),
     )
-    const by: Record<Sort, (a: Company, b: Company) => number> = {
-      name: (a, b) => a.name.localeCompare(b.name, 'ru'),
-      vacancies: (a, b) => b.vacancies - a.vacancies || a.name.localeCompare(b.name, 'ru'),
-      applications: (a, b) => b.applications - a.applications || b.vacancies - a.vacancies,
-    }
-    return list.sort(by[sort])
+    const sign = sort.order === 'asc' ? 1 : -1
+    return list.sort((a, b) => sign * ascending[sort.by](a, b) || tie(a, b))
   }, [companies.data, q, only, sort])
+
+  // One active column: picking another one drops the previous sort (spec 021 §5).
+  const header = (by: Sort, label: string, w: number) => {
+    const order = sort.by === by ? sort.order : null
+    const next = order ? (order === 'asc' ? 'desc' : 'asc') : FIRST[by]
+    return (
+      <SortHeader label={label} order={order} w={w} right={by !== 'name'}
+        hint={next === 'asc' ? (by === 'name' ? 'Сортировать от А до Я' : 'Сортировать по возрастанию')
+          : (by === 'name' ? 'Сортировать от Я до А' : 'Сортировать по убыванию')}
+        onClick={() => setSort({ by, order: next })} />
+    )
+  }
 
   if (companies.isPending) return <Center py="xl"><Loader /></Center>
   if (!companies.data) return <SaveErrors error={companies.error} />
@@ -158,12 +177,6 @@ export function CompaniesTab() {
               <Chip size="xs" value="applications">есть отклики</Chip>
               <Chip size="xs" value="notes">есть заметки</Chip>
             </Chip.Group>
-            <Select size="xs" w={170} value={sort} allowDeselect={false} onChange={(v) => setSort((v as Sort) ?? 'vacancies')}
-              data={[
-                { value: 'vacancies', label: 'по числу вакансий' },
-                { value: 'applications', label: 'по числу откликов' },
-                { value: 'name', label: 'по названию' },
-              ]} />
             <TextInput size="xs" placeholder="Поиск по названию, написаниям, заметкам" value={q}
               onChange={(e) => (setQ(e.currentTarget.value), setLimit(PAGE))} w={300} />
           </Group>
@@ -171,10 +184,10 @@ export function CompaniesTab() {
         <Table verticalSpacing={4} highlightOnHover>
           <Table.Thead>
             <Table.Tr>
-              <Table.Th w={240}>Название</Table.Th>
+              {header('name', 'Название', 240)}
               <Table.Th>Написания</Table.Th>
-              <Table.Th w={90} ta="right">Вакансий</Table.Th>
-              <Table.Th w={90} ta="right">Откликов</Table.Th>
+              {header('vacancies', 'Вакансий', 90)}
+              {header('applications', 'Откликов', 90)}
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
