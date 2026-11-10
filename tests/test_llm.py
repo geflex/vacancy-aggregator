@@ -23,7 +23,7 @@ from vacancy_aggregator.llm.protocols import (
     parse_event,
 )
 from vacancy_aggregator.llm.secrets import SecretStore
-from vacancy_aggregator.llm.store import LlmStore
+from vacancy_aggregator.llm.store import LlmStore, config_data
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -51,6 +51,8 @@ def test_repo_llm_yaml_is_valid() -> None:
     config = store.load()
     assert store.errors == []
     assert config.default_preset and config.preset(config.default_preset)
+    analyst = config.default_analyst_preset
+    assert analyst and config.analyst_preset(analyst)
     assert {p.id for p in config.providers} >= {
         "anthropic",
         "openai",
@@ -133,6 +135,75 @@ def test_store_save_whole_document(tmp_path: Path) -> None:
     assert store.load().default_preset == "b"
     with pytest.raises(LlmConfigError):
         store.save({**CONFIG, "default_preset": "zzz"})
+
+
+# --- analyst presets (spec 025 §6) ---------------------------------------------------------------
+
+
+def test_analyst_presets_parse_and_check() -> None:
+    config = parse_config(
+        {
+            **CONFIG,
+            "analyst_presets": [
+                {
+                    "id": "an",
+                    "provider": "anthropic",
+                    "model": "claude-haiku-5-5",
+                    "params": {"temperature": 0},
+                    "prompts": {"generate_sql": "Пиши SQL"},
+                }
+            ],
+            "default_analyst_preset": "an",
+        }
+    )
+    preset = config.analyst_preset("an")
+    assert preset is not None and preset.prompts == {"generate_sql": "Пиши SQL"}
+    assert config.preset("an") is None  # the two kinds do not mix
+
+    bad = {
+        **CONFIG,
+        "analyst_presets": [
+            {"id": "x", "provider": "nope", "model": "m"},
+            {"id": "x", "provider": "anthropic", "model": "m"},
+        ],
+        "default_analyst_preset": "zzz",
+    }
+    with pytest.raises(LlmConfigError) as exc:
+        parse_config(bad)
+    text = "\n".join(exc.value.errors)
+    assert "analyst_presets: повторяется id 'x'" in text
+    assert "analyst_presets.x: нет провайдера 'nope'" in text
+    assert "нет пресета аналитика 'zzz'" in text
+    for wrong in ({"prompts": {"letter": "x"}}, {"params": {"messages": []}}):
+        preset_data = {"id": "y", "provider": "anthropic", "model": "m", **wrong}
+        with pytest.raises(LlmConfigError):
+            parse_config({**CONFIG, "analyst_presets": [preset_data]})
+
+
+def test_store_saves_analyst_presets(tmp_path: Path) -> None:
+    path = tmp_path / "llm.yaml"
+    path.write_text("providers:\n  - id: anthropic\n    protocol: anthropic\n", encoding="utf-8")
+    store = LlmStore(path)
+    config = parse_config(
+        {
+            "providers": [{"id": "anthropic", "protocol": "anthropic"}],
+            "analyst_presets": [
+                {
+                    "id": "an",
+                    "provider": "anthropic",
+                    "model": "m",
+                    "prompts": {"generate_sql": "свой", "answer": "  "},
+                }
+            ],
+            "default_analyst_preset": "an",
+        }
+    )
+    store.save(config_data(config))
+    text = path.read_text(encoding="utf-8")
+    assert "default_analyst_preset: an" in text
+    assert "answer" not in text  # an empty prompt is the built-in one, not written
+    saved = store.load().analyst_preset("an")
+    assert saved is not None and saved.prompts == {"generate_sql": "свой"}
 
 
 # --- secrets -------------------------------------------------------------------------------------

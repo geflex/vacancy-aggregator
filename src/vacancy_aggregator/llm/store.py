@@ -21,7 +21,13 @@ from vacancy_aggregator.config.store import (
     to_plain,
     write_atomic,
 )
-from vacancy_aggregator.llm.config import LlmConfig, LlmConfigError, Preset, parse_config
+from vacancy_aggregator.llm.config import (
+    AnalystPreset,
+    LlmConfig,
+    LlmConfigError,
+    Preset,
+    parse_config,
+)
 
 
 def _clean(data: dict[str, Any]) -> dict[str, Any]:
@@ -48,6 +54,18 @@ def config_data(config: LlmConfig) -> dict[str, Any]:
     }
     if config.default_preset:
         data["default_preset"] = config.default_preset
+    if config.analyst_presets:
+        data["analyst_presets"] = [analyst_preset_data(p) for p in config.analyst_presets]
+    if config.default_analyst_preset:
+        data["default_analyst_preset"] = config.default_analyst_preset
+    return data
+
+
+def analyst_preset_data(preset: AnalystPreset) -> dict[str, Any]:
+    data = _clean(preset.model_dump(exclude={"prompts"}))
+    data.setdefault("model", preset.model)
+    if prompts := {k: v for k, v in preset.prompts.items() if v.strip()}:
+        data["prompts"] = prompts
     return data
 
 
