@@ -119,6 +119,10 @@ sources:
     platform: telegram
     url: '@python_djangojobs'
     name: Python Jobs
+  - id: tg-pydevjob
+    platform: telegram
+    name: Python jobs 2
+    url: https://t.me/pydevjob
   - id: tg-pythonrabota
     platform: telegram
     url: '@pythonrabota'
@@ -130,6 +134,12 @@ sources:
     platform: telegram
     url: '@forpython'
     name: Job for Python
+    follow_links:
+      - geekjob
+  - id: tg-runello-rus-python
+    platform: telegram
+    name: Python Job Offers
+    url: https://t.me/runello_rus_python
   - id: tg-jobsearschhhhhh
     platform: telegram
     url: '@jobsearchhhhh'
@@ -149,7 +159,7 @@ sources:
   - id: tg-job-match-robot
     platform: telegram
     url: '@job_match_robot'
-    name: RVC Job Matching Bot
+    name: RVC Bot
     follow_links:
       - rvc
   - id: tg-hirify-me-bot
@@ -161,7 +171,7 @@ sources:
   - id: tg-g-job-bot
     platform: telegram
     url: '@g_jobbot'
-    name: 'getmatch: бот с IT-вакансиями'
+    name: 'GetMatch bot'
   - id: tg-hh-rabota-bot
     platform: telegram
     url: '@hh_rabota_bot'

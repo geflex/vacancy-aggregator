@@ -343,9 +343,6 @@ skills:
   # --- тестирование ---------------------------------------------------------------------------
   - name: QA
     synonyms: [qa, тестировщик, '/(?i)^(?:тестирование|testing)$/']
-  - name: QA Automation
-    synonyms: [автоматизация тестирования, автоматизированное тестирование, 
-          automated testing, test automation, autotests, автотесты]
   - name: Manual QA
     synonyms: [ручное тестирование, manual testing]
   - name: API Testing
@@ -441,7 +438,8 @@ skills:
   - name: webhooks
     synonyms: []
   - name: Yandex Cloud
-    synonyms: []
+    synonyms:
+      - YandexCloud
   - name: Alembic
     synonyms: []
   - name: Cassandra
@@ -550,8 +548,6 @@ skills:
     synonyms: []
   - name: Zapier
     synonyms: []
-  - name: Make
-    synonyms: []
   - name: Metabase
     synonyms: []
   - name: Looker Studio
@@ -586,4 +582,70 @@ skills:
   - name: CloudWatch
     synonyms: []
   - name: PostGIS
+    synonyms: []
+  - name: Vector Databases
+    synonyms: [vector search]
+  - name: КХД
+    synonyms: []
+  - name: модели данных
+    synonyms: []
+  - name: BI
+    synonyms: []
+  - name: QlikSense
+    synonyms: []
+  - name: Protobuf
+    synonyms: []
+  - name: DDD
+    synonyms: [domain driven development, domain-driven development]
+  - name: SberCloud
+    synonyms: [sber cloud]
+  - name: Bitrix24
+    synonyms: []
+  - name: amoCRM
+    synonyms: []
+  - name: HTTP
+    synonyms: []
+  - name: SDD
+    synonyms: [spec-driven development, spec driven development]
+  - name: Litestar
+    synonyms: []
+  - name: TanStack
+    synonyms: []
+  - name: Zustand
+    synonyms: []
+  - name: Tailwind
+    synonyms: []
+  - name: NATS
+    synonyms: []
+  - name: MQTT
+    synonyms: []
+  - name: AWS Lambda
+    synonyms: [Lambda]
+  - name: ElastiCache
+    synonyms: []
+  - name: Оbservability
+    synonyms: ['/(?i)\bнаблюдаемост[а-я]{1,2}\b/', observability]
+  - name: Software Engineer
+    synonyms: []
+    not_skill: true
+  - name: qdrant
+    synonyms: []
+  - name: iGaming
+    synonyms: []
+  - name: Data Engineer
+    synonyms: []
+    not_skill: true
+  - name: operations research
+    synonyms: []
+  - name: Odoo
+    synonyms: []
+  - name: Разработка платформы
+    synonyms: []
+    not_skill: true
+  - name: Monitoring
+    synonyms: []
+  - name: AI Engineer
+    synonyms: []
+    not_skill: true
+  - name: QA Automation
     synonyms: []
