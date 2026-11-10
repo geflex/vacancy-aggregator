@@ -110,3 +110,62 @@ presets:
 
 # Пресет, выбранный в диалоге отклика по умолчанию.
 default_preset: sonnet
+
+# Пресеты аналитика (spec 025 §6): модель и промпты шагов generate_sql и answer.
+# Пустой или отсутствующий промпт шага — встроенный. По одному на провайдера, дешёвый уровень:
+# задача — один SQL-запрос и короткий ответ, флагман не нужен. Рассуждения выключены, где можно;
+# модели, которые не выключают их, получают запрос с tool_choice=auto. Цены — $ за 1M токенов
+# вход/выход, по страницам провайдеров на 2026-11-10.
+analyst_presets:
+  - id: analyst-haiku  # $0.10/$0.50
+    name: Claude Haiku 5.5
+    provider: anthropic
+    model: claude-haiku-5-5
+    params:
+      max_tokens: 2000
+      temperature: 0
+      thinking:
+        type: disabled
+  - id: analyst-gpt-luna  # $0.10/$0.50; инструменты в Chat Completions — только при effort none
+    name: GPT-6 Luna
+    provider: openai
+    model: gpt-6-luna
+    params:
+      max_completion_tokens: 2000
+      reasoning_effort: none
+  - id: analyst-grok  # $1.25/$2.50; без рассуждений (у grok-4.7 они не выключаются, $2/$6)
+    name: Grok 4.20 non-reasoning
+    provider: xai
+    model: grok-4.20-0309-non-reasoning
+    params:
+      max_completion_tokens: 2000
+  - id: analyst-deepseek-flash  # $0.15/$0.60 вне пика, $0.30/$1.20 в пик
+    name: DeepSeek Flash
+    provider: deepseek
+    model: deepseek-flash
+    params:
+      max_tokens: 2000
+      thinking:
+        type: disabled
+  - id: analyst-qwen-flash  # $0.03/$0.13 при входе до 32K (запрос аналитика ~3–6K)
+    name: Qwen 3.7 Flash
+    provider: qwen
+    model: qwen3.7-flash
+    params:
+      max_tokens: 2000
+      enable_thinking: false
+  - id: analyst-kimi  # $2/$10 — дешевле у Kimi нет: K2.6 и K2.7 Code закрыты для новых аккаунтов и
+    # снимаются в конце декабря 2026; рассуждения у K3.x не выключаются
+    name: Kimi K3.1 Pro
+    provider: moonshot
+    model: kimi-k3.1-pro
+    params:
+      max_completion_tokens: 8000
+      reasoning_effort: low
+  - id: analyst-glm-flash  # $0.15/$0.50; рассуждения не выключаются, effort ниже max не подтверждён
+    name: GLM-5.3 Flash
+    provider: zhipu
+    model: glm-5.3-flash
+    params:
+      max_tokens: 8000
+default_analyst_preset: analyst-haiku

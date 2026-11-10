@@ -13,6 +13,7 @@ import { Navigate, RouterProvider, createBrowserRouter } from 'react-router'
 
 import { ApiError } from './api/client'
 import { Layout } from './components/Layout'
+import { AnalystPage } from './pages/AnalystPage'
 import { BoardPage } from './pages/BoardPage'
 import { CvListPage } from './pages/CvListPage'
 import { CvProfilePage } from './pages/CvProfilePage'
@@ -58,6 +59,7 @@ const router = createBrowserRouter([
       { path: '/compare', element: <ComparePage /> },
       { path: '/applications', element: <BoardPage /> },
       { path: '/stats', element: <StatsPage /> },
+      { path: '/analyst', element: <AnalystPage /> },
       { path: '/generations', element: <GenerationsPage /> },
       { path: '/cv', element: <CvListPage /> },
       { path: '/cv/profile/:tab?', element: <CvProfilePage /> },

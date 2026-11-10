@@ -14,6 +14,10 @@ dependencies = [
     "fastapi>=0.161.1",
     "httpx>=0.28.1",
     "jinja2>=3.1.6",
+    "langchain-anthropic>=1.7.10",
+    "langchain-core>=1.7.6",
+    "langchain-openai>=1.7.4",
+    "langgraph>=1.2.20",
     "nh3>=0.3.7",
     "patchright>=1.64.3",
     "pydantic>=2.14.1",
@@ -24,6 +28,7 @@ dependencies = [
     "ruamel-yaml>=0.19.1",
     "selectolax>=1.0.2",
     "sqlalchemy[asyncio]>=2.1.6",
+    "sqlglot>=30.30.0",
     "telethon>=1.45.0",
     "typer>=0.27.3",
     "uvicorn[standard]>=0.54.0",
@@ -79,5 +84,6 @@ asyncio_default_test_loop_scope = "session"
 markers = [
     "db: needs Docker (testcontainers Postgres)",
     "live: hits real sites / Telegram, skipped by default",
+    "eval: analyst eval cases on a real model and a database copy (spec 025), skipped by default",
 ]
-addopts = "-m 'not live'"
+addopts = "-m 'not live and not eval'"

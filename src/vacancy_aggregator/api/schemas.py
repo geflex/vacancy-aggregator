@@ -1001,6 +1001,17 @@ class LlmPresetIO(BaseModel):
     pdf_input: bool | None = None
 
 
+class AnalystPresetIO(BaseModel):
+    """A preset of the analyst (spec 025 §6): a prompt per step, empty — the built-in one."""
+
+    id: str
+    name: str = ""
+    provider: str
+    model: str
+    params: dict[str, Any] = Field(default_factory=dict)
+    prompts: dict[str, str] = Field(default_factory=dict)
+
+
 class LlmConfigOut(BaseModel):
     providers: list[LlmProviderIO]
     presets: list[LlmPresetIO]
@@ -1010,6 +1021,9 @@ class LlmConfigOut(BaseModel):
     keys: dict[str, LlmKeyStatus]
     known_params: dict[str, list[str]]
     default_system_prompt: str
+    analyst_presets: list[AnalystPresetIO] = Field(default_factory=list)
+    default_analyst_preset: str | None = None
+    default_analyst_prompts: dict[str, str] = Field(default_factory=dict)  # step → built-in
 
 
 class LlmConfigWrite(BaseModel):
@@ -1017,6 +1031,65 @@ class LlmConfigWrite(BaseModel):
     presets: list[LlmPresetIO]
     default_preset: str | None = None
     version: str | None = None
+    # Not sent — kept as they are (forms that edit only the cover-letter presets).
+    analyst_presets: list[AnalystPresetIO] | None = None
+    default_analyst_preset: str | None = None
+
+
+# --- analyst (spec 025 §7.3) ---------------------------------------------------------------------
+
+
+class AnalystPresetRef(BaseModel):
+    id: str
+    title: str
+
+
+class AnalystStatus(BaseModel):
+    available: bool
+    reason: str | None  # what to set up when it is not
+    presets: list[AnalystPresetRef]
+    default_preset: str | None
+
+
+class AnalystAsk(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    preset_id: str | None = None
+
+
+class AnalystRunSummary(BaseModel):
+    id: int
+    created_at: datetime
+    question: str
+    preset_id: str | None
+    model: str
+    status: str
+    input_tokens: int | None
+    output_tokens: int | None
+    duration_ms: int | None
+    wrong: bool
+
+
+class AnalystRunOut(AnalystRunSummary):
+    provider_id: str
+    params: dict[str, Any]
+    prompts: dict[str, Any]
+    attempts: list[Any]
+    sql: str | None
+    answer: str
+    result: dict[str, Any] | None
+    error: str | None
+    tokens: dict[str, Any]
+    wrong_comment: str
+
+
+class AnalystRunsPage(BaseModel):
+    items: list[AnalystRunSummary]
+    next_before: int | None
+
+
+class AnalystRunPatch(BaseModel):
+    wrong: bool
+    comment: str = ""
 
 
 class LlmKeyWrite(BaseModel):

@@ -1,0 +1,215 @@
+"""Spec 025 §3, §5: the analyst's views, sandbox and match views on a real Postgres.
+
+The role is checked with `SET ROLE va_analyst` on the admin connection: its password is never set
+here, since the role is shared by every database of the server (the dev server included).
+"""
+
+from datetime import timedelta
+
+import asyncpg
+import pytest
+from sqlalchemy import select
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from vacancy_aggregator.analyst.match import match_settings
+from vacancy_aggregator.analyst.sandbox import ExecutionError, Sandbox
+from vacancy_aggregator.analyst.schema import describe
+from vacancy_aggregator.api.routes.vacancies import _matches
+from vacancy_aggregator.db.models import Source, Vacancy
+from vacancy_aggregator.skills.registry import Registry
+
+pytestmark = pytest.mark.db
+
+MINE = {"python": 6.0, "django": None}
+
+
+@pytest.fixture
+def sandbox(database_url: str):
+    admin = (
+        make_url(database_url).set(drivername="postgresql").render_as_string(hide_password=False)
+    )
+
+    def make(timeout: timedelta = timedelta(seconds=5), row_limit: int = 100) -> Sandbox:
+        async def connect() -> asyncpg.Connection:
+            conn = await asyncpg.connect(admin)
+            await conn.execute("SET ROLE va_analyst")
+            return conn
+
+        return Sandbox(connect, timeout=timeout, row_limit=row_limit)
+
+    return make
+
+
+@pytest.fixture
+async def data(db: async_sessionmaker[AsyncSession]) -> dict[str, int]:
+    async with db.begin() as s:
+        s.add_all(
+            [
+                Source(id="hh", platform="hh", name="hh.ru"),
+                Source(id="tg-jobs", platform="tg", name="jobs"),
+            ]
+        )
+        await s.flush()
+        made = {
+            "py": Vacancy(
+                source_id="hh",
+                external_id="1",
+                title="Python Developer",
+                description_text="Django",
+                source_metadata={
+                    "company": "Acme",
+                    "seniority": "senior",
+                    "salary_from": 300000,
+                    "salary_currency": "RUB",
+                    "salary_period": "month",
+                    "salary_gross": False,
+                    "work_format": ["remote", "hybrid"],
+                    "specialization": ["Backend"],
+                    "skills": [
+                        {"name": "Python", "min_years": 3},
+                        {"name": "Django", "optional": True},
+                        {"name": "Kafka", "extracted": True},
+                    ],
+                    "hh.experience": "3–6 лет",
+                    "hh.it_accredited": True,
+                },
+            ),
+            "tg": Vacancy(
+                source_id="tg-jobs",
+                external_id="2",
+                title="Go dev",
+                source_metadata={
+                    "contacts": ["@hr"],
+                    "place": "Россия",  # a single string counts as a list of one
+                    "tg.channel": "@jobs",
+                    "salary_from": "много",  # odd value: NULL, not an error
+                    "skills": [{"name": "Go", "min_years": 10}, {"name": "Python"}],
+                },
+            ),
+            "bare": Vacancy(source_id="hh", external_id="3", title="Без навыков"),
+        }
+        s.add_all(made.values())
+        await s.flush()
+        made["py"].group.notes = "звонили"
+        return {k: v.id for k, v in made.items()}
+
+
+async def test_views(data: dict[str, int], sandbox) -> None:
+    box = sandbox()
+    r = await box.run(
+        "SELECT id, platform, company, seniority, salary_from, salary_gross, has_notes, hidden"
+        " FROM vacancies ORDER BY id"
+    )
+    assert r.columns[:3] == ["id", "platform", "company"]
+    assert r.rows == [
+        [data["py"], "hh", "Acme", "senior", 300000, False, True, False],
+        [data["tg"], "tg", None, None, None, None, False, False],
+        [data["bare"], "hh", None, None, None, None, False, False],
+    ]
+    skills = await box.run(
+        "SELECT vacancy_id, skill, extracted, optional, min_years FROM vacancy_skills"
+        " ORDER BY vacancy_id, skill"
+    )
+    assert skills.rows == [
+        [data["py"], "Django", False, True, None],
+        [data["py"], "Kafka", True, False, None],
+        [data["py"], "Python", False, False, 3],
+        [data["tg"], "Go", False, False, 10],
+        [data["tg"], "Python", False, False, None],
+    ]
+    lists = await box.run_many(
+        [
+            "SELECT work_format FROM vacancy_work_formats ORDER BY 1",
+            "SELECT place FROM vacancy_places",
+            "SELECT contact FROM vacancy_contacts",
+            "SELECT platform, field, value, value_text FROM vacancy_platform_fields ORDER BY 2",
+        ]
+    )
+    assert [r.rows for r in lists[:3]] == [[["hybrid"], ["remote"]], [["Россия"]], [["@hr"]]]
+    assert lists[3].rows == [
+        ["hh", "hh.experience", "3–6 лет", "3–6 лет"],
+        ["hh", "hh.it_accredited", True, "true"],
+        ["tg", "tg.channel", "@jobs", "@jobs"],
+    ]
+
+
+async def test_role_reads_only_the_analyst_views(data: dict[str, int], sandbox) -> None:
+    box = sandbox()
+    for table in ("public.cv_profile", "public.applications", "public.llm_generations"):
+        with pytest.raises(ExecutionError, match="permission denied"):
+            await box.run(f"SELECT * FROM {table}")
+    with pytest.raises(ExecutionError, match="permission denied"):
+        await box.run("SELECT * FROM public.vacancies")  # the views only, not the tables
+    with pytest.raises(ExecutionError, match="read-only"):
+        await box.run("CREATE TEMP TABLE t (x int)")
+
+
+async def test_timeout_and_row_limit(data: dict[str, int], sandbox) -> None:
+    with pytest.raises(ExecutionError, match="statement timeout"):
+        await sandbox(timeout=timedelta(milliseconds=200)).run("SELECT pg_sleep(2)")
+    r = await sandbox(row_limit=2).run("SELECT id FROM vacancies ORDER BY id")
+    assert len(r.rows) == 2 and r.truncated
+    r = await sandbox(row_limit=3).run("SELECT id FROM vacancies ORDER BY id")
+    assert len(r.rows) == 3 and not r.truncated
+    empty = await sandbox().run("SELECT id FROM vacancies WHERE false")
+    assert empty.columns == ["id"] and empty.rows == []
+
+
+async def test_match_views_equal_the_feed_badge(
+    data: dict[str, int], sandbox, db: async_sessionmaker[AsyncSession]
+) -> None:
+    registry = Registry.empty()
+    views = frozenset({"vacancy_match", "vacancy_missing_skills", "vacancy_short_skills"})
+    async with db() as s:
+        settings = await match_settings(s, registry, views, mine=MINE)
+        vacancies = list(await s.scalars(select(Vacancy)))
+        feed = await _matches(s, vacancies, MINE, registry)
+        assert await match_settings(s, registry, frozenset({"vacancies"})) == {}
+    box = sandbox()
+    scores = await box.run("SELECT vacancy_id, score FROM vacancy_match ORDER BY 1", settings)
+    expected = sorted([vid, m.score] for vid, m in feed.items() if m is not None)
+    assert scores.rows == expected
+    assert data["bare"] not in [vid for vid, _ in scores.rows]  # no skills, no score
+    missing = await box.run(
+        "SELECT vacancy_id, skill FROM vacancy_missing_skills ORDER BY 2", settings
+    )
+    assert missing.rows == [[data["tg"], "Go"], [data["py"], "Kafka"]]
+    short = await box.run("SELECT skill, years, min_years FROM vacancy_short_skills", settings)
+    assert short.rows == []  # Python: 6 years against 3; Go is missing, not short
+    # without the settings the views are empty, not an error
+    assert (await box.run("SELECT * FROM vacancy_match")).rows == []
+
+
+async def test_describe(data: dict[str, int], sandbox) -> None:
+    text = await describe(sandbox(), profile_filled=False)
+    assert "Вакансий: 3, позиций: 3." in text
+    assert "`seniority`: NULL (2), senior (1)" in text
+    assert "`hh.experience`: 1, «3–6 лет»" in text
+    assert "Профиль резюме пользователя пуст" in text
+    assert "## Подводные камни" in text
+
+
+async def test_set_password_lets_the_role_log_in(database_url: str) -> None:
+    """On a role of the test's own: the shared `va_analyst` keeps its password."""
+    import uuid
+
+    from vacancy_aggregator.analyst.role import analyst_dsn, set_password
+
+    admin = (
+        make_url(database_url).set(drivername="postgresql").render_as_string(hide_password=False)
+    )
+    role = f"va_test_{uuid.uuid4().hex[:8]}"
+    conn = await asyncpg.connect(admin)
+    try:
+        assert not await set_password(database_url, "x", role)  # no role yet
+        await conn.execute(f"CREATE ROLE {role} NOLOGIN")
+        password = "pa'ss word"  # quoting
+        assert await set_password(database_url, password, role)
+        dsn = analyst_dsn(database_url, password).replace("va_analyst", role, 1)
+        other = await asyncpg.connect(dsn)
+        assert await other.fetchval("SELECT current_user") == role
+        await other.close()
+    finally:
+        await conn.execute(f"DROP ROLE IF EXISTS {role}")
+        await conn.close()

@@ -28,6 +28,9 @@ class EnvSettings(BaseSettings):
     # LLM providers and presets (spec 015 §2); default: llm.yaml next to settings.yaml.
     llm_path_override: Path | None = Field(None, validation_alias="VA_LLM_PATH")
 
+    # The analyst's database role password (spec 025 §5 p.1); unset: the analyst is off.
+    analyst_db_password: SecretStr | None = Field(None, validation_alias="VA_ANALYST_DB_PASSWORD")
+
     telegram_api_id: int | None = None
     telegram_api_hash: SecretStr | None = None
     telegram_bot_token: SecretStr | None = None

@@ -11,6 +11,11 @@ export type StreamEvent =
  * generation: the server keeps what had arrived as `stopped`. */
 export async function streamCoverLetter(vacancyId: number, body: FormData, onEvent: (e: StreamEvent) => void, signal: AbortSignal): Promise<void> {
   const response = await fetch(`/api/vacancies/${vacancyId}/cover-letter`, { method: 'POST', body, signal })
+  await readNdjson(response, onEvent)
+}
+
+/** A streamed response, one JSON object per line; a refused request throws its `ApiError`. */
+export async function readNdjson<E>(response: Response, onEvent: (e: E) => void): Promise<void> {
   if (!response.ok || !response.body) {
     let detail: any = null
     try {
@@ -32,10 +37,10 @@ export async function streamCoverLetter(vacancyId: number, body: FormData, onEve
     while ((newline = buffer.indexOf('\n')) >= 0) {
       const line = buffer.slice(0, newline).trim()
       buffer = buffer.slice(newline + 1)
-      if (line) onEvent(JSON.parse(line) as StreamEvent)
+      if (line) onEvent(JSON.parse(line) as E)
     }
   }
-  if (buffer.trim()) onEvent(JSON.parse(buffer) as StreamEvent)
+  if (buffer.trim()) onEvent(JSON.parse(buffer) as E)
 }
 
 /** What can be changed for one generation (spec 015 §4.2 p.2). */

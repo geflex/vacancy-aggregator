@@ -56,6 +56,13 @@ class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+def _check_params(value: dict[str, Any]) -> dict[str, Any]:
+    reserved = sorted(RESERVED_PARAMS & value.keys())
+    if reserved:
+        raise ValueError(f"задаются приложением, не в params: {', '.join(reserved)}")
+    return value
+
+
 def _check_id(value: str) -> str:
     if not _ID.match(value):
         raise ValueError("id: строчные латинские буквы, цифры, «-», «_», «.»")
@@ -88,12 +95,40 @@ class Preset(_Model):
 
     _id = field_validator("id")(_check_id)
 
-    @field_validator("params")
+    _params = field_validator("params")(_check_params)
+
+    @property
+    def title(self) -> str:
+        return self.name or self.id
+
+
+# The analyst's LLM steps, each with its own system prompt (spec 025 §6).
+ANALYST_STEPS = ("generate_sql", "answer")
+
+
+class AnalystPreset(_Model):
+    """A model for the analyst (spec 025 §6): a prompt per step instead of one system prompt."""
+
+    id: str
+    name: str = ""
+    provider: str
+    model: str = Field(min_length=1)
+    params: dict[str, Any] = Field(default_factory=dict)
+    # Empty or missing: the built-in prompt of the step.
+    prompts: dict[str, str] = Field(default_factory=dict)
+
+    _id = field_validator("id")(_check_id)
+
+    _params = field_validator("params")(_check_params)
+
+    @field_validator("prompts")
     @classmethod
-    def _params(cls, value: dict[str, Any]) -> dict[str, Any]:
-        reserved = sorted(RESERVED_PARAMS & value.keys())
-        if reserved:
-            raise ValueError(f"задаются приложением, не в params: {', '.join(reserved)}")
+    def _prompts(cls, value: dict[str, str]) -> dict[str, str]:
+        unknown = sorted(value.keys() - set(ANALYST_STEPS))
+        if unknown:
+            raise ValueError(
+                f"prompts: неизвестные шаги {', '.join(unknown)}; есть {', '.join(ANALYST_STEPS)}"
+            )
         return value
 
     @property
@@ -105,12 +140,17 @@ class LlmConfig(_Model):
     providers: list[Provider] = Field(default_factory=list)
     presets: list[Preset] = Field(default_factory=list)
     default_preset: str | None = None
+    analyst_presets: list[AnalystPreset] = Field(default_factory=list)
+    default_analyst_preset: str | None = None
 
     def provider(self, provider_id: str) -> Provider | None:
         return next((p for p in self.providers if p.id == provider_id), None)
 
     def preset(self, preset_id: str) -> Preset | None:
         return next((p for p in self.presets if p.id == preset_id), None)
+
+    def analyst_preset(self, preset_id: str) -> AnalystPreset | None:
+        return next((p for p in self.analyst_presets if p.id == preset_id), None)
 
     def pdf_input(self, preset: Preset) -> bool:
         if preset.pdf_input is not None:
@@ -139,7 +179,12 @@ def parse_config(data: Any) -> LlmConfig:
     except ValidationError as exc:
         raise LlmConfigError(_format(exc)) from exc
     errors: list[str] = []
-    for kind, items in (("providers", config.providers), ("presets", config.presets)):
+    groups: tuple[tuple[str, list[Any]], ...] = (
+        ("providers", config.providers),
+        ("presets", config.presets),
+        ("analyst_presets", config.analyst_presets),
+    )
+    for kind, items in groups:
         seen: set[str] = set()
         for item in items:
             if item.id in seen:
@@ -153,6 +198,12 @@ def parse_config(data: Any) -> LlmConfig:
             errors.append(f"presets.{preset.id}: нет провайдера {preset.provider!r}")
     if config.default_preset and config.preset(config.default_preset) is None:
         errors.append(f"default_preset: нет пресета {config.default_preset!r}")
+    for analyst in config.analyst_presets:
+        if config.provider(analyst.provider) is None:
+            errors.append(f"analyst_presets.{analyst.id}: нет провайдера {analyst.provider!r}")
+    default = config.default_analyst_preset
+    if default and config.analyst_preset(default) is None:
+        errors.append(f"default_analyst_preset: нет пресета аналитика {default!r}")
     if errors:
         raise LlmConfigError(errors)
     return config

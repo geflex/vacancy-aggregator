@@ -9,6 +9,7 @@ import { useLlmConfig, useSaveLlmConfig, useSetLlmKey } from '../../api/llm'
 import type { LlmConfig, LlmPreset, LlmProvider } from '../../api/types'
 import { draftOf, paramsLine, type PresetDraft, presetTitle } from '../../lib/llm'
 import { SaveErrors } from '../SettingsForm'
+import { AnalystPresets } from './AnalystPresets'
 import { PresetFields } from './PresetFields'
 
 /** Settings → «LLM»: providers with their keys, presets, the default preset (spec 015 §6). */
@@ -170,6 +171,8 @@ export function LlmTab() {
           </Table.Tbody>
         </Table>
       </Card>
+
+      <AnalystPresets config={data} />
 
       <ProviderModal state={provider} onClose={() => setProvider(null)} saving={save.isPending} existing={data.providers}
         onSave={(p, original) => {

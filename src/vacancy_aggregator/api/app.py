@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.api.deps import get_resumes, get_store
 from vacancy_aggregator.api.routes import (
+    analyst,
     applications,
     companies,
     cv,
@@ -107,6 +108,7 @@ def create_app(
         applications,
         cv,
         llm,
+        analyst,
         sources,
         saved_filters,
         settings,

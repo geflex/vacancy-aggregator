@@ -55,3 +55,4 @@ specs/
 | 022 | [Локация вакансии: страна и город](022-places/spec.md) | Implemented |
 | 023 | [Добавление вакансии по ссылке](023-add-by-link/spec.md) | Implemented |
 | 024 | [История профиля резюме](024-profile-history/spec.md) | Implemented |
+| 025 | [Аналитик: вопросы к базе вакансий обычным языком](025-sql-analyst/spec.md) | Approved |

@@ -113,6 +113,19 @@ class ApplicationSettings(_Model):
     daily_goal: int = Field(7, ge=0, le=1000)
 
 
+class AnalystSettings(_Model):
+    """Limits of the analyst (spec 025 §9)."""
+
+    # Attempts to write the query (an empty result's retry counts too).
+    max_attempts: int = Field(3, ge=1, le=10)
+    statement_timeout: Duration = "5s"
+    # Rows in the result and in the answer's prompt.
+    row_limit: int = Field(200, ge=1, le=5000)
+    answer_rows: int = Field(50, ge=1, le=1000)
+    # Tokens a run may spend, input and output together.
+    max_run_tokens: int = Field(60000, ge=1000)
+
+
 def _validate_timezone(value: str) -> str:
     try:
         ZoneInfo(value)
@@ -275,6 +288,7 @@ class Settings(_Model):
     # Days of the apply deadline, the goal and the stats are calendar days here (spec 014 §2).
     timezone: TimeZone = "Europe/Moscow"
     applications: ApplicationSettings = ApplicationSettings()
+    analyst: AnalystSettings = AnalystSettings()
     sources: list[SourceConfig] = []
 
     @field_validator("keywords", "exclude_keywords")

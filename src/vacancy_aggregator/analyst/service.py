@@ -1,0 +1,311 @@
+"""A run of the analyst, shared by the API and the CLI (spec 025 §7).
+
+The graph runs in its own task and sends what happens into a queue; the caller reads events from
+it. Stopping (the stop request or the client going away) cancels the task; the run is saved
+`stopped` with what it had. Every outcome lands in `analyst_runs` (§8).
+"""
+
+import asyncio
+import contextlib
+import time
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+import asyncpg
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from vacancy_aggregator.analyst import runs
+from vacancy_aggregator.analyst.graph import (
+    DEFAULT_PROMPTS,
+    GRAPH,
+    Deps,
+    SqlDraft,
+    State,
+    add_tokens,
+    recursion_limit,
+)
+from vacancy_aggregator.analyst.match import match_settings
+from vacancy_aggregator.analyst.models import chat_model, structured
+from vacancy_aggregator.analyst.role import ROLE, analyst_dsn
+from vacancy_aggregator.analyst.sandbox import Result, Sandbox
+from vacancy_aggregator.analyst.schema import describe
+from vacancy_aggregator.config.env import EnvSettings
+from vacancy_aggregator.config.models import AnalystSettings, parse_duration
+from vacancy_aggregator.cv.match import Experience
+from vacancy_aggregator.domain.cv import ranking_experience
+from vacancy_aggregator.llm.config import ANALYST_STEPS, AnalystPreset, LlmConfig, Provider
+from vacancy_aggregator.llm.secrets import SecretStore
+from vacancy_aggregator.skills.registry import Registry
+
+CONNECT_TIMEOUT = 10.0
+
+# Runs in progress by id: the stop request cancels the task (spec 025 §7.3).
+_running: dict[int, asyncio.Task[None]] = {}
+# Saves of finished runs survive the request's cancellation.
+_pending: set[asyncio.Task[None]] = set()
+
+
+class AnalystUnavailable(Exception):
+    """The analyst cannot run: what to set up, for the UI."""
+
+
+@dataclass(frozen=True)
+class Prepared:
+    preset: AnalystPreset
+    provider: Provider
+    api_key: str
+    limits: AnalystSettings
+    database_url: str
+    db_password: str
+
+    def prompts(self) -> dict[str, str]:
+        """The system prompt of each step as sent: the preset's or the built-in one."""
+        return {
+            step: (self.preset.prompts.get(step) or "").strip() or DEFAULT_PROMPTS[step]
+            for step in ANALYST_STEPS
+        }
+
+
+def prepare(
+    config: LlmConfig,
+    secrets: SecretStore,
+    env: EnvSettings,
+    limits: AnalystSettings,
+    preset_id: str | None,
+) -> Prepared:
+    if env.analyst_db_password is None:
+        raise AnalystUnavailable(
+            "Аналитик выключен: задайте VA_ANALYST_DB_PASSWORD в .env и перезапустите api"
+            f" (va db upgrade даст этот пароль роли {ROLE})."
+        )
+    preset_id = preset_id or config.default_analyst_preset
+    preset = config.analyst_preset(preset_id) if preset_id else None
+    if preset is None:
+        raise AnalystUnavailable(
+            f"Нет пресета аналитика {preset_id!r}: добавьте его в «Настройки → LLM»."
+            if preset_id
+            else "Нет пресета аналитика: добавьте его в «Настройки → LLM»."
+        )
+    provider = config.provider(preset.provider)
+    if provider is None:
+        raise AnalystUnavailable(f"Нет провайдера {preset.provider!r}.")
+    found = secrets.resolve(provider)
+    if found is None:
+        raise AnalystUnavailable(f"Не задан ключ API провайдера {provider.title}.")
+    return Prepared(
+        preset=preset,
+        provider=provider,
+        api_key=found[0],
+        limits=limits,
+        database_url=env.database_url,
+        db_password=env.analyst_db_password.get_secret_value(),
+    )
+
+
+def make_sandbox(prepared: Prepared) -> Sandbox:
+    dsn = analyst_dsn(prepared.database_url, prepared.db_password)
+
+    async def connect() -> asyncpg.Connection:
+        return await asyncpg.connect(dsn, timeout=CONNECT_TIMEOUT)
+
+    return Sandbox(
+        connect,
+        timeout=parse_duration(prepared.limits.statement_timeout),
+        row_limit=prepared.limits.row_limit,
+    )
+
+
+@dataclass
+class _Track:
+    """What the run has come to, from the graph's updates."""
+
+    attempts: list[dict[str, Any]] = field(default_factory=list)
+    tokens: dict[str, dict[str, int]] = field(default_factory=dict)
+    result: dict[str, Any] | None = None
+    sql: str | None = None
+    answer: str = ""
+    status: str = "running"
+    reason: str | None = None
+
+    def apply(self, update: dict[str, Any]) -> list[dict[str, Any]]:
+        """Fold one node's update in; the events to send."""
+        events = []
+        for attempt in update.get("attempts", []):
+            self.attempts.append(attempt)
+            events.append({"attempt": attempt})
+        if "tokens" in update:
+            self.tokens = add_tokens(self.tokens, update["tokens"])
+        for key in ("result", "sql", "answer", "status", "reason"):
+            if key in update:
+                setattr(self, key, update[key])
+        return events
+
+    def totals(self) -> tuple[int, int]:
+        return (
+            sum(t["input"] for t in self.tokens.values()),
+            sum(t["output"] for t in self.tokens.values()),
+        )
+
+
+async def run_stream(
+    factory: async_sessionmaker[AsyncSession],
+    prepared: Prepared,
+    question: str,
+    registry: Registry,
+    *,
+    sandbox: Sandbox | None = None,
+    deps_override: Callable[[Deps], Deps] | None = None,
+) -> AsyncIterator[dict[str, Any]]:
+    """Events: `{run_id}`, `{step}`…, `{attempt}`…, then `{result, sql, answer}` or
+    `{no_answer}`, and `{done, status, tokens, duration_ms}`; or `{error}`."""
+    preset = prepared.preset
+    prompts = prepared.prompts()
+    async with factory.begin() as session:
+        row = await runs.start(
+            session,
+            question=question,
+            preset_id=preset.id,
+            provider_id=prepared.provider.id,
+            model=preset.model,
+            params=preset.params,
+            prompts=prompts,
+        )
+        run_id = row.id
+    yield {"run_id": run_id}
+
+    box = sandbox or make_sandbox(prepared)
+    mine: Experience | None = None
+
+    async def experience() -> Experience:
+        nonlocal mine
+        if mine is None:
+            async with factory() as s:
+                mine = await ranking_experience(s, registry)
+        return mine
+
+    async def run_sql(sql: str, views: frozenset[str]) -> Result:
+        settings: dict[str, str] = {}
+        if views:
+            async with factory() as s:
+                settings = await match_settings(s, registry, views, await experience())
+        return await box.run(sql, settings)
+
+    async def schema() -> str:
+        return await describe(box, profile_filled=bool(await experience()))
+
+    model = chat_model(prepared.provider, prepared.api_key, preset)
+    deps = Deps(
+        sql_writer=structured(model, SqlDraft),
+        answerer=model,
+        run_sql=run_sql,
+        describe=schema,
+        limits=prepared.limits,
+        prompts=prompts,
+    )
+    if deps_override is not None:
+        deps = deps_override(deps)
+
+    queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+    initial: State = {"question": question, "attempts": [], "tokens": {}}
+
+    async def work() -> None:
+        try:
+            async for mode, chunk in GRAPH.astream(
+                initial,
+                context=deps,
+                config={"recursion_limit": recursion_limit(prepared.limits)},
+                stream_mode=["custom", "updates"],
+            ):
+                await queue.put((mode, chunk))
+            await queue.put(("end", None))
+        except asyncio.CancelledError:
+            await queue.put(("stopped", None))
+            raise
+        except Exception as exc:  # the provider, the role, the database: the run fails
+            await queue.put(("error", exc))
+
+    task = asyncio.create_task(work())
+    _running[run_id] = task
+    track = _Track()
+    error: str | None = None
+    started = time.monotonic()
+    try:
+        while True:
+            mode, chunk = await queue.get()
+            if mode == "custom":
+                yield chunk
+            elif mode == "updates":
+                for update in chunk.values():
+                    for event in track.apply(update or {}):
+                        yield event
+            elif mode == "error":
+                track.status, error = "error", _error_text(chunk)
+                yield {"error": error}
+                break
+            elif mode == "stopped":
+                track.status = "stopped"
+                break
+            else:
+                break
+        if track.status == "done":
+            yield {"result": track.result, "sql": track.sql, "answer": track.answer}
+        elif track.status == "no_answer":
+            yield {"no_answer": track.reason, "result": track.result, "sql": track.sql}
+        inp, out = track.totals()
+        yield {
+            "done": True,
+            "status": track.status,
+            "tokens": {"input": inp, "output": out, "steps": track.tokens},
+            "duration_ms": round((time.monotonic() - started) * 1000),
+        }
+    finally:
+        _running.pop(run_id, None)
+        if not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+        if track.status == "running":  # the client went away
+            track.status = "stopped"
+        inp, out = track.totals()
+        values = {
+            "attempts": track.attempts,
+            "sql": track.sql,
+            "answer": track.answer if track.status == "done" else (track.reason or ""),
+            "result": track.result,
+            "status": track.status,
+            "error": error,
+            "tokens": track.tokens,
+            "input_tokens": inp,
+            "output_tokens": out,
+            "duration_ms": round((time.monotonic() - started) * 1000),
+        }
+
+        async def save() -> None:
+            async with factory.begin() as session:
+                await runs.finish(session, run_id, **values)
+
+        saving = asyncio.create_task(save())
+        _pending.add(saving)
+        saving.add_done_callback(_pending.discard)
+        await asyncio.shield(saving)
+
+
+def stop(run_id: int) -> bool:
+    task = _running.get(run_id)
+    if task is None:
+        return False
+    task.cancel()
+    return True
+
+
+def _error_text(exc: BaseException) -> str:
+    if isinstance(
+        exc, asyncpg.InvalidPasswordError | asyncpg.InvalidAuthorizationSpecificationError
+    ):
+        return (
+            f"Роль {ROLE} не пускает в базу: пароль в VA_ANALYST_DB_PASSWORD и у роли расходятся"
+            " — перезапустите api (va db upgrade задаст пароль)."
+        )
+    text = str(exc).strip()
+    return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
