@@ -303,6 +303,9 @@ function GroupBlock({ vacancy, onUnlink, onCanonical, onConfirm, onReject, onCon
   const places = usePlaceIndex()
   if (!vacancy.group.length) return null
   const pending = vacancy.group.filter((m) => m.link_pending).length
+  const meta = (m: VacancyDetail['group'][number]) =>
+    [m.source_name, m.company, formatPlaces(m.place, m.location, places), m.published_at && formatDate(m.published_at)]
+      .filter(Boolean).join(' · ')
   return (
     <Card withBorder>
       <Group justify="space-between" mb="xs">
@@ -331,20 +334,30 @@ function GroupBlock({ vacancy, onUnlink, onCanonical, onConfirm, onReject, onCon
                 </ActionIcon>
               </Tooltip>
               <Stack gap={0} style={{ minWidth: 0 }}>
-                {m.id === vacancy.id ? (
-                  <Text size="sm" fw={600} lineClamp={1}>{m.title} (эта)</Text>
-                ) : (
-                  <Anchor component={Link} to={`/vacancies/${m.id}`} size="sm" lineClamp={1}>{m.title}</Anchor>
-                )}
-                <Text size="xs" c="dimmed" lineClamp={1}>
-                  {[m.source_name, m.company, formatPlaces(m.place, m.location, places), m.published_at && formatDate(m.published_at)].filter(Boolean).join(' · ')}
-                  {m.hidden && <HiddenMark />}
-                  {m.link_pending && (
-                    <Text span c="orange.7" fw={500}>
-                      {' '}· не подтверждена{m.link_score != null && `, ${Math.round(m.link_score * 100)}%`}
+                {/* Cut lines show in full on hover; the link status and «скрыта» are never cut (§8.0). */}
+                <Tooltip label={m.title} multiline maw={480} openDelay={500}>
+                  {m.id === vacancy.id ? (
+                    <Text size="sm" fw={600} truncate>{m.title} (эта)</Text>
+                  ) : (
+                    <Anchor component={Link} to={`/vacancies/${m.id}`} size="sm" truncate>{m.title}</Anchor>
+                  )}
+                </Tooltip>
+                <Group gap={0} wrap="nowrap" style={{ minWidth: 0 }}>
+                  {(m.link_pending || m.hidden) && (
+                    <Text size="xs" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+                      {m.link_pending && (
+                        <Text span c="orange.7" fw={500}>
+                          не подтверждена{m.link_score != null && `, ${Math.round(m.link_score * 100)}%`}
+                        </Text>
+                      )}
+                      {m.hidden && (m.link_pending ? <HiddenMark /> : <Text span c="yellow.7" fw={500}>скрыта</Text>)}
+                      <Text span c="dimmed" mx={4}>·</Text>
                     </Text>
                   )}
-                </Text>
+                  <Tooltip label={meta(m)} multiline maw={480} openDelay={500}>
+                    <Text size="xs" c="dimmed" truncate style={{ minWidth: 0 }}>{meta(m)}</Text>
+                  </Tooltip>
+                </Group>
               </Stack>
             </Group>
             <Group gap={4} wrap="nowrap">
