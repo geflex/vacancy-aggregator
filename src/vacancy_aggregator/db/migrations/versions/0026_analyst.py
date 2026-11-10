@@ -132,6 +132,29 @@ PLAIN = [
 ]
 
 
+def _setting(name: str) -> str:
+    """Rows a run passes in a transaction setting (spec 025 §3.1); empty without it."""
+    return (
+        f"jsonb_array_elements(COALESCE(NULLIF(current_setting('va.{name}', true), ''), '[]')"
+        "::jsonb) AS e"
+    )
+
+
+# The skill match by profile (spec 025 §3.1): computed in Python per run, read from settings.
+MATCH = [
+    "CREATE VIEW analyst.vacancy_match AS"
+    " SELECT (e ->> 0)::bigint AS vacancy_id, (e ->> 1)::int AS score"
+    f" FROM {_setting('match_scores')}",
+    "CREATE VIEW analyst.vacancy_missing_skills AS"
+    " SELECT (e ->> 0)::bigint AS vacancy_id, e ->> 1 AS skill"
+    f" FROM {_setting('match_missing')}",
+    "CREATE VIEW analyst.vacancy_short_skills AS"
+    " SELECT (e ->> 0)::bigint AS vacancy_id, e ->> 1 AS skill,"
+    " (e ->> 2)::numeric AS years, (e ->> 3)::numeric AS min_years"
+    f" FROM {_setting('match_short')}",
+]
+
+
 def upgrade() -> None:
     op.create_table(
         "analyst_runs",
@@ -191,7 +214,7 @@ def upgrade() -> None:
             " AS e(value)"
         )
     op.execute(PLATFORM_FIELDS)
-    for sql in PLAIN:
+    for sql in PLAIN + MATCH:
         op.execute(sql)
 
     op.execute(
