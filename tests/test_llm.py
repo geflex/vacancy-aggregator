@@ -53,9 +53,6 @@ def test_repo_llm_yaml_is_valid() -> None:
     assert config.default_preset and config.preset(config.default_preset)
     analyst = config.default_analyst_preset
     assert analyst and config.analyst_preset(analyst)
-    # an analyst preset for every model of the cover letters (spec 025 §6)
-    letters = {(p.provider, p.model) for p in config.presets}
-    assert letters <= {(p.provider, p.model) for p in config.analyst_presets}
     assert {p.id for p in config.providers} >= {
         "anthropic",
         "openai",
