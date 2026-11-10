@@ -188,3 +188,28 @@ async def test_describe(data: dict[str, int], sandbox) -> None:
     assert "`hh.experience`: 1, «3–6 лет»" in text
     assert "Профиль резюме пользователя пуст" in text
     assert "## Подводные камни" in text
+
+
+async def test_set_password_lets_the_role_log_in(database_url: str) -> None:
+    """On a role of the test's own: the shared `va_analyst` keeps its password."""
+    import uuid
+
+    from vacancy_aggregator.analyst.role import analyst_dsn, set_password
+
+    admin = (
+        make_url(database_url).set(drivername="postgresql").render_as_string(hide_password=False)
+    )
+    role = f"va_test_{uuid.uuid4().hex[:8]}"
+    conn = await asyncpg.connect(admin)
+    try:
+        assert not await set_password(database_url, "x", role)  # no role yet
+        await conn.execute(f"CREATE ROLE {role} NOLOGIN")
+        password = "pa'ss word"  # quoting
+        assert await set_password(database_url, password, role)
+        dsn = analyst_dsn(database_url, password).replace("va_analyst", role, 1)
+        other = await asyncpg.connect(dsn)
+        assert await other.fetchval("SELECT current_user") == role
+        await other.close()
+    finally:
+        await conn.execute(f"DROP ROLE IF EXISTS {role}")
+        await conn.close()

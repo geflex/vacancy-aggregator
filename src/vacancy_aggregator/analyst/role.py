@@ -21,15 +21,15 @@ def _admin_dsn(database_url: str) -> str:
     return make_url(database_url).set(drivername="postgresql").render_as_string(hide_password=False)
 
 
-async def set_password(database_url: str, password: str) -> bool:
+async def set_password(database_url: str, password: str, role: str = ROLE) -> bool:
     """Let the role log in with this password; False if the role is not there yet."""
     conn = await asyncpg.connect(_admin_dsn(database_url))
     try:
-        if not await conn.fetchval("SELECT 1 FROM pg_roles WHERE rolname = $1", ROLE):
+        if not await conn.fetchval("SELECT 1 FROM pg_roles WHERE rolname = $1", role):
             return False
-        # utility statements take no parameters: the password is quoted by the server
+        # utility statements take no parameters: the server quotes the name and the password
         sql = await conn.fetchval(
-            f"SELECT format('ALTER ROLE {ROLE} LOGIN PASSWORD %L', $1)", password
+            "SELECT format('ALTER ROLE %I LOGIN PASSWORD %L', $1::text, $2::text)", role, password
         )
         await conn.execute(sql)
         return True
