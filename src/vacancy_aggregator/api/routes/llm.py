@@ -14,6 +14,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from vacancy_aggregator.analyst.graph import DEFAULT_PROMPTS as DEFAULT_ANALYST_PROMPTS
 from vacancy_aggregator.api.deps import (
     LlmHttpDep,
     LlmStoreDep,
@@ -23,6 +24,7 @@ from vacancy_aggregator.api.deps import (
     SkillStoreDep,
 )
 from vacancy_aggregator.api.schemas import (
+    AnalystPresetIO,
     GenerationDetail,
     GenerationIds,
     GenerationOut,
@@ -48,6 +50,7 @@ from vacancy_aggregator.llm import resume as resume_files
 from vacancy_aggregator.llm.client import stream
 from vacancy_aggregator.llm.config import (
     KNOWN_PARAMS,
+    AnalystPreset,
     LlmConfig,
     LlmConfigError,
     Preset,
@@ -100,6 +103,9 @@ def _config_out(store: LlmStore, secrets: SecretStore) -> LlmConfigOut:
         keys=_keys(config, secrets),
         known_params={k: list(v) for k, v in KNOWN_PARAMS.items()},
         default_system_prompt=DEFAULT_SYSTEM_PROMPT,
+        analyst_presets=[AnalystPresetIO(**p.model_dump()) for p in config.analyst_presets],
+        default_analyst_preset=config.default_analyst_preset,
+        default_analyst_prompts=DEFAULT_ANALYST_PROMPTS,
     )
 
 
@@ -114,10 +120,23 @@ async def save_config(
 ) -> LlmConfigOut:
     try:
         store.check_version(body.version)
+        current = store.load()
+        analyst = (
+            [AnalystPreset(**p.model_dump()) for p in body.analyst_presets]
+            if body.analyst_presets is not None
+            else current.analyst_presets
+        )
+        default_analyst = (
+            body.default_analyst_preset or None
+            if "default_analyst_preset" in body.model_fields_set
+            else current.default_analyst_preset
+        )
         config = LlmConfig(
             providers=[Provider(**p.model_dump()) for p in body.providers],
             presets=[Preset(**p.model_dump()) for p in body.presets],
             default_preset=body.default_preset or None,
+            analyst_presets=analyst,
+            default_analyst_preset=default_analyst,
         )
         store.save(config_data(config))
     except StaleConfigError as exc:

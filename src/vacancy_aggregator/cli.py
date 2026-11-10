@@ -326,6 +326,76 @@ def dedup(path: ConfigPath = None) -> None:
     typer.echo(f"recomputed {recomputed} vacancies, auto-linked {linked}")
 
 
+@app.command()
+def ask(
+    question: Annotated[str, typer.Argument(help="The question about the collected vacancies")],
+    preset: Annotated[str | None, typer.Option(help="Analyst preset id from llm.yaml")] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="The final result as JSON")] = False,
+    path: ConfigPath = None,
+) -> None:
+    """Ask the analyst (spec 025 §7.4): exit code 0 — answered, 1 — no answer, 2 — set-up error."""
+    import json
+
+    from vacancy_aggregator.analyst import service
+    from vacancy_aggregator.db.session import get_sessionmaker
+    from vacancy_aggregator.llm.secrets import get_secret_store
+    from vacancy_aggregator.llm.store import get_llm_store
+    from vacancy_aggregator.skills import get_skill_store
+
+    settings = _load(path).settings
+    try:
+        prepared = service.prepare(
+            get_llm_store().load(), get_secret_store(), get_env(), settings.analyst, preset
+        )
+    except service.AnalystUnavailable as exc:
+        typer.secho(f"✗ {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(2) from exc
+
+    final: dict[str, object] = {"question": question}
+
+    def show(event: dict[str, object]) -> None:
+        if as_json:
+            return
+        if attempt := event.get("attempt"):
+            assert isinstance(attempt, dict)
+            typer.secho(f"\n#{attempt['n']} {attempt['reasoning']}", fg=typer.colors.CYAN)
+            typer.echo(str(attempt["sql"] or ""))
+            if attempt["error"]:
+                typer.secho(f"→ {attempt['error']}", fg=typer.colors.YELLOW)
+            else:
+                typer.echo(f"→ {attempt['rows']} rows")
+        elif "answer" in event:
+            result = event.get("result") or {}
+            assert isinstance(result, dict)
+            typer.echo("\n" + " | ".join(result.get("columns", [])))
+            for row in result.get("rows", [])[:30]:
+                typer.echo(" | ".join("" if v is None else str(v) for v in row))
+            typer.secho(f"\n{event['answer']}", bold=True)
+        elif "no_answer" in event:
+            typer.secho(f"\n{event['no_answer']}", fg=typer.colors.RED)
+        elif "error" in event:
+            typer.secho(f"\n✗ {event['error']}", fg=typer.colors.RED, err=True)
+        elif event.get("done"):
+            tokens = event["tokens"]
+            assert isinstance(tokens, dict)
+            typer.echo(
+                f"\n{event['status']} · {tokens['input']}+{tokens['output']} tokens"
+                f" · {event['duration_ms']} ms"
+            )
+
+    async def _run() -> None:
+        registry = get_skill_store().load()
+        async for event in service.run_stream(get_sessionmaker(), prepared, question, registry):
+            final.update(event)
+            show(event)
+
+    asyncio.run(_run())
+    if as_json:
+        typer.echo(json.dumps(final, ensure_ascii=False, default=str))
+    if final.get("status") != "done":
+        raise typer.Exit(1)
+
+
 def _show_qr(url: str, svg_path: Path) -> None:
     import qrcode
     import qrcode.image.svg

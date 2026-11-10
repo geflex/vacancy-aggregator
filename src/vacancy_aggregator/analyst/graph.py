@@ -140,7 +140,7 @@ async def schema_node(state: State, runtime: Runtime[Deps]) -> dict[str, Any]:
 
 async def generate_sql(state: State, runtime: Runtime[Deps]) -> dict[str, Any]:
     deps = runtime.context
-    get_stream_writer()({"step": "generate_sql", "attempt": len(state["attempts"]) + 1})
+    get_stream_writer()({"step": "generate_sql", "n": len(state["attempts"]) + 1})
     user = f"## Вопрос\n\n{state['question']}"
     if state["attempts"]:
         user += f"\n\n## Прошлые попытки\n\n{_feedback(state['attempts'])}"
