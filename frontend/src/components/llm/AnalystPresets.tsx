@@ -150,8 +150,15 @@ function PresetEditor({ preset, isNew, config, saving, onSave, onCancel }: {
           <SegmentedControl size="xs" value={step} onChange={(v) => setStep(v as AnalystStep)} data={STEPS} />
         </Group>
         <Textarea size="xs" autosize minRows={4} maxRows={16} resize="vertical" placeholder={builtIn} value={prompt}
-          description="Пусто — встроенный (показан серым)"
+          description={step === 'generate_sql'
+            ? 'Пусто — встроенный (показан серым). В своём промпте оставьте правило «ответ — только вызов инструмента SqlDraft»: модели с рассуждениями без него чаще отвечают текстом'
+            : 'Пусто — встроенный (показан серым)'}
           onChange={(e) => set({ prompts: { ...p.prompts, [step]: e.currentTarget.value } })} />
+        {step === 'generate_sql' && prompt.trim() && !prompt.includes('SqlDraft') && (
+          <Text size="xs" c="orange.8">
+            В промпте нет SqlDraft. Добавьте правило «Ответ — всегда вызов инструмента SqlDraft (reasoning, sql или cannot_answer), без текста вокруг» — как во встроенном.
+          </Text>
+        )}
         <Group>
           {prompt.trim() ? (
             <Button size="compact-xs" variant="subtle" onClick={() => set({ prompts: { ...p.prompts, [step]: '' } })}>Вернуть встроенный</Button>
