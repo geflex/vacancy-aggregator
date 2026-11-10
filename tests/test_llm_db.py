@@ -236,6 +236,16 @@ async def test_generate_by_variant_history_and_apply(client) -> None:
     assert page["total"] == 2 and page["items"][0]["model"] == "ds-x"
     rated = (await client.get("/api/llm/generations", params={"min_rating": 4})).json()
     assert [i["id"] for i in rated["items"]] == [gid]
+
+    async def models(**params: str) -> list[str]:
+        r = await client.get("/api/llm/generations", params=params)
+        return [i["model"] for i in r.json()["items"]]
+
+    # Sorting by a column: its first direction by default, the unrated one last either way.
+    assert await models(order="asc") == ["claude-sonnet-5-5", "ds-x"]
+    assert await models(sort="preset") == ["claude-sonnet-5-5", "ds-x"]
+    assert await models(sort="preset", order="desc") == ["ds-x", "claude-sonnet-5-5"]
+    assert await models(sort="rating", order="asc") == ["claude-sonnet-5-5", "ds-x"]
     summary = (await client.get("/api/llm/generations/summary")).json()
     assert {(s["model"], s["count"], s["avg_rating"]) for s in summary} == {
         ("claude-sonnet-5-5", 1, 4.0),

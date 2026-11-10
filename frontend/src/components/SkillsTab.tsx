@@ -8,6 +8,8 @@ import type { SkillEntry } from '../api/types'
 import { SaveErrors } from './SettingsForm'
 import { skillEntry, skillKey } from '../lib/skills'
 import { SkillModal, SynonymModal } from './SkillDialogs'
+import { CountSortHeader } from './CountSortHeader'
+import { sortByCount, useCountOrder } from '../lib/tableSort'
 
 const UNKNOWN_SHOWN = 50
 
@@ -18,6 +20,7 @@ export function SkillsTab() {
   const edit = useEditSkill()
   const invalidate = useInvalidateVacancies()
   const [q, setQ] = useState('')
+  const sort = useCountOrder()
   const [unknownLimit, setUnknownLimit] = useState(UNKNOWN_SHOWN)
   const [dialog, setDialog] = useState<
     { kind: 'skill'; editing?: SkillEntry; initial?: Partial<SkillEntry> } | { kind: 'synonym'; synonym: string } | null
@@ -35,8 +38,10 @@ export function SkillsTab() {
   if (!skills.data) return <SaveErrors error={skills.error} />
   const data = skills.data
   const needle = skillKey(q)
-  const shown = data.skills.filter(
-    (s) => !needle || [s.name, ...s.synonyms].some((x) => skillKey(x).includes(needle)),
+  const shown = sortByCount(
+    data.skills.filter((s) => !needle || [s.name, ...s.synonyms].some((x) => skillKey(x).includes(needle))),
+    sort.order,
+    (s) => (s.not_skill ? null : s.vacancies),
   )
   const remove = (s: SkillEntry) =>
     modals.openConfirmModal({
@@ -81,7 +86,7 @@ export function SkillsTab() {
             <Table.Tr>
               <Table.Th w={220}>Название</Table.Th>
               <Table.Th>Синонимы</Table.Th>
-              <Table.Th w={90} ta="right">Вакансий</Table.Th>
+              <CountSortHeader order={sort.order} onCycle={sort.cycle} />
               <Table.Th w={70} />
             </Table.Tr>
           </Table.Thead>

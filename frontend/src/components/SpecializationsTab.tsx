@@ -9,6 +9,8 @@ import { skillKey } from '../lib/skills'
 import { SaveErrors } from './SettingsForm'
 import { SynonymsInput } from './SkillDialogs'
 import { SubmitButton } from './SubmitButton'
+import { CountSortHeader } from './CountSortHeader'
+import { sortByCount, useCountOrder } from '../lib/tableSort'
 import { useSpecializationFilter } from '../lib/synonyms'
 
 const UNMATCHED_SHOWN = 50
@@ -31,6 +33,7 @@ export function SpecializationsTab() {
   const reload = useReload(edit)
   const invalidate = useInvalidateVacancies()
   const [q, setQ] = useState('')
+  const sort = useCountOrder()
   const [unmatchedLimit, setUnmatchedLimit] = useState(UNMATCHED_SHOWN)
   const [dialog, setDialog] = useState<
     { kind: 'entry'; editing?: SpecializationEntry; initial?: Partial<SpecializationEntry> } | { kind: 'synonym'; title: string } | null
@@ -52,8 +55,10 @@ export function SpecializationsTab() {
   if (!specializations.data) return <SaveErrors error={specializations.error} />
   const data = specializations.data
   const needle = skillKey(q)
-  const shown = data.specializations.filter(
-    (s) => !needle || [s.name, ...s.synonyms, ...s.fallback].some((x) => skillKey(x).includes(needle)),
+  const shown = sortByCount(
+    data.specializations.filter((s) => !needle || [s.name, ...s.synonyms, ...s.fallback].some((x) => skillKey(x).includes(needle))),
+    sort.order,
+    (s) => s.vacancies,
   )
   const remove = (s: SpecializationEntry) =>
     modals.openConfirmModal({
@@ -98,7 +103,7 @@ export function SpecializationsTab() {
               <Table.Th w={200}>Название</Table.Th>
               <Table.Th>Синонимы</Table.Th>
               <Table.Th>По умолчанию</Table.Th>
-              <Table.Th w={90} ta="right">Вакансий</Table.Th>
+              <CountSortHeader order={sort.order} onCycle={sort.cycle} />
               <Table.Th w={70} />
             </Table.Tr>
           </Table.Thead>

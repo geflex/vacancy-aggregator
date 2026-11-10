@@ -940,6 +940,8 @@ export interface GenerationsPage {
   total: number
 }
 
+export type GenerationSort = 'date' | 'vacancy' | 'preset' | 'tokens' | 'duration' | 'status' | 'rating'
+
 export interface GenerationFilters {
   vacancy_id?: number
   preset_id?: string
@@ -948,7 +950,8 @@ export interface GenerationFilters {
   status?: string
   min_rating?: number
   applied?: boolean
-  sort?: 'date' | 'rating'
+  sort?: GenerationSort
+  order?: 'asc' | 'desc' // the column's first direction if not set
   limit?: number
   offset?: number
 }

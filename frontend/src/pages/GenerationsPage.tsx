@@ -1,24 +1,66 @@
-import { Alert, Anchor, Badge, Box, Button, Card, Checkbox, Code, Collapse, Group, Loader, Modal, Pagination, Rating, ScrollArea, Select, SimpleGrid, Stack, Table, Text, Textarea, Title, UnstyledButton } from '@mantine/core'
+import { Alert, Anchor, Badge, Box, Button, Card, Checkbox, Code, Collapse, Group, Loader, Modal, Pagination, Rating, ScrollArea, Select, SimpleGrid, Stack, Table, Text, Textarea, Title, Tooltip, UnstyledButton } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import { IconArrowsDiff, IconChevronDown, IconChevronRight, IconTrash } from '@tabler/icons-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
 import { useDeleteGenerations, useGeneration, useGenerations, useGenerationSummary, useLlmConfig, useRateGeneration } from '../api/llm'
-import type { Generation, GenerationFilters } from '../api/types'
+import type { Generation, GenerationFilters, GenerationSort, GenerationSummaryRow } from '../api/types'
+import { SortHeader } from '../components/CountSortHeader'
 import { PageHeader } from '../components/PageHeader'
 import { formatDate } from '../lib/format'
 import { formatValue, paramsLine, STATUS_COLORS, STATUS_LABELS } from '../lib/llm'
+import { clickHint, clickSort, type ColumnKind, type ColumnSort, type SortDir } from '../lib/tableSort'
 
 const PAGE = 50
 const num = (v: number | null, digits = 0) => (v === null ? '—' : v.toFixed(digits))
 const seconds = (ms: number | null) => (ms === null ? '—' : `${(ms / 1000).toFixed(1)} с`)
 
+// Sorting by a click on a column header, one column at a time (spec 001 §8.0, 015 §5.2). Neither
+// table has an order of its own: a third click turns the column's first direction back on.
+const GEN_KINDS: Record<GenerationSort, ColumnKind> = {
+  date: 'number', vacancy: 'text', preset: 'text', tokens: 'number', duration: 'number', status: 'text', rating: 'number',
+}
+const firstDir = (kind: ColumnKind): SortDir => (kind === 'text' ? 'asc' : 'desc')
+
+type SummarySort = 'preset' | 'model' | 'count' | 'rating' | 'tokens' | 'duration' | 'applied' | 'errors'
+const SUMMARY_KEYS: Record<SummarySort, (s: GenerationSummaryRow) => string | number | null> = {
+  preset: (s) => s.preset_id,
+  model: (s) => s.model,
+  count: (s) => s.count,
+  rating: (s) => s.avg_rating,
+  tokens: (s) => (s.avg_input_tokens === null || s.avg_output_tokens === null ? null : s.avg_input_tokens + s.avg_output_tokens),
+  duration: (s) => s.avg_duration_ms,
+  applied: (s) => s.applied,
+  errors: (s) => s.errors,
+}
+/** The summary sorted on the client (a row per preset and model); empty values go last. */
+function sortSummary(rows: GenerationSummaryRow[], sort: ColumnSort<SummarySort>) {
+  const key = SUMMARY_KEYS[sort.by]
+  const sign = sort.dir === 'asc' ? 1 : -1
+  return [...rows].sort((a, b) => {
+    const x = key(a)
+    const y = key(b)
+    if (x === null || y === null) return (x === null ? 1 : 0) - (y === null ? 1 : 0)
+    return sign * (typeof x === 'string' ? x.localeCompare(String(y), 'ru') : x - (y as number))
+  })
+}
+
+/** A header of a table with no own order; `kind` gives the hint and the first direction. */
+function header<K extends string>(sort: ColumnSort<K>, setSort: (s: ColumnSort<K>) => void, by: K, label: string, kind: ColumnKind, right = false) {
+  const next = clickSort(sort, by, firstDir(kind), false) ?? sort
+  return (
+    <SortHeader label={label} order={sort.by === by ? sort.dir : null} align={right ? 'right' : 'left'}
+      hint={clickHint(next, kind)} onClick={() => setSort(next)} />
+  )
+}
+
 /** History of cover-letter generations: filters, ratings, side-by-side comparison and a summary
  * per preset and model (spec 015 §5.2). */
 export function GenerationsPage() {
   const config = useLlmConfig()
-  const [filters, setFilters] = useState<GenerationFilters>({ sort: 'date' })
+  const [filters, setFilters] = useState<GenerationFilters>({ sort: 'date', order: 'desc' })
+  const [summarySort, setSummarySort] = useState<ColumnSort<SummarySort>>({ by: 'count', dir: 'desc' })
   const [page, setPage] = useState(1)
   const list = useGenerations({ ...filters, limit: PAGE, offset: (page - 1) * PAGE })
   const summary = useGenerationSummary()
@@ -46,6 +88,11 @@ export function GenerationsPage() {
     })
 
   const models = [...new Set((summary.data ?? []).map((s) => s.model))]
+  const sort: ColumnSort<GenerationSort> = { by: filters.sort ?? 'date', dir: filters.order ?? 'desc' }
+  const setSort = (s: ColumnSort<GenerationSort>) => set({ sort: s.by, order: s.dir })
+  const sh = (by: SummarySort, label: string, kind: ColumnKind) =>
+    header(summarySort, setSummarySort, by, label, kind, kind !== 'text')
+  const gh = (by: GenerationSort, label: string, right = false) => header(sort, setSort, by, label, GEN_KINDS[by], right)
   return (
     <Stack maw={1400}>
       <PageHeader>Генерации писем</PageHeader>
@@ -57,18 +104,18 @@ export function GenerationsPage() {
             <Table verticalSpacing={4} highlightOnHover>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th>Пресет</Table.Th>
-                  <Table.Th>Модель</Table.Th>
-                  <Table.Th ta="right">Генераций</Table.Th>
-                  <Table.Th ta="right">Оценка</Table.Th>
-                  <Table.Th ta="right">Токены вход / выход</Table.Th>
-                  <Table.Th ta="right">Время</Table.Th>
-                  <Table.Th ta="right">В откликах</Table.Th>
-                  <Table.Th ta="right">Ошибок</Table.Th>
+                  {sh('preset', 'Пресет', 'text')}
+                  {sh('model', 'Модель', 'text')}
+                  {sh('count', 'Генераций', 'number')}
+                  {sh('rating', 'Оценка', 'number')}
+                  {sh('tokens', 'Токены вход / выход', 'number')}
+                  {sh('duration', 'Время', 'number')}
+                  {sh('applied', 'В откликах', 'number')}
+                  {sh('errors', 'Ошибок', 'number')}
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {summary.data!.map((s) => (
+                {sortSummary(summary.data!, summarySort).map((s) => (
                   <Table.Tr key={`${s.preset_id}|${s.provider_id}|${s.model}`} style={{ cursor: 'pointer' }}
                     onClick={() => set({ preset_id: s.preset_id ?? undefined, model: s.model })}>
                     <Table.Td>{s.preset_id ?? '—'}</Table.Td>
@@ -87,7 +134,10 @@ export function GenerationsPage() {
         </Card>
       )}
 
-      <Group gap="xs" align="flex-end">
+      {/* A table is never on the bare page background (spec 001 §8.0). */}
+      <Card withBorder>
+      <Title order={5} mb="xs">Генерации ({total})</Title>
+      <Group gap="xs" align="flex-end" mb="sm">
         <Select size="xs" w={180} label="Пресет" clearable value={filters.preset_id ?? null} onChange={(v) => set({ preset_id: v ?? undefined })}
           data={(config.data?.presets ?? []).map((p) => ({ value: p.id, label: p.name || p.id }))} />
         <Select size="xs" w={160} label="Провайдер" clearable value={filters.provider_id ?? null} onChange={(v) => set({ provider_id: v ?? undefined })}
@@ -97,8 +147,6 @@ export function GenerationsPage() {
           data={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))} />
         <Select size="xs" w={120} label="Оценка от" clearable value={filters.min_rating ? String(filters.min_rating) : null}
           onChange={(v) => set({ min_rating: v ? Number(v) : undefined })} data={['1', '2', '3', '4', '5']} />
-        <Select size="xs" w={140} label="Сортировка" allowDeselect={false} value={filters.sort ?? 'date'} onChange={(v) => set({ sort: v as 'date' | 'rating' })}
-          data={[{ value: 'date', label: 'по дате' }, { value: 'rating', label: 'по оценке' }]} />
         <Group gap="xs" ms="auto">
           <Button size="xs" variant="light" leftSection={<IconArrowsDiff size={14} />} disabled={chosen.length < 2 || chosen.length > 4} onClick={() => setComparing(true)}>
             Сравнить{chosen.length ? ` (${chosen.length})` : ''}
@@ -115,14 +163,15 @@ export function GenerationsPage() {
             <Table.Thead>
               <Table.Tr>
                 <Table.Th w={32} />
-                <Table.Th>Дата</Table.Th>
-                <Table.Th>Вакансия</Table.Th>
-                <Table.Th>Пресет · модель</Table.Th>
+                {gh('date', 'Дата')}
+                {gh('vacancy', 'Вакансия')}
+                {gh('preset', 'Пресет · модель')}
+                {/* Not sortable: a set of differing parameters, no single value (spec 015 §5.2). */}
                 <Table.Th>Параметры</Table.Th>
-                <Table.Th ta="right">Токены</Table.Th>
-                <Table.Th ta="right">Время</Table.Th>
-                <Table.Th>Статус</Table.Th>
-                <Table.Th>Оценка</Table.Th>
+                {gh('tokens', 'Токены', true)}
+                {gh('duration', 'Время', true)}
+                {gh('status', 'Статус')}
+                {gh('rating', 'Оценка')}
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -134,12 +183,18 @@ export function GenerationsPage() {
                   <Table.Td><Text size="xs">{formatDate(g.created_at)}</Text></Table.Td>
                   <Table.Td maw={260}>
                     {g.vacancy_id ? (
-                      <Anchor component={Link} to={`/vacancies/${g.vacancy_id}`} size="sm" lineClamp={1} onClick={(e) => e.stopPropagation()}>{g.vacancy_title}</Anchor>
+                      <Tooltip label={g.vacancy_title} multiline maw={420} openDelay={500}>
+                        <Anchor component={Link} to={`/vacancies/${g.vacancy_id}`} size="sm" lineClamp={1} onClick={(e) => e.stopPropagation()}>{g.vacancy_title}</Anchor>
+                      </Tooltip>
                     ) : <Text size="sm" c="dimmed">удалена</Text>}
                     <Text size="xs" c="dimmed">{g.resume_mode === 'variant' ? 'вариант резюме' : `${g.resume_filename} (${g.resume_mode === 'pdf' ? 'PDF файлом' : 'текстом'})`} · {g.lang.toUpperCase()}</Text>
                   </Table.Td>
                   <Table.Td><Text size="sm">{g.preset_id ?? '—'}</Text><Text size="xs" c="dimmed">{g.model}</Text></Table.Td>
-                  <Table.Td maw={260}><Text size="xs" c="dimmed" lineClamp={2}>{paramsLine(g.params)}</Text></Table.Td>
+                  <Table.Td maw={260}>
+                    <Tooltip label={paramsLine(g.params)} multiline maw={420} openDelay={500}>
+                      <Text size="xs" c="dimmed" lineClamp={2}>{paramsLine(g.params)}</Text>
+                    </Tooltip>
+                  </Table.Td>
                   <Table.Td ta="right"><Text size="xs">{g.input_tokens ?? '—'} / {g.output_tokens ?? '—'}</Text></Table.Td>
                   <Table.Td ta="right"><Text size="xs">{seconds(g.duration_ms)}</Text></Table.Td>
                   <Table.Td>
@@ -155,7 +210,8 @@ export function GenerationsPage() {
           </Table>
         </Table.ScrollContainer>
       )}
-      {total > PAGE && <Pagination size="sm" total={Math.ceil(total / PAGE)} value={page} onChange={setPage} />}
+      {total > PAGE && <Pagination size="sm" mt="sm" total={Math.ceil(total / PAGE)} value={page} onChange={setPage} />}
+      </Card>
 
       <DetailModal id={open} onClose={() => setOpen(null)} />
       <CompareModal opened={comparing} items={chosen} onClose={() => setComparing(false)} />

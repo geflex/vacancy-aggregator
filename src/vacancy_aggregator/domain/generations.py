@@ -13,7 +13,19 @@ from vacancy_aggregator.db.session import rowcount
 STATUSES = ("running", "done", "stopped", "error")
 STALE_AFTER = timedelta(minutes=10)
 
-type Sort = Literal["date", "rating"]
+type Sort = Literal["date", "vacancy", "preset", "tokens", "duration", "status", "rating"]
+type Order = Literal["asc", "desc"]
+
+# A column's first direction when the order is not given (spec 001 §8.0, 015 §5.2).
+FIRST_ORDER: dict[str, Order] = {
+    "date": "desc",
+    "vacancy": "asc",
+    "preset": "asc",
+    "tokens": "desc",
+    "duration": "desc",
+    "status": "asc",
+    "rating": "desc",
+}
 
 
 class GenerationNotFound(LookupError):
@@ -30,6 +42,7 @@ class Filters:
     min_rating: int | None = None
     applied: bool | None = None
     sort: Sort = "date"
+    order: Order | None = None  # None — the column's first direction
     limit: int = 50
     offset: int = 0
 
@@ -103,11 +116,20 @@ async def list_(
 ) -> tuple[list[tuple[LlmGeneration, str | None]], int]:
     """Rows with the vacancy's title, and the total for the filters."""
     total = await session.scalar(_filtered(select(func.count()).select_from(LlmGeneration), f))
-    order = (
-        [LlmGeneration.rating.desc().nulls_last(), LlmGeneration.created_at.desc()]
-        if f.sort == "rating"
-        else [LlmGeneration.created_at.desc()]
-    )
+    g = LlmGeneration
+    keys: dict[str, list[Any]] = {
+        "date": [g.created_at],
+        "vacancy": [Vacancy.effective_title],
+        "preset": [g.preset_id, g.model],
+        "tokens": [g.input_tokens + g.output_tokens],
+        "duration": [g.duration_ms],
+        "status": [g.status],
+        "rating": [g.rating],
+    }
+    desc = (f.order or FIRST_ORDER[f.sort]) == "desc"
+    # Empty values go last in either direction; ties — the newest first.
+    order = [(k.desc() if desc else k.asc()).nulls_last() for k in keys[f.sort]]
+    order.append(g.created_at.desc())
     query = (
         _filtered(
             select(LlmGeneration, Vacancy.effective_title).outerjoin(
