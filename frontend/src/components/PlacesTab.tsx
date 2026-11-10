@@ -10,6 +10,8 @@ import { placeKey } from '../lib/places'
 import { SaveErrors } from './SettingsForm'
 import { SynonymsInput } from './SkillDialogs'
 import { SubmitButton } from './SubmitButton'
+import { CountSortHeader } from './CountSortHeader'
+import { sortByCount, useCountOrder } from '../lib/countSort'
 
 const UNMATCHED_SHOWN = 50
 const KIND_LABELS: Record<PlaceKind, string> = { country: 'Страна', city: 'Город', region: 'Регион' }
@@ -41,6 +43,7 @@ export function PlacesTab() {
   const invalidate = useInvalidateVacancies()
   const [q, setQ] = useState('')
   const [open, setOpen] = useState<Set<string>>(new Set())
+  const sort = useCountOrder()
   const [unmatchedLimit, setUnmatchedLimit] = useState(UNMATCHED_SHOWN)
   const [dialog, setDialog] = useState<Dialog>(null)
 
@@ -60,14 +63,15 @@ export function PlacesTab() {
   if (!places.data) return <SaveErrors error={places.error} />
   const data = places.data
   const needle = placeKey(q)
-  const countries = data.countries
+  const byCount = <T extends { vacancies: number }>(items: T[]) => sortByCount(items, sort.order, (x) => x.vacancies)
+  const countries = byCount(data.countries
     .map((c) => {
       const own = matches(needle, [c.name, c.code ?? '', ...c.synonyms])
       const cities = own ? c.cities : c.cities.filter((city) => matches(needle, [city.name, ...city.synonyms]))
-      return { ...c, cities, shown: own || cities.length > 0 }
+      return { ...c, cities: byCount(cities), shown: own || cities.length > 0 }
     })
-    .filter((c) => c.shown)
-  const regions = data.regions.filter((r) => matches(needle, [r.name, ...r.synonyms]))
+    .filter((c) => c.shown))
+  const regions = byCount(data.regions.filter((r) => matches(needle, [r.name, ...r.synonyms])))
   const expanded = (name: string) => !!needle || open.has(name)
   const toggle = (name: string) => setOpen((s) => {
     const next = new Set(s)
@@ -105,7 +109,7 @@ export function PlacesTab() {
         <Table.Th w={240}>Название</Table.Th>
         <Table.Th w={60}>Код</Table.Th>
         <Table.Th>Синонимы</Table.Th>
-        <Table.Th w={90} ta="right">Вакансий</Table.Th>
+        <CountSortHeader order={sort.order} onCycle={sort.cycle} />
         <Table.Th w={100} />
       </Table.Tr>
     </Table.Thead>
@@ -194,6 +198,14 @@ export function PlacesTab() {
             onClick={() => setDialog({ kind: 'node', place: { kind: 'region', name: '', synonyms: [] } })}>Регион</Button>
         </Group>
         <Table verticalSpacing={4} highlightOnHover>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th w={240}>Название</Table.Th>
+              <Table.Th>Синонимы</Table.Th>
+              <CountSortHeader order={sort.order} onCycle={sort.cycle} />
+              <Table.Th w={100} />
+            </Table.Tr>
+          </Table.Thead>
           <Table.Tbody>
             {regions.map((r) => (
               <Table.Tr key={r.name}>
