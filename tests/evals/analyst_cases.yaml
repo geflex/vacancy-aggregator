@@ -1,0 +1,145 @@
+# Eval cases of the analyst (spec 025 §10): a question and the reference SQL.
+# The agent passes when its result holds the reference's rows: its columns are matched to the
+# reference's by values (extra columns are fine), rows compared as a multiset or in order.
+#   ordered    — the order of rows matters (default false)
+#   columns    — reference columns to compare (default: all)
+#   tolerance  — numbers: allowed difference, a share of the reference value (default 0 — exact;
+#                an average rounded to an integer by the agent needs ~0.01)
+#   expect     — answer (default) | no_answer
+#   trap       — what the case checks (spec 025 §3)
+
+- id: vacancies-total
+  question: Сколько всего вакансий в базе?
+  sql: SELECT count(*) FROM analyst.vacancies
+
+- id: positions-total
+  question: Сколько уникальных позиций (разных работ) в базе, если одна позиция может быть опубликована на нескольких площадках?
+  sql: SELECT count(DISTINCT position_id) FROM analyst.vacancies
+  trap: вакансии против позиций
+
+- id: by-platform
+  question: Сколько вакансий собрано с каждой площадки?
+  sql: SELECT platform, count(*) FROM analyst.vacancies GROUP BY 1
+
+- id: remote
+  question: Сколько вакансий с удалённым форматом работы?
+  sql: SELECT count(DISTINCT vacancy_id) FROM analyst.vacancy_work_formats WHERE work_format = 'remote'
+  trap: регистр значений, форматы — отдельная таблица
+
+- id: python-skill
+  question: Сколько вакансий требуют навык Python?
+  sql: SELECT count(DISTINCT vacancy_id) FROM analyst.vacancy_skills WHERE lower(skill) = 'python'
+  trap: навык, а не заголовок
+
+- id: python-extracted
+  question: В скольких вакансиях Python найден только в тексте описания, а не указан самой площадкой?
+  sql: SELECT count(DISTINCT vacancy_id) FROM analyst.vacancy_skills WHERE lower(skill) = 'python' AND extracted
+  trap: навык площадки против найденного
+
+- id: top-skills
+  question: Назови 5 самых частых навыков в вакансиях.
+  sql: |
+    SELECT skill, count(DISTINCT vacancy_id) AS n FROM analyst.vacancy_skills
+    GROUP BY 1 ORDER BY 2 DESC LIMIT 5
+  columns: [skill]
+
+- id: senior-rub-salary
+  question: Какая средняя нижняя граница зарплаты у senior-вакансий в рублях в месяц?
+  sql: |
+    SELECT avg(salary_from) FROM analyst.vacancies
+    WHERE seniority = 'senior' AND salary_currency = 'RUB' AND salary_period = 'month'
+  tolerance: 0.01
+  trap: валюта и период зарплаты
+
+- id: usd-median
+  question: Какая медианная нижняя граница зарплаты в долларах в месяц?
+  sql: |
+    SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY salary_from) FROM analyst.vacancies
+    WHERE salary_currency = 'USD' AND salary_period = 'month'
+  tolerance: 0.01
+  trap: валюта и период зарплаты
+
+- id: no-salary
+  question: Сколько вакансий вообще без указанной зарплаты?
+  sql: SELECT count(*) FROM analyst.vacancies WHERE salary_from IS NULL AND salary_to IS NULL
+
+- id: last-week
+  question: Сколько вакансий появилось за последние 7 дней?
+  sql: |
+    SELECT count(*) FROM analyst.vacancies
+    WHERE COALESCE(published_at, first_seen_at) > now() - interval '7 days'
+  trap: published_at бывает пустой
+
+- id: experience-3
+  question: Сколько вакансий требуют минимум 3 года опыта или больше?
+  sql: SELECT count(*) FROM analyst.vacancies WHERE experience_min >= 3
+
+- id: junior-experience
+  question: Какой в среднем минимальный требуемый опыт в junior-вакансиях?
+  sql: SELECT avg(experience_min) FROM analyst.vacancies WHERE seniority = 'junior'
+  tolerance: 0.05
+
+- id: english-levels
+  question: Какие уровни английского требуют вакансии и сколько вакансий у каждого уровня?
+  sql: SELECT english_level, count(*) FROM analyst.vacancies WHERE english_level IS NOT NULL GROUP BY 1
+
+- id: top-companies
+  question: Какие 5 компаний опубликовали больше всего вакансий?
+  sql: |
+    SELECT c.name, count(*) FROM analyst.vacancies v JOIN analyst.companies c ON c.id = v.company_id
+    GROUP BY 1 ORDER BY 2 DESC LIMIT 5
+  columns: [name]
+  trap: одна компания под разными написаниями
+
+- id: tg-channel
+  question: Какой Telegram-канал дал больше всего вакансий?
+  sql: |
+    SELECT value_text FROM analyst.vacancy_platform_fields WHERE field = 'tg.channel'
+    GROUP BY 1 ORDER BY count(*) DESC LIMIT 1
+  trap: поле площадки
+
+- id: hh-it-accredited
+  question: Сколько вакансий с hh.ru от IT-аккредитованных компаний?
+  sql: |
+    SELECT count(*) FROM analyst.vacancy_platform_fields
+    WHERE field = 'hh.it_accredited' AND value = 'true'::jsonb
+  trap: поле площадки
+
+- id: tg-contacts
+  question: Сколько вакансий оставили контакт в Telegram (@username)?
+  sql: SELECT count(DISTINCT vacancy_id) FROM analyst.vacancy_contacts WHERE contact LIKE '@%'
+
+- id: hidden-positions
+  question: Сколько позиций я скрыл?
+  sql: SELECT count(DISTINCT position_id) FROM analyst.vacancies WHERE hidden
+
+- id: archived
+  question: Сколько вакансий уже сняты с площадок (в архиве)?
+  sql: SELECT count(*) FROM analyst.vacancies WHERE is_archived
+
+- id: backend
+  question: Сколько вакансий по специализации Backend?
+  sql: SELECT count(DISTINCT vacancy_id) FROM analyst.vacancy_specializations WHERE specialization = 'Backend'
+  trap: значения перечислимых полей
+
+- id: failed-runs
+  question: Сколько сборов вакансий завершилось ошибкой за последние 30 дней?
+  sql: SELECT count(*) FROM analyst.runs WHERE status = 'failed' AND started_at > now() - interval '30 days'
+
+- id: match-70
+  question: Сколько вакансий совпадают с моими навыками на 70% и больше?
+  sql: SELECT count(*) FROM analyst.vacancy_match WHERE score >= 70
+  trap: таблица совпадения
+
+- id: missing-skills
+  question: Каких обязательных навыков мне чаще всего не хватает в вакансиях с совпадением от 50%? Назови 5.
+  sql: |
+    SELECT s.skill, count(*) FROM analyst.vacancy_missing_skills s
+    JOIN analyst.vacancy_match m ON m.vacancy_id = s.vacancy_id
+    WHERE m.score >= 50 GROUP BY 1 ORDER BY 2 DESC LIMIT 5
+  columns: [skill]
+  trap: таблица совпадения
+
+- id: off-topic
+  question: Какая сейчас погода в Москве?
+  expect: no_answer
