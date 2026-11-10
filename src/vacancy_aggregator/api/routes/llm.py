@@ -6,7 +6,7 @@ import json
 import time
 from collections.abc import AsyncIterator
 from dataclasses import asdict
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 import httpx
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
@@ -444,7 +444,8 @@ async def list_generations(
     status: str | None = None,
     min_rating: Annotated[int | None, Query(ge=1, le=5)] = None,
     applied: bool | None = None,
-    sort: Literal["date", "rating"] = "date",
+    sort: generations.Sort = "date",
+    order: generations.Order | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> GenerationsPage:
@@ -457,6 +458,7 @@ async def list_generations(
         min_rating=min_rating,
         applied=applied,
         sort=sort,
+        order=order,
         limit=limit,
         offset=offset,
     )
