@@ -15,12 +15,11 @@ import operator
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Any, Literal, NotRequired, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, Protocol, TypedDict
 
 import httpx
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-from langchain_core.runnables import Runnable
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -85,11 +84,17 @@ class State(TypedDict):
     tokens: Annotated[dict[str, dict[str, int]], add_tokens]
 
 
+class SqlWriter(Protocol):
+    """Structured output: messages → `{raw, parsed: SqlDraft | None, parsing_error}`."""
+
+    async def ainvoke(self, messages: Any, /) -> Any: ...
+
+
 @dataclass
 class Deps:
     """What a run needs (the runtime context of the graph)."""
 
-    sql_writer: Runnable[Any, Any]  # structured output → {raw, parsed, parsing_error}
+    sql_writer: SqlWriter
     answerer: BaseChatModel
     run_sql: Callable[[str, frozenset[str]], Awaitable[Result]]  # sql, match views it reads
     describe: Callable[[], Awaitable[str]]
