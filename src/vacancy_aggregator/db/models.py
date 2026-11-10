@@ -674,6 +674,38 @@ class LlmGeneration(Base):
     applied: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
 
+class AnalystRun(Base):
+    """One question to the analyst with every attempt, the result and the tokens (spec 025 §8)."""
+
+    __tablename__ = "analyst_runs"
+    __table_args__ = (Index("ix_analyst_runs_created_at", text("created_at DESC")),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    created_at: Mapped[datetime] = _now()
+    question: Mapped[str] = mapped_column(Text)
+    preset_id: Mapped[str | None] = mapped_column(Text)
+    provider_id: Mapped[str] = mapped_column(Text)
+    model: Mapped[str] = mapped_column(Text)
+    params: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # The system prompt of each LLM step as sent (the schema description apart).
+    prompts: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # [{n, sql, reasoning, error, rows, empty}]
+    attempts: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    sql: Mapped[str | None] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    # {columns, rows, truncated}
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(Text)  # running | done | no_answer | stopped | error
+    error: Mapped[str | None] = mapped_column(Text)
+    # step → {input, output}
+    tokens: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    wrong: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    wrong_comment: Mapped[str] = mapped_column(Text, server_default=text("''"))
+
+
 class Company(Base):
     """A company of the registry (spec 021 §2): its canonical name and the user's notes."""
 

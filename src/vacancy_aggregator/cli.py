@@ -141,6 +141,18 @@ def db_upgrade(revision: str = "head") -> None:
     """Apply migrations (after a backup, spec 019)."""
     _backup_before_migration(revision, up=True)
     command.upgrade(alembic_config(), revision)
+    _analyst_role_password()
+
+
+def _analyst_role_password() -> None:
+    """The analyst's role gets its password from the environment (spec 025 §5 p.1)."""
+    from vacancy_aggregator.analyst.role import ROLE, set_password
+
+    env = get_env()
+    if env.analyst_db_password is None:
+        return
+    if asyncio.run(set_password(env.database_url, env.analyst_db_password.get_secret_value())):
+        typer.echo(f"{ROLE}: password set")
 
 
 @db_app.command("downgrade")
