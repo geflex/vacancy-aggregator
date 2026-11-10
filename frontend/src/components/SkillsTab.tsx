@@ -9,7 +9,7 @@ import { SaveErrors } from './SettingsForm'
 import { skillEntry, skillKey } from '../lib/skills'
 import { SkillModal, SynonymModal } from './SkillDialogs'
 import { CountSortHeader } from './CountSortHeader'
-import { sortByCount, useCountOrder } from '../lib/countSort'
+import { sortByCount, useCountOrder } from '../lib/tableSort'
 
 const UNKNOWN_SHOWN = 50
 

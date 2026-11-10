@@ -10,7 +10,7 @@ import { SaveErrors } from './SettingsForm'
 import { SynonymsInput } from './SkillDialogs'
 import { SubmitButton } from './SubmitButton'
 import { CountSortHeader } from './CountSortHeader'
-import { sortByCount, useCountOrder } from '../lib/countSort'
+import { sortByCount, useCountOrder } from '../lib/tableSort'
 import { useSpecializationFilter } from '../lib/synonyms'
 
 const UNMATCHED_SHOWN = 50

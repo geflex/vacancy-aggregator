@@ -28,6 +28,7 @@ import { useCompanies, useCompany, useCompanyDuplicates, useEditCompany } from '
 import type { Company, CompanyDuplicate } from '../api/types'
 import { CompanyApplications, CompanyNotesEditor } from './Company'
 import { SortHeader } from './CountSortHeader'
+import { clickHint, clickSort, type ColumnSort, type SortDir } from '../lib/tableSort'
 import { SaveErrors } from './SettingsForm'
 import { useCompanyFilter } from '../lib/synonyms'
 
@@ -39,9 +40,9 @@ const REASONS: Record<CompanyDuplicate['reason'], string> = {
   similar: 'похожие',
 }
 type Sort = 'name' | 'vacancies' | 'applications'
-type Order = 'asc' | 'desc'
 /** The direction a column starts with when picked (spec 021 §5). */
-const FIRST: Record<Sort, Order> = { name: 'asc', vacancies: 'desc', applications: 'desc' }
+const FIRST: Record<Sort, SortDir> = { name: 'asc', vacancies: 'desc', applications: 'desc' }
+const DEFAULT_SORT: ColumnSort<Sort> = { by: 'vacancies', dir: 'desc' }
 const ascending: Record<Sort, (a: Company, b: Company) => number> = {
   name: (a, b) => a.name.localeCompare(b.name, 'ru'),
   vacancies: (a, b) => a.vacancies - b.vacancies,
@@ -60,7 +61,7 @@ export function CompaniesTab() {
   const edit = useEditCompany()
   const [params, setParams] = useSearchParams()
   const [q, setQ] = useState('')
-  const [sort, setSort] = useState<{ by: Sort; order: Order }>({ by: 'vacancies', order: 'desc' })
+  const [sort, setSort] = useState<ColumnSort<Sort>>(DEFAULT_SORT)
   const [only, setOnly] = useState<string[]>([])
   const [limit, setLimit] = useState(PAGE)
   const [allDuplicates, setAllDuplicates] = useState(false)
@@ -81,19 +82,16 @@ export function CompaniesTab() {
         (!only.includes('applications') || c.applications > 0) &&
         (!only.includes('notes') || c.notes.trim() !== ''),
     )
-    const sign = sort.order === 'asc' ? 1 : -1
+    const sign = sort.dir === 'asc' ? 1 : -1
     return list.sort((a, b) => sign * ascending[sort.by](a, b) || tie(a, b))
   }, [companies.data, q, only, sort])
 
-  // One active column: picking another one drops the previous sort (spec 021 §5).
+  // One active column: picking another one drops the previous sort; no own order (spec 021 §5).
   const header = (by: Sort, label: string, w: number) => {
-    const order = sort.by === by ? sort.order : null
-    const next = order ? (order === 'asc' ? 'desc' : 'asc') : FIRST[by]
+    const next = clickSort(sort, by, FIRST[by], false) ?? DEFAULT_SORT
     return (
-      <SortHeader label={label} order={order} w={w} right={by !== 'name'}
-        hint={next === 'asc' ? (by === 'name' ? 'Сортировать от А до Я' : 'Сортировать по возрастанию')
-          : (by === 'name' ? 'Сортировать от Я до А' : 'Сортировать по убыванию')}
-        onClick={() => setSort({ by, order: next })} />
+      <SortHeader label={label} order={sort.by === by ? sort.dir : null} w={w} align={by === 'name' ? 'left' : 'right'}
+        hint={clickHint(next, by === 'name' ? 'text' : 'number')} onClick={() => setSort(next)} />
     )
   }
 
