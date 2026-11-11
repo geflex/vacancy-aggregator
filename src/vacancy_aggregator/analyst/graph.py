@@ -84,6 +84,22 @@ class State(TypedDict):
     tokens: Annotated[dict[str, dict[str, int]], add_tokens]
 
 
+class Update(TypedDict, total=False):
+    """What a node returns: some fields of `State`; `attempts` and `tokens` go to the reducers.
+    Keep in step with `State`."""
+
+    schema: str
+    draft: dict[str, Any] | None
+    attempts: list[Attempt]
+    result: dict[str, Any] | None
+    sql: str | None
+    answer: str
+    valid: bool
+    status: Literal["done", "no_answer"]
+    reason: str | None
+    tokens: dict[str, dict[str, int]]
+
+
 class SqlWriter(Protocol):
     """Structured output: messages → `{raw, parsed: SqlDraft | None, parsing_error}`."""
 
@@ -138,12 +154,12 @@ def _feedback(attempts: list[Attempt]) -> str:
 # --- nodes ---------------------------------------------------------------------------------------
 
 
-async def schema_node(state: State, runtime: Runtime[Deps]) -> dict[str, Any]:
+async def schema_node(state: State, runtime: Runtime[Deps]) -> Update:
     get_stream_writer()({"step": "schema"})
     return {"schema": await runtime.context.describe()}
 
 
-async def generate_sql(state: State, runtime: Runtime[Deps]) -> dict[str, Any]:
+async def generate_sql(state: State, runtime: Runtime[Deps]) -> Update:
     deps = runtime.context
     get_stream_writer()({"step": "generate_sql", "n": len(state["attempts"]) + 1})
     user = f"## Вопрос\n\n{state['question']}"
@@ -176,7 +192,7 @@ def _attempt(state: State, **fields: Any) -> Attempt:
     return {**base, **fields}  # type: ignore[typeddict-item]
 
 
-async def validate_node(state: State, runtime: Runtime[Deps]) -> dict[str, Any]:
+async def validate_node(state: State, runtime: Runtime[Deps]) -> Update:
     draft = state.get("draft") or {}
     if (invalid := draft.get("invalid")) is not None or not draft.get("sql"):
         if invalid is None:
@@ -191,7 +207,7 @@ async def validate_node(state: State, runtime: Runtime[Deps]) -> dict[str, Any]:
     return {"valid": True}
 
 
-async def execute(state: State, runtime: Runtime[Deps]) -> dict[str, Any]:
+async def execute(state: State, runtime: Runtime[Deps]) -> Update:
     get_stream_writer()({"step": "execute"})
     checked = validate((state.get("draft") or {})["sql"])
     try:
@@ -217,7 +233,7 @@ def _table(result: dict[str, Any], limit: int) -> str:
     return "\n".join(lines)
 
 
-async def answer(state: State, runtime: Runtime[Deps]) -> dict[str, Any]:
+async def answer(state: State, runtime: Runtime[Deps]) -> Update:
     deps = runtime.context
     get_stream_writer()({"step": "answer"})
     result = state.get("result") or {"columns": [], "rows": [], "truncated": False}
@@ -233,7 +249,7 @@ async def answer(state: State, runtime: Runtime[Deps]) -> dict[str, Any]:
     return {"answer": text.strip(), "status": "done", "tokens": {"answer": _usage(message)}}
 
 
-async def give_up(state: State, runtime: Runtime[Deps]) -> dict[str, Any]:
+async def give_up(state: State, runtime: Runtime[Deps]) -> Update:
     draft = state.get("draft") or {}
     if reason := draft.get("cannot_answer"):
         text = f"По этим данным ответить нельзя: {reason}"
