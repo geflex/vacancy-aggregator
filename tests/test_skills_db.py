@@ -155,6 +155,22 @@ async def test_skills_api(client, db) -> None:
     r = await client.delete("/api/skills/Go")
     assert [s["name"] for s in r.json()["skills"]] == ["PostgreSQL", "Rust"]
 
+    # a slash in the name: the client sends %2F, the server sees "/" (path converter)
+    r = await client.post("/api/skills", json={"skill": {"name": "A/B-тесты"}})
+    assert r.status_code == 200, r.text
+    r = await client.put(
+        "/api/skills/A%2FB-тесты", json={"skill": {"name": "A/B-тесты", "synonyms": ["ab"]}}
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["skills"][-1] == {
+        "name": "A/B-тесты",
+        "synonyms": ["ab"],
+        "not_skill": False,
+        "vacancies": 0,
+    }
+    r = await client.delete("/api/skills/A%2FB-тесты")
+    assert [s["name"] for s in r.json()["skills"]] == ["PostgreSQL", "Rust"]
+
     r = await client.put(
         "/api/skill-categories", json={"categories": [{"name": "СУБД"}], "version": None}
     )

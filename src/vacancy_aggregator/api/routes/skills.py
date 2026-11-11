@@ -118,7 +118,7 @@ async def add_skill(
     return await _edit(session, store, specs, body.version, lambda: store.add(entry))
 
 
-@router.put("/skills/{name}", response_model=SkillsOut)
+@router.put("/skills/{name:path}", response_model=SkillsOut)
 async def update_skill(
     session: SessionDep,
     store: SkillStoreDep,
@@ -133,7 +133,7 @@ async def update_skill(
     return out
 
 
-@router.delete("/skills/{name}", response_model=SkillsOut)
+@router.delete("/skills/{name:path}", response_model=SkillsOut)
 async def delete_skill(
     session: SessionDep,
     store: SkillStoreDep,
