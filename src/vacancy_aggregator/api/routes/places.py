@@ -216,7 +216,7 @@ async def rename_manual(session: SessionDep, old: str, new: str) -> int:
     return changed
 
 
-@router.put("/places/{name}", response_model=PlacesOut)
+@router.put("/places/{name:path}", response_model=PlacesOut)
 async def update_place(
     session: SessionDep,
     store: PlaceStoreDep,
@@ -246,7 +246,7 @@ async def update_place(
     return out
 
 
-@router.delete("/places/{name}", response_model=PlacesOut)
+@router.delete("/places/{name:path}", response_model=PlacesOut)
 async def delete_place(
     session: SessionDep,
     store: PlaceStoreDep,
@@ -260,7 +260,7 @@ async def delete_place(
     )
 
 
-@router.post("/places/{name}/synonyms", response_model=PlacesOut)
+@router.post("/places/{name:path}/synonyms", response_model=PlacesOut)
 async def add_synonym(
     session: SessionDep,
     store: PlaceStoreDep,

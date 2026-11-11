@@ -129,7 +129,7 @@ async def add_specialization(
     return await _edit(session, store, skills, body.version, lambda: store.add(entry))
 
 
-@router.put("/specializations/{name}", response_model=SpecializationsOut)
+@router.put("/specializations/{name:path}", response_model=SpecializationsOut)
 async def update_specialization(
     session: SessionDep,
     store: SpecializationStoreDep,
@@ -141,7 +141,7 @@ async def update_specialization(
     return await _edit(session, store, skills, body.version, lambda: store.update(name, entry))
 
 
-@router.delete("/specializations/{name}", response_model=SpecializationsOut)
+@router.delete("/specializations/{name:path}", response_model=SpecializationsOut)
 async def delete_specialization(
     session: SessionDep,
     store: SpecializationStoreDep,
