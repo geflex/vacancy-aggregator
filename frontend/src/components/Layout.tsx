@@ -1,7 +1,7 @@
 import { AppShell, Box, Burger, Button, Group, NavLink, RingProgress, ScrollArea, Text, ThemeIcon, Title, Tooltip, UnstyledButton } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
-import { IconChartBar, IconCheck, IconDatabaseSearch, IconFileCv, IconLayoutKanban, IconList, IconPlayerPlay, IconPlus, IconServer, IconSettings, IconSparkles } from '@tabler/icons-react'
+import { IconChartBar, IconCheck, IconDatabaseSearch, IconFileCv, IconLayoutKanban, IconList, IconPlayerPlay, IconPlus, IconSchool, IconServer, IconSettings, IconSparkles } from '@tabler/icons-react'
 import { useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 
@@ -141,6 +141,14 @@ export function Layout() {
             label="Аналитик"
             leftSection={<IconDatabaseSearch size={16} />}
             active={location.pathname === '/analyst'}
+            onClick={close}
+          />
+          <NavLink
+            component={Link}
+            to="/interview"
+            label="Подготовка"
+            leftSection={<IconSchool size={16} />}
+            active={location.pathname.startsWith('/interview')}
             onClick={close}
           />
           <NavLink
