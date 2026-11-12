@@ -235,7 +235,8 @@ def topic_stat(
         answers=len(ordered),
         dont_know=sum(a.dont_know for a in ordered),
         avg_score=_mean([a.score for a in last]),
-        last_difficulty=ordered[-1].difficulty,
+        # where the ladder left the topic: a review starts there (§3.3)
+        last_difficulty=next_difficulty(ordered[-1].difficulty, ordered[-1].score),
         box=box,
         due_at=end + timedelta(days=intervals[box - 1]),
     )

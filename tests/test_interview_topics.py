@@ -127,7 +127,8 @@ def test_topic_stat_replay() -> None:
     ]
     stat = topic_stat("PostgreSQL", answers, INTERVALS, window=3)
     assert stat is not None
-    assert (stat.answers, stat.dont_know, stat.box, stat.last_difficulty) == (5, 1, 1, 4)
+    # The last answer: difficulty 4, score 1 — the ladder leaves the topic at 3.
+    assert (stat.answers, stat.dont_know, stat.box, stat.last_difficulty) == (5, 1, 1, 3)
     assert stat.avg_score == (4 + 0 + 1) / 3  # the last 3
     assert stat.due_at == s3 + day
     good = topic_stat("X", answers[:3], INTERVALS, window=10)

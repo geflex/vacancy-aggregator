@@ -737,8 +737,11 @@ class InterviewSession(Base):
     mode: Mapped[str] = mapped_column(Text)
     profile_context: Mapped[str] = mapped_column(Text)
     questions: Mapped[int] = mapped_column(Integer)  # planned
-    # [{topic, weight, difficulty}] in the order of priority (§3)
+    # [{topic, weight, difficulty, due}] in the order of priority (§3)
     topics: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    # What the prompts get besides the question (§4.1), fixed when the session is made:
+    # {vacancy: text | null, experience: {topic: text}, history: {topic: [subtopic]}}
+    context: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     preset_id: Mapped[str | None] = mapped_column(Text)
     provider_id: Mapped[str] = mapped_column(Text)
     model: Mapped[str] = mapped_column(Text)

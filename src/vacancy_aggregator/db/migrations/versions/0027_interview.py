@@ -54,6 +54,7 @@ def upgrade() -> None:
         sa.Column("profile_context", sa.Text(), nullable=False),
         sa.Column("questions", sa.Integer(), nullable=False),
         _jsonb("topics", "[]"),
+        _jsonb("context", "{}"),
         sa.Column("preset_id", sa.Text(), nullable=True),
         sa.Column("provider_id", sa.Text(), nullable=False),
         sa.Column("model", sa.Text(), nullable=False),
