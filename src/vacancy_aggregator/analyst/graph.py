@@ -28,7 +28,7 @@ from langgraph.types import RetryPolicy
 from pydantic import BaseModel, Field
 
 from vacancy_aggregator.analyst.sandbox import ExecutionError, Result
-from vacancy_aggregator.analyst.validate import SqlError, validate
+from vacancy_aggregator.analyst.validate import Checked, SqlError, validate
 from vacancy_aggregator.config.models import AnalystSettings
 from vacancy_aggregator.llm.config import ANALYST_STEPS
 
@@ -47,6 +47,15 @@ class SqlDraft(BaseModel):
     cannot_answer: str | None = Field(
         None, description="Почему по этим данным ответить нельзя; тогда sql не нужен."
     )
+
+
+class Draft(TypedDict):
+    """`SqlDraft` in the state; `invalid` — the model did not fill the schema (the parse error)."""
+
+    reasoning: str
+    sql: str | None
+    cannot_answer: str | None
+    invalid: NotRequired[str]
 
 
 class Attempt(TypedDict):
@@ -73,15 +82,31 @@ def add_tokens(
 class State(TypedDict):
     question: str
     schema: NotRequired[str]
-    draft: NotRequired[dict[str, Any] | None]
+    draft: NotRequired[Draft]
     attempts: Annotated[list[Attempt], operator.add]
     result: NotRequired[dict[str, Any] | None]
     sql: NotRequired[str | None]
     answer: NotRequired[str]
-    valid: NotRequired[bool]  # the last draft passed the check
+    checked: NotRequired[Checked | None]  # the last draft's query if it passed the check
     status: NotRequired[Literal["done", "no_answer"]]
     reason: NotRequired[str | None]
     tokens: Annotated[dict[str, dict[str, int]], add_tokens]
+
+
+class Update(TypedDict, total=False):
+    """What a node returns: some fields of `State`; `attempts` and `tokens` go to the reducers.
+    Keep in step with `State`."""
+
+    schema: str
+    draft: Draft
+    attempts: list[Attempt]
+    result: dict[str, Any] | None
+    sql: str | None
+    answer: str
+    checked: Checked | None
+    status: Literal["done", "no_answer"]
+    reason: str | None
+    tokens: dict[str, dict[str, int]]
 
 
 class SqlWriter(Protocol):
@@ -138,12 +163,12 @@ def _feedback(attempts: list[Attempt]) -> str:
 # --- nodes ---------------------------------------------------------------------------------------
 
 
-async def schema_node(state: State, runtime: Runtime[Deps]) -> dict[str, Any]:
+async def schema_node(state: State, runtime: Runtime[Deps]) -> Update:
     get_stream_writer()({"step": "schema"})
     return {"schema": await runtime.context.describe()}
 
 
-async def generate_sql(state: State, runtime: Runtime[Deps]) -> dict[str, Any]:
+async def generate_sql(state: State, runtime: Runtime[Deps]) -> Update:
     deps = runtime.context
     get_stream_writer()({"step": "generate_sql", "n": len(state["attempts"]) + 1})
     user = f"## Вопрос\n\n{state['question']}"
@@ -158,42 +183,62 @@ async def generate_sql(state: State, runtime: Runtime[Deps]) -> dict[str, Any]:
     parsed: SqlDraft | None = out.get("parsed")
     if parsed is None:  # the model did not fill the schema: an attempt with an error
         error = out.get("parsing_error")
-        draft = {"reasoning": "", "sql": None, "cannot_answer": None, "invalid": str(error or "")}
-        return {"draft": draft, "tokens": tokens}
-    return {"draft": parsed.model_dump(), "tokens": tokens}
-
-
-def _attempt(state: State, **fields: Any) -> Attempt:
-    draft = state.get("draft") or {}
-    base: Attempt = {
-        "n": len(state["attempts"]) + 1,
-        "sql": draft.get("sql"),
-        "reasoning": draft.get("reasoning") or "",
-        "error": None,
-        "rows": None,
-        "empty": False,
+        invalid: Draft = {
+            "reasoning": "",
+            "sql": None,
+            "cannot_answer": None,
+            "invalid": str(error or ""),
+        }
+        return {"draft": invalid, "tokens": tokens}
+    draft: Draft = {
+        "reasoning": parsed.reasoning,
+        "sql": parsed.sql,
+        "cannot_answer": parsed.cannot_answer,
     }
-    return {**base, **fields}  # type: ignore[typeddict-item]
+    return {"draft": draft, "tokens": tokens}
 
 
-async def validate_node(state: State, runtime: Runtime[Deps]) -> dict[str, Any]:
-    draft = state.get("draft") or {}
-    if (invalid := draft.get("invalid")) is not None or not draft.get("sql"):
-        if invalid is None:
-            error = "в ответе модели нет запроса"
-        else:
-            error = "ответ модели не по схеме SqlDraft" + (f": {invalid}" if invalid else "")
-        return {"attempts": [_attempt(state, error=error)], "valid": False}
-    try:
-        validate(draft["sql"])
-    except SqlError as exc:
-        return {"attempts": [_attempt(state, error=str(exc))], "valid": False}
-    return {"valid": True}
+def _attempt(
+    state: State,
+    *,
+    sql: str | None = None,
+    error: str | None = None,
+    rows: int | None = None,
+    empty: bool = False,
+) -> Attempt:
+    """The attempt at the last draft; `sql` — the checked query instead of the draft's."""
+    draft = state.get("draft")
+    return {
+        "n": len(state["attempts"]) + 1,
+        "sql": sql if sql is not None else (draft["sql"] if draft else None),
+        "reasoning": draft["reasoning"] if draft else "",
+        "error": error,
+        "rows": rows,
+        "empty": empty,
+    }
 
 
-async def execute(state: State, runtime: Runtime[Deps]) -> dict[str, Any]:
+async def validate_node(state: State, runtime: Runtime[Deps]) -> Update:
+    draft = state.get("draft")
+    invalid = draft.get("invalid") if draft else None
+    sql = draft["sql"] if draft else None
+    if invalid is not None:
+        error = "ответ модели не по схеме SqlDraft" + (f": {invalid}" if invalid else "")
+    elif not sql:
+        error = "в ответе модели нет запроса"
+    else:
+        try:
+            return {"checked": validate(sql)}
+        except SqlError as exc:
+            error = str(exc)
+    return {"attempts": [_attempt(state, error=error)], "checked": None}
+
+
+async def execute(state: State, runtime: Runtime[Deps]) -> Update:
     get_stream_writer()({"step": "execute"})
-    checked = validate((state.get("draft") or {})["sql"])
+    checked = state.get("checked")
+    if checked is None:  # the edges lead here only after a passed check
+        raise RuntimeError("execute without a checked query")
     try:
         result = await runtime.context.run_sql(checked.sql, checked.match_views)
     except ExecutionError as exc:
@@ -217,7 +262,7 @@ def _table(result: dict[str, Any], limit: int) -> str:
     return "\n".join(lines)
 
 
-async def answer(state: State, runtime: Runtime[Deps]) -> dict[str, Any]:
+async def answer(state: State, runtime: Runtime[Deps]) -> Update:
     deps = runtime.context
     get_stream_writer()({"step": "answer"})
     result = state.get("result") or {"columns": [], "rows": [], "truncated": False}
@@ -233,9 +278,9 @@ async def answer(state: State, runtime: Runtime[Deps]) -> dict[str, Any]:
     return {"answer": text.strip(), "status": "done", "tokens": {"answer": _usage(message)}}
 
 
-async def give_up(state: State, runtime: Runtime[Deps]) -> dict[str, Any]:
-    draft = state.get("draft") or {}
-    if reason := draft.get("cannot_answer"):
+async def give_up(state: State, runtime: Runtime[Deps]) -> Update:
+    draft = state.get("draft")
+    if draft and (reason := draft["cannot_answer"]):
         text = f"По этим данным ответить нельзя: {reason}"
     elif _spent(state) >= runtime.context.limits.max_run_tokens:
         text = "Исчерпан бюджет токенов на запуск."
@@ -255,14 +300,14 @@ def _can_retry(state: State, limits: AnalystSettings) -> bool:
 
 
 def after_generate(state: State, runtime: Runtime[Deps]) -> str:
-    draft = state.get("draft") or {}
-    if draft.get("cannot_answer") and not draft.get("sql"):
+    draft = state.get("draft")
+    if draft and draft["cannot_answer"] and not draft["sql"]:
         return "give_up"
     return "validate"
 
 
 def after_validate(state: State, runtime: Runtime[Deps]) -> str:
-    if state.get("valid"):
+    if state.get("checked") is not None:
         return "execute"
     return "generate_sql" if _can_retry(state, runtime.context.limits) else "give_up"
 

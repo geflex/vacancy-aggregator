@@ -19,9 +19,11 @@ from vacancy_aggregator.analyst import runs
 from vacancy_aggregator.analyst.graph import (
     DEFAULT_PROMPTS,
     GRAPH,
+    Attempt,
     Deps,
     SqlDraft,
     State,
+    Update,
     add_tokens,
     recursion_limit,
 )
@@ -120,7 +122,7 @@ def make_sandbox(prepared: Prepared) -> Sandbox:
 class _Track:
     """What the run has come to, from the graph's updates."""
 
-    attempts: list[dict[str, Any]] = field(default_factory=list)
+    attempts: list[Attempt] = field(default_factory=list)
     tokens: dict[str, dict[str, int]] = field(default_factory=dict)
     result: dict[str, Any] | None = None
     sql: str | None = None
@@ -128,7 +130,7 @@ class _Track:
     status: str = "running"
     reason: str | None = None
 
-    def apply(self, update: dict[str, Any]) -> list[dict[str, Any]]:
+    def apply(self, update: Update) -> list[dict[str, Any]]:
         """Fold one node's update in; the events to send."""
         events = []
         for attempt in update.get("attempts", []):
@@ -236,8 +238,8 @@ async def run_stream(
             if mode == "custom":
                 yield chunk
             elif mode == "updates":
-                for update in chunk.values():
-                    for event in track.apply(update or {}):
+                for update in chunk.values():  # node → its Update, None if it returned none
+                    for event in track.apply(update or Update()):
                         yield event
             elif mode == "error":
                 track.status, error = "error", _error_text(chunk)
