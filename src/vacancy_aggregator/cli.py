@@ -142,6 +142,7 @@ def db_upgrade(revision: str = "head") -> None:
     _backup_before_migration(revision, up=True)
     command.upgrade(alembic_config(), revision)
     _analyst_role_password()
+    _interview_checkpointer()
 
 
 def _analyst_role_password() -> None:
@@ -153,6 +154,14 @@ def _analyst_role_password() -> None:
         return
     if asyncio.run(set_password(env.database_url, env.analyst_db_password.get_secret_value())):
         typer.echo(f"{ROLE}: password set")
+
+
+def _interview_checkpointer() -> None:
+    """The checkpointer's own tables in schema `langgraph` (spec 026 §6), once it is there."""
+    from vacancy_aggregator.interview.checkpoint import setup
+
+    if asyncio.run(setup(get_env().database_url)):
+        typer.echo("langgraph checkpointer: ready")
 
 
 @db_app.command("downgrade")

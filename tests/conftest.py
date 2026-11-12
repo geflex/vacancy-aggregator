@@ -26,6 +26,9 @@ def _migrate(url: str) -> None:
     cfg = alembic_config()
     cfg.set_main_option("sqlalchemy.url", url)
     command.upgrade(cfg, "head")
+    from vacancy_aggregator.interview.checkpoint import setup
+
+    asyncio.run(setup(url))  # as `va db upgrade` does (spec 026 §6)
 
 
 @contextmanager
@@ -114,7 +117,8 @@ async def db(engine: AsyncEngine) -> AsyncIterator[async_sessionmaker[AsyncSessi
             text(
                 "TRUNCATE sources, vacancies, vacancy_groups, exclusions, runs, feed_views,"
                 " dedup_state, cv_profile, cv_variants, cv_snapshots, cv_files,"
-                " cv_profile_versions, setting_history, companies, saved_filters, analyst_runs"
+                " cv_profile_versions, setting_history, companies, saved_filters, analyst_runs,"
+                " interview_sessions, interview_topics"
                 " RESTART IDENTITY CASCADE"
             )
         )

@@ -6,7 +6,7 @@ provider's API names them; they are sent as is (§2.3).
 """
 
 import re
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -104,10 +104,14 @@ class Preset(_Model):
 
 # The analyst's LLM steps, each with its own system prompt (spec 025 §6).
 ANALYST_STEPS = ("generate_sql", "answer")
+# The interview preparation's LLM steps (spec 026 §4, §9).
+INTERVIEW_STEPS = ("ask", "grade", "dont_know")
 
 
-class AnalystPreset(_Model):
-    """A model for the analyst (spec 025 §6): a prompt per step instead of one system prompt."""
+class StepPreset(_Model):
+    """A model for an agent: a prompt per step instead of one system prompt (spec 025 §6)."""
+
+    STEPS: ClassVar[tuple[str, ...]] = ()
 
     id: str
     name: str = ""
@@ -124,10 +128,10 @@ class AnalystPreset(_Model):
     @field_validator("prompts")
     @classmethod
     def _prompts(cls, value: dict[str, str]) -> dict[str, str]:
-        unknown = sorted(value.keys() - set(ANALYST_STEPS))
+        unknown = sorted(value.keys() - set(cls.STEPS))
         if unknown:
             raise ValueError(
-                f"prompts: неизвестные шаги {', '.join(unknown)}; есть {', '.join(ANALYST_STEPS)}"
+                f"prompts: неизвестные шаги {', '.join(unknown)}; есть {', '.join(cls.STEPS)}"
             )
         return value
 
@@ -136,12 +140,26 @@ class AnalystPreset(_Model):
         return self.name or self.id
 
 
+class AnalystPreset(StepPreset):
+    """A model for the analyst (spec 025 §6)."""
+
+    STEPS = ANALYST_STEPS
+
+
+class InterviewPreset(StepPreset):
+    """A model for the interview preparation (spec 026 §9): one model for every step."""
+
+    STEPS = INTERVIEW_STEPS
+
+
 class LlmConfig(_Model):
     providers: list[Provider] = Field(default_factory=list)
     presets: list[Preset] = Field(default_factory=list)
     default_preset: str | None = None
     analyst_presets: list[AnalystPreset] = Field(default_factory=list)
     default_analyst_preset: str | None = None
+    interview_presets: list[InterviewPreset] = Field(default_factory=list)
+    default_interview_preset: str | None = None
 
     def provider(self, provider_id: str) -> Provider | None:
         return next((p for p in self.providers if p.id == provider_id), None)
@@ -151,6 +169,9 @@ class LlmConfig(_Model):
 
     def analyst_preset(self, preset_id: str) -> AnalystPreset | None:
         return next((p for p in self.analyst_presets if p.id == preset_id), None)
+
+    def interview_preset(self, preset_id: str) -> InterviewPreset | None:
+        return next((p for p in self.interview_presets if p.id == preset_id), None)
 
     def pdf_input(self, preset: Preset) -> bool:
         if preset.pdf_input is not None:
@@ -183,6 +204,7 @@ def parse_config(data: Any) -> LlmConfig:
         ("providers", config.providers),
         ("presets", config.presets),
         ("analyst_presets", config.analyst_presets),
+        ("interview_presets", config.interview_presets),
     )
     for kind, items in groups:
         seen: set[str] = set()
@@ -204,6 +226,14 @@ def parse_config(data: Any) -> LlmConfig:
     default = config.default_analyst_preset
     if default and config.analyst_preset(default) is None:
         errors.append(f"default_analyst_preset: нет пресета аналитика {default!r}")
+    for interview in config.interview_presets:
+        if config.provider(interview.provider) is None:
+            errors.append(
+                f"interview_presets.{interview.id}: нет провайдера {interview.provider!r}"
+            )
+    default = config.default_interview_preset
+    if default and config.interview_preset(default) is None:
+        errors.append(f"default_interview_preset: нет пресета подготовки {default!r}")
     if errors:
         raise LlmConfigError(errors)
     return config

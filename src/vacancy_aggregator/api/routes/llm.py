@@ -31,6 +31,7 @@ from vacancy_aggregator.api.schemas import (
     GenerationPatch,
     GenerationsPage,
     GenerationSummaryRow,
+    InterviewPresetIO,
     LlmConfigOut,
     LlmConfigWrite,
     LlmKeyStatus,
@@ -46,11 +47,13 @@ from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.domain import cv_documents, generations
 from vacancy_aggregator.domain.applications import RESUME_MAX_BYTES
 from vacancy_aggregator.domain.cv import CvError
+from vacancy_aggregator.interview.prompts import DEFAULT_PROMPTS as DEFAULT_INTERVIEW_PROMPTS
 from vacancy_aggregator.llm import resume as resume_files
 from vacancy_aggregator.llm.client import stream
 from vacancy_aggregator.llm.config import (
     KNOWN_PARAMS,
     AnalystPreset,
+    InterviewPreset,
     LlmConfig,
     LlmConfigError,
     Preset,
@@ -106,6 +109,9 @@ def _config_out(store: LlmStore, secrets: SecretStore) -> LlmConfigOut:
         analyst_presets=[AnalystPresetIO(**p.model_dump()) for p in config.analyst_presets],
         default_analyst_preset=config.default_analyst_preset,
         default_analyst_prompts=DEFAULT_ANALYST_PROMPTS,
+        interview_presets=[InterviewPresetIO(**p.model_dump()) for p in config.interview_presets],
+        default_interview_preset=config.default_interview_preset,
+        default_interview_prompts=DEFAULT_INTERVIEW_PROMPTS,
     )
 
 
@@ -131,12 +137,24 @@ async def save_config(
             if "default_analyst_preset" in body.model_fields_set
             else current.default_analyst_preset
         )
+        interview = (
+            [InterviewPreset(**p.model_dump()) for p in body.interview_presets]
+            if body.interview_presets is not None
+            else current.interview_presets
+        )
+        default_interview = (
+            body.default_interview_preset or None
+            if "default_interview_preset" in body.model_fields_set
+            else current.default_interview_preset
+        )
         config = LlmConfig(
             providers=[Provider(**p.model_dump()) for p in body.providers],
             presets=[Preset(**p.model_dump()) for p in body.presets],
             default_preset=body.default_preset or None,
             analyst_presets=analyst,
             default_analyst_preset=default_analyst,
+            interview_presets=interview,
+            default_interview_preset=default_interview,
         )
         store.save(config_data(config))
     except StaleConfigError as exc:
