@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Checkbox, Group, Loader, Modal, NumberInput, SegmentedControl, Select, Stack, Text, Tooltip } from '@mantine/core'
+import { Alert, Button, Chip, Group, Loader, Modal, NumberInput, SegmentedControl, Select, Stack, Text, Tooltip } from '@mantine/core'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -92,18 +92,28 @@ export function StartSessionModal({ vacancyId, opened, onClose }: { vacancyId: n
             <Text size="sm" fw={500}>Темы</Text>
             {plan.isPending && <Loader size="xs" />}
             {plan.data && !topics.length && <Text size="sm" c="dimmed">У вакансии нет навыков — добавьте темы из реестра.</Text>}
-            {topics.map((t) => (
-              <Group key={t.topic} gap="xs" wrap="nowrap">
-                <Checkbox size="xs" label={t.topic} checked={chosen.includes(t.topic)} onChange={() => toggle(t.topic)} />
-                <Tooltip label={`Стартовая сложность ${t.difficulty} из 5`}><Text size="xs" c="dimmed">{dots(t.difficulty)}</Text></Tooltip>
-                {t.weight < 1 && <Badge size="xs" variant="light" color="gray">необязательный</Badge>}
-                {t.weak && <Badge size="xs" variant="light" color="orange">слабая тема</Badge>}
-                {t.due && <Badge size="xs" variant="light" color="blue">пора повторить</Badge>}
-              </Group>
-            ))}
-            {added.map((topic) => (
-              <Checkbox key={topic} size="xs" label={topic} checked onChange={() => setAdded(added.filter((x) => x !== topic))} />
-            ))}
+            <Text size="xs" c="dimmed">
+              Отмечены обязательные навыки вакансии; оранжевые — слабые темы, синие — пора повторить. Сложность — в подсказке.
+              Выбрано: {all.length}.
+            </Text>
+            <Group gap={6}>
+              {topics.map((t) => (
+                <Tooltip key={t.topic} openDelay={300} label={[
+                  `Стартовая сложность ${t.difficulty} из 5 ${dots(t.difficulty)}`,
+                  t.weight < 1 ? 'необязательный навык' : '',
+                  t.weak ? 'слабая тема' : '',
+                  t.due ? 'пора повторить' : '',
+                ].filter(Boolean).join(' · ')}>
+                  <Chip size="xs" checked={chosen.includes(t.topic)} onChange={() => toggle(t.topic)}
+                    color={t.weak ? 'orange' : t.due ? 'blue' : undefined} variant={t.weight < 1 ? 'outline' : 'light'}>
+                    {t.topic}
+                  </Chip>
+                </Tooltip>
+              ))}
+              {added.map((topic) => (
+                <Chip key={topic} size="xs" checked onChange={() => setAdded(added.filter((x) => x !== topic))}>{topic}</Chip>
+              ))}
+            </Group>
             <Select size="xs" w={260} placeholder="Добавить тему из реестра" searchable data={options} value={null}
               onChange={(v) => v && setAdded([...added, v])} nothingFoundMessage="Нет такого навыка" />
           </Stack>
