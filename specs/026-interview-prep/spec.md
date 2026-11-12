@@ -202,9 +202,15 @@ START → plan ──→ pick_topic ─┬─(вопросы есть)──→ 
 ## 7. Данные
 
 - `interview_sessions`: `id`, `vacancy_id` (null — сессия повторения), `kind` (`vacancy` |
-  `review`), `mode` (`train` | `exam`), `profile_context` (`none` | `years` | `full`), тема-набор и параметры (`topics` — jsonb: тема, вес, стартовая сложность), пресет и
-  модель, промпты шагов (как отправлены), статус (`active` | `done` | `stopped` | `abandoned` |
-  `error`), `created_at`, `finished_at`, токены по шагам, итог (`summary` jsonb).
+  `review`), `mode` (`train` | `exam`), `profile_context` (`none` | `years` | `full`), набор тем и
+  параметры (`topics` — jsonb: тема, вес, стартовая сложность), пресет и модель, промпты шагов
+  (как отправлены), `created_at`, `finished_at`, токены по шагам, итог (`summary` jsonb), статус:
+  - `active` — идёт или прервана;
+  - `done` — все вопросы заданы;
+  - `stopped` — завершена досрочно («Завершить»): итог есть, статистика считается;
+  - `abandoned` — брошена дольше `abandon_after`, в статистику не идёт.
+
+  Ошибка провайдера сессию не завершает: она остаётся `active`, шаг можно повторить.
 - `interview_answers`: `id`, `session_id`, `n`, `topic`, `subtopic`, `difficulty`, `question`,
   `answer` (null — «Не знаю»), `score`, `correct`, `missing`, `reference`, `asked_at`,
   `answered_at`, отметка `wrong_grade` (оценка неверна) с комментарием.
@@ -329,3 +335,5 @@ Haiku 5.5, ~$0,19 на Sonnet 5.5. Оценщику может понадоби�
 - 2026-11-12 — опыт из резюме в промпте вопроса — переключатель сессии `none` / `years` / `full`
   (§4.1).
 - 2026-11-12 — одобрено.
+- 2026-11-12 — план: статусы сессии уточнены (§7) — `stopped` значит «завершена досрочно»,
+  отдельного статуса `error` нет: после ошибки шаг повторяется.
