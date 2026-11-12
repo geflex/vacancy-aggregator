@@ -86,6 +86,6 @@ asyncio_default_test_loop_scope = "session"
 markers = [
     "db: needs Docker (testcontainers Postgres)",
     "live: hits real sites / Telegram, skipped by default",
-    "eval: analyst eval cases on a real model and a database copy (spec 025), skipped by default",
+    "eval: eval cases on a real model (specs 025, 026), skipped by default",
 ]
 addopts = "-m 'not live and not eval'"
