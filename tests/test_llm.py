@@ -196,6 +196,49 @@ def test_store_saves_analyst_presets(tmp_path: Path) -> None:
     assert saved is not None and saved.prompts == {"generate_sql": "свой"}
 
 
+# --- interview presets (spec 026 §9) -------------------------------------------------------------
+
+
+def test_interview_presets_parse_save_and_check(tmp_path: Path) -> None:
+    data = {
+        "providers": [{"id": "anthropic", "protocol": "anthropic"}],
+        "interview_presets": [
+            {"id": "iv", "provider": "anthropic", "model": "m", "prompts": {"grade": "строго"}}
+        ],
+        "default_interview_preset": "iv",
+    }
+    config = parse_config(data)
+    preset = config.interview_preset("iv")
+    assert preset is not None and preset.prompts == {"grade": "строго"}
+    assert config.analyst_preset("iv") is None  # the kinds do not mix
+
+    path = tmp_path / "llm.yaml"
+    path.write_text("providers: []\n", encoding="utf-8")
+    store = LlmStore(path)
+    store.save(config_data(config))
+    assert "default_interview_preset: iv" in path.read_text(encoding="utf-8")
+    assert store.load().interview_preset("iv") == preset
+
+    bad = {
+        **data,
+        "interview_presets": [
+            {"id": "x", "provider": "nope", "model": "m"},
+            {"id": "x", "provider": "anthropic", "model": "m"},
+        ],
+        "default_interview_preset": "zzz",
+    }
+    with pytest.raises(LlmConfigError) as exc:
+        parse_config(bad)
+    text = "\n".join(exc.value.errors)
+    assert "interview_presets: повторяется id 'x'" in text
+    assert "interview_presets.x: нет провайдера 'nope'" in text
+    assert "нет пресета подготовки 'zzz'" in text
+    # A step of the analyst is not one of the interview's.
+    wrong = {"id": "y", "provider": "anthropic", "model": "m", "prompts": {"generate_sql": "x"}}
+    with pytest.raises(LlmConfigError):
+        parse_config({**data, "interview_presets": [wrong]})
+
+
 # --- secrets -------------------------------------------------------------------------------------
 
 

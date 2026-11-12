@@ -1012,6 +1012,10 @@ class AnalystPresetIO(BaseModel):
     prompts: dict[str, str] = Field(default_factory=dict)
 
 
+# A preset of the interview preparation (spec 026 §9): the same shape, its own steps.
+InterviewPresetIO = AnalystPresetIO
+
+
 class LlmConfigOut(BaseModel):
     providers: list[LlmProviderIO]
     presets: list[LlmPresetIO]
@@ -1024,6 +1028,9 @@ class LlmConfigOut(BaseModel):
     analyst_presets: list[AnalystPresetIO] = Field(default_factory=list)
     default_analyst_preset: str | None = None
     default_analyst_prompts: dict[str, str] = Field(default_factory=dict)  # step → built-in
+    interview_presets: list[InterviewPresetIO] = Field(default_factory=list)
+    default_interview_preset: str | None = None
+    default_interview_prompts: dict[str, str] = Field(default_factory=dict)
 
 
 class LlmConfigWrite(BaseModel):
@@ -1034,6 +1041,8 @@ class LlmConfigWrite(BaseModel):
     # Not sent — kept as they are (forms that edit only the cover-letter presets).
     analyst_presets: list[AnalystPresetIO] | None = None
     default_analyst_preset: str | None = None
+    interview_presets: list[InterviewPresetIO] | None = None
+    default_interview_preset: str | None = None
 
 
 # --- analyst (spec 025 §7.3) ---------------------------------------------------------------------

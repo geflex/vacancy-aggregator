@@ -706,6 +706,96 @@ class AnalystRun(Base):
     wrong_comment: Mapped[str] = mapped_column(Text, server_default=text("''"))
 
 
+class InterviewSession(Base):
+    """A session of interview preparation (spec 026 §7): the graph's state is in the
+    checkpointer (schema `langgraph`), what the session came to — here."""
+
+    __tablename__ = "interview_sessions"
+    __table_args__ = (
+        CheckConstraint("kind IN ('vacancy', 'review')", name="ck_interview_sessions_kind"),
+        CheckConstraint("mode IN ('train', 'exam')", name="ck_interview_sessions_mode"),
+        CheckConstraint(
+            "profile_context IN ('none', 'years', 'full')",
+            name="ck_interview_sessions_profile_context",
+        ),
+        CheckConstraint(
+            "status IN ('active', 'done', 'stopped', 'abandoned')",
+            name="ck_interview_sessions_status",
+        ),
+        Index("ix_interview_sessions_created_at", text("created_at DESC")),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    kind: Mapped[str] = mapped_column(Text)
+    vacancy_id: Mapped[int | None] = mapped_column(
+        ForeignKey("vacancies.id", ondelete="SET NULL"), index=True
+    )
+    vacancy_title: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    mode: Mapped[str] = mapped_column(Text)
+    profile_context: Mapped[str] = mapped_column(Text)
+    questions: Mapped[int] = mapped_column(Integer)  # planned
+    # [{topic, weight, difficulty}] in the order of priority (§3)
+    topics: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    preset_id: Mapped[str | None] = mapped_column(Text)
+    provider_id: Mapped[str] = mapped_column(Text)
+    model: Mapped[str] = mapped_column(Text)
+    params: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    prompts: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    status: Mapped[str] = mapped_column(Text, server_default=text("'active'"))
+    # step → {input, output}
+    tokens: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # {topics: [{topic, answers, avg_score, difficulty, dont_know, due_at}], reason}
+    summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+
+
+class InterviewAnswer(Base):
+    """A question of a session and the answer to it; no `answered_at` — the question waits."""
+
+    __tablename__ = "interview_answers"
+    __table_args__ = (
+        UniqueConstraint("session_id", "n", name="uq_interview_answers_session_n"),
+        CheckConstraint("score BETWEEN 0 AND 4", name="ck_interview_answers_score"),
+        CheckConstraint("difficulty BETWEEN 1 AND 5", name="ck_interview_answers_difficulty"),
+        Index("ix_interview_answers_topic", "topic"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("interview_sessions.id", ondelete="CASCADE"))
+    n: Mapped[int] = mapped_column(Integer)
+    topic: Mapped[str] = mapped_column(Text)
+    subtopic: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    difficulty: Mapped[int] = mapped_column(SmallInteger)
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str | None] = mapped_column(Text)  # None — «Не знаю» or not answered yet
+    score: Mapped[int | None] = mapped_column(SmallInteger)
+    correct: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    missing: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    reference: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    asked_at: Mapped[datetime] = _now()
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    wrong_grade: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    wrong_comment: Mapped[str] = mapped_column(Text, server_default=text("''"))
+
+
+class InterviewTopic(Base):
+    """A topic's statistics over finished sessions (spec 026 §3.4): recomputed from the answers,
+    never edited by hand."""
+
+    __tablename__ = "interview_topics"
+
+    topic: Mapped[str] = mapped_column(Text, primary_key=True)  # the skill's canonical name
+    answers: Mapped[int] = mapped_column(Integer)
+    dont_know: Mapped[int] = mapped_column(Integer)
+    avg_score: Mapped[float] = mapped_column(REAL)  # over the last `window` answers
+    last_difficulty: Mapped[int] = mapped_column(SmallInteger)
+    box: Mapped[int] = mapped_column(SmallInteger)  # Leitner, 1…len(intervals)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = _now()
+
+
 class Company(Base):
     """A company of the registry (spec 021 §2): its canonical name and the user's notes."""
 
