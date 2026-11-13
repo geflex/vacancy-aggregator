@@ -29,6 +29,19 @@ export interface AnalystAttempt {
   empty: boolean
 }
 
+/** A lookup in a dictionary (spec 025 §4.2); `before_attempt` — the attempt it came before. */
+export interface AnalystLookup {
+  n: number
+  before_attempt: number
+  dictionary: string
+  query: string
+  /** Matched values, before the limit; null — the lookup failed. */
+  total: number | null
+  columns: string[]
+  rows: unknown[][]
+  error: string | null
+}
+
 export interface AnalystResult {
   columns: string[]
   rows: unknown[][]
@@ -56,6 +69,7 @@ export interface AnalystRun extends AnalystRunSummary {
   params: Record<string, unknown>
   prompts: Record<string, string>
   attempts: AnalystAttempt[]
+  lookups: AnalystLookup[]
   sql: string | null
   /** The answer, or why there is none. */
   answer: string
@@ -73,7 +87,8 @@ export interface AnalystRunsPage {
 /** One line of the run's NDJSON stream (spec 025 plan §3). */
 export type AnalystEvent =
   | { run_id: number }
-  | { step: 'schema' | 'generate_sql' | 'execute' | 'answer'; n?: number }
+  | { step: 'schema' | 'generate_sql' | 'lookup' | 'execute' | 'answer'; n?: number }
+  | { lookup: AnalystLookup }
   | { attempt: AnalystAttempt }
   | { result: AnalystResult | null; sql: string | null; answer: string }
   | { no_answer: string; result: AnalystResult | null; sql: string | null }

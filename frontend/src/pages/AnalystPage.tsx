@@ -6,10 +6,10 @@ import { Link } from 'react-router'
 
 import { analystKeys, stopAnalystRun, streamAnalyst, useAnalystRun, useAnalystRuns, useAnalystStatus, useMarkRun } from '../api/analyst'
 import { ApiError } from '../api/client'
-import type { AnalystAttempt, AnalystResult } from '../api/types'
+import type { AnalystAttempt, AnalystLookup, AnalystResult } from '../api/types'
 import { SqlCode } from '../components/analyst/SqlCode'
 import { PageHeader } from '../components/PageHeader'
-import { applyEvent, plural, RUN_STATUS, type RunView, runLine, startView, STEP_LABELS, viewOf } from '../lib/analyst'
+import { applyEvent, plural, RUN_STATUS, type RunView, runLine, runSteps, startView, STEP_LABELS, viewOf } from '../lib/analyst'
 import { formatDate } from '../lib/format'
 
 const HISTORY_PAGE = 30
@@ -124,7 +124,7 @@ function RunCard({ view, canAsk, onAgain }: { view: RunView; canAsk: boolean; on
           {!running && <Badge variant="light" color={RUN_STATUS[view.status].color}>{RUN_STATUS[view.status].label}</Badge>}
         </Group>
 
-        {view.attempts.length > 0 && !running && (
+        {view.attempts.length + view.lookups.length > 0 && !running && (
           <UnstyledButton onClick={() => setStepsOpen(!stepsOpen)}>
             <Group gap={4}>
               {stepsOpen ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
@@ -134,7 +134,9 @@ function RunCard({ view, canAsk, onAgain }: { view: RunView; canAsk: boolean; on
         )}
         <Collapse expanded={steps}>
           <Stack gap="xs">
-            {view.attempts.map((a) => <AttemptRow key={a.n} attempt={a} />)}
+            {runSteps(view).map((s) => s.kind === 'lookup'
+              ? <LookupRow key={`l${s.lookup.n}`} lookup={s.lookup} />
+              : <AttemptRow key={`a${s.attempt.n}`} attempt={s.attempt} />)}
           </Stack>
         </Collapse>
         {running && (
@@ -167,6 +169,41 @@ function RunCard({ view, canAsk, onAgain }: { view: RunView; canAsk: boolean; on
         )}
       </Stack>
     </Card>
+  )
+}
+
+const DICTIONARIES: Record<string, string> = {
+  places: 'места',
+  skills: 'навыки',
+  specializations: 'специализации',
+  companies: 'компании',
+  tags: 'теги',
+  platform_fields: 'поля площадок',
+}
+
+/** A lookup in a dictionary (spec 025 §4.2): what was asked, how many found; the values on click. */
+function LookupRow({ lookup }: { lookup: AnalystLookup }) {
+  const [open, setOpen] = useState(false)
+  const asked = lookup.query.trim() ? `«${lookup.query}»` : 'самые частые'
+  const found = lookup.total ?? 0
+  const outcome = lookup.error ?? (found ? `${found} ${plural(found, 'значение', 'значения', 'значений')}` : 'ничего не найдено')
+  const more = lookup.total !== null && lookup.total > lookup.rows.length ? `\n… ещё ${lookup.total - lookup.rows.length}` : ''
+  const table = [lookup.columns.join(' | '), ...lookup.rows.map((r) => r.map((v) => (v === null ? '—' : String(v))).join(' | '))]
+  return (
+    <Stack gap={4}>
+      <UnstyledButton onClick={() => setOpen(!open)} disabled={!lookup.rows.length}>
+        <Group gap={4} wrap="nowrap">
+          {lookup.rows.length > 0 && (open ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />)}
+          <Text size="xs" fw={500}>
+            Поиск: {DICTIONARIES[lookup.dictionary] ?? lookup.dictionary} {asked}
+            <Text span size="xs" c={lookup.error ? 'red' : 'dimmed'} fw={400}> → {outcome}</Text>
+          </Text>
+        </Group>
+      </UnstyledButton>
+      <Collapse expanded={open}>
+        <Text size="xs" c="dimmed" ff="monospace" style={{ whiteSpace: 'pre-wrap' }}>{table.join('\n') + more}</Text>
+      </Collapse>
+    </Stack>
   )
 }
 
