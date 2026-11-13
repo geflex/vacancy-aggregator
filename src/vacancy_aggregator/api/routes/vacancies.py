@@ -44,7 +44,6 @@ from vacancy_aggregator.api.schemas import (
 )
 from vacancy_aggregator.companies import registry
 from vacancy_aggregator.config.models import MANUAL_SOURCE_ID, Settings
-from vacancy_aggregator.connectors.base import NormalizedVacancy
 from vacancy_aggregator.connectors.htmltext import absolute_href
 from vacancy_aggregator.connectors.registry import platform_of
 from vacancy_aggregator.cv.match import Experience, Match, match
@@ -74,15 +73,15 @@ from vacancy_aggregator.domain.feed import (
     paged_select,
     ranked_ids,
 )
-from vacancy_aggregator.domain.fields import (
+from vacancy_aggregator.domain.same_page import find_existing
+from vacancy_aggregator.domain.vacancies import apply_place, upsert_vacancy
+from vacancy_aggregator.extract import extract_metadata
+from vacancy_aggregator.fields import (
     OVERRIDABLE_COLUMNS,
     InvalidFieldValue,
     is_valid_field_name,
     validate_value,
 )
-from vacancy_aggregator.domain.same_page import find_existing
-from vacancy_aggregator.domain.vacancies import apply_place, upsert_vacancy
-from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.matching.query import QuerySyntaxError
 from vacancy_aggregator.runs.by_link import (
     NOT_RECOGNIZED,
@@ -101,6 +100,7 @@ from vacancy_aggregator.similarity.search import (
 )
 from vacancy_aggregator.skills import SkillStore
 from vacancy_aggregator.skills.registry import Registry
+from vacancy_aggregator.vacancy import NormalizedVacancy
 
 router = APIRouter(tags=["vacancies"])
 

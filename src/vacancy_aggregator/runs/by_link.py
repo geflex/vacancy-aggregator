@@ -29,12 +29,6 @@ from vacancy_aggregator.connectors.base import (
     StoredVacancy,
 )
 from vacancy_aggregator.connectors.registry import is_redirect, page_platforms, vacancy_ref
-from vacancy_aggregator.connectors.telegram_links import (
-    InvalidTelegramLink,
-    TelegramPost,
-    parse_post_link,
-    parse_telegram_link,
-)
 from vacancy_aggregator.db.models import Run, Vacancy
 from vacancy_aggregator.domain.same_page import TELEGRAM, find_existing
 from vacancy_aggregator.domain.vacancies import upsert_vacancy
@@ -48,6 +42,12 @@ from vacancy_aggregator.runs.follow import (
 )
 from vacancy_aggregator.runs.pipeline import ConnectorFactory, default_connector_factory
 from vacancy_aggregator.runs.queue import CHANNEL
+from vacancy_aggregator.telegram_links import (
+    InvalidTelegramLink,
+    TelegramPost,
+    parse_post_link,
+    parse_telegram_link,
+)
 
 log = logging.getLogger(__name__)
 

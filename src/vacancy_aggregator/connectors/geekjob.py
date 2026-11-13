@@ -52,7 +52,7 @@ from vacancy_aggregator.connectors.pagedata import (
     ld_salary,
     ru_date,
 )
-from vacancy_aggregator.domain.fields import skill_list
+from vacancy_aggregator.fields import skill_list
 
 BASE = "https://geekjob.ru"
 SERVICE_PARAMS = ("sort",)  # set by the collector: dropped from a pasted search URL

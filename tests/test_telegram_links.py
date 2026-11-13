@@ -1,6 +1,6 @@
 import pytest
 
-from vacancy_aggregator.connectors.telegram_links import (
+from vacancy_aggregator.telegram_links import (
     InvalidTelegramLink,
     TelegramTarget,
     parse_telegram_link,

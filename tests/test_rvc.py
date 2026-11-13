@@ -13,7 +13,7 @@ from vacancy_aggregator.connectors.rvc import (
     search_url,
     to_vacancy,
 )
-from vacancy_aggregator.domain.fields import validate_value
+from vacancy_aggregator.fields import validate_value
 
 FIXTURES = Path(__file__).parent / "fixtures" / "rvc"
 # Python search, page 1: 15 cards, the second one opened in the side panel, pagination below.

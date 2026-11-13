@@ -14,7 +14,7 @@ from vacancy_aggregator.connectors.talanto import (
     search_url,
     to_vacancy,
 )
-from vacancy_aggregator.domain.fields import validate_value
+from vacancy_aggregator.fields import validate_value
 
 FIXTURES = Path(__file__).parent / "fixtures" / "talanto"
 NOW = datetime(2026, 10, 27, 12, 0, tzinfo=UTC)

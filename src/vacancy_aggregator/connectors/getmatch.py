@@ -45,7 +45,7 @@ from vacancy_aggregator.connectors.browser import (
 from vacancy_aggregator.connectors.htmltext import html_to_text
 from vacancy_aggregator.connectors.human import click, open_start, read_pause
 from vacancy_aggregator.connectors.pagedata import job_posting, ld_date, ld_employment
-from vacancy_aggregator.domain.fields import ENGLISH_LEVELS, skill_list
+from vacancy_aggregator.fields import ENGLISH_LEVELS, skill_list
 
 BASE = "https://getmatch.ru"
 SERVICE_PARAMS = ("p", "s")  # page and the site's click label: dropped from a pasted URL

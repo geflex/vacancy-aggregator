@@ -7,7 +7,7 @@ from vacancy_aggregator.connectors.telegram import (
     make_title,
     posts_to_vacancy,
 )
-from vacancy_aggregator.connectors.telegram_links import TelegramTarget
+from vacancy_aggregator.telegram_links import TelegramTarget
 
 T0 = datetime(2026, 10, 20, 12, 0, tzinfo=UTC)
 

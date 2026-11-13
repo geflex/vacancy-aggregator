@@ -262,7 +262,7 @@ def fetch(
 ) -> None:
     """Run collection for one source, a platform or all sources."""
     from vacancy_aggregator.connectors.base import FetchOptions
-    from vacancy_aggregator.runs.batch import run_batch
+    from vacancy_aggregator.scheduler.batch import run_batch
 
     settings = _load(path).settings
     if sum(bool(x) for x in (source_id, platform, all_)) != 1:

@@ -21,7 +21,7 @@ from vacancy_aggregator.api.schemas import (
 from vacancy_aggregator.db.models import Source, Vacancy, VacancyGroup
 from vacancy_aggregator.domain import groups
 from vacancy_aggregator.domain import merge as merging
-from vacancy_aggregator.domain.fields import (
+from vacancy_aggregator.fields import (
     FIELDS,
     OVERRIDABLE_COLUMNS,
     InvalidFieldValue,
