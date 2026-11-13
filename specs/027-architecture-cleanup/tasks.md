@@ -7,5 +7,5 @@
 - [x] T5. Общие модули `vacancy.py`, `telegram_links.py`; import-linter с контрактом слоёв; pre-commit-хук. PR B.
 - [x] T6. SQL из роутов в сервисы (все 15); контракт «роуты без sqlalchemy». PR C + сравнение снимков.
 - [x] T7. Разрезка backend: `cv_library`, `cv`, `routes/cv`, `routes/vacancies`, `schemas`, `cv/resolve`. PR D.
-- [ ] T8. Разрезка frontend: `types.ts`, `hooks.ts`, `CvVariantPage`, `CvListPage`; проверка UI на стенде. PR E.
-- [ ] T9. README (структура, команды: `lint-imports`), статус спеки → Implemented после мёрджа.
+- [x] T8. Разрезка frontend: `types.ts`, `hooks.ts`, `CvVariantPage`, `CvListPage`; проверка UI на стенде. PR E.
+- [x] T9. README (структура, команды: `lint-imports`, слои), CLAUDE.md, статус спеки → Implemented.
