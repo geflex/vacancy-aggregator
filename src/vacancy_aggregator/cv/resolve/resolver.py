@@ -1,16 +1,9 @@
-"""A variant resolved against the profile: what the resume shows, and what is wrong with it
-(spec 009 §4, §5; plan §3). Pure: profile, merged overrides, registry and today in.
-
-`ref` of an issue or an element state is the element's path, `companies.<id>.achievements.<id>`:
-the editor jumps to it.
-"""
+"""Resolving a variant against the profile (spec 009 §4, §5)."""
 
 import re
 from collections.abc import Iterable
 from datetime import date
 from typing import Any
-
-from pydantic import BaseModel
 
 from vacancy_aggregator.cv.model import (
     GRADES,
@@ -26,208 +19,40 @@ from vacancy_aggregator.cv.model import (
     SkillOptions,
     Text,
 )
+from vacancy_aggregator.cv.resolve.dates import _format_month, filename, years_of_experience
+from vacancy_aggregator.cv.resolve.models import (
+    ElementState,
+    Issue,
+    RCompany,
+    RContact,
+    REducation,
+    Resolution,
+    ResolvedCv,
+    RItem,
+    RLanguage,
+    RLayout,
+    RProjectGroup,
+    RSkillGroup,
+)
 from vacancy_aggregator.skills.registry import Registry, key
 
 DEFAULT_LANG: Lang = "ru"
+
+
 DEFAULT_LEVEL: Level = "senior"
+
+
 DEFAULT_FILENAME = "{name}_{grade}_Python"
+
+
 DEFAULT_TEMPLATE = "builtin:latex"
+
+
 DEFAULT_MARKDOWN_TEMPLATE = "builtin:markdown"  # spec 010 §4.1
+
+
 DEFAULT_TEXT_TEMPLATE = "builtin:text"
 
-_MONTHS = {
-    "ru": "январь февраль март апрель май июнь июль август сентябрь октябрь ноябрь декабрь",
-    "en": "January February March April May June July August September October November December",
-}
-
-
-class Issue(BaseModel):
-    severity: Severity
-    ref: str
-    message: str
-
-
-class ElementState(BaseModel):
-    """Whether an element is in the resume, and whether it would be without manual choice."""
-
-    included: bool
-    auto: bool
-
-
-class RItem(BaseModel):
-    id: str
-    text: str
-    project: str | None = None  # an achievement's project id (spec 010 §5)
-
-
-class RProjectGroup(BaseModel):
-    """A shown project with its shown achievements, for templates that group (spec 010 §5)."""
-
-    project: RItem
-    achievements: list[RItem]
-
-
-class RCompany(BaseModel):
-    id: str
-    name: str
-    location: str
-    position: str
-    dates: str
-    projects: list[RItem]
-    achievements: list[RItem]
-    groups: list[RProjectGroup]
-    ungrouped: list[RItem]  # achievements without a shown project
-    stack: list[str]  # shown, by their shown names (spec 018 §3.3)
-    page_break: bool
-    skills: list[str] = []  # canonical, not excluded from the match: the experience (018 §3.2)
-
-
-class RSkillGroup(BaseModel):
-    category: str  # the profile category's id (spec 018 §3.5)
-    name: str  # in the resume's language
-    skills: list[str]  # shown names
-    names: list[str] = []  # canonical, as `skills`
-
-
-class REducation(BaseModel):
-    id: str
-    name: str
-    qualification: str
-    location: str
-    dates: str
-
-
-class RLanguage(BaseModel):
-    id: str
-    name: str
-    level: str
-
-
-class RContact(BaseModel):
-    id: str
-    kind: str
-    label: str
-    url: str
-
-
-class RLayout(BaseModel):
-    justify: bool
-    date_format: str
-    filename: str
-    max_pages: int | None
-    section_breaks: dict[str, bool]
-    template: str  # the chosen template id; the storage falls back if it is gone
-    markdown_template: str
-    text_template: str
-    group_by_project: bool  # spec 010 §5; false when no project is shown
-
-
-class ResolvedCv(BaseModel):
-    lang: Lang
-    level: Level
-    grade: str
-    name: str
-    title: str
-    location: str
-    contacts: list[RContact]
-    about: str
-    companies: list[RCompany]
-    education: list[REducation]
-    languages: list[RLanguage]
-    skills: list[RSkillGroup]
-    # Not shown by themselves, unless out of the stacks with «скрыть в навыках» off; in the
-    # match without years when out of the stacks (spec 018 §3.6).
-    core_skills: list[str]
-    excluded_from_match: list[str] = []  # canonical; not claimed whatever is shown (spec 018 §3.2)
-    labels: dict[str, str]
-    layout: RLayout
-
-
-class Resolution(BaseModel):
-    cv: ResolvedCv
-    issues: list[Issue]
-    elements: dict[str, ElementState]
-
-    @property
-    def errors(self) -> list[Issue]:
-        return [i for i in self.issues if i.severity == "error"]
-
-
-# --- dates ---------------------------------------------------------------------------------------
-
-
-def _month_index(value: str) -> int:
-    year, month = value.split("-")
-    return int(year) * 12 + int(month) - 1
-
-
-def _interval(company: Company, today: date) -> tuple[int, int]:
-    """Months `[start, end)`; the end month counts: 2025-07..2026-07 is 13 months."""
-    end = _month_index(company.end) if company.end else today.year * 12 + today.month - 1
-    return _month_index(company.start), end + 1
-
-
-def union_months(intervals: Iterable[tuple[int, int]]) -> int:
-    """Months covered by the intervals; overlaps are counted once."""
-    total, current = 0, None
-    for start, end in sorted(intervals):
-        if current is None or start > current[1]:
-            if current is not None:
-                total += current[1] - current[0]
-            current = [start, end]
-        else:
-            current[1] = max(current[1], end)
-    if current is not None:
-        total += current[1] - current[0]
-    return total
-
-
-def experience_months(companies: Iterable[Company], today: date) -> int:
-    return union_months(_interval(c, today) for c in companies)
-
-
-def years_of_experience(companies: Iterable[Company], today: date) -> int:
-    """`{years}`: the experience at the resume's companies in full years (spec 009 §3.1)."""
-    return experience_months(companies, today) // 12
-
-
-def _format_month(value: str, fmt: str, lang: Lang) -> str:
-    year, month = value.split("-")
-    if fmt == "MM.YYYY":
-        return f"{month}.{year}"
-    if fmt == "month":
-        return f"{_MONTHS[lang].split()[int(month) - 1]} {year}"
-    return f"{year}.{month}"
-
-
-# --- filename ------------------------------------------------------------------------------------
-
-_LATIN = "a b v g d e e zh z i y k l m n o p r s t u f kh ts ch sh shch - y - e yu ya"
-_TRANSLIT = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыьэюя", _LATIN.split(" "), strict=True))
-
-
-def _translit(text: str) -> str:
-    out = []
-    for ch in text:
-        low = ch.lower()
-        if low in _TRANSLIT:
-            t = _TRANSLIT[low].replace("-", "")
-            out.append(t.capitalize() if ch != low else t)
-        else:
-            out.append(ch)
-    return "".join(out)
-
-
-def filename(template: str, *, name: str, title: str, grade: str, lang: Lang) -> str:
-    """`{name}_{grade}_Python` → `Dmitry_Geflikh_Senior_Python.pdf` (spec 010 §7.1)."""
-    values = {"{name}": name, "{title}": title, "{grade}": grade, "{lang}": lang}
-    text = re.sub(r"\{(name|title|grade|lang)\}", lambda m: values[m.group()], template)
-    text = _translit(text)
-    text = re.sub(r"[^\w.-]+", "_", text, flags=re.ASCII).strip("_.")
-    return f"{text or 'cv'}.pdf"
-
-
-# --- resolving -----------------------------------------------------------------------------------
 
 _PLACEHOLDER = re.compile(r"\{\{|\}\}|\{years\}|\{grade\}")
 
