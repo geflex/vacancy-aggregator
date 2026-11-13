@@ -26,9 +26,9 @@
 ## Стек и команды
 
 - Python 3.13, менеджер — **uv** (не pip/poetry). Зависимости: `uv add <pkg>` / `uv add --dev <pkg>`.
-- `uv sync` · `uv run ruff check .` · `uv run ruff format .` · `uv run mypy` · `uv run pytest`
+- `uv sync` · `uv run ruff check .` · `uv run ruff format .` · `uv run mypy` · `uv run lint-imports` · `uv run pytest`
 - mypy проверяет только `src/` (настройки — `[tool.mypy]` в `pyproject.toml`), тесты пока нет.
-- Pre-commit-хуки (`.pre-commit-config.yaml`): ruff check/format, mypy, `tsc -b` + oxlint для
+- Pre-commit-хуки (`.pre-commit-config.yaml`): ruff check/format, mypy, import-linter, `tsc -b` + oxlint для
   `frontend/`. Установка — `uv run pre-commit install`, прогон по всему — `uv run pre-commit run -a`.
 - БД для разработки: `docker compose up -d postgres` (порт 5434), `uv run va db upgrade`.
   Новая миграция: `uv run va db revision -m "..."` (autogenerate) — всегда вычитывай результат:
@@ -56,6 +56,11 @@
 - Код backend — `src/vacancy_aggregator/`, тесты — `tests/`.
 
 ## Конвенции
+
+- Слои backend (спека 027): порядок пакетов — `[tool.importlinter]` в `pyproject.toml`, проверяет
+  `uv run lint-imports`. Роуты не ходят в БД (ни `sqlalchemy`, ни вызовов на сессии — новый запрос
+  пиши в `domain/`); кто меняет метаданные вакансии или состав позиции — зовёт
+  `position_sync.touch`/`touch_groups` и `apply` (хуков на flush нет).
 
 - Перед коммитом: `ruff check`, `ruff format`, `mypy`, `pytest` должны проходить
   (всё, кроме `pytest`, проверяют pre-commit-хуки).

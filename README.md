@@ -94,7 +94,7 @@
 
 ## Статус
 
-Реализованы спеки 001–026 (у 025 и 026 ещё нет базовой линии evals). Проект ведётся по SDD — см. [specs/README.md](specs/README.md).
+Реализованы спеки 001–027 (у 025 и 026 ещё нет базовой линии evals). Проект ведётся по SDD — см. [specs/README.md](specs/README.md).
 Идеи на потом — в [бэклоге](specs/backlog.md).
 
 ## Стек
@@ -175,9 +175,21 @@ uv run va api --reload                # 127.0.0.1:8077
 cd frontend && npm install && npm run dev   # 127.0.0.1:5173, проксирует /api
 
 uv run ruff check . && uv run ruff format .
+uv run mypy && uv run lint-imports    # типы src/ и слои пакетов (import-linter, спека 027)
 uv run pytest                         # тесты с БД поднимают свой Postgres (testcontainers, нужен Docker)
 cd frontend && npx tsc -b && npx oxlint
 ```
+
+Всё это, кроме `pytest`, проверяют pre-commit-хуки: `uv run pre-commit install`.
+
+Слои backend (спека 027 §3, контракты — `[tool.importlinter]` в `pyproject.toml`): пакет
+импортирует только нижележащие — `cli` → `api | scheduler` → `notify | interview` →
+`analyst | runs` → `domain` → `connectors | companies | similarity | llm | extract | matching` →
+`cv | places | specializations` → `skills | db` → `config` → `telegram_links | vacancy | fields`.
+Коннекторы не импортируют `db` и `sqlalchemy`. Роуты (`api/routes`) не ходят в БД: разбирают
+запрос, вызывают домен, собирают ответ (проверяют контракт и `tests/test_layers.py`). Позиции
+пересчитываются явно: кто меняет метаданные вакансии, зовёт `position_sync.touch` и `apply`
+(в тестах это проверяет `tests/position_check.py` на каждом коммите).
 
 Вместо testcontainers тесты с БД могут создавать временную базу на дев-Postgres:
 `VA_TEST_DATABASE_URL=postgresql+asyncpg://va:va@127.0.0.1:5434/postgres uv run pytest`.
@@ -240,15 +252,17 @@ src/vacancy_aggregator/
   skills/ specializations/ companies/ places/  # реестры
   matching/                # фильтр ключевых слов, язык поисковых запросов
   similarity/              # похожие вакансии (MinHash LSH + pg_trgm)
-  domain/                  # слияние, позиции, группы дублей, удаление/исключения, лента
+  domain/                  # бизнес-логика и запросы: слияние, позиции (position_sync), дубли,
+                           # лента и карточка (vacancy_views), отклики, резюме (cv/, cv_library/)
   cv/                      # резюме: модель, сборка HTML/LaTeX/PDF, кэш, мэтч навыков, шаблоны
   llm/                     # клиенты провайдеров, промпт, ключи (secrets.yaml)
   analyst/                 # аналитик (025): граф LangGraph, проверка SQL, песочница, схема для модели
   interview/               # подготовка к собеседованию (026): граф с interrupt, темы и Лейтнер, checkpointer
   runs/ scheduler/ notify/ # прогоны, воркер, уведомления
-  api/                     # FastAPI
+  api/                     # FastAPI: routes/ (без SQL), schemas/ (по разделам API), deps
+  vacancy.py fields.py telegram_links.py  # общие модули без зависимостей (027 §3.2)
   cli.py                   # команда va
-frontend/                  # React-приложение
+frontend/                  # React-приложение; src/api/types/ и hooks/ — по разделам API
 scripts/stand.py           # стенд ветки на копии dev-БД
 tests/                     # pytest, фикстуры площадок в tests/fixtures/, eval-кейсы в tests/evals/
 data/                      # VA_DATA_DIR: секреты, TG-сессия, профиль браузера, загрузки, бэкапы

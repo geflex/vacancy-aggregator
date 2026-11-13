@@ -1,0 +1,202 @@
+// Vacancies, the feed and its filters.
+
+import type { ApplicationOut } from './applications'
+import type { CompanyApplication } from './companies'
+import type { CvVariantRef } from './cv'
+import type { RunOut } from './sources'
+
+export type Metadata = Record<string, unknown>
+
+export interface VacancyItem {
+  id: number
+  source_id: string
+  source_name: string
+  platform: string
+  title: string
+  url: string | null
+  published_at: string | null
+  first_seen_at: string
+  snippet: string
+  metadata: Metadata // the position's (spec 006 §3.4)
+  group_id: number // every vacancy has a position (spec 006 §2)
+  group_size: number
+  group_conflicts: number // unresolved metadata conflicts of the position
+  is_canonical: boolean
+  is_new: boolean
+  hidden: boolean
+  is_archived: boolean
+  has_overrides: boolean
+  rank: number | null
+  match: SkillMatch | null // how its skills match mine (spec 011 §6)
+  // Spec 002: the user's own data.
+  priority: number | null
+  notes: string
+  stage: string | null // null: no application
+  outcome: string | null
+  other_application: boolean
+  // Spec 004: an unconfirmed auto link of this vacancy / anyone in its group.
+  link_pending: boolean
+  link_score: number | null
+  group_pending: boolean
+  followed_platform: string | null // spec 005: data taken from this platform's page
+  // Spec 021: the company of the registry (the position's; the vacancy's own in the card).
+  company: string | null // canonical name, or the spelling if not in the registry yet
+  company_id: number | null
+  company_raw: string | null // the spelling of the metadata
+  company_notes: string
+  company_applications: number // applications to other positions of the company
+  company_last_application: CompanyApplication | null
+}
+
+/** Spec 011 §6.2: the score 0…100, required skills I lack, skills with fewer years than asked. */
+export interface SkillMatch {
+  score: number
+  missing: string[]
+  short: { name: string; years: number; min_years: number }[]
+}
+
+/** Spec 011 §6.6: the profile and every resume variant against one vacancy. */
+export interface CvMatches {
+  profile: SkillMatch | null
+  variants: { variant_id: number; match: SkillMatch | null }[]
+  snapshots: { snapshot_id: number; match: SkillMatch | null }[] // spec 016 §8
+  documents: { document_id: number; match: SkillMatch | null }[] // spec 020 §5.1
+}
+
+export interface FeedPage {
+  items: VacancyItem[]
+  next_cursor: string | null
+  total: number | null
+}
+
+export interface GroupMember {
+  id: number
+  source_id: string
+  source_name: string
+  title: string
+  url: string | null
+  published_at: string | null
+  company: string | null
+  location: string[]
+  /** Nodes of the places registry (spec 022 §4.2). */
+  place: string[]
+  hidden: boolean
+  is_canonical: boolean
+  link_pending: boolean
+  link_score: number | null
+}
+
+export interface DedupStatus {
+  pending_groups: number
+  stale: number
+  total: number
+}
+
+export interface VacancyDetail extends VacancyItem {
+  description_html: string | null
+  description_text: string
+  source_metadata: Metadata
+  manual_metadata: Metadata
+  position_metadata: Metadata // `metadata` here is the vacancy's own (spec 006 §3.4)
+  // The company block (spec 021 §4.3): its spellings, applications to its other positions.
+  company_names: string[]
+  company_applications_list: CompanyApplication[]
+  metadata_origin: Record<string, string>
+  platform_title: string
+  added_by_link: boolean // spec 023: refreshed from the page it was added by
+  platform_description_html: string | null
+  platform_description_text: string | null
+  group: GroupMember[]
+  application: ApplicationOut | null
+  /** Resume variants made for this vacancy (spec 009 §4.3). */
+  cv_variants: CvVariantRef[]
+  followed_url: string | null // spec 005: the platform vacancy the data comes from
+  post_text: string | null // the post's own text when the data comes from the platform
+}
+
+export interface VacancyCreate {
+  title: string
+  url?: string | null
+  description_text?: string | null
+  published_at?: string | null
+  metadata?: Metadata
+}
+
+/** A pasted link (spec 023 §7): what it points to, before loading. */
+export interface LinkCheck {
+  platform: string | null // null: not recognized
+  url: string | null // canonical
+  chat: string | null // a Telegram post: `@username` or `c/<id>`
+  sources: { id: string; name: string }[] // whose settings it may be loaded with, default first
+  existing: number | null // the vacancy of this page, if stored
+  error: string | null // a redirect link failed to expand
+}
+
+export interface ByLinkResult {
+  run: RunOut | null
+  existing: number | null
+}
+
+export interface SimilarItem {
+  vacancy: VacancyItem
+  similarity: number
+}
+
+/** Feed filters as URL query params (FeedQuery on the backend). */
+export interface FeedFilters {
+  source_id?: string
+  q?: string
+  /** Where `q` searches: only the title or only the text; none — both (spec §8.2, B73). */
+  q_in?: 'title' | 'text'
+  company?: string[]
+  salary_min?: number
+  salary_max?: number
+  currency?: string
+  /** Nodes of the places registry; a country matches its cities (spec 022 §4.1). */
+  place?: string[]
+  work_format?: string[]
+  employment?: string[]
+  seniority?: string[]
+  english_min?: string
+  experience_min?: number
+  experience_max?: number
+  match_min?: number // the skill match range, 0…100 (spec 011 §6.7)
+  match_max?: number
+  specialization?: string[]
+  skills?: string[]
+  tags?: string[]
+  has_contacts?: boolean
+  priority?: number[]
+  has_application?: boolean
+  applied_to_company?: boolean // another position of the company has an application (spec 021 §4.3)
+  stage?: string[]
+  outcome?: string[] // 'none': applied, no outcome yet
+  published_from?: string
+  published_to?: string
+  // Days back, the period's relative mode (spec 001 §8.2): resolved into the dates above by feedQuery.
+  published_days_from?: number
+  published_days_to?: number
+  only_overrides?: boolean
+  linked?: boolean | 'pending'
+  missing?: string[] // fields filtered as «не задано»
+  strict?: string[] // list fields whose value set must equal the selection («строго»)
+  exclude?: string[] // list fields whose selection is excluded («исключить»)
+  confirmed?: string[] // fields matched against confirmed values only («только подтверждённые»)
+  show_hidden?: boolean
+  show_archived?: boolean
+  extra?: string[]
+  dedup?: boolean
+  sort?: 'match' | 'published' | 'first_seen' | 'relevance' | 'priority'
+  order?: 'asc' // the sort direction; none — descending (spec 001 §8.1)
+  rank_by?: number // a resume variant to rank by; none — the profile (spec 011 §6.3)
+  rank_document?: number // a TeX document to rank by, instead of a variant (spec 020 §5.1)
+  expired_on?: string // positions expired that day without an application (spec 014 §5.2)
+}
+
+/** A saved filter set: the feed's URL query without the source (spec 001 §8.2, B58). */
+export interface SavedFilter {
+  id: number
+  name: string
+  query: string
+  updated_at: string
+}

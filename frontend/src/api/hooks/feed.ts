@@ -1,0 +1,120 @@
+// The feed and vacancies.
+
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { notifications } from '@mantine/notifications'
+import { api, toQuery } from '../client'
+import type {
+  CompareOut,
+  DedupStatus,
+  FeedFilters,
+  FeedPage,
+  SimilarItem,
+  VacancyCreate,
+  VacancyDetail,
+} from '../types'
+import { keys } from './keys'
+
+export function useFeed(filters: FeedFilters, enabled = true) {
+  return useInfiniteQuery({
+    enabled,
+    queryKey: keys.feed(filters),
+    queryFn: ({ pageParam }) =>
+      api<FeedPage>(`/vacancies${toQuery({ ...filters, cursor: pageParam, limit: 30 })}`),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  })
+}
+
+/** `sourceId`: pending groups count only those with vacancies of this source (spec 004 §4). */
+export function useDedupStatus(sourceId?: string) {
+  return useQuery({
+    queryKey: ['dedup-status', sourceId ?? null],
+    queryFn: () => api<DedupStatus>(`/dedup/status${toQuery({ source_id: sourceId })}`),
+    refetchInterval: 30_000,
+  })
+}
+
+export function useVacancy(id: number) {
+  return useQuery({ queryKey: keys.vacancy(id), queryFn: () => api<VacancyDetail>(`/vacancies/${id}`) })
+}
+
+export function useSimilar(id: number, threshold?: number) {
+  return useQuery({
+    queryKey: keys.similar(id, threshold),
+    queryFn: () => api<SimilarItem[]>(`/vacancies/${id}/similar${toQuery({ threshold })}`),
+  })
+}
+
+/** Vacancies of both sides' positions and the merge of their metadata (spec 006 §4). */
+export function useCompare(ids: number[]) {
+  return useQuery({
+    queryKey: keys.compare(ids),
+    queryFn: () => api<CompareOut>(`/compare${toQuery({ ids })}`),
+    enabled: ids.length >= 2,
+  })
+}
+
+
+export function useInvalidateVacancies() {
+  const qc = useQueryClient()
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ['feed'] }),
+      qc.invalidateQueries({ queryKey: ['vacancy'] }),
+      qc.invalidateQueries({ queryKey: ['similar'] }),
+      qc.invalidateQueries({ queryKey: keys.sources }),
+      qc.invalidateQueries({ queryKey: ['facets'] }),
+      qc.invalidateQueries({ queryKey: ['exclusions'] }),
+      qc.invalidateQueries({ queryKey: ['dedup-status'] }),
+      qc.invalidateQueries({ queryKey: ['compare'] }),
+      qc.invalidateQueries({ queryKey: ['stats'] }),
+      // Matches use the position's skills (spec 011 §6.6): a metadata edit or a link changes them.
+      qc.invalidateQueries({ queryKey: ['cv', 'matches'] }),
+      qc.invalidateQueries({ queryKey: ['cv', 'vacancy-skills'] }),
+    ])
+}
+
+/** Today's progress and the deadline policy (spec 014 §4); polled so the day rolls over. */
+
+export function useCreateVacancy() {
+  const invalidate = useInvalidateVacancies()
+  return useMutation({
+    mutationFn: (body: VacancyCreate) => api<VacancyDetail>('/vacancies', { method: 'POST', json: body }),
+    onSuccess: invalidate,
+  })
+}
+
+export function useSetHidden() {
+  const invalidate = useInvalidateVacancies()
+  return useMutation({
+    // Notes go in the same request when hiding with edited notes (spec §8.1).
+    mutationFn: ({ id, hidden, notes }: { id: number; hidden: boolean; notes?: string }) =>
+      api<VacancyDetail>(`/vacancies/${id}`, { method: 'PATCH', json: notes === undefined ? { hidden } : { hidden, notes } }),
+    onSuccess: invalidate,
+  })
+}
+
+/** Delete one vacancy (spec §5.4); `exclude: false` — «Не исключать». */
+export function useDeleteVacancy() {
+  const invalidate = useInvalidateVacancies()
+  return useMutation({
+    mutationFn: ({ id, exclude }: { id: number; exclude: boolean; manual: boolean }) =>
+      api<void>(`/vacancies/${id}?exclude=${exclude}`, { method: 'DELETE' }),
+    onSuccess: (_, { exclude, manual }) => {
+      notifications.show({ message: exclude && !manual ? 'Вакансия удалена и добавлена в список исключённых' : 'Вакансия удалена' })
+      invalidate()
+    },
+  })
+}
+
+/** The new order of `sources` in settings.yaml, dragged on the sources page (spec §8.1, §8.4). */
+
+export function useMarkSeen() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (feedKey: string) => api<void>(`/feeds/${encodeURIComponent(feedKey)}/seen`, { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.sources }),
+  })
+}
+
+/** The skills registry (spec 007); polled while vacancies are being re-extracted. */
