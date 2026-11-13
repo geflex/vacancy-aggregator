@@ -12,7 +12,6 @@ from vacancy_aggregator.api.deps import (
     SkillStoreDep,
     SpecializationStoreDep,
 )
-from vacancy_aggregator.api.routes.meta import place_facet
 from vacancy_aggregator.api.schemas import (
     PlaceCityOut,
     PlaceCountryOut,
@@ -27,6 +26,7 @@ from vacancy_aggregator.api.schemas import (
 )
 from vacancy_aggregator.config.store import StaleConfigError
 from vacancy_aggregator.domain import places as domain
+from vacancy_aggregator.domain.facets import place_facet
 from vacancy_aggregator.domain.skills import vacancy_counts
 from vacancy_aggregator.domain.vacancies import extraction_version
 from vacancy_aggregator.places import PlaceNotFound, PlaceRegistry, PlaceStore
