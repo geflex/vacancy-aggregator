@@ -12,11 +12,11 @@ export function TopicBadgesCell({ topics }: { topics: string[] }) {
   const rest = topics.length - SHOWN
   return (
     <Tooltip label={topics.join(', ')} multiline maw={360} openDelay={300}>
-      <Group gap={4} wrap="nowrap">
+      <Group gap={4}>
         {topics.slice(0, SHOWN).map((t) => (
-          <Badge key={t} size="sm" variant="light" color="gray" maw={120}>{t}</Badge>
+          <Badge key={t} size="sm" variant="light" color="gray" maw={140} style={{ flexShrink: 0 }}>{t}</Badge>
         ))}
-        {rest > 0 && <Badge size="sm" variant="outline" color="gray">+{rest}</Badge>}
+        {rest > 0 && <Badge size="sm" variant="outline" color="gray" style={{ flexShrink: 0 }}>+{rest}</Badge>}
       </Group>
     </Tooltip>
   )

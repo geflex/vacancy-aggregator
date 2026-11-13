@@ -172,7 +172,7 @@ function Sessions() {
                 return (
                   <Table.Tr key={s.id} style={{ cursor: 'pointer' }} onClick={() => navigate(`/interview/${s.id}`)}>
                     <Table.Td><Text size="sm">{formatDate(s.created_at)}</Text></Table.Td>
-                    <Table.Td maw={360}>
+                    <Table.Td maw={300}>
                       {s.kind === 'review' ? (
                         <Text size="sm" c="dimmed">Повторение</Text>
                       ) : s.vacancy_id !== null ? (
@@ -187,7 +187,7 @@ function Sessions() {
                         </Tooltip>
                       )}
                     </Table.Td>
-                    <Table.Td><TopicBadgesCell topics={s.topics} /></Table.Td>
+                    <Table.Td miw={220}><TopicBadgesCell topics={s.topics} /></Table.Td>
                     <Table.Td><Text size="sm">{MODE_LABELS[s.mode]}</Text></Table.Td>
                     <Table.Td ta="right">{s.answered} из {s.questions}</Table.Td>
                     <Table.Td ta="right">
