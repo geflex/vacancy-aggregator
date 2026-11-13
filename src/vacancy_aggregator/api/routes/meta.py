@@ -12,9 +12,9 @@ from vacancy_aggregator.api.schemas import ExtractIn, ExtractOut, Facets, FieldO
 from vacancy_aggregator.companies.registry import company_text, vacancy_norm
 from vacancy_aggregator.db.models import Company, CompanyName, Vacancy
 from vacancy_aggregator.domain.feed import position_hidden
-from vacancy_aggregator.domain.fields import FIELDS
 from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.extract.mentions import find_mentions
+from vacancy_aggregator.fields import FIELDS
 from vacancy_aggregator.places import PlaceRegistry, current_places
 from vacancy_aggregator.skills.registry import key as name_key
 

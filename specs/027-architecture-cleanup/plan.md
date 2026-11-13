@@ -64,6 +64,16 @@ def apply_sync(session) -> None                # то же для sync-кода 
 - Цикл `notify ↔ runs` (найден при подготовке): `runs/batch.py` (`run_batch` — запуск
   источников + уведомление) зовут только CLI и воркер; он переезжает в `scheduler/batch.py`,
   и `runs` больше не импортирует `notify`.
+- `domain/fields.py` (словарь нормализованных полей, без зависимостей) нужен коннекторам
+  (`skill_list`, `seniority_from_title`) → `vacancy_aggregator/fields.py`.
+- `llm` зависит только от `config` и `cv`, а `domain/cv_library` берёт из него `pdf_text`:
+  в контракте `llm` — ниже `domain` (уточнение §3.3, код не меняется).
+- `connectors/telegram_links.py` и `domain/fields.py` переезжают без реэкспорта по старому имени:
+  импортёров немного, они правятся сразу.
+- Итоговые слои (`pyproject.toml`): `cli` → `api | scheduler` → `notify | interview` →
+  `analyst | runs` → `domain` → `connectors | companies | similarity | llm | extract | matching` →
+  `cv | places | specializations` → `skills | db` → `config` → `telegram_links | vacancy | fields`.
+  Дополнительно `forbidden`: `connectors` не импортируют `db` и `sqlalchemy` (инвариант CLAUDE.md).
 - import-linter: `[tool.importlinter]` в `pyproject.toml`; контракт `layers` по §3.3 с
   уточнением по факту импортов; `forbidden` для `api.routes` → `sqlalchemy` (кроме
   `sqlalchemy.ext.asyncio`) — добавляется в PR C, когда роуты очищены. Хук pre-commit

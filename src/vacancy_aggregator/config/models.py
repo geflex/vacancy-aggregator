@@ -9,6 +9,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from apscheduler.triggers.cron import CronTrigger
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from vacancy_aggregator.telegram_links import parse_telegram_link
+
 _DURATION_RE = re.compile(r"^(\d+)\s*([smhdw])$")
 _DURATION_UNITS = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days", "w": "weeks"}
 _SOURCE_ID_RE = r"^[a-z0-9][a-z0-9_-]*$"
@@ -271,8 +273,6 @@ class TelegramSource(SourceBase):
     @field_validator("url")
     @classmethod
     def _check_url(cls, v: str) -> str:
-        from vacancy_aggregator.connectors.telegram_links import parse_telegram_link
-
         parse_telegram_link(v)  # InvalidTelegramLink is a ValueError: reported per field
         return v.strip()
 

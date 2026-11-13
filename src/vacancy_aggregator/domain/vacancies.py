@@ -11,7 +11,6 @@ from sqlalchemy import ColumnElement, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.config.models import DedupSettings
-from vacancy_aggregator.connectors.base import NormalizedVacancy
 from vacancy_aggregator.db.models import Exclusion, Vacancy
 from vacancy_aggregator.domain import position_sync
 from vacancy_aggregator.domain.autolink import auto_link
@@ -22,6 +21,7 @@ from vacancy_aggregator.similarity.search import index_vacancy, store_similar
 from vacancy_aggregator.skills import Registry, current_registry
 from vacancy_aggregator.skills.registry import key
 from vacancy_aggregator.specializations import SpecializationRegistry, current_specializations
+from vacancy_aggregator.vacancy import NormalizedVacancy
 
 log = logging.getLogger(__name__)
 

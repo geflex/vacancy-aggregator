@@ -45,7 +45,7 @@ from vacancy_aggregator.connectors.browser import (
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
 from vacancy_aggregator.connectors.human import click, open_start, read_pause, vacancy_tab
-from vacancy_aggregator.domain.fields import skill_list
+from vacancy_aggregator.fields import skill_list
 
 BASE = "https://talanto.work"
 MAX_PAGES = 10  # per preset, 24 cards each

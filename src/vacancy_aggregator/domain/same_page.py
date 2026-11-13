@@ -16,9 +16,9 @@ from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
-from vacancy_aggregator.connectors.telegram_links import parse_post_link
 from vacancy_aggregator.db.models import LinkRejection, Source, Vacancy
 from vacancy_aggregator.domain import groups
+from vacancy_aggregator.telegram_links import parse_post_link
 
 TELEGRAM = "telegram"
 

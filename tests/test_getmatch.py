@@ -14,7 +14,7 @@ from vacancy_aggregator.connectors.getmatch import (
     vacancy_ref,
 )
 from vacancy_aggregator.connectors.registry import parse_search_url
-from vacancy_aggregator.domain.fields import validate_value
+from vacancy_aggregator.fields import validate_value
 
 FIXTURES = Path(__file__).parent / "fixtures" / "getmatch"
 

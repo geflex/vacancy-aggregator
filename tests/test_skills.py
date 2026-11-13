@@ -3,10 +3,10 @@ from pathlib import Path
 import pytest
 
 from vacancy_aggregator.config.store import StaleConfigError
-from vacancy_aggregator.domain.fields import validate_value
 from vacancy_aggregator.domain.merge import Member, merge
 from vacancy_aggregator.domain.vacancies import build_source_metadata
 from vacancy_aggregator.extract import extract_metadata
+from vacancy_aggregator.fields import validate_value
 from vacancy_aggregator.skills import NOT_SKILL, Registry, RegistryError, SkillEntry, SkillStore
 from vacancy_aggregator.skills.registry import parse_registry
 

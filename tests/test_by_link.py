@@ -6,11 +6,6 @@ import httpx
 import pytest
 
 from vacancy_aggregator.config import parse_config
-from vacancy_aggregator.connectors.telegram_links import (
-    TelegramPost,
-    TelegramTarget,
-    parse_post_link,
-)
 from vacancy_aggregator.domain.same_page import page_keys, post_url_of
 from vacancy_aggregator.runs.by_link import (
     LinkRef,
@@ -18,6 +13,11 @@ from vacancy_aggregator.runs.by_link import (
     resolve_link,
     settings_source,
     settings_sources,
+)
+from vacancy_aggregator.telegram_links import (
+    TelegramPost,
+    TelegramTarget,
+    parse_post_link,
 )
 
 HH = "https://hh.ru/vacancy/123"

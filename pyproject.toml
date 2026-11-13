@@ -46,6 +46,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.16",
     "mypy>=2.4.0",
     "pre-commit>=4.7.0",
     "pytest>=9.1.1",
@@ -89,3 +90,31 @@ markers = [
     "eval: eval cases on a real model (specs 025, 026), skipped by default",
 ]
 addopts = "-m 'not live and not eval'"
+
+# Spec 027 §3: package layers, top to bottom; a package imports only the layers below it.
+[tool.importlinter]
+root_package = "vacancy_aggregator"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers"
+type = "layers"
+containers = ["vacancy_aggregator"]
+layers = [
+    "cli",
+    "api | scheduler",
+    "notify | interview",
+    "analyst | runs",
+    "domain",
+    "connectors | companies | similarity | llm | extract | matching",
+    "cv | places | specializations",
+    "skills | db",
+    "config",
+    "telegram_links | vacancy | fields",
+]
+
+[[tool.importlinter.contracts]]
+name = "Connectors never touch the database"
+type = "forbidden"
+source_modules = ["vacancy_aggregator.connectors"]
+forbidden_modules = ["vacancy_aggregator.db", "sqlalchemy"]
