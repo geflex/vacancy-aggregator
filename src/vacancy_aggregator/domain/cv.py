@@ -188,6 +188,20 @@ async def get_variant(session: AsyncSession, variant_id: int) -> CvVariant:
     return variant
 
 
+async def find_variant(session: AsyncSession, variant_id: int | None) -> CvVariant | None:
+    return await session.get(CvVariant, variant_id) if variant_id else None
+
+
+async def find_vacancy(session: AsyncSession, vacancy_id: int | None) -> Vacancy | None:
+    return await session.get(Vacancy, vacancy_id) if vacancy_id else None
+
+
+async def vacancies_by_ids(session: AsyncSession, ids: set[int]) -> list[Vacancy]:
+    if not ids:
+        return []
+    return list(await session.scalars(select(Vacancy).where(Vacancy.id.in_(ids))))
+
+
 async def all_variants(session: AsyncSession) -> list[CvVariant]:
     return list(await session.scalars(select(CvVariant).order_by(CvVariant.id)))
 

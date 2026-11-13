@@ -118,3 +118,10 @@ name = "Connectors never touch the database"
 type = "forbidden"
 source_modules = ["vacancy_aggregator.connectors"]
 forbidden_modules = ["vacancy_aggregator.db", "sqlalchemy"]
+
+[[tool.importlinter.contracts]]
+name = "Routes leave the database to the domain (spec 027 §3.1)"
+type = "forbidden"
+source_modules = ["vacancy_aggregator.api.routes"]
+forbidden_modules = ["sqlalchemy"]
+allow_indirect_imports = true

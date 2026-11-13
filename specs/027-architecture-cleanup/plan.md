@@ -81,10 +81,21 @@ def apply_sync(session) -> None                # то же для sync-кода 
 
 ## 4. Роуты (§3.1)
 
-Для каждого роута — функции в профильном модуле `domain/` (или пакете: `skills`, `places`,
-`companies`, `specializations`), с тем же SQL, что сейчас в роуте. Ошибки домена — свои
-исключения, роут переводит их в HTTP (как `GroupError` сейчас). Порядок: `vacancies`, `sources`,
-`meta`, затем остальные.
+Для каждого роута — функции в профильном модуле `domain/` с тем же SQL, что был в роуте:
+`saved_filters`, `facets` (фасеты ленты), `vacancy_views` (лента, карточка, массовые действия,
+дедупликация), `board` (доска откликов), `positions`, `companies`, `places`, `skills`,
+`specializations`; расширены `sources`, `deletion` (список исключений), `applications`
+(ссылки на резюме отклика), `cv`, `cv_library`, `cv_documents`, `vacancies.find`.
+
+- Ошибки: `domain/errors.py` — `NotFound` / `Conflict` / `Invalid`, обработчик в `api/app.py`
+  отдаёт 404 / 409 / 422 с телом `{"detail": ...}`, как `HTTPException`. Где текст 404 у роутов
+  разный («vacancy not found» / «вакансия не найдена»), домен только ищет (`find` → `None`),
+  а текст остаётся в роуте.
+- Типы сессии для помощников роутов — `Session`, `SessionFactory` из `api/deps.py`.
+- Проверка: контракт import-linter `forbidden` (`api.routes` → `sqlalchemy`, только прямые
+  импорты) и тест `tests/test_layers.py` — вызовы на `session` (`execute`, `scalars`, `get`,
+  `add`, `delete`, `flush`, `refresh`…) в `api/routes` запрещены.
+- Сверка: 159 GET-ответов на стенде и схема OpenAPI совпадают с `main`.
 
 ## 5. Разрезка (§4)
 

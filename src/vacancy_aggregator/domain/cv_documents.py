@@ -340,5 +340,20 @@ async def delete(session: AsyncSession, document_id: int) -> None:
     await session.flush()
 
 
+async def find(session: AsyncSession, document_id: int | None) -> CvDocument | None:
+    return await session.get(CvDocument, document_id) if document_id else None
+
+
+async def snapshots_of(session: AsyncSession, document_id: int) -> list[CvSnapshot]:
+    """Snapshots taken from the document, newest first (spec 020 §6)."""
+    return list(
+        await session.scalars(
+            select(CvSnapshot)
+            .where(CvSnapshot.document_id == document_id)
+            .order_by(CvSnapshot.created_at.desc())
+        )
+    )
+
+
 async def all_documents(session: AsyncSession) -> list[CvDocument]:
     return list(await session.scalars(select(CvDocument).order_by(CvDocument.id)))

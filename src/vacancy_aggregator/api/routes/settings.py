@@ -5,7 +5,6 @@ from typing import Annotated, Any
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import ColumnElement, func, select
 
 from vacancy_aggregator.api.deps import SessionDep, StoreDep
 from vacancy_aggregator.api.schemas import (
@@ -19,8 +18,7 @@ from vacancy_aggregator.api.schemas import (
 )
 from vacancy_aggregator.config import ConfigError
 from vacancy_aggregator.config.store import ConfigStore, StaleConfigError, to_plain
-from vacancy_aggregator.db.models import Exclusion
-from vacancy_aggregator.domain.deletion import remove_exclusions
+from vacancy_aggregator.domain.deletion import exclusions, remove_exclusions
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.stats import record_history, rewrite_deadline_history
 
@@ -100,19 +98,7 @@ async def list_exclusions(
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> ExclusionPage:
-    conditions: list[ColumnElement[bool]] = []
-    if q:
-        conditions.append(Exclusion.title.ilike(f"%{q}%") | Exclusion.company.ilike(f"%{q}%"))
-    if source_id:
-        conditions.append(Exclusion.source_id == source_id)
-    total = await session.scalar(select(func.count(Exclusion.id)).where(*conditions)) or 0
-    rows = await session.scalars(
-        select(Exclusion)
-        .where(*conditions)
-        .order_by(Exclusion.deleted_at.desc(), Exclusion.id.desc())
-        .offset(offset)
-        .limit(limit)
-    )
+    rows, total = await exclusions(session, q, source_id, offset, limit)
     return ExclusionPage(items=[ExclusionOut.model_validate(r) for r in rows], total=total)
 
 

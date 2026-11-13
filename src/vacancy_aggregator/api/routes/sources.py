@@ -3,7 +3,6 @@
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import and_, func, select
 
 from vacancy_aggregator.api.deps import SessionDep, SettingsDep, StoreDep
 from vacancy_aggregator.api.schemas import (
@@ -17,9 +16,9 @@ from vacancy_aggregator.api.schemas import (
 from vacancy_aggregator.config import ConfigError
 from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
 from vacancy_aggregator.connectors.registry import parse_search_url, search_urls
-from vacancy_aggregator.db.models import FeedView, Run, Source, Vacancy, VacancyGroup
-from vacancy_aggregator.domain.feed import position_hidden
-from vacancy_aggregator.domain.sources import sync_sources
+from vacancy_aggregator.db.models import Run
+from vacancy_aggregator.domain.sources import get_run as get_run_of
+from vacancy_aggregator.domain.sources import recent_runs, source_stats, sync_sources
 from vacancy_aggregator.runs.queue import enqueue_runs
 
 router = APIRouter(tags=["sources"])
@@ -29,57 +28,15 @@ router = APIRouter(tags=["sources"])
 async def list_sources(session: SessionDep, settings: SettingsDep) -> list[SourceOut]:
     await sync_sources(session, settings)
     configured = {s.id: s for s in settings.sources}
-    # Hidden vacancies are not counted (spec §8.1), but still keep the manual source listed.
-    totals: dict[str, int] = {}
-    with_vacancies: set[str] = set()
-    for source_id, hidden, count in await session.execute(
-        select(Vacancy.source_id, VacancyGroup.hidden, func.count())
-        .join(VacancyGroup, VacancyGroup.id == Vacancy.group_id)
-        .group_by(Vacancy.source_id, VacancyGroup.hidden)
-    ):
-        with_vacancies.add(source_id)
-        if not hidden:
-            totals[source_id] = count
-    new_counts = dict(
-        (
-            await session.execute(
-                select(Vacancy.source_id, func.count())
-                .outerjoin(FeedView, FeedView.feed_key == func.concat("source:", Vacancy.source_id))
-                .where(
-                    position_hidden().is_(False),
-                    (FeedView.last_viewed_at.is_(None))
-                    | (Vacancy.first_seen_at > FeedView.last_viewed_at),
-                )
-                .group_by(Vacancy.source_id)
-            )
-        ).all()
-    )
-    # One-vacancy refreshes are not runs of the source (spec §8.3).
-    latest = (
-        select(Run.source_id, func.max(Run.id).label("id"))
-        .where(~Run.one_vacancy())
-        .group_by(Run.source_id)
-        .subquery()
-    )
-    last_runs = {
-        r.source_id: r
-        for r in await session.scalars(select(Run).join(latest, and_(Run.id == latest.c.id)))
-    }
-    running = set(
-        await session.scalars(
-            select(Run.source_id).where(Run.status.in_(("queued", "running")), ~Run.one_vacancy())
-        )
-    )
+    stats = await source_stats(session)
     result = []
     # Manual vacancies first (the user's own), then the YAML order, then sources removed from YAML.
     order = {MANUAL_SOURCE_ID: -1, **{sid: i for i, sid in enumerate(configured)}}
-    for source in sorted(
-        await session.scalars(select(Source)), key=lambda s: order.get(s.id, 10**6)
-    ):
-        if source.id == MANUAL_SOURCE_ID and source.id not in with_vacancies:
+    for source in sorted(stats.sources, key=lambda s: order.get(s.id, 10**6)):
+        if source.id == MANUAL_SOURCE_ID and source.id not in stats.with_vacancies:
             continue  # shown once something was created by hand (spec §5.5)
         cfg = configured.get(source.id)
-        last = last_runs.get(source.id)
+        last = stats.last_runs.get(source.id)
         result.append(
             SourceOut(
                 id=source.id,
@@ -92,10 +49,10 @@ async def list_sources(session: SessionDep, settings: SettingsDep) -> list[Sourc
                 search_urls=[SearchUrl(label=lb, url=u) for lb, u in search_urls(cfg)]
                 if cfg
                 else [],
-                total=totals.get(source.id, 0),
-                new_count=new_counts.get(source.id, 0),
+                total=stats.totals.get(source.id, 0),
+                new_count=stats.new_counts.get(source.id, 0),
                 last_run=RunOut.model_validate(last) if last else None,
-                running=source.id in running,
+                running=source.id in stats.running,
             )
         )
     return result
@@ -144,7 +101,7 @@ async def search_url_params(platform: str, url: str) -> dict[str, Any]:
 
 @router.get("/runs/{run_id}", response_model=RunOut)
 async def get_run(session: SessionDep, run_id: int) -> Run:
-    run = await session.get(Run, run_id)
+    run = await get_run_of(session, run_id)
     if run is None:
         raise HTTPException(404, "run not found")
     return run
@@ -156,7 +113,4 @@ async def list_runs(
     source_id: str | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
 ) -> list[Run]:
-    stmt = select(Run).order_by(Run.id.desc()).limit(limit)
-    if source_id:
-        stmt = stmt.where(Run.source_id == source_id)
-    return list(await session.scalars(stmt))
+    return await recent_runs(session, source_id, limit)

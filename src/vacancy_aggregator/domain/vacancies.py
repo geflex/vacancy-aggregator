@@ -200,6 +200,10 @@ async def upsert_vacancy(
     return UpsertResult("updated" if changed else "unchanged", existing.id)
 
 
+async def find(session: AsyncSession, vacancy_id: int) -> Vacancy | None:
+    return await session.get(Vacancy, vacancy_id)
+
+
 async def excluded_ids(
     session: AsyncSession, source_id: str, external_ids: Iterable[str]
 ) -> set[str]:

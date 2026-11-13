@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import ColumnElement, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -118,3 +118,23 @@ async def remove_exclusions(session: AsyncSession, ids: Sequence[int]) -> int:
         return 0
     result = await session.execute(delete(Exclusion).where(Exclusion.id.in_(ids)))
     return rowcount(result)
+
+
+async def exclusions(
+    session: AsyncSession, q: str | None, source_id: str | None, offset: int, limit: int
+) -> tuple[list[Exclusion], int]:
+    """A page of the exclusion list, newest first, and the total (spec §5.4)."""
+    conditions: list[ColumnElement[bool]] = []
+    if q:
+        conditions.append(Exclusion.title.ilike(f"%{q}%") | Exclusion.company.ilike(f"%{q}%"))
+    if source_id:
+        conditions.append(Exclusion.source_id == source_id)
+    total = await session.scalar(select(func.count(Exclusion.id)).where(*conditions)) or 0
+    rows = await session.scalars(
+        select(Exclusion)
+        .where(*conditions)
+        .order_by(Exclusion.deleted_at.desc(), Exclusion.id.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return list(rows), total

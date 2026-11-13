@@ -6,6 +6,7 @@ import io
 import json
 import zipfile
 from collections.abc import AsyncIterator, Iterable
+from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -179,6 +180,53 @@ async def rename(session: AsyncSession, item: CvSnapshot | CvFile, name: str) ->
     item.name = name.strip()
     item.updated_at = func.now()
     await session.flush()
+    await session.refresh(item)  # the stored `updated_at`
+
+
+async def find_snapshot(session: AsyncSession, snapshot_id: int | None) -> CvSnapshot | None:
+    return await session.get(CvSnapshot, snapshot_id) if snapshot_id else None
+
+
+async def all_snapshots(session: AsyncSession) -> list[CvSnapshot]:
+    """Newest first, without the heavy columns (the application dialog, spec 016 §8)."""
+    return list(
+        await session.scalars(
+            select(CvSnapshot)
+            .options(
+                defer(CvSnapshot.markdown),
+                defer(CvSnapshot.plain_text),
+                defer(CvSnapshot.resolved),
+                defer(CvSnapshot.experience),
+            )
+            .order_by(CvSnapshot.created_at.desc(), CvSnapshot.id.desc())
+        )
+    )
+
+
+@dataclass
+class SnapshotLinks:
+    """What a snapshot was taken from (spec 016 §3, 017 §3, 020 §6)."""
+
+    variant: CvVariant | None
+    document: CvDocument | None
+    version: CvProfileVersion | None
+
+
+async def links_of(session: AsyncSession, snapshot: CvSnapshot) -> SnapshotLinks:
+    variant = (
+        await session.get(CvVariant, snapshot.cv_variant_id) if snapshot.cv_variant_id else None
+    )
+    document = (
+        await session.get(CvDocument, snapshot.document_id)
+        if snapshot.document_id is not None
+        else None
+    )
+    version = (
+        await session.get(CvProfileVersion, snapshot.profile_version_id)
+        if snapshot.profile_version_id
+        else None
+    )
+    return SnapshotLinks(variant, document, version)
 
 
 async def children_of(session: AsyncSession, snapshot_id: int) -> list[CvVariant]:
@@ -638,6 +686,41 @@ async def snapshot_divergence(
         current_number=current.number,
         same_version=version.document_hash == current.document_hash,  # spec 024 §3
         report=report,
+    )
+
+
+# --- applications that used a resume (spec 016 §5) ----------------------------------------------
+
+type UsedBy = tuple[Application, str, str | None]  # the application, vacancy title, company
+
+
+async def _applications_where(session: AsyncSession, clause: Any) -> list[UsedBy]:
+    company = Vacancy.effective_metadata["company"].astext
+    rows = await session.execute(
+        select(Application, Vacancy.effective_title, company)
+        .join(Vacancy, Vacancy.id == Application.vacancy_id)
+        .where(clause)
+        .order_by(Application.applied_at.desc())
+    )
+    return [(a, title, comp) for a, title, comp in rows]
+
+
+async def snapshot_applications(session: AsyncSession, snapshot_id: int) -> list[UsedBy]:
+    return await _applications_where(session, Application.cv_snapshot_id == snapshot_id)
+
+
+async def snapshots_applications(session: AsyncSession, snapshot_ids: list[int]) -> list[UsedBy]:
+    return await _applications_where(session, Application.cv_snapshot_id.in_(snapshot_ids))
+
+
+async def file_applications(session: AsyncSession, file_id: int) -> list[UsedBy]:
+    return await _applications_where(session, Application.cv_file_id == file_id)
+
+
+async def all_files(session: AsyncSession) -> list[CvFile]:
+    """Newest first (the application dialog, spec 016 §8)."""
+    return list(
+        await session.scalars(select(CvFile).order_by(CvFile.created_at.desc(), CvFile.id.desc()))
     )
 
 
