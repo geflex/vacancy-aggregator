@@ -3,7 +3,6 @@
 from collections import Counter, defaultdict
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import case, func, literal_column, not_, select
 
 from vacancy_aggregator.api.deps import SessionDep, SkillStoreDep, SpecializationStoreDep
 from vacancy_aggregator.api.schemas import (
@@ -14,8 +13,9 @@ from vacancy_aggregator.api.schemas import (
     UnmatchedTitle,
 )
 from vacancy_aggregator.config.store import StaleConfigError
-from vacancy_aggregator.db.models import Vacancy
-from vacancy_aggregator.domain.vacancies import extraction_version, skills_stale
+from vacancy_aggregator.domain import specializations as domain
+from vacancy_aggregator.domain.skills import vacancy_counts
+from vacancy_aggregator.domain.vacancies import extraction_version
 from vacancy_aggregator.skills import RegistryError, SkillStore
 from vacancy_aggregator.skills.registry import key
 from vacancy_aggregator.specializations import (
@@ -50,35 +50,13 @@ def _entry(body: SpecializationIn) -> SpecializationEntry:
         raise _invalid(exc) from exc
 
 
-def _specializations():
-    """`effective_metadata.specialization` as rows of strings (an array; anything else — none)."""
-    node = Vacancy.effective_metadata["specialization"]
-    return func.jsonb_array_elements_text(
-        case((func.jsonb_typeof(node) == "array", node), else_=literal_column("'[]'::jsonb"))
-    ).table_valued("value")
-
-
 async def _out(
     session: SessionDep, store: SpecializationStore, skills: SkillStore
 ) -> SpecializationsOut:
     registry = store.load()
-    element = _specializations()
-    name = func.lower(func.btrim(element.c.value))
-    counts: dict[str, int] = dict(
-        (
-            await session.execute(
-                select(name, func.count(func.distinct(Vacancy.id)))
-                .select_from(Vacancy)
-                .join(element, literal_column("true"))
-                .group_by(name)
-            )
-        ).all()
-    )
-    total = await session.scalar(select(func.count()).select_from(Vacancy)) or 0
+    counts = await domain.specialization_counts(session)
     version = extraction_version(skills.load(), registry)
-    stale = await session.scalar(
-        select(func.count()).select_from(Vacancy).where(skills_stale(version))
-    )
+    total, stale = await vacancy_counts(session, version)
     return SpecializationsOut(
         specializations=[
             SpecializationOut(**e.as_dict(), vacancies=counts.get(key(e.name), 0))
@@ -87,7 +65,7 @@ async def _out(
         version=store.version(),
         path=str(store.path),
         errors=store.errors,
-        stale=stale or 0,
+        stale=stale,
         total=total,
     )
 
@@ -171,6 +149,4 @@ def unmatched_titles(titles: list[str]) -> list[UnmatchedTitle]:
 
 @router.get("/specializations/unmatched", response_model=list[UnmatchedTitle])
 async def get_unmatched(session: SessionDep) -> list[UnmatchedTitle]:
-    has_any = select(literal_column("1")).select_from(_specializations()).exists()
-    rows = await session.scalars(select(Vacancy.title).where(not_(has_any)))
-    return unmatched_titles([r for r in rows if r])
+    return unmatched_titles(await domain.titles_without_specialization(session))

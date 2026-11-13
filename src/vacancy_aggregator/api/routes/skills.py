@@ -3,8 +3,6 @@
 from collections import Counter, defaultdict
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import case, column, func, literal_column, select
-from sqlalchemy.dialects.postgresql import JSONB
 
 from vacancy_aggregator.api.deps import SessionDep, SkillStoreDep, SpecializationStoreDep
 from vacancy_aggregator.api.schemas import (
@@ -15,9 +13,9 @@ from vacancy_aggregator.api.schemas import (
     UnknownSkill,
 )
 from vacancy_aggregator.config.store import StaleConfigError
-from vacancy_aggregator.db.models import Vacancy
+from vacancy_aggregator.domain import skills as domain
 from vacancy_aggregator.domain.cv import rename_skill
-from vacancy_aggregator.domain.vacancies import extraction_version, skills_stale
+from vacancy_aggregator.domain.vacancies import extraction_version
 from vacancy_aggregator.skills import Registry, RegistryError, SkillEntry, SkillStore
 from vacancy_aggregator.skills.registry import key, parse_entry
 from vacancy_aggregator.skills.store import SkillNotFound
@@ -52,26 +50,9 @@ async def _out(
     session: SessionDep, store: SkillStore, specializations: SpecializationStore
 ) -> SkillsOut:
     registry = store.load()
-    skills = Vacancy.effective_metadata["skills"]
-    element = func.jsonb_array_elements(
-        case((func.jsonb_typeof(skills) == "array", skills), else_=literal_column("'[]'::jsonb"))
-    ).table_valued(column("value", JSONB))
-    name = func.lower(func.btrim(element.c.value["name"].astext))
-    counts: dict[str, int] = dict(
-        (
-            await session.execute(
-                select(name, func.count(func.distinct(Vacancy.id)))
-                .select_from(Vacancy)
-                .join(element, literal_column("true"))
-                .group_by(name)
-            )
-        ).all()
-    )
-    total = await session.scalar(select(func.count()).select_from(Vacancy)) or 0
+    counts = await domain.skill_counts(session)
     version = extraction_version(registry, specializations.load())
-    stale = await session.scalar(
-        select(func.count()).select_from(Vacancy).where(skills_stale(version))
-    )
+    total, stale = await domain.vacancy_counts(session, version)
     return SkillsOut(
         skills=[
             SkillOut(**e.as_dict(), vacancies=counts.get(key(e.name), 0)) for e in registry.entries
@@ -79,7 +60,7 @@ async def _out(
         version=store.version(),
         path=str(store.path),
         errors=store.errors,
-        stale=stale or 0,
+        stale=stale,
         total=total,
     )
 
@@ -167,7 +148,4 @@ def unknown_skills(registry: Registry, platform_skills: list[list[str]]) -> list
 
 @router.get("/skills/unknown", response_model=list[UnknownSkill])
 async def get_unknown_skills(session: SessionDep, store: SkillStoreDep) -> list[UnknownSkill]:
-    rows = await session.scalars(
-        select(Vacancy.platform_skills).where(Vacancy.platform_skills.is_not(None))
-    )
-    return unknown_skills(store.load(), [r for r in rows if isinstance(r, list)])
+    return unknown_skills(store.load(), await domain.platform_skill_lists(session))

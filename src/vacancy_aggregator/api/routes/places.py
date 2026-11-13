@@ -5,7 +5,6 @@ from collections.abc import Callable
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import func, select
 
 from vacancy_aggregator.api.deps import (
     PlaceStoreDep,
@@ -27,14 +26,10 @@ from vacancy_aggregator.api.schemas import (
     UnmatchedLocation,
 )
 from vacancy_aggregator.config.store import StaleConfigError
-from vacancy_aggregator.db.models import Vacancy
-from vacancy_aggregator.domain import position_sync
-from vacancy_aggregator.domain.vacancies import (
-    PLATFORM_COUNTRY_KEYS,
-    extraction_version,
-    skills_stale,
-)
-from vacancy_aggregator.places import PlaceNotFound, PlaceRegistry, PlaceStore, derive_place
+from vacancy_aggregator.domain import places as domain
+from vacancy_aggregator.domain.skills import vacancy_counts
+from vacancy_aggregator.domain.vacancies import extraction_version
+from vacancy_aggregator.places import PlaceNotFound, PlaceRegistry, PlaceStore
 from vacancy_aggregator.places.registry import City, Country, Region, parse_places
 from vacancy_aggregator.skills import RegistryError, SkillStore
 from vacancy_aggregator.skills.registry import key
@@ -86,11 +81,8 @@ async def _out(
 ) -> PlacesOut:
     registry = store.load()
     counts = {key(n): c for n, c in await place_facet(session, [], registry)}
-    total = await session.scalar(select(func.count()).select_from(Vacancy)) or 0
     version = extraction_version(skills.load(), specializations.load(), registry)
-    stale = await session.scalar(
-        select(func.count()).select_from(Vacancy).where(skills_stale(version))
-    )
+    total, stale = await vacancy_counts(session, version)
     return PlacesOut(
         countries=[
             PlaceCountryOut(
@@ -119,7 +111,7 @@ async def _out(
         version=store.version(),
         path=str(store.path),
         errors=store.errors,
-        stale=stale or 0,
+        stale=stale,
         total=total,
     )
 
@@ -200,24 +192,6 @@ async def add_ignore(
     )
 
 
-async def rename_manual(session: SessionDep, old: str, new: str) -> int:
-    """Manual `place` values follow a renamed node (spec 022 §2.2): the user's own edit."""
-    changed = 0
-    rows = await session.scalars(
-        select(Vacancy).where(Vacancy.manual_metadata["place"].is_not(None))
-    )
-    for vacancy in rows:
-        values = vacancy.manual_metadata.get("place")
-        if not isinstance(values, list) or not any(key(str(v)) == key(old) for v in values):
-            continue
-        renamed = list(dict.fromkeys(new if key(str(v)) == key(old) else v for v in values))
-        vacancy.manual_metadata = {**vacancy.manual_metadata, "place": renamed}
-        position_sync.touch(session, vacancy)
-        changed += 1
-    await position_sync.apply(session)
-    return changed
-
-
 @router.put("/places/{name:path}", response_model=PlacesOut)
 async def update_place(
     session: SessionDep,
@@ -244,7 +218,7 @@ async def update_place(
         lambda: store.update_node(name, entry, body.place.country),
     )
     if key(node.name) != key(entry.name):
-        await rename_manual(session, node.name, entry.name)
+        await domain.rename_manual(session, node.name, entry.name)
     return out
 
 
@@ -297,24 +271,6 @@ def unmatched_locations(texts: list[str]) -> list[UnmatchedLocation]:
     ]
 
 
-def _strings(value: Any) -> list[str]:
-    if isinstance(value, str):
-        return [value]
-    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
-
-
 @router.get("/places/unmatched", response_model=list[UnmatchedLocation])
 async def get_unmatched(session: SessionDep, store: PlaceStoreDep) -> list[UnmatchedLocation]:
-    registry = store.load()
-    md = Vacancy.effective_metadata
-    rows = await session.execute(
-        select(md["location"], *(md[k] for k in PLATFORM_COUNTRY_KEYS)).where(
-            md.has_key("location") | md.has_key(PLATFORM_COUNTRY_KEYS[0])
-        )
-    )
-    texts: list[str] = []
-    for location, *countries in rows.all():
-        countries = [c for value in countries for c in _strings(value)]
-        # Once per vacancy: the count is of vacancies.
-        texts += dict.fromkeys(derive_place(_strings(location), countries, registry).unmatched)
-    return unmatched_locations(texts)
+    return unmatched_locations(await domain.unmatched_texts(session, store.load()))
