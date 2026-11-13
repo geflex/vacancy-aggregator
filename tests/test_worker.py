@@ -158,3 +158,26 @@ async def test_stale_plan_is_replanned_instead_of_running(db) -> None:
     assert worker._pending_scheduled == set()
     job = worker.scheduler.get_job("source:a")
     assert abs(job.trigger.run_date - (started + timedelta(hours=2))) < timedelta(seconds=1)
+
+
+@pytest.mark.db
+async def test_a_long_overdue_job_still_fires(db) -> None:
+    """The host slept for hours past the planned time: the source runs on wake-up, it is not
+    dropped from the schedule."""
+    worker = Worker(EnvSettings(), db, SETTINGS)
+    worker.scheduler.start()
+    try:
+        await worker.apply_schedules()
+        worker.scheduler.get_job("source:a").modify(
+            next_run_time=datetime.now(UTC) - timedelta(hours=7)
+        )
+        worker.scheduler.wakeup()
+        for _ in range(50):
+            if "a" in worker._pending_scheduled:
+                break
+            await asyncio.sleep(0.05)
+        assert "a" in worker._pending_scheduled
+    finally:
+        if worker._flush_task:
+            worker._flush_task.cancel()
+        worker.scheduler.shutdown(wait=False)
