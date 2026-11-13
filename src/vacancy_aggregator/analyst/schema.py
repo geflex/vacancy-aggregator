@@ -1,6 +1,6 @@
 """The schema description for the model (spec 025 §3): the hand-written `schema.md` plus what is
-in the database right now — the short part only: enumerated values, platforms, sources, names of
-platform fields. Big dictionaries (places, skills, companies…) are looked up (§4.2)."""
+in the database right now — the short part only: enumerated values, platforms, names of platform
+fields. Dictionaries (sources, places, skills, companies…) are looked up (§4.2)."""
 
 from pathlib import Path
 
@@ -32,11 +32,6 @@ _VALUES = [
     ),
 ]
 _TOTALS = "SELECT count(*), count(DISTINCT position_id) FROM analyst.vacancies"
-_SOURCES = (
-    "SELECT s.id, s.platform, s.name, s.enabled, count(v.id) FROM analyst.sources s"
-    " LEFT JOIN analyst.vacancies v ON v.source_id = s.id"
-    " GROUP BY 1, 2, 3, 4 ORDER BY 2, 5 DESC, 1"
-)
 _FIELDS = (
     "SELECT platform, string_agg(DISTINCT field, ', ' ORDER BY field)"
     " FROM analyst.vacancy_platform_fields GROUP BY 1 ORDER BY 1"
@@ -50,9 +45,9 @@ def _values(result: Result) -> str:
 
 
 async def describe(sandbox: Sandbox, *, profile_filled: bool) -> str:
-    queries = [sql for _, sql in _VALUES] + [_TOTALS, _SOURCES, _FIELDS]
+    queries = [sql for _, sql in _VALUES] + [_TOTALS, _FIELDS]
     results = await sandbox.run_many(queries, row_limit=FETCH_LIMIT)
-    values, (totals, sources, fields) = results[: len(_VALUES)], results[len(_VALUES) :]
+    values, (totals, fields) = results[: len(_VALUES)], results[len(_VALUES) :]
     vacancies, positions = totals.rows[0]
     lines = [
         STATIC.rstrip(),
@@ -62,11 +57,6 @@ async def describe(sandbox: Sandbox, *, profile_filled: bool) -> str:
         f"- Вакансий: {vacancies}, позиций: {positions}.",
     ]
     lines += [f"- `{label}`: {_values(r)}" for (label, _), r in zip(_VALUES, values, strict=True)]
-    lines.append("- Источники (`sources`: `id` — площадка, название, вакансий; † — выключен):")
-    lines += [
-        f"  - `{id_}` — {platform}, «{name}», {count}{'' if enabled else ' †'}"
-        for id_, platform, name, enabled, count in sources.rows
-    ]
     lines.append("- Поля площадок (`field`; значения — поиском `platform_fields`):")
     lines += [f"  - {platform}: {names}" for platform, names in fields.rows]
     if not profile_filled:

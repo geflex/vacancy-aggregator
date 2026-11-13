@@ -194,7 +194,7 @@ async def test_describe(data: dict[str, int], sandbox) -> None:
     assert "Вакансий: 3, позиций: 3." in text
     assert "`seniority`: NULL (2), senior (1)" in text
     assert "  - hh: hh.experience, hh.it_accredited" in text  # names, no values
-    assert "  - `hh` — hh, «hh.ru», 2" in text and "  - `tg-jobs` — tg, «jobs», 1" in text
+    assert "«hh.ru»" not in text  # sources are looked up
     assert "«3–6 лет»" not in text and "## Справочники" in text
     assert "Профиль резюме пользователя пуст" in text
     assert "## Подводные камни" in text
@@ -278,3 +278,6 @@ async def test_lookup(data: dict[str, int], sandbox) -> None:
     fields = await lookup(box, reg, "platform_fields", "hh.exp", 10)
     assert fields.rows == [["hh.experience", 1, 1, "3–6 лет (1)"]]
     assert (await lookup(box, reg, "tags", "x", 10)).total == 0
+    sources = await lookup(box, reg, "sources", "job", 10)
+    assert sources.rows == [["tg-jobs", "tg", "jobs", True, 1]]
+    assert (await lookup(box, reg, "sources", "", 10)).rows[0] == ["hh", "hh", "hh.ru", True, 2]

@@ -18,7 +18,9 @@ from vacancy_aggregator.places.registry import PlaceRegistry
 from vacancy_aggregator.skills.registry import Registry, is_regex, key
 from vacancy_aggregator.specializations.registry import SpecializationRegistry
 
-Dictionary = Literal["places", "skills", "specializations", "companies", "tags", "platform_fields"]
+Dictionary = Literal[
+    "sources", "places", "skills", "specializations", "companies", "tags", "platform_fields"
+]
 DICTIONARIES: tuple[str, ...] = get_args(Dictionary)
 # Values of the dictionaries are fewer; the cap only guards the connection.
 FETCH_LIMIT = 100_000
@@ -96,6 +98,13 @@ class Spec:
 
 def _counted(sql_value: str, view: str) -> str:
     return f"SELECT {sql_value}, count(DISTINCT vacancy_id) FROM {view} GROUP BY 1"
+
+
+def _sources(results: list[Result], reg: Registries) -> list[Item]:
+    return [
+        Item([id_, platform, name, enabled, n], (name, id_), n)
+        for id_, platform, name, enabled, n in results[0].rows
+    ]
 
 
 def _places(results: list[Result], reg: Registries) -> list[Item]:
@@ -184,6 +193,14 @@ def _platform_fields(results: list[Result], reg: Registries) -> list[Item]:
 
 
 SPECS: dict[str, Spec] = {
+    "sources": Spec(
+        ["id", "platform", "name", "enabled", "vacancies"],
+        [
+            "SELECT s.id, s.platform, s.name, s.enabled, count(v.id) FROM sources s"
+            " LEFT JOIN vacancies v ON v.source_id = s.id GROUP BY 1, 2, 3, 4"
+        ],
+        _sources,
+    ),
     "places": Spec(
         ["place", "kind", "country", "vacancies", "vacancies_with_cities"],
         [

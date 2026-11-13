@@ -173,6 +173,7 @@ function RunCard({ view, canAsk, onAgain }: { view: RunView; canAsk: boolean; on
 }
 
 const DICTIONARIES: Record<string, string> = {
+  sources: 'источники',
   places: 'места',
   skills: 'навыки',
   specializations: 'специализации',

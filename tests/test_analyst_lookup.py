@@ -122,3 +122,14 @@ def test_describe_found() -> None:
     ]
     empty = describe_found("tags", "", Found(["tag", "vacancies"], [], 0))
     assert "без запроса" in empty and "ничего не найдено" in empty
+
+
+def test_sources_by_id_and_name() -> None:
+    rows = result(
+        ["tg-python-job", "telegram", "Python Job", True, 53], ["hh", "hh", "hh.ru", False, 0]
+    )
+    items = SPECS["sources"].build([rows], REG)
+    columns = SPECS["sources"].columns
+    assert search(columns, items, "python job", 10).rows[0][0] == "tg-python-job"
+    assert search(columns, items, "tg-python", 10).total == 1  # by id
+    assert search(columns, items, "hh.ru", 10).rows == [["hh", "hh", "hh.ru", False, 0]]
