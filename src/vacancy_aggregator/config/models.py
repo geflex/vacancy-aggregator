@@ -120,6 +120,9 @@ class AnalystSettings(_Model):
 
     # Attempts to write the query (an empty result's retry counts too).
     max_attempts: int = Field(3, ge=1, le=10)
+    # Lookups in the dictionaries per run (§4.2); they spend no attempts. 0 — no lookups.
+    max_lookups: int = Field(3, ge=0, le=10)
+    lookup_rows: int = Field(30, ge=1, le=200)
     statement_timeout: Duration = "5s"
     # Rows in the result and in the answer's prompt.
     row_limit: int = Field(200, ge=1, le=5000)

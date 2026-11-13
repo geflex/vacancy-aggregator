@@ -19,6 +19,7 @@ VIEWS = frozenset(
         "vacancy_specializations",
         "vacancy_work_formats",
         "vacancy_places",
+        "places",
         "vacancy_tags",
         "vacancy_contacts",
         "vacancy_platform_fields",
@@ -30,8 +31,9 @@ VIEWS = frozenset(
         "vacancy_short_skills",
     }
 )
-# Filled per run from Python (spec 025 §3.1).
+# Filled per run from Python (spec 025 §3.1, §3.2).
 MATCH_VIEWS = frozenset({"vacancy_match", "vacancy_missing_skills", "vacancy_short_skills"})
+VIRTUAL_VIEWS = MATCH_VIEWS | {"places"}
 
 # Node types that change something or are not a plain query.
 _FORBIDDEN_NODES: tuple[type[exp.Expression], ...] = tuple(
@@ -70,7 +72,7 @@ class SqlError(ValueError):
 class Checked:
     sql: str  # as written, without a trailing semicolon
     views: frozenset[str]  # the analyst views it reads
-    match_views: frozenset[str]  # of them, the ones computed per run
+    virtual_views: frozenset[str]  # of them, the ones filled per run
 
 
 def _function_name(node: exp.Func) -> str:
@@ -122,4 +124,4 @@ def validate(sql: str) -> Checked:
                 f"нет таблицы {name}; доступны: {', '.join(sorted(VIEWS))} (схема {SCHEMA})"
             )
         views.add(name)
-    return Checked(sql=text, views=frozenset(views), match_views=frozenset(views & MATCH_VIEWS))
+    return Checked(sql=text, views=frozenset(views), virtual_views=frozenset(views & VIRTUAL_VIEWS))

@@ -41,6 +41,7 @@ class AnalystRunOut(AnalystRunSummary):
     params: dict[str, Any]
     prompts: dict[str, Any]
     attempts: list[Any]
+    lookups: list[Any]
     sql: str | None
     answer: str
     result: dict[str, Any] | None

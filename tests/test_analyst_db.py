@@ -12,13 +12,17 @@ from sqlalchemy import select
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from vacancy_aggregator.analyst.lookup import Registries, lookup
 from vacancy_aggregator.analyst.match import match_settings
+from vacancy_aggregator.analyst.places import places_settings
 from vacancy_aggregator.analyst.sandbox import ExecutionError, Sandbox
 from vacancy_aggregator.analyst.schema import describe
 from vacancy_aggregator.api.routes.vacancies import _matches
 from vacancy_aggregator.db.models import Source, Vacancy
 from vacancy_aggregator.domain import position_sync
-from vacancy_aggregator.skills.registry import Registry
+from vacancy_aggregator.places.registry import City, Country, PlaceRegistry
+from vacancy_aggregator.skills.registry import Registry, SkillEntry
+from vacancy_aggregator.specializations.registry import SpecializationRegistry
 
 pytestmark = pytest.mark.db
 
@@ -82,7 +86,7 @@ async def data(db: async_sessionmaker[AsyncSession]) -> dict[str, int]:
                 title="Go dev",
                 source_metadata={
                     "contacts": ["@hr"],
-                    "place": "Россия",  # a single string counts as a list of one
+                    "place": "Москва",  # a single string counts as a list of one
                     "tg.channel": "@jobs",
                     "salary_from": "много",  # odd value: NULL, not an error
                     "skills": [{"name": "Go", "min_years": 10}, {"name": "Python"}],
@@ -94,6 +98,8 @@ async def data(db: async_sessionmaker[AsyncSession]) -> dict[str, int]:
             position_sync.new_vacancy(s, v)
         await position_sync.apply(s)
         made["py"].group.notes = "звонили"
+        made["tg"].group.priority = 4
+        made["tg"].group.hidden = True
         return {k: v.id for k, v in made.items()}
 
 
@@ -106,7 +112,7 @@ async def test_views(data: dict[str, int], sandbox) -> None:
     assert r.columns[:3] == ["id", "platform", "company"]
     assert r.rows == [
         [data["py"], "hh", "Acme", "senior", 300000, False, True, False],
-        [data["tg"], "tg", None, None, None, None, False, False],
+        [data["tg"], "tg", None, None, None, None, False, True],
         [data["bare"], "hh", None, None, None, None, False, False],
     ]
     skills = await box.run(
@@ -128,7 +134,7 @@ async def test_views(data: dict[str, int], sandbox) -> None:
             "SELECT platform, field, value, value_text FROM vacancy_platform_fields ORDER BY 2",
         ]
     )
-    assert [r.rows for r in lists[:3]] == [[["hybrid"], ["remote"]], [["Россия"]], [["@hr"]]]
+    assert [r.rows for r in lists[:3]] == [[["hybrid"], ["remote"]], [["Москва"]], [["@hr"]]]
     assert lists[3].rows == [
         ["hh", "hh.experience", "3–6 лет", "3–6 лет"],
         ["hh", "hh.it_accredited", True, "true"],
@@ -187,7 +193,9 @@ async def test_describe(data: dict[str, int], sandbox) -> None:
     text = await describe(sandbox(), profile_filled=False)
     assert "Вакансий: 3, позиций: 3." in text
     assert "`seniority`: NULL (2), senior (1)" in text
-    assert "`hh.experience`: 1, «3–6 лет»" in text
+    assert "  - hh: hh.experience, hh.it_accredited" in text  # names, no values
+    assert "  - `hh` — hh, «hh.ru», 2" in text and "  - `tg-jobs` — tg, «jobs», 1" in text
+    assert "«3–6 лет»" not in text and "## Справочники" in text
     assert "Профиль резюме пользователя пуст" in text
     assert "## Подводные камни" in text
 
@@ -215,3 +223,58 @@ async def test_set_password_lets_the_role_log_in(database_url: str) -> None:
     finally:
         await conn.execute(f"DROP ROLE IF EXISTS {role}")
         await conn.close()
+
+
+PLACES = PlaceRegistry(
+    [
+        Country("Россия", "RU", ("Russia",), (City("Москва", ("Moscow",)),)),
+        Country("Польша", "PL"),
+    ]
+)
+
+
+async def test_new_columns_and_places(data: dict[str, int], sandbox) -> None:
+    box = sandbox()
+    r = await box.run(
+        "SELECT id, priority, hidden, hidden_at IS NOT NULL, link_pending, link_score,"
+        " updated_at IS NOT NULL FROM vacancies ORDER BY id"
+    )
+    assert r.rows == [
+        [data["py"], None, False, False, False, None, True],
+        [data["tg"], 4, True, False, False, None, True],  # hidden by hand here, no hidden_at
+        [data["bare"], None, False, False, False, None, True],
+    ]
+    sql = (
+        "SELECT p.country, count(*) FROM vacancy_places vp JOIN places p ON p.place = vp.place"
+        " GROUP BY 1"
+    )
+    settings = places_settings(PLACES, frozenset({"places"}))
+    assert (await box.run(sql, settings)).rows == [["Россия", 1]]  # Москва is in Россия
+    nodes = await box.run("SELECT place, kind, country FROM places ORDER BY 1", settings)
+    assert nodes.rows == [
+        ["Москва", "city", "Россия"],
+        ["Польша", "country", "Польша"],
+        ["Россия", "country", "Россия"],
+    ]
+    assert (await box.run("SELECT * FROM places")).rows == []  # no setting: empty
+
+
+async def test_lookup(data: dict[str, int], sandbox) -> None:
+    box = sandbox(row_limit=1)  # dictionaries are not cut by the sandbox's row limit
+    reg = Registries(
+        skills=Registry([SkillEntry("PostgreSQL", ("Postgres",)), SkillEntry("Python", ("py",))]),
+        places=PLACES,
+        specializations=SpecializationRegistry([]),
+    )
+    found = await lookup(box, reg, "places", "moscow", 10)
+    assert found.rows == [["Москва", "city", "Россия", 1, None]]
+    russia = await lookup(box, reg, "places", "russia", 10)
+    assert russia.rows == [["Россия", "country", "Россия", 0, 1]]  # its city's vacancy
+    skills = await lookup(box, reg, "skills", "", 10)
+    assert skills.total == 4 and skills.rows[0] == ["Python", 2]
+    assert (await lookup(box, reg, "skills", "py", 10)).rows == [["Python", 2]]
+    companies = await lookup(box, reg, "companies", "acme", 10)
+    assert companies.total == 1 and companies.rows[0][1:] == ["Acme", "", 1]
+    fields = await lookup(box, reg, "platform_fields", "hh.exp", 10)
+    assert fields.rows == [["hh.experience", 1, 1, "3–6 лет (1)"]]
+    assert (await lookup(box, reg, "tags", "x", 10)).total == 0

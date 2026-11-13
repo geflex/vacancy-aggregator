@@ -11,9 +11,10 @@ import pytest
 from langchain_core.messages import AIMessage
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from test_analyst_graph import FakeModel, draft, said
+from test_analyst_graph import FakeModel, draft, look, said
 
 from vacancy_aggregator.analyst import service
+from vacancy_aggregator.analyst.models import ToolWriter
 from vacancy_aggregator.analyst.sandbox import Sandbox
 from vacancy_aggregator.config.env import EnvSettings
 from vacancy_aggregator.config.models import parse_duration
@@ -66,8 +67,8 @@ def script(monkeypatch: pytest.MonkeyPatch, database_url: str) -> Script:
         s.answerer = FakeModel(messages=iter(s.answers))
         return s.answerer
 
-    def structured(model: Any, schema: Any) -> Any:
-        return FakeModel(messages=iter(s.writer)).with_structured_output(schema, include_raw=True)
+    def tool_writer(model: Any) -> ToolWriter:
+        return ToolWriter(FakeModel(messages=iter(s.writer)))
 
     def make_sandbox(prepared: service.Prepared) -> Sandbox:
         async def connect() -> asyncpg.Connection:
@@ -80,7 +81,7 @@ def script(monkeypatch: pytest.MonkeyPatch, database_url: str) -> Script:
         )
 
     monkeypatch.setattr(service, "chat_model", chat_model)
-    monkeypatch.setattr(service, "structured", structured)
+    monkeypatch.setattr(service, "ToolWriter", tool_writer)
     monkeypatch.setattr(service, "make_sandbox", make_sandbox)
     return s
 
@@ -246,3 +247,19 @@ async def test_llm_config_keeps_analyst_presets(client: httpx.AsyncClient) -> No
     saved = (await client.put("/api/llm", json=body)).json()
     assert [p["id"] for p in saved["analyst_presets"]] == ["b"]
     assert "analyst_presets" in client.llm_path.read_text(encoding="utf-8")  # type: ignore[attr-defined]
+
+
+async def test_lookups_are_streamed_and_saved(client: httpx.AsyncClient, script: Script) -> None:
+    script.writer = [look(("skills", "py"), ("places", "")), draft(SQL)]
+    script.answers = [said("Одна площадка.")]
+    response = await client.post("/api/analyst/runs", json={"question": "Сколько?"})
+    events = [json.loads(line) for line in response.text.splitlines()]
+    lookups = [e["lookup"] for e in events if "lookup" in e]
+    assert [(f["dictionary"], f["query"], f["before_attempt"]) for f in lookups] == [
+        ("skills", "py", 1),
+        ("places", "", 1),
+    ]
+    assert {"step": "lookup"} in events
+    run_id = next(e["run_id"] for e in events if "run_id" in e)
+    run = (await client.get(f"/api/analyst/runs/{run_id}")).json()
+    assert run["status"] == "done" and len(run["lookups"]) == 2 and len(run["attempts"]) == 1
