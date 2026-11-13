@@ -136,7 +136,10 @@ class Worker:
             args=[source_id],
             id=f"source:{source_id}",
             replace_existing=True,
-            misfire_grace_time=3600,
+            # A late firing (the host slept, the loop was busy) still runs: a skipped date job
+            # would be dropped without a replan, and the source would never run again.
+            misfire_grace_time=None,
+            coalesce=True,
         )
         log.debug("source %s: next run at %s", source_id, at.isoformat())
 
