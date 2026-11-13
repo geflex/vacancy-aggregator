@@ -157,6 +157,20 @@ async def test_session_through_the_api(client: httpx.AsyncClient, db) -> None:
     events = await _events(client, f"/api/interview/sessions/{sid}/answer", {"answer": "MVCC"})
     assert next(e["grade"] for e in events if "grade" in e)["score"] == 4
     assert next(e["question"] for e in events if "question" in e)["topic"] == "Redis"
+    # Questions by topic (§8.5): an exam still going keeps its grades to itself.
+    pg = (await client.get("/api/interview/answers", params={"topic": "PostgreSQL"})).json()
+    assert [(a["subtopic"], a["answer"], a["score"], a["reference"]) for a in pg] == [
+        ("MVCC", "MVCC", None, "")
+    ]
+    assert pg[0]["session"] == {
+        "id": sid,
+        "created_at": pg[0]["session"]["created_at"],
+        "kind": "vacancy",
+        "vacancy_id": 1,
+        "vacancy_title": "Senior Python",
+        "mode": "exam",
+        "status": "active",
+    }
     events = await _events(client, f"/api/interview/sessions/{sid}/answer", {"answer": "TTL"})
     events = await _events(client, f"/api/interview/sessions/{sid}/answer", {"dont_know": True})
     summary = next(e for e in events if "summary" in e)
@@ -189,6 +203,16 @@ async def test_session_through_the_api(client: httpx.AsyncClient, db) -> None:
 
     sessions = (await client.get("/api/interview/sessions?vacancy_id=1")).json()
     assert [(s["id"], s["answered"], s["avg_score"]) for s in sessions] == [(sid, 3, 1.67)]
+    assert sessions[0]["topics"] == ["PostgreSQL", "Redis"]
+    assert detail["topics"][0]["topic"] == "PostgreSQL"  # the full items in the session
+
+    redis = (await client.get("/api/interview/answers", params={"topic": "Redis"})).json()
+    assert [(a["subtopic"], a["score"], a["reference"]) for a in redis] == [
+        ("VACUUM", 0, "Эталон"),  # newest first; the grades are shown once the exam is over
+        ("кэш", 1, redis[1]["reference"]),
+    ]
+    assert (await client.get("/api/interview/answers", params={"topic": "Kafka"})).json() == []
+    assert (await client.get("/api/interview/answers")).status_code == 422
 
     answer_id = detail["answers"][0]["id"]
     marked = await client.patch(

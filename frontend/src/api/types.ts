@@ -1263,6 +1263,8 @@ export interface InterviewSessionSummary {
   avg_score: number | null
   status: InterviewStatusName
   model: string
+  /** The chosen topics' names in the plan's order. */
+  topics: string[]
 }
 
 export interface InterviewSummaryTopic {
@@ -1276,16 +1278,23 @@ export interface InterviewSummaryTopic {
   due_at: string | null
 }
 
-export interface InterviewSession extends InterviewSessionSummary {
+export interface InterviewSessionTopic { topic: string; weight: number; difficulty: number; due: boolean }
+
+export interface InterviewSession extends Omit<InterviewSessionSummary, 'topics'> {
   profile_context: ProfileContext
   preset_id: string | null
-  topics: { topic: string; weight: number; difficulty: number; due: boolean }[]
+  topics: InterviewSessionTopic[]
   context: { vacancy?: string | null; experience?: Record<string, string>; history?: Record<string, string[]> }
   prompts: Record<string, string>
   tokens: Record<string, { input: number; output: number }>
   summary: { topics: InterviewSummaryTopic[]; reason: string | null } | null
   state: InterviewGraphState
   answers: InterviewAnswer[]
+}
+
+/** A question on a topic with its session (spec 026 §8.5); an exam still going — without grades. */
+export interface InterviewTopicAnswer extends InterviewAnswer {
+  session: Pick<InterviewSessionSummary, 'id' | 'created_at' | 'kind' | 'vacancy_id' | 'vacancy_title' | 'mode' | 'status'>
 }
 
 export interface InterviewTopic {

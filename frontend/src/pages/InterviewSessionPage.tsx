@@ -1,17 +1,20 @@
-import { Alert, Anchor, Badge, Box, Button, Card, Checkbox, Divider, Group, List, Loader, Stack, Switch, Table, Text, Textarea, Title, Tooltip } from '@mantine/core'
+import { Alert, Anchor, Badge, Box, Button, Card, Group, Loader, Stack, Switch, Table, Text, Textarea, Title, Tooltip } from '@mantine/core'
 import { useQueryClient } from '@tanstack/react-query'
 import { IconArrowRight, IconFlag, IconQuestionMark, IconRefresh, IconSend } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 
 import { ApiError } from '../api/client'
-import { answerSession, continueSession, finishSession, interviewKeys, useInterviewSession, useMarkGrade } from '../api/interview'
+import { answerSession, continueSession, finishSession, interviewKeys, useInterviewSession } from '../api/interview'
 import type { InterviewAnswer, InterviewEvent, InterviewSession, InterviewSummaryTopic } from '../api/types'
+import { AnswerDetail } from '../components/interview/AnswerDetail'
 import { Header } from '../components/interview/SortTable'
+import { SessionTopics } from '../components/interview/TopicBadges'
+import { TopicQuestionsDrawer } from '../components/interview/TopicQuestionsDrawer'
 import { ItemAccordion } from '../components/ItemAccordion'
 import { PageHeader } from '../components/PageHeader'
 import { formatDay } from '../lib/format'
-import { dots, formatScore, MODE_LABELS, SCORE_LABELS, scoreColor, sortRows, STATUS, STEP_LABELS } from '../lib/interview'
+import { dots, formatScore, MODE_LABELS, scoreColor, sortRows, STATUS, STEP_LABELS } from '../lib/interview'
 import type { ColumnSort } from '../lib/tableSort'
 
 type Runner = (onEvent: (e: InterviewEvent) => void, signal: AbortSignal) => Promise<void>
@@ -27,6 +30,7 @@ export function InterviewSessionPage() {
   // «Тренировка»: the grade just given stays in place of the next question until «Дальше».
   const [showGradeOf, setShowGradeOf] = useState<number | null>(null)
   const [openPast, setOpenPast] = useState<string | null>(null)
+  const [topicOpen, setTopicOpen] = useState<string | null>(null)
   const abort = useRef<AbortController | null>(null)
   const autoContinued = useRef(false)
   const s = session.data
@@ -74,6 +78,8 @@ export function InterviewSessionPage() {
   const shownGrade = showGradeOf !== null ? s.answers.find((a) => a.n === showGradeOf && a.answered_at) : undefined
   const past = shownGrade ? answered.filter((a) => a.n !== shownGrade.n) : answered
   const title = s.kind === 'review' ? 'Повторение' : s.vacancy_title || 'Вакансия удалена'
+  const asked: Record<string, number> = {}
+  for (const a of s.answers) asked[a.topic] = (asked[a.topic] ?? 0) + 1
   return (
     <Stack maw={900}>
       <PageHeader title={`Подготовка: ${title}`}>
@@ -108,6 +114,9 @@ export function InterviewSessionPage() {
             )}
           </Group>
         </Group>
+        <Box mt="xs">
+          <SessionTopics topics={s.topics} asked={asked} review={s.kind === 'review'} onOpen={setTopicOpen} />
+        </Box>
       </Card>
 
       {past.length > 0 && (
@@ -166,7 +175,8 @@ export function InterviewSessionPage() {
           onDontKnow={() => void run((on, signal) => answerSession(id, { dont_know: true }, on, signal))} />
       )}
 
-      {!active && !shownGrade && s.summary && <Summary session={s} />}
+      {!active && !shownGrade && s.summary && <Summary session={s} onTopic={setTopicOpen} />}
+      <TopicQuestionsDrawer topic={topicOpen} onClose={() => setTopicOpen(null)} />
     </Stack>
   )
 }
@@ -217,63 +227,6 @@ function QuestionCard({ question, total, busy, onAnswer, onDontKnow }: {
   )
 }
 
-/** A question with the answer and, unless hidden, its grade: what was right, what was missing, the
- * reference; a mark that the grade is wrong (a candidate for the eval set). */
-function AnswerDetail({ answer, hideGrade }: { answer: InterviewAnswer; hideGrade: boolean }) {
-  const mark = useMarkGrade()
-  const wrong = mark.isPending && mark.variables?.id === answer.id ? mark.variables.wrong : answer.wrong_grade
-  return (
-    <Stack gap="xs">
-      <Group gap={6}>
-        <Badge size="sm" variant="light">{answer.topic}</Badge>
-        {answer.subtopic && <Badge size="sm" variant="outline" color="gray">{answer.subtopic}</Badge>}
-        <Text size="xs" c="dimmed">{dots(answer.difficulty)}</Text>
-        {!hideGrade && answer.score !== null && (
-          <Badge size="sm" color={scoreColor(answer.score)}>{answer.score} из 4 — {SCORE_LABELS[answer.score]}</Badge>
-        )}
-      </Group>
-      <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{answer.question}</Text>
-      <Box p="xs" style={{ background: 'var(--mantine-color-default-hover)', borderRadius: 'var(--mantine-radius-sm)' }}>
-        <Text size="xs" c="dimmed" mb={2}>Ответ</Text>
-        {answer.answer === null ? (
-          <Text size="sm" c="dimmed">Не знаю</Text>
-        ) : (
-          <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{answer.answer}</Text>
-        )}
-      </Box>
-      {!hideGrade && (
-        <>
-          {answer.correct && (
-            <Stack gap={2}>
-              <Text size="xs" fw={600} c="green.8">Верно</Text>
-              <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{answer.correct}</Text>
-            </Stack>
-          )}
-          {answer.missing.length > 0 && (
-            <Stack gap={2}>
-              <Text size="xs" fw={600} c="orange.8">Не хватило</Text>
-              <List size="sm" spacing={2}>{answer.missing.map((m, i) => <List.Item key={i}>{m}</List.Item>)}</List>
-            </Stack>
-          )}
-          {answer.reference && (
-            <Stack gap={2}>
-              <Text size="xs" fw={600}>Эталон</Text>
-              <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{answer.reference}</Text>
-            </Stack>
-          )}
-          {answer.answer !== null && (
-            <>
-              <Divider />
-              <Checkbox size="xs" label="Оценка неверна — кандидат в eval-набор" checked={wrong}
-                onChange={(e) => mark.mutate({ id: answer.id, wrong: e.currentTarget.checked })} />
-            </>
-          )}
-        </>
-      )}
-    </Stack>
-  )
-}
-
 type SummarySort = 'topic' | 'answers' | 'score' | 'difficulty' | 'dont_know' | 'due'
 const SUMMARY_KEYS: Record<SummarySort, (t: InterviewSummaryTopic) => string | number | null> = {
   topic: (t) => t.topic,
@@ -285,7 +238,7 @@ const SUMMARY_KEYS: Record<SummarySort, (t: InterviewSummaryTopic) => string | n
 }
 
 /** The session's end: by topic — answers, the mean score, the difficulty reached, the next review. */
-function Summary({ session }: { session: InterviewSession }) {
+function Summary({ session, onTopic }: { session: InterviewSession; onTopic: (topic: string) => void }) {
   const [sort, setSort] = useState<ColumnSort<SummarySort>>({ by: 'score', dir: 'asc' })
   const rows = sortRows(session.summary?.topics ?? [], sort, SUMMARY_KEYS)
   const h = (by: SummarySort, label: string, kind: 'text' | 'number') => (
@@ -312,7 +265,7 @@ function Summary({ session }: { session: InterviewSession }) {
             </Table.Thead>
             <Table.Tbody>
               {rows.map((t) => (
-                <Table.Tr key={t.topic}>
+                <Table.Tr key={t.topic} style={{ cursor: 'pointer' }} onClick={() => onTopic(t.topic)}>
                   <Table.Td>
                     <Group gap={6} wrap="nowrap">
                       <Text size="sm">{t.topic}</Text>

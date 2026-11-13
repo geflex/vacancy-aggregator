@@ -10,6 +10,7 @@ import type {
   InterviewSessionSummary,
   InterviewStatus,
   InterviewTopic,
+  InterviewTopicAnswer,
   InterviewVacancyPlan,
 } from './types'
 
@@ -19,6 +20,7 @@ export const interviewKeys = {
   sessions: (vacancyId?: number) => ['interview', 'sessions', vacancyId ?? null] as const,
   session: (id: number) => ['interview', 'session', id] as const,
   topics: ['interview', 'topics'] as const,
+  topicAnswers: (topic: string) => ['interview', 'topic-answers', topic] as const,
   plan: (vacancyId: number) => ['interview', 'plan', vacancyId] as const,
 }
 
@@ -47,6 +49,15 @@ export function useInterviewSession(id: number) {
 
 export function useInterviewTopics() {
   return useQuery({ queryKey: interviewKeys.topics, queryFn: () => api<InterviewTopic[]>('/interview/topics') })
+}
+
+/** The questions on a topic from every session, newest first (spec 026 §8.5). */
+export function useTopicAnswers(topic: string | null) {
+  return useQuery({
+    queryKey: interviewKeys.topicAnswers(topic ?? ''),
+    queryFn: () => api<InterviewTopicAnswer[]>(`/interview/answers?topic=${encodeURIComponent(topic ?? '')}`),
+    enabled: !!topic,
+  })
 }
 
 export function useMarkGrade() {

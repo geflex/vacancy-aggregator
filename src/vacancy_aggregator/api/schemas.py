@@ -1176,6 +1176,7 @@ class InterviewSessionSummary(BaseModel):
     avg_score: float | None
     status: str
     model: str
+    topics: list[Any]  # the chosen topics' names in the plan's order; full items in the session
 
 
 class InterviewSessionOut(InterviewSessionSummary):
@@ -1188,6 +1189,22 @@ class InterviewSessionOut(InterviewSessionSummary):
     summary: dict[str, Any] | None
     state: Literal["new", "waiting", "pending", "finished"]
     answers: list[InterviewAnswerOut]
+
+
+class InterviewAnswerSession(BaseModel):
+    id: int
+    created_at: datetime
+    kind: Literal["vacancy", "review"]
+    vacancy_id: int | None
+    vacancy_title: str
+    mode: Literal["train", "exam"]
+    status: str
+
+
+class InterviewTopicAnswerOut(InterviewAnswerOut):
+    """A question on a topic with its session (spec 026 §8.5)."""
+
+    session: InterviewAnswerSession
 
 
 class InterviewTopicOut(BaseModel):

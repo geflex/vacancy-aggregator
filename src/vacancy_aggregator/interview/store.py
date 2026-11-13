@@ -315,6 +315,20 @@ async def sessions(
     ]
 
 
+async def topic_answers(
+    session: AsyncSession, topic: str, *, limit: int = 500
+) -> list[tuple[InterviewAnswer, InterviewSession]]:
+    """The questions on a topic from every session with their session, newest first (§8.5)."""
+    stmt = (
+        select(InterviewAnswer, InterviewSession)
+        .join(InterviewSession, InterviewSession.id == InterviewAnswer.session_id)
+        .where(InterviewAnswer.topic == topic)
+        .order_by(InterviewAnswer.asked_at.desc(), InterviewAnswer.id.desc())
+        .limit(limit)
+    )
+    return [(a, s) for a, s in await session.execute(stmt)]
+
+
 async def topics(session: AsyncSession) -> list[InterviewTopic]:
     return list(await session.scalars(select(InterviewTopic).order_by(InterviewTopic.due_at)))
 

@@ -8,6 +8,8 @@ import { useDeleteSession, useInterviewSessions, useInterviewStatus, useIntervie
 import type { InterviewSessionSummary, InterviewTopic } from '../api/types'
 import { Header } from '../components/interview/SortTable'
 import { StartSessionModal } from '../components/interview/StartSessionModal'
+import { TopicBadgesCell } from '../components/interview/TopicBadges'
+import { TopicQuestionsDrawer } from '../components/interview/TopicQuestionsDrawer'
 import { PageHeader } from '../components/PageHeader'
 import { formatDate, formatDay } from '../lib/format'
 import { dots, formatScore, MODE_LABELS, scoreColor, sortRows, STATUS } from '../lib/interview'
@@ -56,6 +58,7 @@ function ReviewPlan({ due, canStart, onReview }: { due: number; canStart: boolea
   const topics = useInterviewTopics()
   const [sort, setSort] = useState<ColumnSort<TopicSort>>({ by: 'due', dir: 'asc' })
   const [weakOnly, setWeakOnly] = useState(false)
+  const [open, setOpen] = useState<string | null>(null)
   const all = topics.data ?? []
   const rows = sortRows(weakOnly ? all.filter((t) => t.weak) : all, sort, TOPIC_KEYS)
   const h = (by: TopicSort, label: string, kind: 'text' | 'number') => <Header sort={sort} setSort={setSort} by={by} label={label} kind={kind} />
@@ -86,7 +89,7 @@ function ReviewPlan({ due, canStart, onReview }: { due: number; canStart: boolea
             </Table.Thead>
             <Table.Tbody>
               {rows.map((t) => (
-                <Table.Tr key={t.topic}>
+                <Table.Tr key={t.topic} style={{ cursor: 'pointer' }} onClick={() => setOpen(t.topic)}>
                   <Table.Td>
                     <Group gap={6} wrap="nowrap">
                       <Text size="sm">{t.topic}</Text>
@@ -113,14 +116,16 @@ function ReviewPlan({ due, canStart, onReview }: { due: number; canStart: boolea
           </Table>
         </Table.ScrollContainer>
       )}
+      <TopicQuestionsDrawer topic={open} onClose={() => setOpen(null)} />
     </Card>
   )
 }
 
-type SessionSort = 'date' | 'vacancy' | 'mode' | 'answered' | 'score' | 'status'
+type SessionSort = 'date' | 'vacancy' | 'topics' | 'mode' | 'answered' | 'score' | 'status'
 const SESSION_KEYS: Record<SessionSort, (s: InterviewSessionSummary) => string | number | null> = {
   date: (s) => Date.parse(s.created_at),
   vacancy: (s) => (s.kind === 'review' ? 'Повторение' : s.vacancy_title),
+  topics: (s) => s.topics.length,
   mode: (s) => MODE_LABELS[s.mode],
   answered: (s) => s.answered,
   score: (s) => s.avg_score,
@@ -147,12 +152,13 @@ function Sessions() {
       {rows.length === 0 ? (
         <Text size="sm" c="dimmed">Сессий пока нет.</Text>
       ) : (
-        <Table.ScrollContainer minWidth={720}>
+        <Table.ScrollContainer minWidth={900}>
           <Table verticalSpacing={4} highlightOnHover>
             <Table.Thead>
               <Table.Tr>
                 {h('date', 'Дата', 'number')}
                 {h('vacancy', 'Вакансия', 'text')}
+                {h('topics', 'Темы', 'number')}
                 {h('mode', 'Режим', 'text')}
                 {h('answered', 'Ответов', 'number')}
                 {h('score', 'Средний балл', 'number')}
@@ -166,7 +172,7 @@ function Sessions() {
                 return (
                   <Table.Tr key={s.id} style={{ cursor: 'pointer' }} onClick={() => navigate(`/interview/${s.id}`)}>
                     <Table.Td><Text size="sm">{formatDate(s.created_at)}</Text></Table.Td>
-                    <Table.Td maw={360}>
+                    <Table.Td maw={300}>
                       {s.kind === 'review' ? (
                         <Text size="sm" c="dimmed">Повторение</Text>
                       ) : s.vacancy_id !== null ? (
@@ -181,6 +187,7 @@ function Sessions() {
                         </Tooltip>
                       )}
                     </Table.Td>
+                    <Table.Td miw={220}><TopicBadgesCell topics={s.topics} /></Table.Td>
                     <Table.Td><Text size="sm">{MODE_LABELS[s.mode]}</Text></Table.Td>
                     <Table.Td ta="right">{s.answered} из {s.questions}</Table.Td>
                     <Table.Td ta="right">
