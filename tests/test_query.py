@@ -2,6 +2,7 @@ import pytest
 from sqlalchemy import select
 
 from vacancy_aggregator.db.models import Source, Vacancy
+from vacancy_aggregator.domain import position_sync
 from vacancy_aggregator.domain.feed import search_texts
 from vacancy_aggregator.matching.query import (
     And,
@@ -93,10 +94,11 @@ DOCS = {
 async def test_queries_against_postgres(session, query: str, ids: set[str]) -> None:
     session.add(Source(id="s", platform="talanto", name="s"))
     for external_id, (title, text) in DOCS.items():
-        session.add(
-            Vacancy(source_id="s", external_id=external_id, title=title, description_text=text)
+        position_sync.new_vacancy(
+            session,
+            Vacancy(source_id="s", external_id=external_id, title=title, description_text=text),
         )
-    await session.flush()
+    await position_sync.apply(session)
     node = parse_query(query)
     found = set(
         await session.scalars(

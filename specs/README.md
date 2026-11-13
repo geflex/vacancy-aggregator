@@ -56,3 +56,5 @@ specs/
 | 023 | [Добавление вакансии по ссылке](023-add-by-link/spec.md) | Implemented |
 | 024 | [История профиля резюме](024-profile-history/spec.md) | Implemented |
 | 025 | [Аналитик: вопросы к базе вакансий обычным языком](025-sql-analyst/spec.md) | Approved |
+| 026 | [Подготовка к собеседованию по вакансии](026-interview-prep/spec.md) | Implemented |
+| 027 | [Чистка архитектуры backend: позиции без flush-хуков, границы слоёв, крупные модули](027-architecture-cleanup/spec.md) | Implemented |

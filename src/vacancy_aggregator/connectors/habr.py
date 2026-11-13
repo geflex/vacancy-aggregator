@@ -48,7 +48,7 @@ from vacancy_aggregator.connectors.pagedata import (
     ld_remote,
     ld_salary,
 )
-from vacancy_aggregator.domain.fields import skill_list
+from vacancy_aggregator.fields import skill_list
 
 BASE = "https://career.habr.com"
 SERVICE_PARAMS = ("sort", "page")  # set by the collector: dropped from a pasted search URL

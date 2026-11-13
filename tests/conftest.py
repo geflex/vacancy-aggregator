@@ -4,6 +4,7 @@ import uuid
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 
+import position_check
 import pytest
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -17,6 +18,9 @@ os.environ.setdefault("VA_DB_BACKUP", "0")
 
 POSTGRES_IMAGE = "postgres:17-alpine"
 
+# Positions stay in step with their vacancies (spec 027 §2.3): checked on every commit.
+position_check.install()
+
 
 def _migrate(url: str) -> None:
     from alembic import command
@@ -26,6 +30,9 @@ def _migrate(url: str) -> None:
     cfg = alembic_config()
     cfg.set_main_option("sqlalchemy.url", url)
     command.upgrade(cfg, "head")
+    from vacancy_aggregator.interview.checkpoint import setup
+
+    asyncio.run(setup(url))  # as `va db upgrade` does (spec 026 §6)
 
 
 @contextmanager
@@ -101,6 +108,8 @@ async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
         )
         async with maker() as session:
             yield session
+            if session.is_active and not session.in_nested_transaction():
+                await session.run_sync(position_check.verify)
         await trans.rollback()
 
 
@@ -114,7 +123,8 @@ async def db(engine: AsyncEngine) -> AsyncIterator[async_sessionmaker[AsyncSessi
             text(
                 "TRUNCATE sources, vacancies, vacancy_groups, exclusions, runs, feed_views,"
                 " dedup_state, cv_profile, cv_variants, cv_snapshots, cv_files,"
-                " cv_profile_versions, setting_history, companies, saved_filters, analyst_runs"
+                " cv_profile_versions, setting_history, companies, saved_filters, analyst_runs,"
+                " interview_sessions, interview_topics"
                 " RESTART IDENTITY CASCADE"
             )
         )

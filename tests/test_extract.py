@@ -73,7 +73,7 @@ def test_no_false_salary(text: str) -> None:
 def test_skill_list_validation() -> None:
     import pytest
 
-    from vacancy_aggregator.domain.fields import InvalidFieldValue, skill_list, validate_value
+    from vacancy_aggregator.fields import InvalidFieldValue, skill_list, validate_value
 
     skills = [{"name": "Python", "min_years": 3}, {"name": "Kafka", "optional": True}]
     assert validate_value("skills", skills) == skills

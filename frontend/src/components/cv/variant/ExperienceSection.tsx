@@ -1,0 +1,175 @@
+import {
+  ActionIcon,
+  Badge,
+  Checkbox,
+  Group,
+  Select,
+  Stack,
+  Switch,
+  Text,
+  Tooltip,
+} from '@mantine/core'
+import { IconPencil } from '@tabler/icons-react'
+import { useState } from 'react'
+import { useSkills } from '../../../api/hooks'
+import type { CvCompany } from '../../../api/types'
+import { ItemActions } from '../fields'
+import { SortableSkills } from '../SortableSkills'
+import { ItemAccordion } from '../../ItemAccordion'
+import { LEVELS, isEmptyText, moved, textOf } from '../../../lib/cv'
+import { shownName, skillKey, skillOptions } from '../../../lib/skills'
+import { Include, IncludeCheckbox, Reset, TextOverride } from './common'
+import { companiesInOrder, companyState } from './context'
+import type { Ctx } from './context'
+
+/** «Показывать проекты» and «Группировать по проектам» — in «Опыт» and in «Вёрстка», the same
+ * values (spec 010 §5). Grouping is off while projects are hidden. */
+export function ProjectSwitches({ ctx }: { ctx: Ctx }) {
+  const shown = ctx.effective.show_projects !== false
+  return (
+    <>
+      <Group gap={4}>
+        <Switch size="xs" label="Показывать проекты" checked={shown}
+          onChange={(e) => ctx.set(['show_projects'], e.currentTarget.checked)} />
+        <Reset ctx={ctx} path={['show_projects']} />
+      </Group>
+      <Group gap={4}>
+        <Tooltip label="Включите «Показывать проекты»" disabled={shown}>
+          <Switch size="xs" label="Группировать по проектам" disabled={!shown}
+            checked={shown && ctx.effective.layout?.group_by_project === true}
+            onChange={(e) => ctx.set(['layout', 'group_by_project'], e.currentTarget.checked)} />
+        </Tooltip>
+        <Reset ctx={ctx} path={['layout', 'group_by_project']} />
+      </Group>
+    </>
+  )
+}
+
+export function ExperienceSection({ ctx }: { ctx: Ctx }) {
+  const companies = companiesInOrder(ctx)
+  // Companies are collapsed; one at a time is open (spec 011 §4, 001 §8.0).
+  const [open, setOpen] = useState<string | null>(null)
+  return (
+    <Stack gap="sm">
+      <ProjectSwitches ctx={ctx} />
+      <ItemAccordion items={companies} keyOf={(c) => c.id} value={open} onChange={setOpen}
+        leading={(c) => <IncludeCheckbox ctx={ctx} path={['companies', c.id]} element={`companies.${c.id}`} />}
+        title={(c) => <CompanyTitle ctx={ctx} company={c} />}
+        summary={(c) => {
+          const resolved = ctx.variant.resolution.cv.companies.find((x) => x.id === c.id)
+          return resolved ? `${resolved.position} · ${resolved.dates}` : ''
+        }}
+        actions={(c, i) => (
+          <Group gap={2} wrap="nowrap">
+            <Reset ctx={ctx} path={['companies', c.id, 'include']} />
+            <ItemActions index={i} count={companies.length}
+              onMove={(a, b) => ctx.set(['company_order'], moved(companies, a, b).map((x) => x.id))} />
+          </Group>
+        )}>
+        {(c) => <CompanyEditor ctx={ctx} company={c} />}
+      </ItemAccordion>
+      <Group gap={4}><Text size="xs" c="dimmed">Порядок компаний</Text><Reset ctx={ctx} path={['company_order']} /></Group>
+    </Stack>
+  )
+}
+
+function CompanyTitle({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
+  const { override, errors, changed, included } = companyState(ctx, c)
+  return (
+    <Text span inherit c={errors.length ? 'red' : undefined} opacity={included ? 1 : 0.5}>
+      {c.name}
+      {override.page_break === true && <Badge size="xs" ml={6} variant="light" color="gray">разрыв страницы</Badge>}
+      {changed && <Badge size="xs" ml={6} variant="light" color="orange">переопределено</Badge>}
+      {errors.length > 0 && <Badge size="xs" ml={6} variant="light" color="red">ошибки: {errors.length}</Badge>}
+    </Text>
+  )
+}
+
+/** The open company: position, projects, achievements, stack (its row — ExperienceSection). */
+function CompanyEditor({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
+  const base = ['companies', c.id]
+  const ref = `companies.${c.id}`
+  const resolved = ctx.variant.resolution.cv.companies.find((x) => x.id === c.id)
+  const override = ctx.effective.companies?.[c.id] ?? {}
+  const skillNames = (useSkills().data?.skills ?? []).filter((s) => !s.not_skill).map((s) => s.name)
+  const [editing, setEditing] = useState<string | null>(null)
+  const changes = override.stack ?? {}
+  const removed = c.stack.filter((s) => Object.entries(changes).some(([k, on]) => !on && skillKey(k) === skillKey(s)))
+  const added = Object.entries(changes).filter(([, on]) => on).map(([k]) => k)
+  // The variant's stack in its order (spec 018 §3.4): listed first, then the profile's, then added.
+  const first = new Map((override.stack_order ?? []).map((s, i) => [skillKey(s), i]))
+  const stack = [...c.stack.filter((s) => !removed.includes(s)), ...added]
+    .map((s, i) => [s, i] as const)
+    .sort(([a, i], [b, j]) => (first.get(skillKey(a)) ?? 1e9) - (first.get(skillKey(b)) ?? 1e9) || i - j)
+    .map(([s]) => s)
+  const optionsOf = (s: string) => skillOptions(s, ctx.profile.skill_options, ctx.variant.inherited.skills, ctx.variant.own.skills)
+  const order = override.achievement_order ?? []
+  const achievements = [
+    ...order.map((id) => c.achievements.find((a) => a.id === id)).filter((a) => !!a),
+    ...c.achievements.filter((a) => !order.includes(a.id)),
+  ]
+  const lang = ctx.effective.lang ?? 'ru'
+  if (!resolved) return null
+  return (
+    <Stack gap={6}>
+      <Group gap="xs">
+        <Select size="xs" w={200} placeholder="Должность: авто" clearable value={override.position ?? null}
+          data={c.positions.map((p) => ({ value: p.level, label: LEVELS.find((l) => l.value === p.level)?.label ?? p.level }))}
+          onChange={(v) => ctx.set([...base, 'position'], v ?? undefined)} />
+        <Checkbox size="xs" label="Разрыв страницы перед компанией" checked={override.page_break === true}
+          onChange={(e) => ctx.set([...base, 'page_break'],
+            e.currentTarget.checked ? true : ctx.inheritedAt([...base, 'page_break']) === true ? false : undefined)} />
+      </Group>
+      {ctx.effective.show_projects !== false && c.projects.map((p) => (
+        <Include key={p.id} ctx={ctx} path={[...base, 'projects', p.id]} element={`${ref}.projects.${p.id}`}
+          label={<Text size="sm" c="dimmed">Проект: {textOf(p.text, lang) || textOf(p.text, lang === 'ru' ? 'en' : 'ru')}</Text>} />
+      ))}
+      {achievements.map((a, i) => {
+        const own = override.achievements?.[a.id]?.text
+        const text = (own && !isEmptyText(own) ? own : a.text)
+        const aPath = [...base, 'achievements', a.id]
+        return (
+          <Stack key={a.id} gap={2} pl="xs">
+            <Group gap={4} wrap="nowrap" align="flex-start">
+              <Include ctx={ctx} path={aPath} element={`${ref}.achievements.${a.id}`} label={
+                <Text size="sm">
+                  {textOf(text, lang) || <Text span c="red">нет перевода ({lang})</Text>}
+                  {a.levels.length > 0 && <Badge size="xs" ml={4} variant="light" color="grape">{a.levels.join(', ')}</Badge>}
+                  {a.skills.map((s) => <Badge key={s} size="xs" ml={4} variant="outline">{s}</Badge>)}
+                  {own && !isEmptyText(own) && <Badge size="xs" ml={4} color="orange" variant="light">свой текст</Badge>}
+                </Text>
+              } />
+              <Tooltip label="Свой текст в этом варианте">
+                <ActionIcon size="sm" variant="subtle" onClick={() => setEditing(editing === a.id ? null : a.id)}><IconPencil size={14} /></ActionIcon>
+              </Tooltip>
+              <ItemActions index={i} count={achievements.length}
+                onMove={(x, y) => ctx.set([...base, 'achievement_order'], moved(achievements, x, y).map((z) => z.id))} />
+            </Group>
+            {editing === a.id && <TextOverride ctx={ctx} path={[...aPath, 'text']} base={a.text} label="Текст достижения" multiline />}
+          </Stack>
+        )
+      })}
+      <Group gap={4} wrap="nowrap" align="flex-start">
+        <Text size="sm" fw={500}>Стек:</Text>
+        <div style={{ flex: 1 }}>
+          <SortableSkills skills={stack} onReorder={(next) => ctx.set([...base, 'stack_order'], next)}
+            label={(s) => {
+              const o = optionsOf(s)
+              const mark = o.exclude ? ' (исключён)' : o.hide_in_stacks ? ' (скрыт в стеках)' : ''
+              return `${added.includes(s) ? '+ ' : ''}${shownName(s, o)}${mark}`
+            }}
+            color={(s) => (optionsOf(s).hide_in_stacks || optionsOf(s).exclude ? 'dimmed' : added.includes(s) ? 'orange.8' : undefined)}
+            removeLabel="Убрать из стека компании"
+            onRemove={(s) => ctx.set([...base, 'stack', s], added.includes(s) ? undefined : false)}
+            addOptions={[
+              { group: 'Убранные из стека', items: removed },
+              { group: 'Навыки реестра', items: skillNames.filter((s) => !c.stack.some((x) => skillKey(x) === skillKey(s)) && !added.includes(s)) },
+            ]}
+            onAdd={(s) => ctx.set([...base, 'stack', Object.keys(changes).find((k) => skillKey(k) === skillKey(s)) ?? s], removed.includes(s) ? undefined : true)} />
+        </div>
+        <Reset ctx={ctx} path={[...base, 'stack']} />
+        <Reset ctx={ctx} path={[...base, 'stack_order']} />
+      </Group>
+    </Stack>
+  )
+}

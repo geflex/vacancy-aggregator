@@ -19,6 +19,7 @@
 - Новая вакансия получает позицию в `before_flush` (`db/models.py`): `VacancyGroup` с
   canonical = она сама (`relationship(..., post_update=True)`), метаданные позиции — её
   собственные. Так позицию получают и вакансии, созданные напрямую (тесты).
+  **С 027 §2:** хуков нет — `position_sync.new_vacancy` (`domain/position_sync.py`).
 
 ## 2. Слияние (`domain/merge.py`, чистые функции)
 
@@ -37,6 +38,8 @@
   изменились метаданные, происхождение, `link_pending` или позиция (и позиции с изменёнными
   разрешениями/canonical), `after_flush_postexec` пересчитывает их (`refresh_sync`). Явный
   `refresh` — только после массовых `UPDATE` (слияние позиций при линковке).
+  **С 027 §2:** пересчёт явный — писатели зовут `position_sync.touch` / `touch_groups` и
+  `apply`; `refresh_sync` переехал в `domain/position_sync.py`.
 - `link` — слить позицию `other` в позицию `current` (shared по 002, разрешения — объединение,
   расходящиеся удаляются), удалить пустую. `unlink(..., keep_values)` — новая позиция с копией
   данных (или `pre_link`). `_repair`: 0 вакансий — удалить, 1 — сбросить разрешения и снимок.

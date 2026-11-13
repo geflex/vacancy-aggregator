@@ -12,14 +12,15 @@ import httpx
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.analyst.graph import DEFAULT_PROMPTS as DEFAULT_ANALYST_PROMPTS
 from vacancy_aggregator.api.deps import (
     LlmHttpDep,
     LlmStoreDep,
     SecretStoreDep,
+    Session,
     SessionDep,
+    SessionFactory,
     SessionFactoryDep,
     SkillStoreDep,
 )
@@ -31,6 +32,7 @@ from vacancy_aggregator.api.schemas import (
     GenerationPatch,
     GenerationsPage,
     GenerationSummaryRow,
+    InterviewPresetIO,
     LlmConfigOut,
     LlmConfigWrite,
     LlmKeyStatus,
@@ -41,16 +43,18 @@ from vacancy_aggregator.api.schemas import (
 from vacancy_aggregator.companies import registry
 from vacancy_aggregator.config.store import StaleConfigError
 from vacancy_aggregator.cv.model import LANGS
-from vacancy_aggregator.db.models import CvVariant, LlmGeneration, Vacancy
+from vacancy_aggregator.db.models import LlmGeneration, Vacancy
 from vacancy_aggregator.domain import cv as cv_domain
-from vacancy_aggregator.domain import cv_documents, generations
+from vacancy_aggregator.domain import cv_documents, generations, vacancies
 from vacancy_aggregator.domain.applications import RESUME_MAX_BYTES
 from vacancy_aggregator.domain.cv import CvError
+from vacancy_aggregator.interview.prompts import DEFAULT_PROMPTS as DEFAULT_INTERVIEW_PROMPTS
 from vacancy_aggregator.llm import resume as resume_files
 from vacancy_aggregator.llm.client import stream
 from vacancy_aggregator.llm.config import (
     KNOWN_PARAMS,
     AnalystPreset,
+    InterviewPreset,
     LlmConfig,
     LlmConfigError,
     Preset,
@@ -106,6 +110,9 @@ def _config_out(store: LlmStore, secrets: SecretStore) -> LlmConfigOut:
         analyst_presets=[AnalystPresetIO(**p.model_dump()) for p in config.analyst_presets],
         default_analyst_preset=config.default_analyst_preset,
         default_analyst_prompts=DEFAULT_ANALYST_PROMPTS,
+        interview_presets=[InterviewPresetIO(**p.model_dump()) for p in config.interview_presets],
+        default_interview_preset=config.default_interview_preset,
+        default_interview_prompts=DEFAULT_INTERVIEW_PROMPTS,
     )
 
 
@@ -131,12 +138,24 @@ async def save_config(
             if "default_analyst_preset" in body.model_fields_set
             else current.default_analyst_preset
         )
+        interview = (
+            [InterviewPreset(**p.model_dump()) for p in body.interview_presets]
+            if body.interview_presets is not None
+            else current.interview_presets
+        )
+        default_interview = (
+            body.default_interview_preset or None
+            if "default_interview_preset" in body.model_fields_set
+            else current.default_interview_preset
+        )
         config = LlmConfig(
             providers=[Provider(**p.model_dump()) for p in body.providers],
             presets=[Preset(**p.model_dump()) for p in body.presets],
             default_preset=body.default_preset or None,
             analyst_presets=analyst,
             default_analyst_preset=default_analyst,
+            interview_presets=interview,
+            default_interview_preset=default_interview,
         )
         store.save(config_data(config))
     except StaleConfigError as exc:
@@ -240,7 +259,7 @@ def _effective_preset(config: LlmConfig, preset_id: str | None, overrides: str |
         raise HTTPException(422, {"message": "параметры генерации", "errors": errors}) from exc
 
 
-async def _vacancy_input(session: AsyncSession, vacancy: Vacancy) -> VacancyInput:
+async def _vacancy_input(session: Session, vacancy: Vacancy) -> VacancyInput:
     md = vacancy.effective_metadata or {}
     company = md.get("company")
     if isinstance(company, str) and (
@@ -266,7 +285,7 @@ def _line(payload: dict[str, Any]) -> bytes:
 
 
 async def generation_stream(
-    factory: async_sessionmaker[AsyncSession],
+    factory: SessionFactory,
     http: httpx.AsyncClient,
     provider: Provider,
     request: Request,
@@ -348,7 +367,7 @@ async def cover_letter(
     cv_document_id: Annotated[int | None, Form()] = None,
     resume: Annotated[UploadFile | None, File()] = None,
 ) -> StreamingResponse:
-    vacancy = await session.get(Vacancy, vacancy_id)
+    vacancy = await vacancies.find(session, vacancy_id)
     if vacancy is None:
         raise HTTPException(404, "вакансия не найдена")
     if lang not in LANGS:
@@ -367,9 +386,10 @@ async def cover_letter(
     record: dict[str, Any] = {"vacancy_id": vacancy_id, "cv_variant_id": cv_variant_id}
     pdf = None
     if cv_variant_id is not None:
-        variant = await session.get(CvVariant, cv_variant_id)
-        if variant is None:
-            raise HTTPException(422, "вариант резюме не найден")
+        try:
+            variant = await cv_domain.get_variant(session, cv_variant_id)
+        except CvError as exc:
+            raise HTTPException(422, "вариант резюме не найден") from exc
         _, _, resolution = await cv_domain.resolve_variant(session, variant, skill_store.load())
         if resolution.errors:
             raise HTTPException(422, "в варианте резюме есть ошибки")
@@ -478,7 +498,7 @@ async def delete_generations(session: SessionDep, body: GenerationIds) -> None:
     await generations.delete_many(session, body.ids)
 
 
-async def _detail(session: AsyncSession, generation_id: int) -> GenerationDetail:
+async def _detail(session: Session, generation_id: int) -> GenerationDetail:
     try:
         row, title = await generations.get(session, generation_id)
     except generations.GenerationNotFound as exc:

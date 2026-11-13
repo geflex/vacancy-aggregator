@@ -9,6 +9,7 @@ from sqlalchemy import select
 from vacancy_aggregator.config import EnvSettings, parse_config
 from vacancy_aggregator.connectors.base import Connector, NormalizedVacancy
 from vacancy_aggregator.db.models import Exclusion, Run, Vacancy
+from vacancy_aggregator.domain import position_sync
 from vacancy_aggregator.domain.deletion import delete_vacancies
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.vacancies import upsert_vacancy
@@ -45,6 +46,8 @@ async def _vacancy(db) -> int:
         result = await upsert_vacancy(s, "rvc", item)
         vacancy = await s.get_one(Vacancy, result.vacancy_id)
         vacancy.manual_metadata = {"company": "Mine"}
+        position_sync.touch(s, vacancy)
+        await position_sync.apply(s)
         return result.vacancy_id
 
 

@@ -5,6 +5,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.db.models import Source, Vacancy
+from vacancy_aggregator.domain import position_sync
 
 pytestmark = pytest.mark.db
 
@@ -12,8 +13,8 @@ pytestmark = pytest.mark.db
 async def _vacancy(session: AsyncSession, **kwargs) -> Vacancy:
     session.add(Source(id="src", platform="telegram", name="src"))
     vacancy = Vacancy(source_id="src", external_id="1", **kwargs)
-    session.add(vacancy)
-    await session.flush()
+    position_sync.new_vacancy(session, vacancy)
+    await position_sync.apply(session)
     await session.refresh(vacancy)
     return vacancy
 
@@ -29,7 +30,8 @@ async def test_override_wins_null_clears_missing_falls_back(session: AsyncSessio
 
     # Reset an override = remove the key: the platform value comes back.
     vacancy.manual_metadata = {"location": None}
-    await session.flush()
+    position_sync.touch(session, vacancy)
+    await position_sync.apply(session)
     await session.refresh(vacancy)
     assert vacancy.effective_metadata["salary_from"] == 100
 

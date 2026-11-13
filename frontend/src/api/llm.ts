@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api, toQuery } from './client'
-import type { AnalystPreset, GenerationDetail, GenerationFilters, GenerationsPage, GenerationSummaryRow, LlmConfig, LlmKeyStatus, LlmPreset, LlmProvider } from './types'
+import type { AnalystPreset, GenerationDetail, InterviewPreset, GenerationFilters, GenerationsPage, GenerationSummaryRow, LlmConfig, LlmKeyStatus, LlmPreset, LlmProvider } from './types'
 
 export const llmKeys = {
   config: ['llm'] as const,
@@ -27,6 +27,8 @@ export function useSaveLlmConfig() {
       /** Not sent — kept as they are (spec 025 §6). */
       analyst_presets?: AnalystPreset[]
       default_analyst_preset?: string | null
+      interview_presets?: InterviewPreset[]
+      default_interview_preset?: string | null
     }) =>
       api<LlmConfig>('/llm', { method: 'PUT', json: body }),
     onSuccess: (data) => qc.setQueryData(llmKeys.config, data),

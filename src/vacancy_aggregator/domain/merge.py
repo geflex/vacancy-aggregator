@@ -7,7 +7,7 @@ each was obtained out (for the comparison screen).
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from vacancy_aggregator.domain.fields import FIELDS, OVERRIDABLE_COLUMNS
+from vacancy_aggregator.fields import FIELDS, OVERRIDABLE_COLUMNS
 from vacancy_aggregator.places import current_places
 
 SALARY = "salary"

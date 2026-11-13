@@ -13,6 +13,7 @@ from vacancy_aggregator.api.app import create_app
 from vacancy_aggregator.api.deps import get_resumes, get_session, get_store
 from vacancy_aggregator.config.store import ConfigStore
 from vacancy_aggregator.db.models import Vacancy
+from vacancy_aggregator.domain import position_sync
 from vacancy_aggregator.domain.applications import ResumeStore
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.similarity.search import index_vacancy
@@ -87,7 +88,8 @@ async def client(
                 ("tg", "Старый Python стажёр", "обучение", {}),
             ]
         ):
-            s.add(
+            position_sync.new_vacancy(
+                s,
                 Vacancy(
                     source_id=source,
                     external_id=str(i),
@@ -95,9 +97,9 @@ async def client(
                     description_text=text,
                     source_metadata=md,
                     published_at=T0 - timedelta(days=i * 10),
-                )
+                ),
             )
-        await s.flush()
+        await position_sync.apply(s)
         for vacancy_id in await s.scalars(select(Vacancy.id)):
             await index_vacancy(s, vacancy_id)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
@@ -205,11 +207,11 @@ async def test_facets_list_every_skill_and_tag(client, db, monkeypatch) -> None:
             description_text="text",
             source_metadata={"tags": ["a", "b"]},
         )
-        s.add(tagged)
-        await s.flush()
+        position_sync.new_vacancy(s, tagged)
+        await position_sync.apply(s)
         await index_vacancy(s, tagged.id)
     monkeypatch.setattr("vacancy_aggregator.api.routes.meta._CACHE", {})
-    monkeypatch.setattr("vacancy_aggregator.api.routes.meta.FACET_LIMIT", 1)
+    monkeypatch.setattr("vacancy_aggregator.domain.facets.FACET_LIMIT", 1)
     facets = (await client.get("/api/metadata/facets")).json()["values"]
     assert {name for name, _ in facets["skills"]} == {"Python", "Django", "Java"}
     assert {name for name, _ in facets["tags"]} == {"a", "b"}
@@ -316,6 +318,8 @@ async def test_confirmed_filters(client, db: async_sessionmaker[AsyncSession]) -
                 **dict.fromkeys(vacancy.source_metadata, "platform"),
                 **origin,
             }
+            position_sync.touch(s, vacancy)
+        await position_sync.apply(s)
     acme, globex = await company(client, "Acme"), await company(client, "Globex")
     assert await ids(client, company=acme) == ["Senior Python Developer@hh"]
     assert await ids(client, company=acme, confirmed="company") == []

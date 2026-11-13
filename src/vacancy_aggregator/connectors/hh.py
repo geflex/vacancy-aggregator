@@ -41,7 +41,7 @@ from vacancy_aggregator.connectors.browser import (
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
 from vacancy_aggregator.connectors.human import click, open_start, read_pause
-from vacancy_aggregator.domain.fields import seniority_from_title, skill_list
+from vacancy_aggregator.fields import seniority_from_title, skill_list
 
 BASE = "https://hh.ru"
 MAX_PAGES = 10  # per preset, 50 cards each

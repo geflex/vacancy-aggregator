@@ -28,7 +28,6 @@ from vacancy_aggregator.domain.autolink import maintain
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.vacancies import reextract_stale
 from vacancy_aggregator.places import get_place_store
-from vacancy_aggregator.runs.batch import run_batch
 from vacancy_aggregator.runs.pipeline import RunResult
 from vacancy_aggregator.runs.queue import (
     CHANNEL,
@@ -37,6 +36,7 @@ from vacancy_aggregator.runs.queue import (
     queued_refreshes,
 )
 from vacancy_aggregator.runs.refresh import refresh_vacancy
+from vacancy_aggregator.scheduler.batch import run_batch
 from vacancy_aggregator.skills import get_skill_store
 from vacancy_aggregator.specializations import get_specialization_store
 

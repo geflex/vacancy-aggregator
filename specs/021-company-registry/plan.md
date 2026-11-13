@@ -34,6 +34,7 @@ va_company_norm(<json>->>'company')  =  company_names.norm  →  company_names.c
 - Хук: в `db/models.py` `after_flush_postexec` после пересчёта позиций — `ensure_sync` для компаний
   изменённых вакансий и пересчитанных позиций (сбор пишет через ORM). Страховка — `sync_all` при старте
   API (`lifespan`) и CLI `va companies`.
+  **С 027 §2:** хука нет — то же делает `position_sync.apply` в конце операции записи.
 
 ## 3. Миграция `0020_company_registry`
 

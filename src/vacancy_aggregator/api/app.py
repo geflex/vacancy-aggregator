@@ -5,8 +5,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -16,6 +16,7 @@ from vacancy_aggregator.api.routes import (
     applications,
     companies,
     cv,
+    interview,
     llm,
     meta,
     places,
@@ -35,6 +36,7 @@ from vacancy_aggregator.db.backup import BackupError, StartupBackup
 from vacancy_aggregator.db.session import get_sessionmaker
 from vacancy_aggregator.domain.cv import legacy_categories, upgrade_documents
 from vacancy_aggregator.domain.cv_library import backfill
+from vacancy_aggregator.domain.errors import Conflict, DomainError, Invalid, NotFound
 from vacancy_aggregator.domain.generations import stop_stale
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.stats import record_history
@@ -43,6 +45,8 @@ from vacancy_aggregator.skills import get_skill_store
 log = logging.getLogger(__name__)
 
 FRONTEND_DIST = Path(__file__).parents[3] / "frontend" / "dist"
+
+_STATUS: dict[type[DomainError], int] = {NotFound: 404, Conflict: 409, Invalid: 422}
 
 
 async def startup_migrations(
@@ -109,6 +113,7 @@ def create_app(
         cv,
         llm,
         analyst,
+        interview,
         sources,
         saved_filters,
         settings,
@@ -119,6 +124,12 @@ def create_app(
     )
     for module in (*routes, meta):
         app.include_router(module.router, prefix="/api")
+
+    @app.exception_handler(DomainError)
+    async def domain_error(_request: Request, exc: DomainError) -> JSONResponse:
+        """Domain errors as HTTP (spec 027 §3.1), in the shape of `HTTPException`."""
+        status = next((code for kind, code in _STATUS.items() if isinstance(exc, kind)), 422)
+        return JSONResponse({"detail": exc.detail}, status_code=status)
 
     @app.get("/api/health")
     async def health() -> dict[str, str]:

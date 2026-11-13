@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.companies import registry
 from vacancy_aggregator.db.models import Company, CompanyName, Source, Vacancy
+from vacancy_aggregator.domain import position_sync
 
 pytestmark = pytest.mark.db
 
@@ -36,8 +37,8 @@ async def add(s: AsyncSession, company: str | None, manual: str | None = None) -
         source_metadata={"company": company} if company else {},
         manual_metadata={"company": manual} if manual else {},
     )
-    s.add(v)
-    await s.flush()
+    position_sync.new_vacancy(s, v)
+    await position_sync.apply(s)
     return v
 
 
@@ -71,7 +72,8 @@ async def test_flush_attaches_by_norm_and_key(session: AsyncSession) -> None:
 async def test_manual_value_is_attached(session: AsyncSession) -> None:
     v = await add(session, "Acme")
     v.manual_metadata = {"company": "Acme Corp"}
-    await session.flush()
+    position_sync.touch(session, v)
+    await position_sync.apply(session)
     assert (await company_of(session, "Acme Corp")).id == (await company_of(session, "Acme")).id
 
 

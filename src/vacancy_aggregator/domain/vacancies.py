@@ -11,8 +11,8 @@ from sqlalchemy import ColumnElement, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.config.models import DedupSettings
-from vacancy_aggregator.connectors.base import NormalizedVacancy
 from vacancy_aggregator.db.models import Exclusion, Vacancy
+from vacancy_aggregator.domain import position_sync
 from vacancy_aggregator.domain.autolink import auto_link
 from vacancy_aggregator.domain.same_page import link_same_page
 from vacancy_aggregator.extract import extract_metadata
@@ -21,6 +21,7 @@ from vacancy_aggregator.similarity.search import index_vacancy, store_similar
 from vacancy_aggregator.skills import Registry, current_registry
 from vacancy_aggregator.skills.registry import key
 from vacancy_aggregator.specializations import SpecializationRegistry, current_specializations
+from vacancy_aggregator.vacancy import NormalizedVacancy
 
 log = logging.getLogger(__name__)
 
@@ -165,8 +166,8 @@ async def upsert_vacancy(
             skills_version=version,
             **new_values,
         )
-        session.add(vacancy)
-        await session.flush()
+        position_sync.new_vacancy(session, vacancy)
+        await position_sync.apply(session)
         await index_vacancy(session, vacancy.id)
         # The same page added by a link (spec 023 §3.1): a confirmed link, no auto link needed.
         same_page = await link_same_page(session, vacancy.id)
@@ -175,6 +176,7 @@ async def upsert_vacancy(
             await store_similar(session, vacancy.id, dedup)
             if not same_page:
                 linked = await auto_link(session, vacancy.id, dedup)
+        await position_sync.apply(session)
         return UpsertResult("created", vacancy.id, linked)
 
     changed = any(getattr(existing, f) != new_values[f] for f in _CONTENT_FIELDS)
@@ -189,12 +191,17 @@ async def upsert_vacancy(
         for key, value in new_values.items():
             setattr(existing, key, value)
         existing.updated_at = now
-    await session.flush()
+        position_sync.touch(session, existing)
+    await position_sync.apply(session)
     if text_changed:
         await index_vacancy(session, existing.id)
         if dedup is not None:
             await store_similar(session, existing.id, dedup)
     return UpsertResult("updated" if changed else "unchanged", existing.id)
+
+
+async def find(session: AsyncSession, vacancy_id: int) -> Vacancy | None:
+    return await session.get(Vacancy, vacancy_id)
 
 
 async def excluded_ids(
@@ -284,11 +291,11 @@ async def reextract(session: AsyncSession, source_id: str | None = None) -> int:
     stmt = select(Vacancy)
     if source_id is not None:
         stmt = stmt.where(Vacancy.source_id == source_id)
-    changed = sum(
-        [reextract_one(v, registry, specializations, places) for v in await session.scalars(stmt)]
-    )
-    await session.flush()
-    return changed
+    rows = await session.scalars(stmt)
+    changed = [v for v in rows if reextract_one(v, registry, specializations, places)]
+    position_sync.touch(session, *changed)
+    await position_sync.apply(session)
+    return len(changed)
 
 
 REEXTRACT_BATCH = 200
@@ -332,7 +339,10 @@ async def reextract_stale(
                     )
                     if not batch:
                         return processed, changed
-                    changed += sum([reextract_one(v, current, specs, places_now) for v in batch])
+                    done = [v for v in batch if reextract_one(v, current, specs, places_now)]
+                    position_sync.touch(session, *done)
+                    await position_sync.apply(session)
+                    changed += len(done)
                     processed += len(batch)
         finally:
             await conn.scalar(select(func.pg_advisory_unlock(lock_key)))

@@ -30,7 +30,7 @@ from vacancy_aggregator.connectors.base import (
     source_as,
 )
 from vacancy_aggregator.connectors.htmltext import fix_hrefs
-from vacancy_aggregator.connectors.telegram_links import (
+from vacancy_aggregator.telegram_links import (
     InvalidTelegramLink,
     TelegramTarget,
     parse_telegram_link,

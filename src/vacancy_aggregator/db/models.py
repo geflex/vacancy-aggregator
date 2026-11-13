@@ -22,14 +22,12 @@ from sqlalchemy import (
     SmallInteger,
     Text,
     UniqueConstraint,
-    event,
     func,
-    inspect,
     or_,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, REAL, TSVECTOR, UUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 # --- generated-column expressions (keep in sync with the migration) ---------------------------
 
@@ -195,70 +193,6 @@ class Vacancy(Base):
     )
 
     group: Mapped[VacancyGroup] = relationship(foreign_keys=[group_id])
-
-
-# Vacancy and position columns the position's metadata depends on (spec 006 §3.4).
-_MERGED_VACANCY_ATTRS = ("source_metadata", "manual_metadata", "metadata_origin", "link_pending")
-_MERGED_GROUP_ATTRS = ("resolutions", "canonical_vacancy_id")
-_TOUCHED = "touched_positions"
-_COMPANIES = "touched_companies"
-
-
-def _company_of(vacancy: "Vacancy") -> Any:
-    return {**(vacancy.source_metadata or {}), **(vacancy.manual_metadata or {})}.get("company")
-
-
-@event.listens_for(Session, "before_flush")
-def _track_positions(session: Session, _context: Any, _instances: Any) -> None:
-    """A new vacancy without a position gets its own (spec 006 §2); positions whose vacancies
-    changed are remembered, to recompute their metadata after the flush."""
-    from vacancy_aggregator.domain.merge import member_of, merge
-
-    touched: set[int] = session.info.setdefault(_TOUCHED, set())
-    companies: list[Any] = session.info.setdefault(_COMPANIES, [])
-    for obj in list(session.new):
-        if not isinstance(obj, Vacancy):
-            continue
-        companies.append(_company_of(obj))  # spec 021 §3.1
-        if obj.group_id is None and obj.group is None:
-            merged = merge([member_of(obj)])
-            obj.group = VacancyGroup(
-                canonical=obj, merged=merged.metadata, confirmed_metadata=merged.confirmed
-            )
-        else:
-            touched.add(obj.group_id or obj.group.id)
-    for obj in session.dirty:
-        state = inspect(obj)
-        if isinstance(obj, Vacancy):
-            if any(state.attrs[a].history.has_changes() for a in _MERGED_VACANCY_ATTRS):
-                touched.add(obj.group_id)
-                companies.append(_company_of(obj))
-            for attr in ("group_id", "group"):
-                added, _, deleted = state.attrs[attr].history
-                for value in [*(added or ()), *(deleted or ())]:
-                    touched.add(value.id if isinstance(value, VacancyGroup) else value)
-        elif isinstance(obj, VacancyGroup) and any(
-            state.attrs[a].history.has_changes() for a in _MERGED_GROUP_ATTRS
-        ):
-            touched.add(obj.id)
-    for obj in session.deleted:
-        if isinstance(obj, Vacancy):
-            touched.add(obj.group_id)
-
-
-@event.listens_for(Session, "after_flush_postexec")
-def _refresh_positions(session: Session, _context: Any) -> None:
-    from vacancy_aggregator.companies.registry import ensure_sync
-    from vacancy_aggregator.domain.groups import refresh_sync
-
-    companies: list[Any] = session.info.pop(_COMPANIES, [])
-    for group_id in session.info.pop(_TOUCHED, set()) - {None}:
-        merged = refresh_sync(session, group_id)
-        if merged is not None:
-            companies.append(merged.metadata.get("company"))
-    # Spellings new to the company registry are attached (spec 021 §3.1).
-    if any(isinstance(c, str) and c.strip() for c in companies):
-        ensure_sync(session, companies)
 
 
 class VacancyLsh(Base):
@@ -704,6 +638,99 @@ class AnalystRun(Base):
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     wrong: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     wrong_comment: Mapped[str] = mapped_column(Text, server_default=text("''"))
+
+
+class InterviewSession(Base):
+    """A session of interview preparation (spec 026 §7): the graph's state is in the
+    checkpointer (schema `langgraph`), what the session came to — here."""
+
+    __tablename__ = "interview_sessions"
+    __table_args__ = (
+        CheckConstraint("kind IN ('vacancy', 'review')", name="ck_interview_sessions_kind"),
+        CheckConstraint("mode IN ('train', 'exam')", name="ck_interview_sessions_mode"),
+        CheckConstraint(
+            "profile_context IN ('none', 'years', 'full')",
+            name="ck_interview_sessions_profile_context",
+        ),
+        CheckConstraint(
+            "status IN ('active', 'done', 'stopped', 'abandoned')",
+            name="ck_interview_sessions_status",
+        ),
+        Index("ix_interview_sessions_created_at", text("created_at DESC")),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    kind: Mapped[str] = mapped_column(Text)
+    vacancy_id: Mapped[int | None] = mapped_column(
+        ForeignKey("vacancies.id", ondelete="SET NULL"), index=True
+    )
+    vacancy_title: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    mode: Mapped[str] = mapped_column(Text)
+    profile_context: Mapped[str] = mapped_column(Text)
+    questions: Mapped[int] = mapped_column(Integer)  # planned
+    # [{topic, weight, difficulty, due}] in the order of priority (§3)
+    topics: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    # What the prompts get besides the question (§4.1), fixed when the session is made:
+    # {vacancy: text | null, experience: {topic: text}, history: {topic: [subtopic]}}
+    context: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    preset_id: Mapped[str | None] = mapped_column(Text)
+    provider_id: Mapped[str] = mapped_column(Text)
+    model: Mapped[str] = mapped_column(Text)
+    params: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    prompts: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    status: Mapped[str] = mapped_column(Text, server_default=text("'active'"))
+    # step → {input, output}
+    tokens: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # {topics: [{topic, answers, avg_score, difficulty, dont_know, due_at}], reason}
+    summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+
+
+class InterviewAnswer(Base):
+    """A question of a session and the answer to it; no `answered_at` — the question waits."""
+
+    __tablename__ = "interview_answers"
+    __table_args__ = (
+        UniqueConstraint("session_id", "n", name="uq_interview_answers_session_n"),
+        CheckConstraint("score BETWEEN 0 AND 4", name="ck_interview_answers_score"),
+        CheckConstraint("difficulty BETWEEN 1 AND 5", name="ck_interview_answers_difficulty"),
+        Index("ix_interview_answers_topic", "topic"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("interview_sessions.id", ondelete="CASCADE"))
+    n: Mapped[int] = mapped_column(Integer)
+    topic: Mapped[str] = mapped_column(Text)
+    subtopic: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    difficulty: Mapped[int] = mapped_column(SmallInteger)
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str | None] = mapped_column(Text)  # None — «Не знаю» or not answered yet
+    score: Mapped[int | None] = mapped_column(SmallInteger)
+    correct: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    missing: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    reference: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    asked_at: Mapped[datetime] = _now()
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    wrong_grade: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    wrong_comment: Mapped[str] = mapped_column(Text, server_default=text("''"))
+
+
+class InterviewTopic(Base):
+    """A topic's statistics over finished sessions (spec 026 §3.4): recomputed from the answers,
+    never edited by hand."""
+
+    __tablename__ = "interview_topics"
+
+    topic: Mapped[str] = mapped_column(Text, primary_key=True)  # the skill's canonical name
+    answers: Mapped[int] = mapped_column(Integer)
+    dont_know: Mapped[int] = mapped_column(Integer)
+    avg_score: Mapped[float] = mapped_column(REAL)  # over the last `window` answers
+    last_difficulty: Mapped[int] = mapped_column(SmallInteger)
+    box: Mapped[int] = mapped_column(SmallInteger)  # Leitner, 1…len(intervals)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = _now()
 
 
 class Company(Base):

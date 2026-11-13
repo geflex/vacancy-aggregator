@@ -9,6 +9,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from apscheduler.triggers.cron import CronTrigger
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from vacancy_aggregator.telegram_links import parse_telegram_link
+
 _DURATION_RE = re.compile(r"^(\d+)\s*([smhdw])$")
 _DURATION_UNITS = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days", "w": "weeks"}
 _SOURCE_ID_RE = r"^[a-z0-9][a-z0-9_-]*$"
@@ -124,6 +126,30 @@ class AnalystSettings(_Model):
     answer_rows: int = Field(50, ge=1, le=1000)
     # Tokens a run may spend, input and output together.
     max_run_tokens: int = Field(60000, ge=1000)
+
+
+class InterviewSettings(_Model):
+    """The interview preparation (spec 026 §9)."""
+
+    questions: int = Field(15, ge=1, le=100)  # in a session by default
+    mode: Literal["train", "exam"] = "train"
+    # The resume's experience in the question's prompt (§4.1).
+    profile_context: Literal["none", "years", "full"] = "none"
+    profile_chars: int = Field(3000, ge=200, le=20000)
+    max_per_topic: int = Field(3, ge=1, le=20)
+    review_per_topic: int = Field(2, ge=1, le=10)
+    window: int = Field(10, ge=1, le=100)  # last answers of a topic for its mean score
+    intervals: list[int] = Field(default_factory=lambda: [1, 3, 7, 14, 30], min_length=1)  # days
+    vacancy_chars: int = Field(6000, ge=500, le=50000)
+    max_session_tokens: int = Field(150000, ge=1000)
+    abandon_after: Duration = "30d"
+
+    @field_validator("intervals")
+    @classmethod
+    def _intervals(cls, value: list[int]) -> list[int]:
+        if any(v < 1 for v in value) or value != sorted(value):
+            raise ValueError("интервалы — дни по возрастанию, от 1")
+        return value
 
 
 def _validate_timezone(value: str) -> str:
@@ -247,8 +273,6 @@ class TelegramSource(SourceBase):
     @field_validator("url")
     @classmethod
     def _check_url(cls, v: str) -> str:
-        from vacancy_aggregator.connectors.telegram_links import parse_telegram_link
-
         parse_telegram_link(v)  # InvalidTelegramLink is a ValueError: reported per field
         return v.strip()
 
@@ -289,6 +313,7 @@ class Settings(_Model):
     timezone: TimeZone = "Europe/Moscow"
     applications: ApplicationSettings = ApplicationSettings()
     analyst: AnalystSettings = AnalystSettings()
+    interview: InterviewSettings = InterviewSettings()
     sources: list[SourceConfig] = []
 
     @field_validator("keywords", "exclude_keywords")

@@ -73,13 +73,28 @@
   «Настройки → LLM». Журнал вопросов с токенами и отметкой «неверный ответ»; eval-набор в
   `tests/evals/`.
 
+**Подготовка к собеседованию**
+- Со страницы вакансии — тренировка на технических вопросах по её навыкам и грейду (026): агент
+  задаёт вопрос, вы отвечаете текстом, ответ оценивается по рубрике 0–4 с разбором «верно / не
+  хватило / эталон». Режимы «Тренировка» (разбор сразу) и «Экзамен» (разбор в итоге).
+- О чём и насколько сложно спросить, решает код: темы — навыки вакансии, сложность — от грейда,
+  опыта по резюме и слабости темы, дальше лесенкой по ответам. LLM только формулирует вопрос и
+  ставит оценку.
+- Слабые темы копятся между сессиями; повторение — по системе Лейтнера (1, 3, 7, 14, 30 дней):
+  раздел «Подготовка» показывает план и запускает сессию повторения.
+- Все заданные вопросы по теме из всех сессий — в боковой панели по клику на тему (в плане
+  повторения, в итоге и в темах сессии); выбранные темы видны в списке сессий и на странице сессии.
+- Граф LangGraph ждёт ответа в `interrupt()`, состояние хранит checkpointer в Postgres (схема
+  `langgraph`): прерванная сессия продолжается и после перезапуска. Опыт из резюме уходит в
+  промпт только по выбору: не передавать / годы / годы и опыт.
+
 **Эксплуатация**
 - Настройки в `config/settings.yaml`, редактируются из UI с сохранением комментариев.
 - Бэкап базы перед каждой миграцией (019).
 
 ## Статус
 
-Реализованы спеки 001–025 (у 025 ещё нет базовой линии evals). Проект ведётся по SDD — см. [specs/README.md](specs/README.md).
+Реализованы спеки 001–027 (у 025 и 026 ещё нет базовой линии evals). Проект ведётся по SDD — см. [specs/README.md](specs/README.md).
 Идеи на потом — в [бэклоге](specs/backlog.md).
 
 ## Стек
@@ -88,7 +103,8 @@
   Playwright (patchright), Telethon
 - БД: PostgreSQL (FTS, `pg_trgm`, MinHash LSH для похожих)
 - Резюме: LuaLaTeX (TeX Live), Jinja-шаблоны
-- LLM: свои клиенты провайдеров для писем; аналитик — LangGraph + LangChain, разбор SQL — sqlglot
+- LLM: свои клиенты провайдеров для писем; аналитик и подготовка к собеседованию — LangGraph +
+  LangChain (checkpointer — `langgraph-checkpoint-postgres`), разбор SQL — sqlglot
 - Frontend: React + TypeScript + Vite + Mantine 9
 - Запуск: docker compose, только локально
 
@@ -109,7 +125,7 @@ open http://127.0.0.1:8077
 
 hh.ru недоступен с не-российских IP: нужен системный VPN для `hh.ru` или `HH_PROXY_URL`.
 
-Ключи LLM (письма и аналитик) вводятся в UI (Настройки → LLM) и хранятся в
+Ключи LLM (письма, аналитик, подготовка) вводятся в UI (Настройки → LLM) и хранятся в
 `data/secrets.yaml`. Вместо этого можно задать переменную из `api_key_env` провайдера в `.env`
 (например, `ANTHROPIC_API_KEY`). В `config/` ключей нет.
 
@@ -159,16 +175,30 @@ uv run va api --reload                # 127.0.0.1:8077
 cd frontend && npm install && npm run dev   # 127.0.0.1:5173, проксирует /api
 
 uv run ruff check . && uv run ruff format .
+uv run mypy && uv run lint-imports    # типы src/ и слои пакетов (import-linter, спека 027)
 uv run pytest                         # тесты с БД поднимают свой Postgres (testcontainers, нужен Docker)
 cd frontend && npx tsc -b && npx oxlint
 ```
+
+Всё это, кроме `pytest`, проверяют pre-commit-хуки: `uv run pre-commit install`.
+
+Слои backend (спека 027 §3, контракты — `[tool.importlinter]` в `pyproject.toml`): пакет
+импортирует только нижележащие — `cli` → `api | scheduler` → `notify | interview` →
+`analyst | runs` → `domain` → `connectors | companies | similarity | llm | extract | matching` →
+`cv | places | specializations` → `skills | db` → `config` → `telegram_links | vacancy | fields`.
+Коннекторы не импортируют `db` и `sqlalchemy`. Роуты (`api/routes`) не ходят в БД: разбирают
+запрос, вызывают домен, собирают ответ (проверяют контракт и `tests/test_layers.py`). Позиции
+пересчитываются явно: кто меняет метаданные вакансии, зовёт `position_sync.touch` и `apply`
+(в тестах это проверяет `tests/position_check.py` на каждом коммите).
 
 Вместо testcontainers тесты с БД могут создавать временную базу на дев-Postgres:
 `VA_TEST_DATABASE_URL=postgresql+asyncpg://va:va@127.0.0.1:5434/postgres uv run pytest`.
 Тесты на реальных сайтах и TG по умолчанию не запускаются (`uv run pytest -m live`).
 Eval-кейсы аналитика на реальной модели — тоже (`uv run pytest -m eval tests/test_analyst_eval.py -s`;
 нужны база со схемой `analyst`, например стенд, пароль роли и ключ API — команда в
-`specs/025-sql-analyst/plan.md`).
+`specs/025-sql-analyst/plan.md`). Eval оценщика подготовки к собеседованию
+(`tests/test_interview_eval.py`) базы не требует, только ключ — команда в
+`specs/026-interview-prep/plan.md`.
 
 LaTeX-резюме при запуске вне Docker собираются системным `lualatex` (Debian/Ubuntu: `texlive-luatex
 texlive-latex-recommended texlive-latex-extra texlive-pictures texlive-fonts-recommended
@@ -212,7 +242,7 @@ config/
   skills.yaml              # реестр навыков (007)
   specializations.yaml     # реестр специализаций (013)
   places.yaml              # реестр стран и городов (022)
-  llm.yaml                 # провайдеры, пресеты писем и аналитика, без ключей (015, 025)
+  llm.yaml                 # провайдеры, пресеты писем, аналитика и подготовки, без ключей (015, 025, 026)
 src/vacancy_aggregator/
   config/                  # модели настроек, загрузка/сохранение с комментариями, .env
   db/                      # SQLAlchemy-модели, migrations/ (Alembic)
@@ -222,14 +252,17 @@ src/vacancy_aggregator/
   skills/ specializations/ companies/ places/  # реестры
   matching/                # фильтр ключевых слов, язык поисковых запросов
   similarity/              # похожие вакансии (MinHash LSH + pg_trgm)
-  domain/                  # слияние, позиции, группы дублей, удаление/исключения, лента
+  domain/                  # бизнес-логика и запросы: слияние, позиции (position_sync), дубли,
+                           # лента и карточка (vacancy_views), отклики, резюме (cv/, cv_library/)
   cv/                      # резюме: модель, сборка HTML/LaTeX/PDF, кэш, мэтч навыков, шаблоны
   llm/                     # клиенты провайдеров, промпт, ключи (secrets.yaml)
   analyst/                 # аналитик (025): граф LangGraph, проверка SQL, песочница, схема для модели
+  interview/               # подготовка к собеседованию (026): граф с interrupt, темы и Лейтнер, checkpointer
   runs/ scheduler/ notify/ # прогоны, воркер, уведомления
-  api/                     # FastAPI
+  api/                     # FastAPI: routes/ (без SQL), schemas/ (по разделам API), deps
+  vacancy.py fields.py telegram_links.py  # общие модули без зависимостей (027 §3.2)
   cli.py                   # команда va
-frontend/                  # React-приложение
+frontend/                  # React-приложение; src/api/types/ и hooks/ — по разделам API
 scripts/stand.py           # стенд ветки на копии dev-БД
 tests/                     # pytest, фикстуры площадок в tests/fixtures/, eval-кейсы в tests/evals/
 data/                      # VA_DATA_DIR: секреты, TG-сессия, профиль браузера, загрузки, бэкапы

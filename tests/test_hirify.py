@@ -13,7 +13,7 @@ from vacancy_aggregator.connectors.hirify import (
     to_vacancy,
 )
 from vacancy_aggregator.connectors.registry import parse_search_url
-from vacancy_aggregator.domain.fields import validate_value
+from vacancy_aggregator.fields import validate_value
 
 FIXTURES = Path(__file__).parent / "fixtures" / "hirify"
 LIST = (FIXTURES / "list.html").read_text(encoding="utf-8")

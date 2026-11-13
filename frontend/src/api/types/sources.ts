@@ -1,0 +1,80 @@
+// Sources, runs, settings, exclusions.
+
+export interface RunOut {
+  id: number
+  source_id: string
+  batch_id: string
+  trigger: string
+  status: 'queued' | 'running' | 'success' | 'partial' | 'failed'
+  requested_at: string
+  started_at: string | null
+  finished_at: string | null
+  fetched: number
+  matched: number
+  created: number
+  updated: number
+  skipped: number
+  error: string | null
+  vacancy_id: number | null // a one-vacancy refresh; the vacancy added by a link (spec 023)
+}
+
+export interface SourceOut {
+  id: string
+  name: string
+  platform: string
+  enabled: boolean
+  in_config: boolean
+  schedule: string | null
+  url: string | null
+  search_urls: { label: string; url: string }[]
+  total: number
+  new_count: number
+  last_run: RunOut | null
+  running: boolean
+}
+
+export interface EnqueueResult {
+  batch_id: string
+  queued: string[]
+  busy: string[]
+}
+
+export interface ExclusionOut {
+  id: number
+  source_id: string
+  external_id: string
+  title: string
+  company: string | null
+  url: string | null
+  deleted_at: string
+}
+
+export interface ExclusionPage {
+  items: ExclusionOut[]
+  total: number
+}
+
+export type SettingsDocument = Record<string, unknown> & {
+  keywords?: string[]
+  sources?: SourceDocument[]
+}
+
+export type SourceDocument = Record<string, unknown> & {
+  id: string
+  platform: string
+}
+
+export interface SettingsOut {
+  document: SettingsDocument
+  effective: Record<string, any>
+  raw: string
+  path: string
+  version: string
+  warnings: string[]
+}
+
+export interface Area {
+  id: string
+  name: string
+  areas: Area[]
+}

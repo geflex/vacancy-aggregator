@@ -45,6 +45,7 @@ import { api } from '../api/client'
 import { keys, useCvDocuments, useCvMatches, useCvVariants, useDeleteVacancy, useFields, useInvalidateVacancies, useSettings, useSimilar, useVacancy } from '../api/hooks'
 import type { FieldOut, VacancyDetail } from '../api/types'
 import { ApplicationBadges, ApplicationBlock, NotesEditor, PrioritySelect } from '../components/Application'
+import { InterviewBlock } from '../components/interview/InterviewBlock'
 import { CompanyBlock } from '../components/Company'
 import { confirmDeleteVacancy } from '../components/DeleteVacancy'
 import { HideModal } from '../components/HideModal'
@@ -541,6 +542,7 @@ function VacancyCard() {
       <Box className="vacancy-split-side">
         <Stack gap="md">
           <ApplicationBlock vacancy={v} />
+          <InterviewBlock vacancyId={v.id} />
           <NotesEditor key={v.notes} vacancy={v} />
           <CompanyBlock vacancy={v} />
           <GroupBlock

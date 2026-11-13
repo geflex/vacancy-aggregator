@@ -43,7 +43,7 @@ from vacancy_aggregator.connectors.browser import (
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
 from vacancy_aggregator.connectors.human import click, open_start, read_pause, vacancy_tab
-from vacancy_aggregator.domain.fields import skill_list
+from vacancy_aggregator.fields import skill_list
 
 BASE = "https://hirify.me"
 SERVICE_PARAMS = ("page",)  # set by the collector: dropped from a pasted search URL

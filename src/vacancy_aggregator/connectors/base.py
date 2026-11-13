@@ -3,7 +3,7 @@
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, ClassVar
@@ -11,6 +11,7 @@ from urllib.parse import SplitResult, urlsplit
 
 from vacancy_aggregator.config import EnvSettings, Settings, SourceConfig
 from vacancy_aggregator.config.models import SourceBase
+from vacancy_aggregator.vacancy import NormalizedVacancy as NormalizedVacancy  # re-export
 
 Cursor = dict[str, Any]
 
@@ -26,22 +27,6 @@ def on_site(url: str, base: str) -> SplitResult | None:
     if parts.scheme not in ("http", "https") or not (host == root or host.endswith("." + root)):
         return None
     return parts
-
-
-@dataclass
-class NormalizedVacancy:
-    external_id: str
-    title: str
-    url: str | None = None
-    description_text: str | None = None
-    description_html: str | None = None
-    published_at: datetime | None = None
-    # Normalized fields (domain.fields) plus flat platform extras like `tg.views`.
-    metadata: dict[str, Any] = field(default_factory=dict)
-    raw: dict[str, Any] | None = None
-    is_archived: bool = False
-    # Spec 005: the platform vacancy the data was taken from (a link in a post).
-    followed_url: str | None = None
 
 
 @dataclass(frozen=True)

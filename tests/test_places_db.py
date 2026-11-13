@@ -46,7 +46,7 @@ async def client(db, tmp_path, monkeypatch):
         "vacancy_aggregator.domain.feed",
         "vacancy_aggregator.domain.merge",
         "vacancy_aggregator.extract",
-        "vacancy_aggregator.api.routes.meta",
+        "vacancy_aggregator.domain.facets",
     ):
         monkeypatch.setattr(f"{module}.current_places", store.load)
     monkeypatch.setattr("vacancy_aggregator.api.routes.meta._CACHE", {})

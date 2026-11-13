@@ -20,6 +20,12 @@ repos:
         language: system
         files: ^(src/.*\.pyi?|pyproject\.toml)$
         pass_filenames: false
+      - id: import-linter
+        name: import-linter (layers, spec 027 §3)
+        entry: uv run lint-imports
+        language: system
+        files: ^(src/.*\.py|pyproject\.toml)$
+        pass_filenames: false
       - id: frontend
         name: frontend (tsc, oxlint)
         entry: bash -c 'cd frontend && npx tsc -b && npx oxlint'

@@ -41,7 +41,7 @@ from vacancy_aggregator.db.models import (
     Vacancy,
     VacancyGroup,
 )
-from vacancy_aggregator.domain.fields import ENGLISH_LEVELS
+from vacancy_aggregator.fields import ENGLISH_LEVELS
 from vacancy_aggregator.matching.query import Node, compile_query, parse_query, rank_expression
 from vacancy_aggregator.places import current_places
 

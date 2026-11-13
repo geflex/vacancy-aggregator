@@ -18,8 +18,10 @@ dependencies = [
     "langchain-core>=1.7.6",
     "langchain-openai>=1.7.4",
     "langgraph>=1.2.20",
+    "langgraph-checkpoint-postgres>=3.2.0",
     "nh3>=0.3.7",
     "patchright>=1.64.3",
+    "psycopg[binary]>=3.3.8",
     "pydantic>=2.14.1",
     "pydantic-settings>=2.16.1",
     "pypdf>=6.21.4",
@@ -44,6 +46,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.16",
     "mypy>=2.4.0",
     "pre-commit>=4.7.0",
     "pytest>=9.1.1",
@@ -63,6 +66,8 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.per-file-ignores]
 "src/vacancy_aggregator/db/migrations/versions/*" = ["E501", "UP", "I"]
+# Pydantic models only: ruff does not see a model whose base comes from a sibling module.
+"src/vacancy_aggregator/api/schemas/*" = ["RUF012"]
 
 [tool.mypy]
 python_version = "3.13"
@@ -84,6 +89,41 @@ asyncio_default_test_loop_scope = "session"
 markers = [
     "db: needs Docker (testcontainers Postgres)",
     "live: hits real sites / Telegram, skipped by default",
-    "eval: analyst eval cases on a real model and a database copy (spec 025), skipped by default",
+    "eval: eval cases on a real model (specs 025, 026), skipped by default",
 ]
 addopts = "-m 'not live and not eval'"
+
+# Spec 027 §3: package layers, top to bottom; a package imports only the layers below it.
+[tool.importlinter]
+root_package = "vacancy_aggregator"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers"
+type = "layers"
+containers = ["vacancy_aggregator"]
+layers = [
+    "cli",
+    "api | scheduler",
+    "notify | interview",
+    "analyst | runs",
+    "domain",
+    "connectors | companies | similarity | llm | extract | matching",
+    "cv | places | specializations",
+    "skills | db",
+    "config",
+    "telegram_links | vacancy | fields",
+]
+
+[[tool.importlinter.contracts]]
+name = "Connectors never touch the database"
+type = "forbidden"
+source_modules = ["vacancy_aggregator.connectors"]
+forbidden_modules = ["vacancy_aggregator.db", "sqlalchemy"]
+
+[[tool.importlinter.contracts]]
+name = "Routes leave the database to the domain (spec 027 §3.1)"
+type = "forbidden"
+source_modules = ["vacancy_aggregator.api.routes"]
+forbidden_modules = ["sqlalchemy"]
+allow_indirect_imports = true
