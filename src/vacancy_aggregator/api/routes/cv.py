@@ -7,9 +7,6 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import defer
 
 from vacancy_aggregator.api.deps import ResumesDep, SessionDep, SkillStoreDep
 from vacancy_aggregator.api.schemas import (
@@ -49,15 +46,7 @@ from vacancy_aggregator.cv.render import (
 )
 from vacancy_aggregator.cv.resolve import Resolution
 from vacancy_aggregator.cv.skills import MySkill, VacancySkill, my_skills, vacancy_skills
-from vacancy_aggregator.db.models import (
-    Application,
-    CvDocument,
-    CvFile,
-    CvProfileVersion,
-    CvSnapshot,
-    CvVariant,
-    Vacancy,
-)
+from vacancy_aggregator.db.models import CvDocument, CvFile, CvSnapshot, CvVariant
 from vacancy_aggregator.domain import cv as domain
 from vacancy_aggregator.domain import cv_documents as documents
 from vacancy_aggregator.domain import cv_history as history
@@ -81,10 +70,8 @@ def _profile_out(row: Any) -> CvProfileOut:
     return CvProfileOut(document=document, version=row.version, updated_at=row.updated_at)
 
 
-async def _vacancy_refs(session: AsyncSession, ids: set[int]) -> dict[int, CvVacancyRef]:
-    if not ids:
-        return {}
-    rows = await session.scalars(select(Vacancy).where(Vacancy.id.in_(ids)))
+async def _vacancy_refs(session: SessionDep, ids: set[int]) -> dict[int, CvVacancyRef]:
+    rows = await domain.vacancies_by_ids(session, ids)
     return {
         v.id: CvVacancyRef(
             id=v.id,
@@ -117,7 +104,7 @@ def _version_ref(version: Any) -> CvVersionRef | None:
     return CvVersionRef(id=version.id, number=version.number, created_at=version.created_at)
 
 
-async def _detail(session: AsyncSession, variant: CvVariant, registry: Registry) -> CvVariantDetail:
+async def _detail(session: SessionDep, variant: CvVariant, registry: Registry) -> CvVariantDetail:
     bases = await domain.Bases(session).load()
     base = await bases.of(variant)
     _, _, resolution = await domain.resolve_variant(session, variant, registry, bases=bases)
@@ -135,7 +122,7 @@ async def _detail(session: AsyncSession, variant: CvVariant, registry: Registry)
     )
 
 
-async def _variant(session: AsyncSession, variant_id: int) -> CvVariant:
+async def _variant(session: SessionDep, variant_id: int) -> CvVariant:
     try:
         return await domain.get_variant(session, variant_id)
     except CvError as exc:
@@ -238,7 +225,7 @@ def _file(content: str | bytes, media_type: str, name: str, *, download: bool) -
 
 
 async def _build(
-    session: AsyncSession,
+    session: SessionDep,
     variant: CvVariant,
     registry: Registry,
     *,
@@ -299,7 +286,7 @@ async def source(session: SessionDep, store: SkillStoreDep, variant_id: int) -> 
 
 
 async def _text(
-    session: AsyncSession,
+    session: SessionDep,
     variant: CvVariant,
     registry: Registry,
     output: Output,
@@ -391,7 +378,7 @@ async def get_vacancy_skills(
     """The linked vacancy's skills against the variant (spec 009 §4.4): its position's, as the
     match score counts them (spec 011 §6.6)."""
     variant = await _variant(session, variant_id)
-    vacancy = await session.get(Vacancy, variant.vacancy_id) if variant.vacancy_id else None
+    vacancy = await domain.find_vacancy(session, variant.vacancy_id)
     if vacancy is None:
         return []
     registry = store.load()
@@ -399,7 +386,7 @@ async def get_vacancy_skills(
     skills = await domain.position_skills(session, vacancy)
     if not isinstance(skills, list):
         return []
-    names = [s.get("name") if isinstance(s, dict) else s for s in skills]
+    names = [k.get("name") if isinstance(k, dict) else k for k in skills]
     return vacancy_skills(
         [str(n) for n in names if n],
         profile=profile,
@@ -464,18 +451,7 @@ async def copy_variant(
     return await _detail(session, variant, store.load())
 
 
-async def _applications(session: AsyncSession, column: Any, item_id: int) -> list[Any]:
-    return await _applications_where(session, column == item_id)
-
-
-async def _applications_where(session: AsyncSession, clause: Any) -> list[Any]:
-    company = Vacancy.effective_metadata["company"].astext
-    rows = await session.execute(
-        select(Application, Vacancy.effective_title, company)
-        .join(Vacancy, Vacancy.id == Application.vacancy_id)
-        .where(clause)
-        .order_by(Application.applied_at.desc())
-    )
+def _applications(rows: list[library.UsedBy]) -> list[CvLibraryApplication]:
     return [
         CvLibraryApplication(
             vacancy_id=a.vacancy_id,
@@ -518,20 +494,14 @@ def _snapshot_out(
     )
 
 
-async def _snapshot_detail(session: AsyncSession, snapshot: CvSnapshot) -> CvSnapshotOut:
-    variant = (
-        await session.get(CvVariant, snapshot.cv_variant_id) if snapshot.cv_variant_id else None
-    )
-    applications = await _applications(session, Application.cv_snapshot_id, snapshot.id)
-    out = _snapshot_out(snapshot, variant, applications, full=True)
+async def _snapshot_detail(session: SessionDep, snapshot: CvSnapshot) -> CvSnapshotOut:
+    links = await library.links_of(session, snapshot)
+    applications = _applications(await library.snapshot_applications(session, snapshot.id))
+    out = _snapshot_out(snapshot, links.variant, applications, full=True)
     if snapshot.document_id is not None:
-        document = await session.get(CvDocument, snapshot.document_id)
+        document = links.document
         out.document = CvVariantRef(id=document.id, name=document.name) if document else None
-    version = (
-        await session.get(CvProfileVersion, snapshot.profile_version_id)
-        if snapshot.profile_version_id
-        else None
-    )
+    version = links.version
     out.has_base = snapshot.overrides is not None and version is not None
     out.profile_version = _version_ref(version)
     out.children = [
@@ -549,7 +519,7 @@ async def snapshot_divergence(
 
 
 async def _copy_snapshot(
-    session: AsyncSession, registry: Registry, snapshot_id: int, body: CvSnapshotCopy, child: bool
+    session: SessionDep, registry: Registry, snapshot_id: int, body: CvSnapshotCopy, child: bool
 ) -> CvVariantDetail:
     variant = await _lib(
         library.copy_snapshot(
@@ -628,16 +598,7 @@ async def restore_profile_version(
 @router.get("/snapshots", response_model=list[CvSnapshotOut])
 async def list_snapshots(session: SessionDep) -> list[CvSnapshotOut]:
     """For the application dialog (spec 016 §8): newest first, without applications."""
-    rows = await session.scalars(
-        select(CvSnapshot)
-        .options(
-            defer(CvSnapshot.markdown),
-            defer(CvSnapshot.plain_text),
-            defer(CvSnapshot.resolved),
-            defer(CvSnapshot.experience),
-        )
-        .order_by(CvSnapshot.created_at.desc(), CvSnapshot.id.desc())
-    )
+    rows = await library.all_snapshots(session)
     variants = {v.id: v for v in await domain.all_variants(session)}
     docs = {d.id: d for d in await documents.all_documents(session)}
     out = []
@@ -662,7 +623,6 @@ async def rename_snapshot(session: SessionDep, snapshot_id: int, body: CvRename)
     """Only the name: the content of a snapshot never changes (spec 016 §3.3)."""
     snapshot = await _lib(library.get_snapshot(session, snapshot_id))
     await _lib(library.rename(session, snapshot, body.name))
-    await session.refresh(snapshot)
     return await _snapshot_detail(session, snapshot)
 
 
@@ -702,7 +662,7 @@ async def snapshot_source(session: SessionDep, resumes: ResumesDep, snapshot_id:
     return _stored(resumes, s.source_path, s.source_type or "text/plain", s.source_name, True)
 
 
-async def _snapshot_text(session: AsyncSession, snapshot_id: int, output: Output) -> Response:
+async def _snapshot_text(session: SessionDep, snapshot_id: int, output: Output) -> Response:
     s = await _lib(library.get_snapshot(session, snapshot_id))
     body = s.markdown if output == "markdown" else s.plain_text
     if body is None:
@@ -721,7 +681,7 @@ async def snapshot_text(session: SessionDep, snapshot_id: int) -> Response:
     return await _snapshot_text(session, snapshot_id, "text")
 
 
-async def _file_out(session: AsyncSession, item: CvFile, *, applications: bool = True) -> CvFileOut:
+async def _file_out(session: SessionDep, item: CvFile, *, applications: bool = True) -> CvFileOut:
     return CvFileOut(
         id=item.id,
         name=item.name,
@@ -735,7 +695,7 @@ async def _file_out(session: AsyncSession, item: CvFile, *, applications: bool =
         created_at=item.created_at,
         updated_at=item.updated_at,
         applications=(
-            await _applications(session, Application.cv_file_id, item.id) if applications else []
+            _applications(await library.file_applications(session, item.id)) if applications else []
         ),
     )
 
@@ -743,9 +703,7 @@ async def _file_out(session: AsyncSession, item: CvFile, *, applications: bool =
 @router.get("/files", response_model=list[CvFileOut])
 async def list_files(session: SessionDep) -> list[CvFileOut]:
     """For the application dialog (spec 016 §8): newest first, without applications."""
-    rows = await session.scalars(
-        select(CvFile).order_by(CvFile.created_at.desc(), CvFile.id.desc())
-    )
+    rows = await library.all_files(session)
     return [await _file_out(session, f, applications=False) for f in rows]
 
 
@@ -823,10 +781,9 @@ async def download_file(
 
 
 async def _document_out(
-    session: AsyncSession, document: CvDocument, *, full: bool = True
+    session: SessionDep, document: CvDocument, *, full: bool = True
 ) -> CvDocumentOut:
-    async def ref(model: Any, item_id: int | None) -> CvVariantRef | None:
-        item = await session.get(model, item_id) if item_id else None
+    def ref(item: CvVariant | CvSnapshot | None) -> CvVariantRef | None:
         return CvVariantRef(id=item.id, name=item.name) if item else None
 
     vacancies = await _vacancy_refs(
@@ -839,8 +796,8 @@ async def _document_out(
         level=document.level,
         note=document.note,
         vacancy=vacancies.get(document.vacancy_id) if document.vacancy_id else None,
-        source_variant=await ref(CvVariant, document.source_variant_id),
-        source_snapshot=await ref(CvSnapshot, document.source_snapshot_id),
+        source_variant=ref(await domain.find_variant(session, document.source_variant_id)),
+        source_snapshot=ref(await library.find_snapshot(session, document.source_snapshot_id)),
         skills=document.experience or {},
         build_ok=document.build_ok,
         build_pages=document.build_pages,
@@ -850,16 +807,10 @@ async def _document_out(
         updated_at=document.updated_at,
     )
     if full:
-        snapshots = list(
-            await session.scalars(
-                select(CvSnapshot)
-                .where(CvSnapshot.document_id == document.id)
-                .order_by(CvSnapshot.created_at.desc())
-            )
-        )
+        snapshots = await documents.snapshots_of(session, document.id)
         out.snapshots = [CvVariantRef(id=s.id, name=s.name) for s in snapshots]
-        out.applications = await _applications_where(
-            session, Application.cv_snapshot_id.in_([s.id for s in snapshots])
+        out.applications = _applications(
+            await library.snapshots_applications(session, [s.id for s in snapshots])
         )
         out.body = document.body
     return out
