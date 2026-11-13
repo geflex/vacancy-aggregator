@@ -1,11 +1,10 @@
 import { AppShell, Box, Burger, Button, Group, NavLink, RingProgress, ScrollArea, Text, ThemeIcon, Title, Tooltip, UnstyledButton } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
-import { notifications } from '@mantine/notifications'
-import { IconChartBar, IconCheck, IconDatabaseSearch, IconFileCv, IconLayoutKanban, IconList, IconPlayerPlay, IconPlus, IconSchool, IconServer, IconSettings, IconSparkles } from '@tabler/icons-react'
+import { IconChartBar, IconCheck, IconDatabaseSearch, IconFileCv, IconLayoutKanban, IconList, IconPlus, IconSchool, IconServer, IconSettings, IconSparkles } from '@tabler/icons-react'
 import { useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 
-import { useRunSources, useSources, useToday } from '../api/hooks'
+import { useSources, useToday } from '../api/hooks'
 import type { SourceOut } from '../api/types'
 import { goalColor, goalColorVar } from '../lib/deadline'
 import { RUN_STATUS, plural } from '../lib/format'
@@ -60,20 +59,9 @@ export function Layout() {
   const [creating, creatingHandlers] = useDisclosure()
   const location = useLocation()
   const sources = useSources()
-  const run = useRunSources()
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
   // Sources removed from the settings are shown while they still have vacancies (spec §8.1).
   const shown = (sources.data ?? []).filter((s) => s.in_config || s.platform === 'manual' || s.total > 0)
-
-  const runAll = () =>
-    run.mutate(undefined, {
-      onSuccess: (r) =>
-        notifications.show({
-          message: r.queued.length
-            ? `Запущено: ${r.queued.length}${r.busy.length ? `, уже выполняются: ${r.busy.length}` : ''}`
-            : 'Все источники уже выполняются',
-        }),
-    })
 
   return (
     <AppShell header={{ height: 60 }} navbar={{ width: 280, breakpoint: 'sm', collapsed: { mobile: !opened } }} padding="lg" withBorder={false}>
@@ -97,9 +85,6 @@ export function Layout() {
                 <DailyProgress />
                 <Button size="xs" variant="default" leftSection={<IconPlus size={14} />} onClick={creatingHandlers.open} style={{ flexShrink: 0 }}>
                   Создать вакансию
-                </Button>
-                <Button size="xs" leftSection={<IconPlayerPlay size={14} />} loading={run.isPending} onClick={runAll} style={{ flexShrink: 0 }}>
-                  Обновить всё
                 </Button>
               </Group>
               <Box style={{ flexShrink: 0 }}><ThemeMenu /></Box>
