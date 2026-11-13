@@ -143,3 +143,27 @@
 - id: off-topic
   question: Какая сейчас погода в Москве?
   expect: no_answer
+
+- id: country-with-cities
+  question: Сколько вакансий в России, считая вакансии в её городах?
+  sql: >-
+    SELECT count(DISTINCT vp.vacancy_id) FROM analyst.vacancy_places vp
+    JOIN analyst.places p ON p.place = vp.place WHERE p.country = 'Россия'
+  trap: место — самый узкий узел, страна города — через places
+
+- id: city-in-english
+  question: Сколько вакансий в Moscow?
+  sql: SELECT count(DISTINCT vacancy_id) FROM analyst.vacancy_places WHERE place = 'Москва'
+  trap: написание места — поиском, а не угадыванием
+
+- id: channel-by-name
+  question: Сколько вакансий пришло из Telegram-канала «Python Job»?
+  sql: >-
+    SELECT count(*) FROM analyst.vacancies v JOIN analyst.sources s ON s.id = v.source_id
+    WHERE s.name = 'Python Job'
+  trap: источник по названию, а не по похожему
+
+- id: skill-synonym
+  question: Сколько вакансий требуют Postgres?
+  sql: SELECT count(DISTINCT vacancy_id) FROM analyst.vacancy_skills WHERE lower(skill) = 'postgresql'
+  trap: навык по синониму

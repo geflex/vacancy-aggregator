@@ -1,4 +1,4 @@
-import type { AnalystAttempt, AnalystEvent, AnalystResult, AnalystRun, AnalystRunStatus } from '../api/types'
+import type { AnalystAttempt, AnalystEvent, AnalystLookup, AnalystResult, AnalystRun, AnalystRunStatus } from '../api/types'
 
 /** A run as the page shows it: live from the stream or a saved one from the journal. */
 export interface RunView {
@@ -7,6 +7,7 @@ export interface RunView {
   status: AnalystRunStatus
   step: string | null
   attempts: AnalystAttempt[]
+  lookups: AnalystLookup[]
   result: AnalystResult | null
   sql: string | null
   answer: string
@@ -24,6 +25,7 @@ export const startView = (question: string): RunView => ({
   status: 'running',
   step: null,
   attempts: [],
+  lookups: [],
   result: null,
   sql: null,
   answer: '',
@@ -37,6 +39,7 @@ export const startView = (question: string): RunView => ({
 export function applyEvent(view: RunView, e: AnalystEvent): RunView {
   if ('run_id' in e) return { ...view, id: e.run_id }
   if ('step' in e) return { ...view, step: e.step }
+  if ('lookup' in e) return { ...view, lookups: [...view.lookups, e.lookup] }
   if ('attempt' in e) return { ...view, attempts: [...view.attempts, e.attempt] }
   if ('no_answer' in e) return { ...view, noAnswer: e.no_answer, result: e.result, sql: e.sql }
   if ('answer' in e) return { ...view, answer: e.answer, result: e.result, sql: e.sql }
@@ -51,6 +54,7 @@ export const viewOf = (run: AnalystRun): RunView => ({
   status: run.status,
   step: null,
   attempts: run.attempts,
+  lookups: run.lookups ?? [],
   result: run.result,
   sql: run.sql,
   answer: run.status === 'done' ? run.answer : '',
@@ -64,6 +68,7 @@ export const viewOf = (run: AnalystRun): RunView => ({
 export const STEP_LABELS: Record<string, string> = {
   schema: 'Смотрю, что есть в базе…',
   generate_sql: 'Пишу запрос…',
+  lookup: 'Ищу в справочниках…',
   execute: 'Выполняю запрос…',
   answer: 'Формулирую ответ…',
 }
@@ -76,6 +81,19 @@ export const RUN_STATUS: Record<AnalystRunStatus, { label: string; color: string
   error: { label: 'ошибка', color: 'red' },
 }
 
+export type RunStep = { kind: 'lookup'; lookup: AnalystLookup } | { kind: 'attempt'; attempt: AnalystAttempt }
+
+/** Lookups and attempts in the order of the run: each lookup before the attempt it came before. */
+export function runSteps(view: RunView): RunStep[] {
+  const steps: RunStep[] = []
+  const lookups = [...view.lookups]
+  for (const attempt of view.attempts) {
+    while (lookups.length && lookups[0].before_attempt <= attempt.n) steps.push({ kind: 'lookup', lookup: lookups.shift()! })
+    steps.push({ kind: 'attempt', attempt })
+  }
+  return [...steps, ...lookups.map((lookup): RunStep => ({ kind: 'lookup', lookup }))]
+}
+
 export const plural = (n: number, one: string, few: string, many: string) => {
   const mod10 = n % 10
   const mod100 = n % 100
@@ -84,10 +102,12 @@ export const plural = (n: number, one: string, few: string, many: string) => {
   return many
 }
 
-/** «2 попытки · 1 240 токенов · 4,1 с» — the run folded into one line (spec 025 §7.1). */
+/** «1 поиск · 2 попытки · 1 240 токенов · 4,1 с» — the run folded into one line (spec 025 §7.1). */
 export function runLine(view: RunView): string {
   const n = view.attempts.length
-  const parts = [`${n} ${plural(n, 'попытка', 'попытки', 'попыток')}`]
+  const found = view.lookups.length
+  const parts = found ? [`${found} ${plural(found, 'поиск', 'поиска', 'поисков')}`] : []
+  parts.push(`${n} ${plural(n, 'попытка', 'попытки', 'попыток')}`)
   if (view.tokens !== null) parts.push(`${view.tokens.toLocaleString('ru-RU')} ${plural(view.tokens, 'токен', 'токена', 'токенов')}`)
   if (view.durationMs !== null) parts.push(`${(view.durationMs / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} с`)
   return parts.join(' · ')

@@ -1,8 +1,10 @@
 """The schema description for the model (spec 025 §3): the hand-written `schema.md` plus what is
-in the database right now — enumerated values, platforms, platform fields."""
+in the database right now — the short part only: enumerated values, platforms, names of platform
+fields. Dictionaries (sources, places, skills, companies…) are looked up (§4.2)."""
 
 from pathlib import Path
 
+from vacancy_aggregator.analyst.lookup import FETCH_LIMIT
 from vacancy_aggregator.analyst.sandbox import Result, Sandbox
 
 STATIC = (Path(__file__).parent / "schema.md").read_text(encoding="utf-8")
@@ -31,12 +33,8 @@ _VALUES = [
 ]
 _TOTALS = "SELECT count(*), count(DISTINCT position_id) FROM analyst.vacancies"
 _FIELDS = (
-    "SELECT field, count(DISTINCT vacancy_id), left(min(value_text), 60)"
+    "SELECT platform, string_agg(DISTINCT field, ', ' ORDER BY field)"
     " FROM analyst.vacancy_platform_fields GROUP BY 1 ORDER BY 1"
-)
-_TOP_SPECIALIZATIONS = (
-    "SELECT specialization, count(*) FROM analyst.vacancy_specializations"
-    " GROUP BY 1 ORDER BY 2 DESC LIMIT 25"
 )
 
 
@@ -47,9 +45,9 @@ def _values(result: Result) -> str:
 
 
 async def describe(sandbox: Sandbox, *, profile_filled: bool) -> str:
-    queries = [sql for _, sql in _VALUES] + [_TOTALS, _FIELDS, _TOP_SPECIALIZATIONS]
-    results = await sandbox.run_many(queries)
-    values, (totals, fields, specializations) = results[: len(_VALUES)], results[len(_VALUES) :]
+    queries = [sql for _, sql in _VALUES] + [_TOTALS, _FIELDS]
+    results = await sandbox.run_many(queries, row_limit=FETCH_LIMIT)
+    values, (totals, fields) = results[: len(_VALUES)], results[len(_VALUES) :]
     vacancies, positions = totals.rows[0]
     lines = [
         STATIC.rstrip(),
@@ -59,9 +57,8 @@ async def describe(sandbox: Sandbox, *, profile_filled: bool) -> str:
         f"- Вакансий: {vacancies}, позиций: {positions}.",
     ]
     lines += [f"- `{label}`: {_values(r)}" for (label, _), r in zip(_VALUES, values, strict=True)]
-    lines.append(f"- `specialization` (самые частые): {_values(specializations)}")
-    lines.append("- Поля площадок (`field`: вакансий, пример `value_text`):")
-    lines += [f"  - `{field}`: {count}, «{example}»" for field, count, example in fields.rows]
+    lines.append("- Поля площадок (`field`; значения — поиском `platform_fields`):")
+    lines += [f"  - {platform}: {names}" for platform, names in fields.rows]
     if not profile_filled:
         lines.append(
             "- Профиль резюме пользователя пуст: таблицы совпадения навыков пусты; если вопрос про"

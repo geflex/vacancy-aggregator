@@ -24,8 +24,8 @@ TIMEOUT = 120.0
 _ANTHROPIC_FIELDS = frozenset(
     {"max_tokens", "temperature", "top_p", "top_k", "thinking", "stop_sequences"}
 )
-# Models that refused a forced tool call (thinking ones: Kimi, Anthropic with `thinking`…): they
-# are asked with `tool_choice="auto"` from then on, until the process restarts.
+# Models that refused a required tool call (thinking ones: Kimi, Anthropic with `thinking`…;
+# providers without `required`): asked with `tool_choice="auto"` until the process restarts.
 _AUTO_TOOL_CHOICE: set[tuple[str, str]] = set()
 
 
@@ -55,8 +55,33 @@ def chat_model(provider: Provider, api_key: str, preset: StepPreset) -> BaseChat
 
 
 def refuses_forced_tool(exc: BaseException) -> bool:
-    """The provider's 400 about `tool_choice` («… is incompatible with thinking enabled»)."""
+    """The provider's 400 about `tool_choice` («… is incompatible with thinking enabled»,
+    «`required` is not supported»)."""
     return getattr(exc, "status_code", None) == 400 and "tool_choice" in str(exc).lower()
+
+
+class ToolWriter:
+    """The model of the step `generate_sql` with its tools (spec 025 §6.1): a call is required
+    (`tool_choice="any"`, LangChain sends `required` to OpenAI-compatible providers); a model
+    that refuses it (a thinking one, a provider without `required`) is asked with
+    `tool_choice="auto"` from then on — a reply without a call is an attempt with an error."""
+
+    def __init__(self, model: BaseChatModel) -> None:
+        self.model = model
+        url = getattr(model, "openai_api_base", None) or getattr(model, "anthropic_api_url", "")
+        name = getattr(model, "model_name", None) or getattr(model, "model", "")
+        self.key = (str(url), str(name))
+
+    async def ainvoke(self, messages: Any, tools: list[dict[str, Any]]) -> Any:
+        if self.key not in _AUTO_TOOL_CHOICE:
+            try:
+                return await self.model.bind_tools(tools, tool_choice="any").ainvoke(messages)
+            except Exception as exc:
+                if not refuses_forced_tool(exc):
+                    raise
+                log.info("%s refuses a required tool call: tool_choice=auto", self.key[1])
+                _AUTO_TOOL_CHOICE.add(self.key)
+        return await self.model.bind_tools(tools, tool_choice="auto").ainvoke(messages)
 
 
 def _json_object(text: str) -> Any:
@@ -105,7 +130,8 @@ class StructuredWriter:
 
 
 def structured(model: BaseChatModel, schema: type[BaseModel]) -> Any:
-    """The SQL writer: `ainvoke(messages)` → `{raw, parsed, parsing_error}`; the raw message's
+    """A structured writer (the interview's steps, spec 026): `ainvoke(messages)` →
+    `{raw, parsed, parsing_error}`; the raw message's
     `usage_metadata` is the step's tokens. A tool call is supported by more providers than a
     JSON schema."""
     if isinstance(model, ChatAnthropic | ChatOpenAI):

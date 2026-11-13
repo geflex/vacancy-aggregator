@@ -18,8 +18,8 @@ const ANALYST: StepPresetKind = {
   body: (presets, defaultId) => ({ analyst_presets: presets as AnalystPreset[], default_analyst_preset: defaultId }),
   tools: {
     generate_sql: {
-      name: 'SqlDraft',
-      rule: 'Ответ — всегда вызов инструмента SqlDraft (reasoning, sql или cannot_answer), без текста вокруг',
+      name: 'run_sql',
+      rule: 'Ответ — всегда вызов инструмента (run_sql, lookup или cannot_answer), без текста вокруг',
     },
   },
 }

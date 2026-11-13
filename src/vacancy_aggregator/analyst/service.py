@@ -21,14 +21,16 @@ from vacancy_aggregator.analyst.graph import (
     GRAPH,
     Attempt,
     Deps,
-    SqlDraft,
+    LookupRecord,
     State,
     Update,
     add_tokens,
     recursion_limit,
 )
+from vacancy_aggregator.analyst.lookup import Found, Registries, lookup
 from vacancy_aggregator.analyst.match import match_settings
-from vacancy_aggregator.analyst.models import chat_model, structured
+from vacancy_aggregator.analyst.models import ToolWriter, chat_model
+from vacancy_aggregator.analyst.places import places_settings
 from vacancy_aggregator.analyst.role import ROLE, analyst_dsn
 from vacancy_aggregator.analyst.sandbox import Result, Sandbox
 from vacancy_aggregator.analyst.schema import describe
@@ -38,7 +40,9 @@ from vacancy_aggregator.cv.match import Experience
 from vacancy_aggregator.domain.cv import ranking_experience
 from vacancy_aggregator.llm.config import ANALYST_STEPS, AnalystPreset, LlmConfig, Provider
 from vacancy_aggregator.llm.secrets import SecretStore
+from vacancy_aggregator.places.store import current_places
 from vacancy_aggregator.skills.registry import Registry
+from vacancy_aggregator.specializations.store import current_specializations
 
 CONNECT_TIMEOUT = 10.0
 
@@ -123,6 +127,7 @@ class _Track:
     """What the run has come to, from the graph's updates."""
 
     attempts: list[Attempt] = field(default_factory=list)
+    lookups: list[LookupRecord] = field(default_factory=list)
     tokens: dict[str, dict[str, int]] = field(default_factory=dict)
     result: dict[str, Any] | None = None
     sql: str | None = None
@@ -132,10 +137,13 @@ class _Track:
 
     def apply(self, update: Update) -> list[dict[str, Any]]:
         """Fold one node's update in; the events to send."""
-        events = []
+        events: list[dict[str, Any]] = []
         for attempt in update.get("attempts", []):
             self.attempts.append(attempt)
             events.append({"attempt": attempt})
+        for found in update.get("lookups", []):
+            self.lookups.append(found)
+            events.append({"lookup": found})
         if "tokens" in update:
             self.tokens = add_tokens(self.tokens, update["tokens"])
         for key in ("result", "sql", "answer", "status", "reason"):
@@ -159,7 +167,7 @@ async def run_stream(
     sandbox: Sandbox | None = None,
     deps_override: Callable[[Deps], Deps] | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
-    """Events: `{run_id}`, `{step}`…, `{attempt}`…, then `{result, sql, answer}` or
+    """Events: `{run_id}`, `{step}`…, `{lookup}`… and `{attempt}`…, then `{result, sql, answer}` or
     `{no_answer}`, and `{done, status, tokens, duration_ms}`; or `{error}`."""
     preset = prepared.preset
     prompts = prepared.prompts()
@@ -186,21 +194,29 @@ async def run_stream(
                 mine = await ranking_experience(s, registry)
         return mine
 
+    registries = Registries(
+        skills=registry, places=current_places(), specializations=current_specializations()
+    )
+
     async def run_sql(sql: str, views: frozenset[str]) -> Result:
-        settings: dict[str, str] = {}
-        if views:
+        settings = places_settings(registries.places, views)
+        if views - {"places"}:
             async with factory() as s:
-                settings = await match_settings(s, registry, views, await experience())
+                settings |= await match_settings(s, registry, views, await experience())
         return await box.run(sql, settings)
+
+    async def find(dictionary: str, query: str) -> Found:
+        return await lookup(box, registries, dictionary, query, prepared.limits.lookup_rows)
 
     async def schema() -> str:
         return await describe(box, profile_filled=bool(await experience()))
 
     model = chat_model(prepared.provider, prepared.api_key, preset)
     deps = Deps(
-        sql_writer=structured(model, SqlDraft),
+        sql_writer=ToolWriter(model),
         answerer=model,
         run_sql=run_sql,
+        lookup=find,
         describe=schema,
         limits=prepared.limits,
         prompts=prompts,
@@ -209,7 +225,13 @@ async def run_stream(
         deps = deps_override(deps)
 
     queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
-    initial: State = {"question": question, "attempts": [], "tokens": {}}
+    initial: State = {
+        "question": question,
+        "dialog": [],
+        "attempts": [],
+        "lookups": [],
+        "tokens": {},
+    }
 
     async def work() -> None:
         try:
@@ -272,6 +294,7 @@ async def run_stream(
         inp, out = track.totals()
         values = {
             "attempts": track.attempts,
+            "lookups": track.lookups,
             "sql": track.sql,
             "answer": track.answer if track.status == "done" else (track.reason or ""),
             "result": track.result,

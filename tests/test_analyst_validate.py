@@ -27,13 +27,17 @@ def test_allowed(sql: str) -> None:
     assert not checked.sql.endswith(";")
 
 
-def test_views_and_match_views() -> None:
+def test_views_and_virtual_views() -> None:
     checked = validate(
         "with s as (select * from analyst.vacancy_missing_skills)"
         " select * from s join vacancies v on v.id = s.vacancy_id"
     )
     assert checked.views == {"vacancy_missing_skills", "vacancies"}
-    assert checked.match_views == {"vacancy_missing_skills"}
+    assert checked.virtual_views == {"vacancy_missing_skills"}
+    places = validate(
+        "select p.country, count(*) from vacancy_places vp join places p using (place) group by 1"
+    )
+    assert places.virtual_views == {"places"}
     # a CTE of the same name shadows the view: nothing to compute
     assert validate("with vacancy_match as (select 1 x) select * from vacancy_match").views == set()
 

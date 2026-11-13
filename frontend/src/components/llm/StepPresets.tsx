@@ -173,7 +173,7 @@ function PresetEditor({ preset, isNew, config, kind, saving, onSave, onCancel }:
         </Group>
         <Textarea size="xs" autosize minRows={4} maxRows={16} resize="vertical" placeholder={builtIn} value={prompt}
           description={tool
-            ? `Пусто — встроенный (показан серым). В своём промпте оставьте правило «ответ — только вызов инструмента ${tool.name}»: модели с рассуждениями без него чаще отвечают текстом`
+            ? `Пусто — встроенный (показан серым). В своём промпте оставьте правило «${tool.rule}»: модели с рассуждениями без него чаще отвечают текстом`
             : 'Пусто — встроенный (показан серым)'}
           onChange={(e) => set({ prompts: { ...p.prompts, [step]: e.currentTarget.value } })} />
         {tool && prompt.trim() && !prompt.includes(tool.name) && (

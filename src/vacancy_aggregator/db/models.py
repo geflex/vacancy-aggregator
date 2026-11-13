@@ -625,6 +625,8 @@ class AnalystRun(Base):
     prompts: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     # [{n, sql, reasoning, error, rows, empty}]
     attempts: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    # [{n, before_attempt, dictionary, query, total, rows, error}] (spec 025 §4.2)
+    lookups: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     sql: Mapped[str | None] = mapped_column(Text)
     answer: Mapped[str] = mapped_column(Text, server_default=text("''"))
     # {columns, rows, truncated}

@@ -1,25 +1,31 @@
 """Spec 025 §4: the analyst's graph on fake models and a fake sandbox — no network, no database."""
 
+import itertools
 from typing import Any
 
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langgraph.types import RetryPolicy
 from pydantic import Field
 
-from vacancy_aggregator.analyst.graph import GRAPH, Deps, SqlDraft, build, recursion_limit
+from vacancy_aggregator.analyst.graph import GRAPH, Deps, build, recursion_limit
+from vacancy_aggregator.analyst.lookup import Found
+from vacancy_aggregator.analyst.models import ToolWriter
 from vacancy_aggregator.analyst.sandbox import ExecutionError, Result
 from vacancy_aggregator.config.models import AnalystSettings
 
 
 class FakeModel(GenericFakeChatModel):
-    """Scripted replies; tools are «bound» by ignoring them (structured output needs
-    `bind_tools`); the prompts it got are kept."""
+    """Scripted replies; tools are «bound» by remembering their names (structured output needs
+    `bind_tools` too); the prompts it got are kept."""
 
     seen: list[list[BaseMessage]] = Field(default_factory=list)
+    offered: list[list[str]] = Field(default_factory=list)
 
     def bind_tools(self, tools: Any, *, tool_choice: Any = None, **kwargs: Any) -> "FakeModel":
+        names = [t["function"]["name"] if isinstance(t, dict) else str(t) for t in tools]
+        self.offered.append(names)
         return self
 
     def _generate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> Any:
@@ -31,13 +37,29 @@ def usage(inp: int, out: int) -> dict[str, int]:
     return {"input_tokens": inp, "output_tokens": out, "total_tokens": inp + out}
 
 
-def draft(sql: str | None = None, cannot: str | None = None, tokens: int = 100) -> AIMessage:
-    args = {"reasoning": "так", "sql": sql, "cannot_answer": cannot}
+_ids = itertools.count(1)
+
+
+def calls(*tools: tuple[str, dict[str, Any]], tokens: int = 100) -> AIMessage:
+    """A turn of the model: these tool calls."""
     return AIMessage(
         content="",
-        tool_calls=[{"name": "SqlDraft", "args": args, "id": "c1", "type": "tool_call"}],
+        tool_calls=[
+            {"name": name, "args": args, "id": f"c{next(_ids)}", "type": "tool_call"}
+            for name, args in tools
+        ],
         usage_metadata=usage(tokens, 10),
     )
+
+
+def draft(sql: str | None = None, cannot: str | None = None, tokens: int = 100) -> AIMessage:
+    if cannot is not None:
+        return calls(("cannot_answer", {"reason": cannot}), tokens=tokens)
+    return calls(("run_sql", {"reasoning": "так", "sql": sql}), tokens=tokens)
+
+
+def look(*queries: tuple[str, str]) -> AIMessage:
+    return calls(*(("lookup", {"dictionary": d, "query": q}) for d, q in queries))
 
 
 def said(text: str = "Итог: 2.") -> AIMessage:
@@ -63,7 +85,29 @@ class Db:
         return outcome
 
 
-def deps(writer: list[AIMessage], db: Db, answers: list[AIMessage] | None = None, **limits: Any):
+class Dictionaries:
+    """The lookups' stand-in: what was asked; `Москва` for places, nothing elsewhere."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.asked: list[tuple[str, str]] = []
+        self.error = error
+
+    async def lookup(self, dictionary: str, query: str) -> Found:
+        self.asked.append((dictionary, query))
+        if self.error:
+            raise self.error
+        if dictionary == "places":
+            return Found(["place", "vacancies"], [["Москва", 12]], 1)
+        return Found(["value", "vacancies"], [], 0)
+
+
+def deps(
+    writer: list[AIMessage],
+    db: Db,
+    answers: list[AIMessage] | None = None,
+    dictionaries: Dictionaries | None = None,
+    **limits: Any,
+):
     sql_model = FakeModel(messages=iter(writer))
     answerer = FakeModel(messages=iter(answers or [said()]))
 
@@ -71,9 +115,10 @@ def deps(writer: list[AIMessage], db: Db, answers: list[AIMessage] | None = None
         return "СХЕМА"
 
     d = Deps(
-        sql_writer=sql_model.with_structured_output(SqlDraft, include_raw=True),
+        sql_writer=ToolWriter(sql_model),
         answerer=answerer,
         run_sql=db.run,
+        lookup=(dictionaries or Dictionaries()).lookup,
         describe=describe,
         limits=AnalystSettings(**limits),
     )
@@ -82,7 +127,7 @@ def deps(writer: list[AIMessage], db: Db, answers: list[AIMessage] | None = None
 
 async def run(d: Deps, question: str = "Какие навыки?", graph: Any = GRAPH) -> dict[str, Any]:
     return await graph.ainvoke(
-        {"question": question, "attempts": [], "tokens": {}},
+        {"question": question, "dialog": [], "attempts": [], "lookups": [], "tokens": {}},
         context=d,
         config={"recursion_limit": recursion_limit(d.limits)},
     )
@@ -96,7 +141,7 @@ async def test_answer_first_time() -> None:
     d, writer, answerer = deps([draft(SQL)], db)
     events = []
     async for mode, chunk in GRAPH.astream(
-        {"question": "Какие навыки?", "attempts": [], "tokens": {}},
+        {"question": "Какие навыки?", "dialog": [], "attempts": [], "lookups": [], "tokens": {}},
         context=d,
         stream_mode=["custom", "updates"],
     ):
@@ -115,6 +160,7 @@ async def test_answer_first_time() -> None:
     }
     system = writer.seen[0][0].content
     assert "SELECT" in system and system.endswith("СХЕМА")  # the prompt, then the schema
+    assert writer.offered == [["run_sql", "lookup", "cannot_answer"]]
     assert "Python | 2" in answerer.seen[0][1].content
 
 
@@ -126,8 +172,12 @@ async def test_check_error_is_fed_back() -> None:
     assert [a["error"] is not None for a in final["attempts"]] == [True, False]
     assert "нет таблицы cv_profile" in final["attempts"][0]["error"]
     assert len(db.ran) == 1  # the refused query never ran
-    retry_prompt = writer.seen[1][1].content
-    assert "Попытка 1" in retry_prompt and "нет таблицы cv_profile" in retry_prompt
+    reply = writer.seen[1][-1]  # the error is the reply to the call
+    assert (
+        isinstance(reply, ToolMessage)
+        and reply.tool_call_id == writer.seen[1][-2].tool_calls[0]["id"]
+    )
+    assert "нет таблицы cv_profile" in reply.content
 
 
 async def test_execution_error_is_fed_back() -> None:
@@ -135,7 +185,7 @@ async def test_execution_error_is_fed_back() -> None:
     d, writer, _ = deps([draft("select skil from analyst.vacancy_skills"), draft(SQL)], db)
     final = await run(d)
     assert final["status"] == "done" and len(final["attempts"]) == 2
-    assert 'column "skil" does not exist' in writer.seen[1][1].content
+    assert 'column "skil" does not exist' in writer.seen[1][-1].content
 
 
 async def test_attempts_run_out() -> None:
@@ -154,7 +204,7 @@ async def test_empty_result_retried_once() -> None:
     final = await run(d)
     assert final["status"] == "done" and len(final["attempts"]) == 2
     assert all(a["empty"] for a in final["attempts"])
-    assert "Результат пуст" in writer.seen[1][1].content
+    assert "Результат пуст" in writer.seen[1][-1].content
     assert "0 строк" in answerer.seen[0][1].content  # «nothing found», with the final SQL
 
 
@@ -181,7 +231,7 @@ async def test_reply_without_tool_call_is_an_attempt() -> None:
     )
     final = await run(d)
     assert final["status"] == "done"
-    assert final["attempts"][0]["error"].startswith("ответ модели не по схеме")
+    assert final["attempts"][0]["error"].startswith("ответ без вызова инструмента")
 
 
 async def test_match_views_reach_the_sandbox() -> None:
@@ -201,15 +251,11 @@ async def test_transient_provider_error_is_retried() -> None:
     class Flaky:
         calls = 0
 
-        async def ainvoke(self, messages: Any) -> Any:
+        async def ainvoke(self, messages: Any, tools: Any) -> Any:
             self.calls += 1
             if self.calls == 1:
                 raise RateLimited("slow down")
-            return {
-                "raw": draft(SQL),
-                "parsed": SqlDraft(reasoning="r", sql=SQL),
-                "parsing_error": None,
-            }
+            return draft(SQL)
 
     d, _, _ = deps([], Db(ROWS))
     d.sql_writer = Flaky()  # type: ignore[assignment]
@@ -218,9 +264,118 @@ async def test_transient_provider_error_is_retried() -> None:
     assert final["status"] == "done" and d.sql_writer.calls == 2  # type: ignore[attr-defined]
 
     class Broken:
-        async def ainvoke(self, messages: Any) -> Any:
+        async def ainvoke(self, messages: Any, tools: Any) -> Any:
             raise PermissionError("invalid x-api-key")
 
     d.sql_writer = Broken()  # type: ignore[assignment]
     with pytest.raises(PermissionError):  # not transient: the run fails with the provider's error
         await run(d)
+
+
+async def test_lookup_then_query() -> None:
+    db, found = Db(ROWS), Dictionaries()
+    d, writer, _ = deps(
+        [look(("places", "moscow"), ("skills", "")), draft(SQL)], db, dictionaries=found
+    )
+    final = await run(d)
+    assert final["status"] == "done" and len(final["attempts"]) == 1
+    assert found.asked == [("places", "moscow"), ("skills", "")]
+    assert [
+        (r["n"], r["before_attempt"], r["dictionary"], r["total"]) for r in final["lookups"]
+    ] == [
+        (1, 1, "places", 1),
+        (2, 1, "skills", 0),
+    ]
+    # the second call sees both results as replies to the calls
+    replies = [m for m in writer.seen[1] if isinstance(m, ToolMessage)]
+    assert len(replies) == 2 and "Москва | 12" in replies[0].content
+    assert "ничего не найдено" in replies[1].content
+    assert final["tokens"]["generate_sql"] == {"input": 200, "output": 20}
+
+
+async def test_lookups_run_out() -> None:
+    found = Dictionaries()
+    d, writer, _ = deps(
+        [look(("places", "a"), ("places", "b"), ("places", "c")), draft(SQL)],
+        Db(ROWS),
+        dictionaries=found,
+        max_lookups=2,
+    )
+    final = await run(d)
+    assert final["status"] == "done" and len(final["lookups"]) == 2
+    assert found.asked == [("places", "a"), ("places", "b")]
+    replies = [m.content for m in writer.seen[1] if isinstance(m, ToolMessage)]
+    assert len(replies) == 3 and sum("лимит поисков" in r for r in replies) == 1  # the third
+    # no lookups left: the tool is not offered
+    assert writer.offered == [["run_sql", "lookup", "cannot_answer"], ["run_sql", "cannot_answer"]]
+
+
+async def test_lookup_not_offered_is_an_attempt() -> None:
+    d, writer, _ = deps([look(("places", "x")), draft(SQL)], Db(ROWS), max_lookups=0)
+    final = await run(d)
+    assert final["status"] == "done" and final["lookups"] == []
+    assert "инструмента lookup сейчас нет" in final["attempts"][0]["error"]
+    assert writer.offered[0] == ["run_sql", "cannot_answer"]
+
+
+async def test_mixed_turn_runs_the_query() -> None:
+    found = Dictionaries()
+    d, _, _ = deps(
+        [calls(("lookup", {"dictionary": "tags"}), ("run_sql", {"reasoning": "r", "sql": SQL}))],
+        Db(ROWS),
+        dictionaries=found,
+    )
+    final = await run(d)
+    assert final["status"] == "done" and found.asked == [] and final["lookups"] == []
+    skipped = [m.content for m in final["dialog"] if isinstance(m, ToolMessage)]
+    assert skipped == ["не выполнено: в этом ходе уже есть run_sql"]
+
+
+async def test_two_queries_in_a_turn() -> None:
+    db = Db(ROWS, ROWS)
+    sql2 = "select 1 from analyst.vacancies"
+    d, _, _ = deps(
+        [
+            calls(
+                ("run_sql", {"reasoning": "r", "sql": SQL}),
+                ("run_sql", {"reasoning": "r", "sql": sql2}),
+            )
+        ],
+        db,
+    )
+    final = await run(d)
+    assert final["status"] == "done" and db.ran == [(SQL, frozenset())]  # the first one
+    skipped = [m.content for m in final["dialog"] if isinstance(m, ToolMessage)]
+    assert skipped == ["не выполнено: в одном ходе — один run_sql"]
+
+
+async def test_broken_lookup_arguments_are_fed_back() -> None:
+    d, writer, _ = deps(
+        [look(("vacancies", "x")), draft(SQL)],
+        Db(ROWS),  # no such dictionary
+    )
+    final = await run(d)
+    assert final["status"] == "done"
+    assert "не по схеме" in final["attempts"][0]["error"] and final["lookups"] == []
+    assert "не по схеме" in writer.seen[1][-1].content
+
+
+async def test_lookup_error_is_fed_back() -> None:
+    from vacancy_aggregator.analyst.sandbox import ExecutionError as Failed
+
+    d, writer, _ = deps(
+        [look(("places", "x")), draft(SQL)], Db(ROWS), dictionaries=Dictionaries(Failed("timeout"))
+    )
+    final = await run(d)
+    assert final["status"] == "done" and final["lookups"][0]["error"] == "timeout"
+    assert "Ошибка поиска: timeout" in writer.seen[1][-1].content
+
+
+async def test_lookup_from_text_with_auto() -> None:
+    """Arguments as JSON in the text (tool_choice=auto): the reply is a plain message."""
+    text = AIMessage(content='{"dictionary": "places", "query": "мск"}', usage_metadata=usage(5, 5))
+    found = Dictionaries()
+    d, writer, _ = deps([text, draft(SQL)], Db(ROWS), dictionaries=found)
+    final = await run(d)
+    assert final["status"] == "done" and found.asked == [("places", "мск")]
+    assert not isinstance(writer.seen[1][-1], ToolMessage)

@@ -93,18 +93,28 @@ class Sandbox:
         except asyncpg.PostgresError as exc:
             raise ExecutionError(_message(exc)) from exc
 
-    async def run_many(self, queries: list[str]) -> list[Result]:
-        """Several queries of the app's own (the schema description) in one connection."""
+    async def run_many(
+        self,
+        queries: list[str],
+        settings: dict[str, str] | None = None,
+        *,
+        row_limit: int | None = None,
+    ) -> list[Result]:
+        """Several queries of the app's own (the schema description, lookups) in one
+        connection; `row_limit` — instead of the sandbox's (dictionaries are longer)."""
         try:
-            async with self._transaction({}) as conn:
-                return [await self._fetch(conn, sql) for sql in queries]
+            async with self._transaction(settings or {}) as conn:
+                return [await self._fetch(conn, sql, row_limit) for sql in queries]
         except asyncpg.PostgresError as exc:
             raise ExecutionError(_message(exc)) from exc
 
-    async def _fetch(self, conn: asyncpg.Connection, sql: str) -> Result:
+    async def _fetch(
+        self, conn: asyncpg.Connection, sql: str, row_limit: int | None = None
+    ) -> Result:
+        limit = row_limit or self.row_limit
         stmt = await conn.prepare(sql)
         columns = [a.name for a in stmt.get_attributes()]
         cursor = await stmt.cursor()
-        records = await cursor.fetch(self.row_limit + 1)
-        rows = [[jsonable(v) for v in r.values()] for r in records[: self.row_limit]]
-        return Result(columns=columns, rows=rows, truncated=len(records) > self.row_limit)
+        records = await cursor.fetch(limit + 1)
+        rows = [[jsonable(v) for v in r.values()] for r in records[:limit]]
+        return Result(columns=columns, rows=rows, truncated=len(records) > limit)

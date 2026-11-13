@@ -365,7 +365,15 @@ def ask(
     def show(event: dict[str, object]) -> None:
         if as_json:
             return
-        if attempt := event.get("attempt"):
+        if found := event.get("lookup"):
+            assert isinstance(found, dict)
+            typer.secho(f"\n? {found['dictionary']} «{found['query']}»", fg=typer.colors.CYAN)
+            if found["error"]:
+                typer.secho(f"→ {found['error']}", fg=typer.colors.YELLOW)
+            else:
+                values = ", ".join(str(r[0]) for r in found["rows"][:10])
+                typer.echo(f"→ {found['total']}: {values}")
+        elif attempt := event.get("attempt"):
             assert isinstance(attempt, dict)
             typer.secho(f"\n#{attempt['n']} {attempt['reasoning']}", fg=typer.colors.CYAN)
             typer.echo(str(attempt["sql"] or ""))

@@ -91,11 +91,14 @@ async def test_eval_run() -> None:
         reference = None
         if "sql" in case:
             from vacancy_aggregator.analyst.match import match_settings
+            from vacancy_aggregator.analyst.places import places_settings
             from vacancy_aggregator.analyst.validate import validate
+            from vacancy_aggregator.places.store import current_places
 
             checked = validate(case["sql"])  # a broken reference is the case's bug: fail loudly
+            extra = places_settings(current_places(), checked.virtual_views)
             async with factory() as s:
-                extra = await match_settings(s, registry, checked.match_views)
+                extra |= await match_settings(s, registry, checked.virtual_views)
             reference = await sandbox.run(checked.sql, extra)
         for attempt in range(runs):
             final: dict[str, Any] = {}
