@@ -165,10 +165,10 @@ async def test_snapshot_without_base(client, db) -> None:  # noqa: F811
 
 
 async def test_old_versions_are_pruned(client, db, monkeypatch) -> None:  # noqa: F811
-    from vacancy_aggregator.domain import cv as cv_domain
+    from vacancy_aggregator.domain.cv import profile
 
-    assert cv_domain.KEEP_VERSIONS == 200  # spec 024 §5
-    monkeypatch.setattr(cv_domain, "KEEP_VERSIONS", 5)
+    assert profile.KEEP_VERSIONS == 200  # spec 024 §5
+    monkeypatch.setattr(profile, "KEEP_VERSIONS", 5)  # where it is read
     _, snapshot = await _snapshot(client, db)
     referenced = snapshot["profile_version"]["id"]
     for i in range(10):

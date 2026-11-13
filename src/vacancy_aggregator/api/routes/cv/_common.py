@@ -1,0 +1,91 @@
+"""Helpers shared by the resume routes."""
+
+from typing import Any
+
+from fastapi import HTTPException
+
+from vacancy_aggregator.api.deps import SessionDep
+from vacancy_aggregator.api.schemas import (
+    CvProfileOut,
+    CvVacancyRef,
+    CvVariantDetail,
+    CvVariantRef,
+    CvVersionRef,
+)
+from vacancy_aggregator.cv.model import Profile
+from vacancy_aggregator.cv.resolve import Resolution
+from vacancy_aggregator.db.models import CvVariant
+from vacancy_aggregator.domain import cv as domain
+from vacancy_aggregator.domain.cv import CvError
+from vacancy_aggregator.skills import Registry
+
+
+def http_error(exc: CvError) -> HTTPException:
+    if exc.errors:
+        return HTTPException(exc.status, {"message": str(exc), "errors": exc.errors})
+    return HTTPException(exc.status, str(exc))
+
+
+def _profile_out(row: Any) -> CvProfileOut:
+    """Through the model: a document stored before new fields gets their defaults."""
+    document = Profile.model_validate(row.document).model_dump(mode="json")
+    return CvProfileOut(document=document, version=row.version, updated_at=row.updated_at)
+
+
+async def _vacancy_refs(session: SessionDep, ids: set[int]) -> dict[int, CvVacancyRef]:
+    rows = await domain.vacancies_by_ids(session, ids)
+    return {
+        v.id: CvVacancyRef(
+            id=v.id,
+            title=v.effective_title,
+            company=str(v.effective_metadata.get("company") or "") or None,
+        )
+        for v in rows
+    }
+
+
+def _summary(
+    variant: CvVariant, resolution: Resolution, vacancies: dict[int, CvVacancyRef]
+) -> dict[str, Any]:
+    return {
+        "id": variant.id,
+        "name": variant.name,
+        "parent_id": variant.parent_id,
+        "vacancy": vacancies.get(variant.vacancy_id) if variant.vacancy_id else None,
+        "lang": resolution.cv.lang,
+        "level": resolution.cv.level,
+        "updated_at": variant.updated_at,
+        "errors": len(resolution.errors),
+        "warnings": len(resolution.issues) - len(resolution.errors),
+    }
+
+
+def _version_ref(version: Any) -> CvVersionRef | None:
+    if version is None:
+        return None
+    return CvVersionRef(id=version.id, number=version.number, created_at=version.created_at)
+
+
+async def _detail(session: SessionDep, variant: CvVariant, registry: Registry) -> CvVariantDetail:
+    bases = await domain.Bases(session).load()
+    base = await bases.of(variant)
+    _, _, resolution = await domain.resolve_variant(session, variant, registry, bases=bases)
+    vacancies = await _vacancy_refs(session, {variant.vacancy_id} if variant.vacancy_id else set())
+    snapshot = base.snapshot
+    return CvVariantDetail(
+        **_summary(variant, resolution, vacancies),
+        own=variant.overrides,
+        inherited=base.inherited,
+        resolution=resolution.model_dump(),
+        parent_snapshot=CvVariantRef(id=snapshot.id, name=snapshot.name) if snapshot else None,
+        root_id=base.root.id,
+        profile_version=_version_ref(base.version),
+        profile=base.profile.model_dump(mode="json") if base.version else None,
+    )
+
+
+async def _variant(session: SessionDep, variant_id: int) -> CvVariant:
+    try:
+        return await domain.get_variant(session, variant_id)
+    except CvError as exc:
+        raise http_error(exc) from exc

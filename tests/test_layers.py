@@ -23,10 +23,10 @@ def _session_calls(path: Path) -> list[str]:
             and isinstance(node.func.value, ast.Name)
             and node.func.value.id in SESSION_NAMES
         ):
-            found.append(f"{path.name}:{node.lineno} session.{node.func.attr}")
+            found.append(f"{path.relative_to(ROUTES)}:{node.lineno} session.{node.func.attr}")
     return found
 
 
 def test_routes_do_not_touch_the_database() -> None:
-    found = [call for path in sorted(ROUTES.glob("*.py")) for call in _session_calls(path)]
+    found = [call for path in sorted(ROUTES.rglob("*.py")) for call in _session_calls(path)]
     assert found == []
