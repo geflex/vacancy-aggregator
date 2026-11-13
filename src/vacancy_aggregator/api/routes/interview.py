@@ -25,12 +25,14 @@ from vacancy_aggregator.api.schemas import (
     AnalystPresetRef,
     InterviewAnswerOut,
     InterviewAnswerPatch,
+    InterviewAnswerSession,
     InterviewCreate,
     InterviewPlannedTopic,
     InterviewReply,
     InterviewSessionOut,
     InterviewSessionSummary,
     InterviewStatus,
+    InterviewTopicAnswerOut,
     InterviewTopicOut,
     InterviewVacancyPlan,
 )
@@ -258,9 +260,10 @@ async def finish(
 
 def _summary(row: store.SessionRow) -> dict[str, Any]:
     s = row.session
-    fields = InterviewSessionSummary.model_fields.keys() - {"answered", "avg_score"}
+    fields = InterviewSessionSummary.model_fields.keys() - {"answered", "avg_score", "topics"}
     return {
         **{f: getattr(s, f) for f in fields},
+        "topics": [t["topic"] for t in s.topics or []],
         "answered": row.answered,
         "avg_score": round(row.avg_score, 2) if row.avg_score is not None else None,
     }
@@ -304,6 +307,7 @@ async def get_session(session_id: int, session: SessionDep, saver: SaverDep) -> 
         - InterviewSessionSummary.model_fields.keys()
         - {"state", "answers"}
     }
+    summary["topics"] = row.topics
     return InterviewSessionOut(
         **summary,
         **detail,
@@ -321,6 +325,27 @@ async def delete_session(
     except store.SessionNotFound as exc:
         raise HTTPException(404, "сессия не найдена") from exc
     await service.drop_thread(saver, session_id)
+
+
+@router.get("/interview/answers", response_model=list[InterviewTopicAnswerOut])
+async def topic_answers(
+    session: SessionDep, topic: Annotated[str, Query(min_length=1, max_length=200)]
+) -> list[InterviewTopicAnswerOut]:
+    """The questions on a topic from every session, newest first (spec 026 §8.5). The topic is a
+    query parameter: a skill's name may hold «/». The grades of an exam still going are not
+    given away (§2.1)."""
+    out = []
+    for answer, row in await store.topic_answers(session, topic):
+        item = _answer_out(answer)
+        if row.mode == "exam" and row.status == "active":
+            item = item.model_copy(
+                update={"score": None, "correct": "", "missing": [], "reference": ""}
+            )
+        meta = InterviewAnswerSession(
+            **{f: getattr(row, f) for f in InterviewAnswerSession.model_fields}
+        )
+        out.append(InterviewTopicAnswerOut(**item.model_dump(), session=meta))
+    return out
 
 
 @router.patch("/interview/answers/{answer_id}", response_model=InterviewAnswerOut)
