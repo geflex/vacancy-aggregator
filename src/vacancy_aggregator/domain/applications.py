@@ -10,7 +10,15 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from vacancy_aggregator.db.models import Application, ApplicationEvent, Vacancy
+from vacancy_aggregator.db.models import (
+    Application,
+    ApplicationEvent,
+    CvDocument,
+    CvFile,
+    CvSnapshot,
+    CvVariant,
+    Vacancy,
+)
 
 # Single catalog of values and their labels; the UI builds its controls from it, so a new level
 # (e.g. priority 4) is one line here (spec 002 §2).
@@ -241,3 +249,33 @@ async def cancel(session: AsyncSession, vacancy_id: int) -> Released:
     await session.delete(application)
     await session.flush()
     return released
+
+
+@dataclass
+class ResumeRefs:
+    """Where the application's resume came from (spec 016 §3.2, 020 §6)."""
+
+    variant: CvVariant | None
+    snapshot: CvSnapshot | None
+    file: CvFile | None
+    document: CvDocument | None
+
+
+async def resume_refs(session: AsyncSession, application: Application) -> ResumeRefs:
+    variant = (
+        await session.get(CvVariant, application.cv_variant_id)
+        if application.cv_variant_id
+        else None
+    )
+    snapshot = (
+        await session.get(CvSnapshot, application.cv_snapshot_id)
+        if application.cv_snapshot_id
+        else None
+    )
+    item = await session.get(CvFile, application.cv_file_id) if application.cv_file_id else None
+    document = (
+        await session.get(CvDocument, snapshot.document_id)
+        if snapshot is not None and snapshot.document_id
+        else None
+    )
+    return ResumeRefs(variant, snapshot, item, document)

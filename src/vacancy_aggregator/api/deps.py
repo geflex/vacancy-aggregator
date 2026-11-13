@@ -49,6 +49,10 @@ def get_settings(store: Annotated[ConfigStore, Depends(get_store)]) -> Settings:
     return store.settings
 
 
+# Session types for route helpers: routes import nothing from sqlalchemy (spec 027 §3.1).
+Session = AsyncSession
+SessionFactory = async_sessionmaker[AsyncSession]
+
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 StoreDep = Annotated[ConfigStore, Depends(get_store)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]

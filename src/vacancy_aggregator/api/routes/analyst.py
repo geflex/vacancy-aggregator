@@ -6,13 +6,13 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.analyst import runs, service
 from vacancy_aggregator.api.deps import (
     LlmStoreDep,
     SecretStoreDep,
     SessionDep,
+    SessionFactory,
     SessionFactoryDep,
     SettingsDep,
     SkillStoreDep,
@@ -56,7 +56,7 @@ def _line(payload: dict[str, Any]) -> bytes:
 
 
 async def _ndjson(
-    factory: async_sessionmaker[AsyncSession],
+    factory: SessionFactory,
     prepared: service.Prepared,
     question: str,
     registry: Registry,

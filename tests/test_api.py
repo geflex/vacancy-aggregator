@@ -211,7 +211,7 @@ async def test_facets_list_every_skill_and_tag(client, db, monkeypatch) -> None:
         await position_sync.apply(s)
         await index_vacancy(s, tagged.id)
     monkeypatch.setattr("vacancy_aggregator.api.routes.meta._CACHE", {})
-    monkeypatch.setattr("vacancy_aggregator.api.routes.meta.FACET_LIMIT", 1)
+    monkeypatch.setattr("vacancy_aggregator.domain.facets.FACET_LIMIT", 1)
     facets = (await client.get("/api/metadata/facets")).json()["values"]
     assert {name for name, _ in facets["skills"]} == {"Python", "Django", "Java"}
     assert {name for name, _ in facets["tags"]} == {"a", "b"}

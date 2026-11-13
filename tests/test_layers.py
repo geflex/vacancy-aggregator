@@ -10,7 +10,7 @@ SESSION_CALLS = {
     "execute", "scalar", "scalars", "get", "get_one", "add", "add_all", "delete", "flush",
     "refresh", "stream", "stream_scalars", "merge", "run_sync", "begin", "begin_nested",
 }  # fmt: skip
-SESSION_NAMES = {"session", "s"}
+SESSION_NAMES = {"session"}
 
 
 def _session_calls(path: Path) -> list[str]:

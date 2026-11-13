@@ -11,12 +11,13 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.api.deps import (
     LlmStoreDep,
     SecretStoreDep,
+    Session,
     SessionDep,
+    SessionFactory,
     SessionFactoryDep,
     SettingsDep,
     SkillStoreDep,
@@ -38,7 +39,8 @@ from vacancy_aggregator.api.schemas import (
 )
 from vacancy_aggregator.config import get_env
 from vacancy_aggregator.config.models import InterviewSettings
-from vacancy_aggregator.db.models import InterviewAnswer, InterviewSession, Vacancy
+from vacancy_aggregator.db.models import InterviewAnswer, InterviewSession
+from vacancy_aggregator.domain import vacancies
 from vacancy_aggregator.interview import checkpoint, service, store
 from vacancy_aggregator.interview.graph import Reply
 from vacancy_aggregator.interview.topics import TopicStat, unlearned
@@ -114,7 +116,7 @@ async def status(
 async def vacancy_plan(
     vacancy_id: int, session: SessionDep, skill_store: SkillStoreDep
 ) -> InterviewVacancyPlan:
-    vacancy = await session.get(Vacancy, vacancy_id)
+    vacancy = await vacancies.find(session, vacancy_id)
     if vacancy is None:
         raise HTTPException(404, "вакансия не найдена")
     topics, plan = await service.vacancy_plan(session, vacancy, skill_store.load())
@@ -184,9 +186,9 @@ async def create_session(
 
 
 async def _step(
-    session: AsyncSession,
+    session: Session,
     session_id: int,
-    factory: async_sessionmaker[AsyncSession],
+    factory: SessionFactory,
     settings: InterviewSettings,
     action: service.Action,
     saver: service.Saver,

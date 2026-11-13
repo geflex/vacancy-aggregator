@@ -1,13 +1,11 @@
 """Applications: apply, stages, outcomes, timeline, resume, board (spec 002)."""
 
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import func, or_, select, union
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from vacancy_aggregator.api.deps import ResumesDep, SessionDep, SkillStoreDep
+from vacancy_aggregator.api.deps import ResumesDep, Session, SessionDep, SkillStoreDep
 from vacancy_aggregator.api.routes.cv import http_error as cv_http
 from vacancy_aggregator.api.schemas import (
     ApplicationCatalog,
@@ -21,53 +19,33 @@ from vacancy_aggregator.api.schemas import (
     StageChange,
     VacancyItem,
 )
-from vacancy_aggregator.companies.registry import norms_of_companies, vacancy_norm
 from vacancy_aggregator.db.models import (
-    Application,
-    ApplicationEvent,
-    Company,
-    CompanyName,
     CvDocument,
     CvFile,
     CvSnapshot,
-    CvVariant,
     Vacancy,
-    VacancyGroup,
 )
 from vacancy_aggregator.domain import applications as domain
+from vacancy_aggregator.domain import board as board_queries
+from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.domain import cv_documents, generations
 from vacancy_aggregator.domain import cv_library as library
 from vacancy_aggregator.domain.applications import ApplicationError
 from vacancy_aggregator.domain.cv import CvError
-from vacancy_aggregator.domain.feed import group_application, is_group_representative
+from vacancy_aggregator.domain.vacancies import find as find_vacancy
 
 router = APIRouter(tags=["applications"])
 
 _CHUNK = 64 * 1024
-CANDIDATES_LIMIT = 500
 
 
-async def application_out(session: AsyncSession, vacancy_id: int) -> ApplicationOut | None:
+async def application_out(session: Session, vacancy_id: int) -> ApplicationOut | None:
     application = await domain.get_application(session, vacancy_id)
     if application is None:
         return None
     events = await domain.events(session, application.id)
-    variant = (
-        await session.get(CvVariant, application.cv_variant_id)
-        if application.cv_variant_id
-        else None
-    )
-    snapshot = (
-        await session.get(CvSnapshot, application.cv_snapshot_id)
-        if application.cv_snapshot_id
-        else None
-    )
-    item = await session.get(CvFile, application.cv_file_id) if application.cv_file_id else None
-    document = (
-        await session.get(CvDocument, snapshot.document_id)
-        if snapshot is not None and snapshot.document_id
-        else None
-    )
+    refs = await domain.resume_refs(session, application)
+    variant = refs.variant
     return ApplicationOut(
         vacancy_id=application.vacancy_id,  # the member it was made through
         applied_at=application.applied_at,
@@ -81,9 +59,9 @@ async def application_out(session: AsyncSession, vacancy_id: int) -> Application
             source_name=application.resume_source_name,
         ),
         cv_variant=CvVariantRef(id=variant.id, name=variant.name) if variant else None,
-        cv_snapshot=_ref(snapshot),
-        cv_file=_ref(item),
-        cv_document=_ref(document),
+        cv_snapshot=_ref(refs.snapshot),
+        cv_file=_ref(refs.file),
+        cv_document=_ref(refs.document),
         events=[ApplicationEventOut.model_validate(e, from_attributes=True) for e in events],
         can_cancel=len(events) <= 1,
     )
@@ -93,8 +71,8 @@ def _ref(item: CvSnapshot | CvFile | CvDocument | None) -> CvVariantRef | None:
     return CvVariantRef(id=item.id, name=item.name) if item else None
 
 
-async def _vacancy(session: AsyncSession, vacancy_id: int) -> Vacancy:
-    vacancy = await session.get(Vacancy, vacancy_id)
+async def _vacancy(session: Session, vacancy_id: int) -> Vacancy:
+    vacancy = await find_vacancy(session, vacancy_id)
     if vacancy is None:
         raise HTTPException(404, "vacancy not found")
     return vacancy
@@ -104,7 +82,7 @@ def _http(exc: ApplicationError) -> HTTPException:
     return HTTPException(exc.status, str(exc))
 
 
-async def _out(session: AsyncSession, vacancy_id: int) -> ApplicationOut:
+async def _out(session: Session, vacancy_id: int) -> ApplicationOut:
     out = await application_out(session, vacancy_id)
     if out is None:
         raise HTTPException(404, "на вакансию нет отклика")
@@ -158,9 +136,10 @@ async def apply(
         variant_id = cv_variant_id
         try:
             if cv_variant_id is not None:
-                variant = await session.get(CvVariant, cv_variant_id)
-                if variant is None:
-                    raise ApplicationError(422, "вариант резюме не найден")
+                try:
+                    variant = await cv_domain.get_variant(session, cv_variant_id)
+                except CvError:
+                    raise ApplicationError(422, "вариант резюме не найден") from None
                 snapshot, written = await library.snapshot_of(
                     session, resumes, variant, skill_store.load()
                 )
@@ -282,31 +261,6 @@ async def download_resume_source(
     )
 
 
-def _board_filters(stmt: Any, source_id: str | None, priority: list[int], q: str | None) -> Any:
-    if source_id:
-        stmt = stmt.where(Vacancy.source_id == source_id)
-    if priority:
-        stmt = stmt.where(VacancyGroup.priority.in_(priority))
-    if q:
-        pattern = f"%{q}%"
-        stmt = stmt.where(
-            or_(
-                Vacancy.effective_title.ilike(pattern),
-                Vacancy.effective_metadata["company"].astext.ilike(pattern),
-                # by the company's canonical name or any spelling (spec 021 §4.1)
-                vacancy_norm().in_(
-                    norms_of_companies(
-                        union(
-                            select(CompanyName.company_id).where(CompanyName.name.ilike(pattern)),
-                            select(Company.id).where(Company.name.ilike(pattern)),
-                        )
-                    )
-                ),
-            )
-        )
-    return stmt
-
-
 @router.get("/applications", response_model=list[BoardItem])
 async def board(
     session: SessionDep,
@@ -317,18 +271,7 @@ async def board(
     """Vacancies with an application, for the board (spec 002 §4.3)."""
     from vacancy_aggregator.api.routes.vacancies import _items
 
-    last_event = (
-        select(func.max(ApplicationEvent.created_at))
-        .where(ApplicationEvent.application_id == Application.id)
-        .scalar_subquery()
-    )
-    stmt = (
-        select(Vacancy, Application.applied_at, last_event.label("last_event_at"))
-        .join(Application, Application.vacancy_id == Vacancy.id)
-        .join(VacancyGroup, VacancyGroup.id == Vacancy.group_id)
-        .order_by(func.coalesce(VacancyGroup.priority, 0).desc(), last_event.desc())
-    )
-    rows = (await session.execute(_board_filters(stmt, source_id, priority, q))).all()
+    rows = await board_queries.applied(session, source_id, priority, q)
     items = await _items(session, [r.Vacancy for r in rows])
     return [
         BoardItem(vacancy=item, applied_at=r.applied_at, last_event_at=r.last_event_at)
@@ -347,19 +290,5 @@ async def candidates(
     newest first within a level (spec 002 §4.3)."""
     from vacancy_aggregator.api.routes.vacancies import _items
 
-    stmt = (
-        select(Vacancy)
-        .join(VacancyGroup, VacancyGroup.id == Vacancy.group_id)
-        .where(VacancyGroup.priority.is_not(None), ~group_application().exists())
-        .where(VacancyGroup.hidden.is_(False))
-        .order_by(
-            VacancyGroup.priority.desc(),
-            func.coalesce(Vacancy.published_at, Vacancy.first_seen_at).desc(),
-            Vacancy.id.desc(),
-        )
-        .limit(CANDIDATES_LIMIT)
-    )
-    if not source_id:  # a group once, like in the common feed (spec 002 §4.3)
-        stmt = stmt.where(is_group_representative())
-    vacancies = list(await session.scalars(_board_filters(stmt, source_id, priority, q)))
+    vacancies = await board_queries.candidates(session, source_id, priority, q)
     return await _items(session, vacancies)

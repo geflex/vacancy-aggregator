@@ -7,11 +7,14 @@ from typing import Annotated, Any
 import httpx
 import nh3
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
-from sqlalchemy import CompoundSelect, Select, func, select
-from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from vacancy_aggregator.api.deps import ResumesDep, SessionDep, SettingsDep, SkillStoreDep
+from vacancy_aggregator.api.deps import (
+    ResumesDep,
+    Session,
+    SessionDep,
+    SettingsDep,
+    SkillStoreDep,
+)
 from vacancy_aggregator.api.routes.applications import application_out
 from vacancy_aggregator.api.schemas import (
     BulkDeleteRequest,
@@ -48,33 +51,30 @@ from vacancy_aggregator.connectors.htmltext import absolute_href
 from vacancy_aggregator.connectors.registry import platform_of
 from vacancy_aggregator.cv.match import Experience, Match, match
 from vacancy_aggregator.db.models import (
-    Application,
-    CompanyName,
-    CvSnapshot,
-    CvVariant,
-    FeedView,
     Run,
-    Source,
     Vacancy,
-    VacancyGroup,
 )
-from vacancy_aggregator.domain import autolink, groups, position_sync, stats
+from vacancy_aggregator.domain import (
+    autolink,
+    groups,
+    position_sync,
+    stats,
+    vacancy_views,
+)
 from vacancy_aggregator.domain.applications import ResumeStore
 from vacancy_aggregator.domain.cv import cv_matches, position_skills, ranking_experience
 from vacancy_aggregator.domain.cv_library import release
 from vacancy_aggregator.domain.deletion import delete_vacancies, released_by
 from vacancy_aggregator.domain.feed import (
     FeedFilters,
-    base_select,
     decode_cursor,
     encode_cursor,
-    match_select,
     next_cursor,
-    paged_select,
     ranked_ids,
 )
 from vacancy_aggregator.domain.same_page import find_existing
 from vacancy_aggregator.domain.vacancies import apply_place, upsert_vacancy
+from vacancy_aggregator.domain.vacancies import find as find_vacancy
 from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.fields import (
     OVERRIDABLE_COLUMNS,
@@ -95,7 +95,6 @@ from vacancy_aggregator.runs.refresh import RefreshError, enqueue_refresh
 from vacancy_aggregator.similarity.search import (
     find_similar,
     index_vacancy,
-    stale_condition,
     store_similar,
 )
 from vacancy_aggregator.skills import SkillStore
@@ -144,7 +143,7 @@ def _application_out(row: registry.ApplicationRow) -> CompanyApplication:
 
 
 async def company_fields(
-    session: AsyncSession, entries: list[tuple[Any, int]]
+    session: Session, entries: list[tuple[Any, int]]
 ) -> tuple[list[dict[str, Any]], dict[int, list[registry.ApplicationRow]]]:
     """Company fields of `(raw company, group id)` entries (spec 021 §4.3): applications to
     the company count without the entry's own position's. Also applications by company."""
@@ -170,46 +169,17 @@ async def company_fields(
     return fields, by_company
 
 
-async def _sources(session: AsyncSession) -> dict[str, Source]:
-    return {s.id: s for s in await session.scalars(select(Source))}
-
-
 async def _items(
-    session: AsyncSession,
+    session: Session,
     vacancies: list[Vacancy],
     *,
     feed_key: str | None = None,
     ranks: dict[int, float] | None = None,
     matches: dict[int, Match | None] | None = None,
 ) -> list[VacancyItem]:
-    sources = await _sources(session)
-    group_ids = {v.group_id for v in vacancies}
-    sizes = await groups.group_sizes(session, group_ids)
-    positions = {
-        g.id: g
-        for g in await session.scalars(select(VacancyGroup).where(VacancyGroup.id.in_(group_ids)))
-    }
-    # A position's application is shown on all its vacancies (spec 002 §3 p.8).
-    by_group: dict[int, Application] = {}
-    for a, group_id in (
-        await session.execute(
-            select(Application, Vacancy.group_id)
-            .join(Vacancy, Vacancy.id == Application.vacancy_id)
-            .where(Vacancy.group_id.in_(group_ids))
-            .order_by(Application.applied_at.desc(), Application.id.desc())
-        )
-    ).all():  # the earliest one of a group wins, like in domain.applications.get_application
-        by_group[group_id] = a
-    pending_groups = set(
-        await session.scalars(
-            select(Vacancy.group_id).where(Vacancy.group_id.in_(group_ids), Vacancy.link_pending)
-        )
-    )
-    seen_at = None
-    if feed_key is not None:
-        seen_at = await session.scalar(
-            select(FeedView.last_viewed_at).where(FeedView.feed_key == feed_key)
-        )
+    ctx = await vacancy_views.item_context(session, vacancies, feed_key)
+    sources, sizes, positions = ctx.sources, ctx.sizes, ctx.positions
+    by_group, pending_groups, seen_at = ctx.applications, ctx.pending_groups, ctx.seen_at
     companies, _ = await company_fields(
         session, [(positions[v.group_id].merged.get("company"), v.group_id) for v in vacancies]
     )
@@ -261,7 +231,7 @@ def _delete_files(resumes: ResumeStore, paths: list[str]) -> None:
         resumes.delete(path)
 
 
-async def _filters(session: AsyncSession, settings: Settings, query: FeedQuery) -> FeedFilters:
+async def _filters(session: Session, settings: Settings, query: FeedQuery) -> FeedFilters:
     filters = query.to_filters()
     if query.expired_on is not None:  # spec 014 §5.2
         day = query.expired_on
@@ -281,7 +251,7 @@ def _in_match_range(score: int | None, query: FeedQuery) -> bool:
 
 
 async def _ranked_filters(
-    session: AsyncSession, settings: Settings, store: SkillStore, query: FeedQuery
+    session: Session, settings: Settings, store: SkillStore, query: FeedQuery
 ) -> tuple[FeedFilters, Registry, Experience]:
     """The filters with the skill match resolved to vacancies, shared by everything the feed's
     filters drive. An empty profile has no scores, so the range is not applied (spec 011 §6.7)."""
@@ -290,7 +260,7 @@ async def _ranked_filters(
     mine = await ranking_experience(session, registry, query.rank_by, query.rank_document)
     if query.filters_by_match and mine:
         try:
-            rows = (await session.execute(match_select(filters))).all()
+            rows = await vacancy_views.match_rows(session, filters)
         except QuerySyntaxError as exc:
             raise HTTPException(422, f"Ошибка в поисковом запросе: {exc}") from exc
         scored = ((r.id, match(r.skills, mine, registry)) for r in rows)
@@ -318,18 +288,17 @@ async def feed(
     if sort == "match":
         return await _match_page(session, filters, query, mine, registry)
     try:
-        stmt, sort = paged_select(
-            filters, sort, query.cursor, query.limit, ascending=query.order == "asc"
+        rows, sort = await vacancy_views.feed_rows(
+            session, filters, sort, query.cursor, query.limit, ascending=query.order == "asc"
         )
     except QuerySyntaxError as exc:
         raise HTTPException(422, f"Ошибка в поисковом запросе: {exc}") from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    rows = (await session.execute(stmt)).all()
     page = rows[: query.limit]
     total = None
     if query.cursor is None:
-        total = await session.scalar(base_select(filters, func.count(Vacancy.id)))
+        total = await vacancy_views.feed_total(session, filters)
     vacancies = [r.Vacancy for r in page]
     items = await _items(
         session,
@@ -344,26 +313,20 @@ async def feed(
 
 
 async def _matches(
-    session: AsyncSession, vacancies: list[Vacancy], mine: Experience, registry: Registry
+    session: Session, vacancies: list[Vacancy], mine: Experience, registry: Registry
 ) -> dict[int, Match | None]:
     """The score of each vacancy by its position's skills (spec 011 §6.2)."""
     if not mine or not vacancies:
         return {}
     group_ids = {v.group_id for v in vacancies}
-    merged: dict[int, dict[str, Any]] = dict(
-        (
-            await session.execute(
-                select(VacancyGroup.id, VacancyGroup.merged).where(VacancyGroup.id.in_(group_ids))
-            )
-        ).all()
-    )
+    merged = await vacancy_views.merged_by_group(session, group_ids)
     return {
         v.id: match((merged.get(v.group_id) or {}).get("skills"), mine, registry) for v in vacancies
     }
 
 
 async def _match_page(
-    session: AsyncSession,
+    session: Session,
     filters: FeedFilters,
     query: FeedPageQuery,
     mine: Experience,
@@ -371,7 +334,7 @@ async def _match_page(
 ) -> FeedPage:
     """Sorted by the score: every filtered vacancy is scored, the page is an offset into them."""
     try:
-        rows = (await session.execute(match_select(filters))).all()
+        rows = await vacancy_views.match_rows(session, filters)
         pos = decode_cursor(query.cursor)
     except QuerySyntaxError as exc:
         raise HTTPException(422, f"Ошибка в поисковом запросе: {exc}") from exc
@@ -382,9 +345,7 @@ async def _match_page(
     ids = ranked_ids(rows, scores, ascending=query.order == "asc")
     offset = int(pos["o"]) if pos else 0
     page_ids = ids[offset : offset + query.limit]
-    by_id = {
-        v.id: v for v in await session.scalars(select(Vacancy).where(Vacancy.id.in_(page_ids)))
-    }
+    by_id = await vacancy_views.vacancies_by_id(session, page_ids)
     items = await _items(
         session,
         [by_id[i] for i in page_ids],
@@ -401,27 +362,23 @@ async def _match_page(
 
 @router.post("/feeds/{feed_key}/seen", status_code=204)
 async def mark_seen(session: SessionDep, feed_key: str) -> None:
-    now = datetime.now(UTC)
-    stmt = insert(FeedView).values(feed_key=feed_key, last_viewed_at=now)
-    await session.execute(
-        stmt.on_conflict_do_update(index_elements=[FeedView.feed_key], set_={"last_viewed_at": now})
-    )
+    await vacancy_views.mark_seen(session, feed_key)
 
 
-async def _get(session: AsyncSession, vacancy_id: int) -> Vacancy:
-    vacancy = await session.get(Vacancy, vacancy_id)
+async def _get(session: Session, vacancy_id: int) -> Vacancy:
+    vacancy = await find_vacancy(session, vacancy_id)
     if vacancy is None:
         raise HTTPException(404, "vacancy not found")
     return vacancy
 
 
-async def _detail(session: AsyncSession, vacancy: Vacancy) -> VacancyDetail:
-    await session.refresh(vacancy)
+async def _detail(session: Session, vacancy: Vacancy) -> VacancyDetail:
+    await vacancy_views.reload(session, vacancy)
     (item,) = await _items(session, [vacancy])
     members: list[GroupMember] = []
-    group = await session.get_one(VacancyGroup, vacancy.group_id)
+    group = await groups.position(session, vacancy)
     if item.group_size > 1:
-        sources = await _sources(session)
+        sources = await vacancy_views.sources_by_id(session)
         for m in await groups.members(session, vacancy.group_id):
             members.append(
                 GroupMember(
@@ -446,13 +403,7 @@ async def _detail(session: AsyncSession, vacancy: Vacancy) -> VacancyDetail:
     )
     company_names = []
     if company["company_id"] is not None:
-        company_names = list(
-            await session.scalars(
-                select(CompanyName.name)
-                .where(CompanyName.company_id == company["company_id"])
-                .order_by(CompanyName.id)
-            )
-        )
+        company_names = await vacancy_views.company_names(session, company["company_id"])
     manual_html = "description_text" in vacancy.manual_metadata
     # The card shows and edits the vacancy's own values; the position's — next to them (006 §3.4).
     return VacancyDetail(
@@ -477,9 +428,7 @@ async def _detail(session: AsyncSession, vacancy: Vacancy) -> VacancyDetail:
         application=await application_out(session, vacancy.id),
         cv_variants=[
             CvVariantRef(id=v.id, name=v.name)
-            for v in await session.scalars(
-                select(CvVariant).where(CvVariant.vacancy_id == vacancy.id).order_by(CvVariant.id)
-            )
+            for v in await vacancy_views.variants_for(session, vacancy.id)
         ],
         followed_url=vacancy.followed_url,
         post_text=(vacancy.raw or {}).get("post", {}).get("description_text")
@@ -502,7 +451,7 @@ async def get_cv_matches(
     registry = store.load()
     skills = await position_skills(session, vacancy)
     found = await cv_matches(session, registry, skills)
-    snapshots = await session.execute(select(CvSnapshot.id, CvSnapshot.experience))
+    snapshots = await vacancy_views.snapshot_experiences(session)
     return CvMatchesOut(
         profile=found.profile,
         variants=[CvVariantMatch(variant_id=k, match=m) for k, m in found.variants.items()],
@@ -589,7 +538,7 @@ async def create_vacancy(
 
 
 async def _check_link(
-    session: AsyncSession, settings: Settings, url: str
+    session: Session, settings: Settings, url: str
 ) -> tuple[LinkCheck, LinkRef | None]:
     try:
         ref = await resolve_link(url)
@@ -679,14 +628,7 @@ async def bulk_delete(
     """Delete everything matching the filters; `dry_run` only counts (for the confirmation)."""
     filters, _, _ = await _ranked_filters(session, settings, store, body.filters)
     try:
-        matched = base_select(filters, Vacancy.id)
-        query: Select[Any] | CompoundSelect[Any] = matched
-        if body.whole_groups and filters.deduplicated:
-            in_groups = select(Vacancy.id).where(
-                Vacancy.group_id.in_(base_select(filters, Vacancy.group_id).scalar_subquery())
-            )
-            query = matched.union(in_groups)
-        ids = list(await session.scalars(query))
+        ids = await vacancy_views.matching_ids(session, filters, body.whole_groups)
     except QuerySyntaxError as exc:
         raise HTTPException(422, f"Ошибка в поисковом запросе: {exc}") from exc
     released = await released_by(session, ids)
@@ -707,17 +649,10 @@ async def bulk_hide(
     """
     filters, _, _ = await _ranked_filters(session, settings, store, body.filters)
     try:
-        matched = base_select(filters, VacancyGroup.id).where(VacancyGroup.hidden.is_(False))
-        group_ids = list(await session.scalars(matched.distinct()))
+        count = await vacancy_views.hide_matching(session, filters, dry_run=body.dry_run)
     except QuerySyntaxError as exc:
         raise HTTPException(422, f"Ошибка в поисковом запросе: {exc}") from exc
-    if not body.dry_run and group_ids:
-        for group in await session.scalars(
-            select(VacancyGroup).where(VacancyGroup.id.in_(group_ids))
-        ):
-            groups.set_hidden(group, True)
-        await session.flush()
-    return CountResult(count=len(group_ids))
+    return CountResult(count=count)
 
 
 @router.post("/vacancies/{vacancy_id}/refresh", response_model=RunOut, status_code=202)
@@ -748,12 +683,7 @@ async def similar(
         limit=limit or settings.dedup.max_candidates,
         dedup=settings.dedup,
     )
-    by_id = {
-        v.id: v
-        for v in await session.scalars(
-            select(Vacancy).where(Vacancy.id.in_([s.vacancy_id for s in found]))
-        )
-    }
+    by_id = await vacancy_views.vacancies_by_id(session, [s.vacancy_id for s in found])
     items = {i.id: i for i in await _items(session, list(by_id.values()))}
     return [SimilarItem(vacancy=items[s.vacancy_id], similarity=s.similarity) for s in found]
 
@@ -805,19 +735,8 @@ async def dedup_status(
     session: SessionDep, settings: SettingsDep, source_id: str | None = None
 ) -> DedupStatus:
     """`source_id`: only the groups to confirm that have vacancies of this source (004 §4)."""
-    pending_groups = select(Vacancy.group_id).where(Vacancy.link_pending)
-    if source_id is not None:
-        pending_groups = select(Vacancy.group_id).where(
-            Vacancy.source_id == source_id, Vacancy.group_id.in_(pending_groups.scalar_subquery())
-        )
-    pending = await session.scalar(
-        select(func.count(func.distinct(pending_groups.subquery().c.group_id)))
-    )
-    stale = await session.scalar(
-        select(func.count()).select_from(Vacancy).where(stale_condition(settings.dedup))
-    )
-    total = await session.scalar(select(func.count()).select_from(Vacancy))
-    return DedupStatus(pending_groups=pending or 0, stale=stale or 0, total=total or 0)
+    counts = await vacancy_views.dedup_counts(session, settings.dedup, source_id)
+    return DedupStatus(pending_groups=counts.pending_groups, stale=counts.stale, total=counts.total)
 
 
 @router.get("/dedup/preview", response_model=DedupPreview)
