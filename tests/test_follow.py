@@ -20,6 +20,7 @@ from vacancy_aggregator.connectors.base import (
 from vacancy_aggregator.connectors.registry import is_redirect, platform_of, vacancy_ref
 from vacancy_aggregator.connectors.telegraph import TelegraphConnector, nodes_to_html, parse_page
 from vacancy_aggregator.db.models import Run, Vacancy
+from vacancy_aggregator.domain import position_sync
 from vacancy_aggregator.runs import follow
 from vacancy_aggregator.runs.follow import FOLLOW_ATTEMPTS, find_target, location
 from vacancy_aggregator.runs.pipeline import run_source
@@ -191,7 +192,10 @@ async def test_post_takes_the_platform_data(db) -> None:
     assert v.raw["post"]["description_text"] == f"Вакансия: {HH}"
 
     async with db.begin() as s:  # manual edits survive, the page is not opened again
-        (await s.get_one(Vacancy, v.id)).manual_metadata = {"company": "Моя"}
+        edited = await s.get_one(Vacancy, v.id)
+        edited.manual_metadata = {"company": "Моя"}
+        position_sync.touch(s, edited)
+        await position_sync.apply(s)
     assert (await run(db, tg, hh)).updated == 0
     assert hh.asked == [HH]
     v = (await stored(db))["1"]

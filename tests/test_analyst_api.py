@@ -19,6 +19,7 @@ from vacancy_aggregator.config.env import EnvSettings
 from vacancy_aggregator.config.models import parse_duration
 from vacancy_aggregator.config.store import ConfigStore
 from vacancy_aggregator.db.models import AnalystRun, Source, Vacancy
+from vacancy_aggregator.domain import position_sync
 from vacancy_aggregator.llm.secrets import SecretStore
 from vacancy_aggregator.llm.store import LlmStore
 from vacancy_aggregator.skills.registry import Registry
@@ -116,7 +117,11 @@ async def client(
     async with db.begin() as s:
         s.add(Source(id="hh", platform="hh", name="hh.ru"))
         await s.flush()
-        s.add_all([Vacancy(source_id="hh", external_id=str(i), title=f"Dev {i}") for i in range(3)])
+        for i in range(3):
+            position_sync.new_vacancy(
+                s, Vacancy(source_id="hh", external_id=str(i), title=f"Dev {i}")
+            )
+        await position_sync.apply(s)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         c.env = env  # type: ignore[attr-defined]

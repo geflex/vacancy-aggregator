@@ -50,8 +50,10 @@ def apply_sync(session) -> None                # то же для sync-кода 
 вакансиям, а компании — с реестром; расхождение — `AssertionError` с id позиции. Проверяется
 **результат**, а не пометки: ловит и забытый `apply`.
 
-Тесты, создающие `Vacancy(...)` напрямую (~16 мест), переходят на `position_sync.new_vacancy`
-(или тестовый помощник поверх него).
+Тесты, создающие `Vacancy(...)` напрямую (~16 мест), переходят на `position_sync.new_vacancy`;
+тесты, правящие метаданные вакансии сами (они тоже писатели), зовут `touch` + `apply`.
+`before_commit` срабатывает до финального flush коммита, поэтому проверка сама делает flush и
+идёт на каждом коммите. Сама проверка покрыта тестом (`test_position_sync_db.py`).
 
 ## 3. Слои (§3.2–§3.4)
 
@@ -59,6 +61,9 @@ def apply_sync(session) -> None                # то же для sync-кода 
   реэкспортирует.
 - `vacancy_aggregator/telegram_links.py` ← `connectors/telegram_links.py` (старое имя —
   реэкспорт).
+- Цикл `notify ↔ runs` (найден при подготовке): `runs/batch.py` (`run_batch` — запуск
+  источников + уведомление) зовут только CLI и воркер; он переезжает в `scheduler/batch.py`,
+  и `runs` больше не импортирует `notify`.
 - import-linter: `[tool.importlinter]` в `pyproject.toml`; контракт `layers` по §3.3 с
   уточнением по факту импортов; `forbidden` для `api.routes` → `sqlalchemy` (кроме
   `sqlalchemy.ext.asyncio`) — добавляется в PR C, когда роуты очищены. Хук pre-commit

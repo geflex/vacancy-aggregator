@@ -174,7 +174,7 @@ async def resolve(session: SessionDep, group_id: int, field: str, body: Resoluti
         except InvalidFieldValue as exc:
             raise HTTPException(422, str(exc)) from exc
     position.resolutions = {**position.resolutions, field: resolution}
-    await session.flush()
+    await groups.refresh(session, group_id)
 
 
 @router.delete("/groups/{group_id}/resolutions/{field}", status_code=204)
@@ -182,7 +182,7 @@ async def unresolve(session: SessionDep, group_id: int, field: str) -> None:
     """Back to the automatic merge (spec 006 §3.3)."""
     position = await _position(session, group_id)
     position.resolutions = {k: r for k, r in position.resolutions.items() if k != field}
-    await session.flush()
+    await groups.refresh(session, group_id)
 
 
 @router.post("/groups/{group_id}/resolutions", status_code=204)
@@ -197,7 +197,7 @@ async def resolve_all(session: SessionDep, group_id: int, body: ResolveAllIn) ->
         **position.resolutions,
         **{key: {"from": body.from_} for key in position.conflicts},
     }
-    await session.flush()
+    await groups.refresh(session, group_id)
 
 
 @router.get("/groups/pending/next", response_model=PendingNext | None)

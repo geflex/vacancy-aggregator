@@ -17,6 +17,7 @@ from vacancy_aggregator.analyst.sandbox import ExecutionError, Sandbox
 from vacancy_aggregator.analyst.schema import describe
 from vacancy_aggregator.api.routes.vacancies import _matches
 from vacancy_aggregator.db.models import Source, Vacancy
+from vacancy_aggregator.domain import position_sync
 from vacancy_aggregator.skills.registry import Registry
 
 pytestmark = pytest.mark.db
@@ -89,8 +90,9 @@ async def data(db: async_sessionmaker[AsyncSession]) -> dict[str, int]:
             ),
             "bare": Vacancy(source_id="hh", external_id="3", title="Без навыков"),
         }
-        s.add_all(made.values())
-        await s.flush()
+        for v in made.values():
+            position_sync.new_vacancy(s, v)
+        await position_sync.apply(s)
         made["py"].group.notes = "звонили"
         return {k: v.id for k, v in made.items()}
 

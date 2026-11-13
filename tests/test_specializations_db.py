@@ -8,7 +8,7 @@ from sqlalchemy import select
 from vacancy_aggregator.config import parse_config
 from vacancy_aggregator.connectors.base import NormalizedVacancy
 from vacancy_aggregator.db.models import Vacancy
-from vacancy_aggregator.domain import vacancies
+from vacancy_aggregator.domain import position_sync, vacancies
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.skills import Registry
 from vacancy_aggregator.specializations import SpecializationStore, parse_specializations
@@ -38,6 +38,8 @@ async def test_reextract_follows_the_registry(db, monkeypatch) -> None:
             ids.append((await vacancies.upsert_vacancy(s, "hh", item, extracted)).vacancy_id)
         manual = await s.get_one(Vacancy, ids[1])
         manual.manual_metadata = {"specialization": ["QA"]}
+        position_sync.touch(s, manual)
+        await position_sync.apply(s)
 
     async with db() as s:
         v = await s.get_one(Vacancy, ids[0])

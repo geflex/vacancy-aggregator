@@ -59,7 +59,7 @@ from vacancy_aggregator.db.models import (
     Vacancy,
     VacancyGroup,
 )
-from vacancy_aggregator.domain import autolink, groups, stats
+from vacancy_aggregator.domain import autolink, groups, position_sync, stats
 from vacancy_aggregator.domain.applications import ResumeStore
 from vacancy_aggregator.domain.cv import cv_matches, position_skills, ranking_experience
 from vacancy_aggregator.domain.cv_library import release
@@ -538,7 +538,8 @@ async def patch_metadata(
         metadata, origin = dict(vacancy.source_metadata), dict(vacancy.metadata_origin)
         apply_place(metadata, origin, manual)
         vacancy.source_metadata, vacancy.metadata_origin = metadata, origin
-    await session.flush()
+    position_sync.touch(session, vacancy)
+    await position_sync.apply(session)
     if any(name in OVERRIDABLE_COLUMNS for name in [*body.set, *body.reset]):
         await index_vacancy(session, vacancy.id)
         await store_similar(session, vacancy.id, settings.dedup)

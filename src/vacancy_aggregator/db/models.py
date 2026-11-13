@@ -22,14 +22,12 @@ from sqlalchemy import (
     SmallInteger,
     Text,
     UniqueConstraint,
-    event,
     func,
-    inspect,
     or_,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, REAL, TSVECTOR, UUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 # --- generated-column expressions (keep in sync with the migration) ---------------------------
 
@@ -195,70 +193,6 @@ class Vacancy(Base):
     )
 
     group: Mapped[VacancyGroup] = relationship(foreign_keys=[group_id])
-
-
-# Vacancy and position columns the position's metadata depends on (spec 006 §3.4).
-_MERGED_VACANCY_ATTRS = ("source_metadata", "manual_metadata", "metadata_origin", "link_pending")
-_MERGED_GROUP_ATTRS = ("resolutions", "canonical_vacancy_id")
-_TOUCHED = "touched_positions"
-_COMPANIES = "touched_companies"
-
-
-def _company_of(vacancy: "Vacancy") -> Any:
-    return {**(vacancy.source_metadata or {}), **(vacancy.manual_metadata or {})}.get("company")
-
-
-@event.listens_for(Session, "before_flush")
-def _track_positions(session: Session, _context: Any, _instances: Any) -> None:
-    """A new vacancy without a position gets its own (spec 006 §2); positions whose vacancies
-    changed are remembered, to recompute their metadata after the flush."""
-    from vacancy_aggregator.domain.merge import member_of, merge
-
-    touched: set[int] = session.info.setdefault(_TOUCHED, set())
-    companies: list[Any] = session.info.setdefault(_COMPANIES, [])
-    for obj in list(session.new):
-        if not isinstance(obj, Vacancy):
-            continue
-        companies.append(_company_of(obj))  # spec 021 §3.1
-        if obj.group_id is None and obj.group is None:
-            merged = merge([member_of(obj)])
-            obj.group = VacancyGroup(
-                canonical=obj, merged=merged.metadata, confirmed_metadata=merged.confirmed
-            )
-        else:
-            touched.add(obj.group_id or obj.group.id)
-    for obj in session.dirty:
-        state = inspect(obj)
-        if isinstance(obj, Vacancy):
-            if any(state.attrs[a].history.has_changes() for a in _MERGED_VACANCY_ATTRS):
-                touched.add(obj.group_id)
-                companies.append(_company_of(obj))
-            for attr in ("group_id", "group"):
-                added, _, deleted = state.attrs[attr].history
-                for value in [*(added or ()), *(deleted or ())]:
-                    touched.add(value.id if isinstance(value, VacancyGroup) else value)
-        elif isinstance(obj, VacancyGroup) and any(
-            state.attrs[a].history.has_changes() for a in _MERGED_GROUP_ATTRS
-        ):
-            touched.add(obj.id)
-    for obj in session.deleted:
-        if isinstance(obj, Vacancy):
-            touched.add(obj.group_id)
-
-
-@event.listens_for(Session, "after_flush_postexec")
-def _refresh_positions(session: Session, _context: Any) -> None:
-    from vacancy_aggregator.companies.registry import ensure_sync
-    from vacancy_aggregator.domain.groups import refresh_sync
-
-    companies: list[Any] = session.info.pop(_COMPANIES, [])
-    for group_id in session.info.pop(_TOUCHED, set()) - {None}:
-        merged = refresh_sync(session, group_id)
-        if merged is not None:
-            companies.append(merged.metadata.get("company"))
-    # Spellings new to the company registry are attached (spec 021 §3.1).
-    if any(isinstance(c, str) and c.strip() for c in companies):
-        ensure_sync(session, companies)
 
 
 class VacancyLsh(Base):

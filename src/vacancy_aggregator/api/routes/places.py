@@ -28,6 +28,7 @@ from vacancy_aggregator.api.schemas import (
 )
 from vacancy_aggregator.config.store import StaleConfigError
 from vacancy_aggregator.db.models import Vacancy
+from vacancy_aggregator.domain import position_sync
 from vacancy_aggregator.domain.vacancies import (
     PLATFORM_COUNTRY_KEYS,
     extraction_version,
@@ -211,8 +212,9 @@ async def rename_manual(session: SessionDep, old: str, new: str) -> int:
             continue
         renamed = list(dict.fromkeys(new if key(str(v)) == key(old) else v for v in values))
         vacancy.manual_metadata = {**vacancy.manual_metadata, "place": renamed}
+        position_sync.touch(session, vacancy)
         changed += 1
-    await session.flush()
+    await position_sync.apply(session)
     return changed
 
 

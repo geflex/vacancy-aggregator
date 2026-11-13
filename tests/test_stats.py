@@ -15,7 +15,7 @@ from vacancy_aggregator.api.deps import get_session, get_store
 from vacancy_aggregator.config import Settings
 from vacancy_aggregator.config.store import ConfigStore
 from vacancy_aggregator.db.models import Application, SettingHistory, Source, Vacancy
-from vacancy_aggregator.domain import groups, stats
+from vacancy_aggregator.domain import groups, position_sync, stats
 from vacancy_aggregator.domain.sources import sync_sources
 
 MINSK = ZoneInfo("Europe/Minsk")
@@ -131,7 +131,7 @@ async def _vacancies(session: AsyncSession) -> dict[str, Vacancy]:
     def add(name: str, published: datetime | None, **kwargs) -> Vacancy:
         kwargs.setdefault("first_seen_at", published and published + timedelta(hours=1))
         v = Vacancy(source_id="hh", external_id=name, title=name, published_at=published, **kwargs)
-        session.add(v)
+        position_sync.new_vacancy(session, v)
         made[name] = v
         return v
 
@@ -142,7 +142,7 @@ async def _vacancies(session: AsyncSession) -> dict[str, Vacancy]:
     add("hidden", at(1))
     add("archived", at(1), is_archived=True)
     add("unpublished", None, first_seen_at=at(2))  # by first_seen_at: the 7th
-    await session.flush()
+    await position_sync.apply(session)
     made["hidden"].group.hidden = True
     made["hidden"].group.hidden_at = at(4, 0, 30)  # the 3rd in UTC
     # A later publication of the same position keeps it open until the 8th.
@@ -255,8 +255,8 @@ async def client(
 async def _add(db: async_sessionmaker[AsyncSession], name: str, published: datetime) -> Vacancy:
     async with db.begin() as s:
         v = Vacancy(source_id="hh", external_id=name, title=name, published_at=published)
-        s.add(v)
-        await s.flush()
+        position_sync.new_vacancy(s, v)
+        await position_sync.apply(s)
         return v
 
 
@@ -305,10 +305,13 @@ async def test_rewritten_deadline_unexpires_position(clean: AsyncSession) -> Non
     session = clean
     await stats.record_history(session, settings(2), d(1))
     session.add(Source(id="hh", platform="hh", name="hh.ru"))
-    session.add(
-        Vacancy(source_id="hh", external_id="p", title="p", published_at=at(1), first_seen_at=at(1))
+    position_sync.new_vacancy(
+        session,
+        Vacancy(
+            source_id="hh", external_id="p", title="p", published_at=at(1), first_seen_at=at(1)
+        ),
     )
-    await session.flush()
+    await position_sync.apply(session)
     before = await stats.expired_positions(session, settings(2), d(3), d(3))
     assert len(before[d(3)]) == 1
     # Without the rewrite the raised deadline leaves the past alone.
