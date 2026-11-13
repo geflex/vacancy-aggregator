@@ -15,7 +15,7 @@ from sqlalchemy.orm import aliased
 from vacancy_aggregator.companies.registry import company_id_of, vacancy_norm
 from vacancy_aggregator.config.models import DedupSettings
 from vacancy_aggregator.db.models import DedupState, LinkRejection, Vacancy, VacancySimilarity
-from vacancy_aggregator.domain import groups
+from vacancy_aggregator.domain import groups, position_sync
 from vacancy_aggregator.similarity.search import stale_condition, store_similar
 
 log = logging.getLogger(__name__)
@@ -108,7 +108,8 @@ async def auto_link(session: AsyncSession, vacancy_id: int, dedup: DedupSettings
             other.pre_link = groups.own_shared(await groups.position(session, other))
         await groups.link(session, current.id, attached.id, manual=False)
         vacancy.link_pending, vacancy.link_score = True, float(row.score)
-        await session.flush()
+        position_sync.touch(session, vacancy)
+        await position_sync.apply(session)
         return True
     return False
 

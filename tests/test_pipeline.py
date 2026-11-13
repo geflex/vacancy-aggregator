@@ -16,6 +16,7 @@ from vacancy_aggregator.connectors.base import (
     RunContext,
 )
 from vacancy_aggregator.db.models import Exclusion, Run, Source, Vacancy
+from vacancy_aggregator.domain import position_sync
 from vacancy_aggregator.runs.pipeline import RunInProgress, run_source
 
 pytestmark = pytest.mark.db
@@ -98,6 +99,8 @@ async def test_rerun_upserts_and_keeps_manual_overrides(db) -> None:
     async with db.begin() as s:
         v = await s.scalar(select(Vacancy))
         v.manual_metadata = {"company": "Acme Corp", "note": "звонили"}
+        position_sync.touch(s, v)
+        await position_sync.apply(s)
 
     connector = FakeConnector([item("1", "Python dev v2", "", company="Acme Ltd", salary_from=200)])
     result = await run(db, connector)

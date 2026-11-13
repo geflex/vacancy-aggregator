@@ -9,10 +9,10 @@ from typing import Any
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session
 
 from vacancy_aggregator.db.models import Application, LinkRejection, Vacancy, VacancyGroup
 from vacancy_aggregator.domain import merge as merging
+from vacancy_aggregator.domain import position_sync
 
 SHARED = ("priority", "notes", "hidden")
 NOTES_SEPARATOR = "\n\n---\n\n"
@@ -91,43 +91,10 @@ async def is_alone(session: AsyncSession, vacancy: Vacancy) -> bool:
     return not await session.scalar(select(other.exists()))
 
 
-def refresh_sync(session: Session, group_id: int) -> merging.Merged | None:
-    """Recompute the position's metadata from its vacancies (spec 006 §3.4). Resolutions taking
-    the value of a vacancy that left are dropped (§3.3).
-
-    Runs by itself after every flush that changes what it depends on (`db.models`); call
-    `refresh` after bulk updates the ORM does not track.
-    """
-    group = session.get(VacancyGroup, group_id)
-    if group is None:
-        return None
-    vacancies = session.scalars(
-        select(Vacancy).where(Vacancy.group_id == group_id).order_by(Vacancy.id)
-    ).all()
-    ids = {v.id for v in vacancies}
-    resolutions = {
-        k: r for k, r in (group.resolutions or {}).items() if "from" not in r or r["from"] in ids
-    }
-    if resolutions != group.resolutions:
-        group.resolutions = resolutions
-    merged = merging.merge(
-        [merging.member_of(v) for v in vacancies], group.canonical_vacancy_id, resolutions
-    )
-    for name, value in (
-        ("merged", merged.metadata),
-        ("confirmed_metadata", merged.confirmed),
-        ("conflicts", merged.conflicts),
-        ("merged_stale", False),
-    ):
-        if getattr(group, name) != value:
-            setattr(group, name, value)
-    return merged
-
-
-async def refresh(session: AsyncSession, group_id: int) -> merging.Merged | None:
-    merged = await session.run_sync(refresh_sync, group_id)
-    await session.flush()
-    return merged
+async def refresh(session: AsyncSession, group_id: int) -> None:
+    """Recompute the position's metadata now (spec 006 §3.4), with anything else touched."""
+    position_sync.touch_groups(session, group_id)
+    await position_sync.apply(session)
 
 
 async def refresh_of(session: AsyncSession, vacancy_id: int) -> None:

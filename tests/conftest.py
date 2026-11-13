@@ -4,6 +4,7 @@ import uuid
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 
+import position_check
 import pytest
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -16,6 +17,9 @@ from sqlalchemy.ext.asyncio import (
 os.environ.setdefault("VA_DB_BACKUP", "0")
 
 POSTGRES_IMAGE = "postgres:17-alpine"
+
+# Positions stay in step with their vacancies (spec 027 §2.3): checked on every commit.
+position_check.install()
 
 
 def _migrate(url: str) -> None:
@@ -104,6 +108,8 @@ async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
         )
         async with maker() as session:
             yield session
+            if session.is_active and not session.in_nested_transaction():
+                await session.run_sync(position_check.verify)
         await trans.rollback()
 
 

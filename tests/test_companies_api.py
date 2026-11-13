@@ -13,6 +13,7 @@ from vacancy_aggregator.api.app import create_app
 from vacancy_aggregator.api.deps import get_resumes, get_session, get_store
 from vacancy_aggregator.config.store import ConfigStore
 from vacancy_aggregator.db.models import Application, ApplicationEvent, Vacancy
+from vacancy_aggregator.domain import position_sync
 from vacancy_aggregator.domain.applications import ResumeStore
 from vacancy_aggregator.domain.sources import sync_sources
 
@@ -44,8 +45,8 @@ async def ids(db: async_sessionmaker[AsyncSession], tmp_path: Path) -> list[int]
                 published_at=T0,
                 source_metadata={"company": company} if company else {},
             )
-            s.add(v)
-            await s.flush()
+            position_sync.new_vacancy(s, v)
+            await position_sync.apply(s)
             out.append(v.id)
     return out
 

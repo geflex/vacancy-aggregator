@@ -15,6 +15,7 @@ from test_interview_graph import Writer, g, q
 
 from vacancy_aggregator.config.store import ConfigStore
 from vacancy_aggregator.db.models import InterviewSession, InterviewTopic, Source, Vacancy
+from vacancy_aggregator.domain import position_sync
 from vacancy_aggregator.interview import checkpoint, service
 from vacancy_aggregator.interview.graph import Reference
 from vacancy_aggregator.llm.secrets import SecretStore
@@ -91,7 +92,8 @@ async def client(db: async_sessionmaker[AsyncSession], tmp_path: Path, database_
     async with db.begin() as s:
         s.add(Source(id="hh", platform="hh", name="hh.ru"))
         await s.flush()
-        s.add(
+        position_sync.new_vacancy(
+            s,
             Vacancy(
                 id=1,
                 source_id="hh",
@@ -107,8 +109,9 @@ async def client(db: async_sessionmaker[AsyncSession], tmp_path: Path, database_
                         {"name": "Английский язык"},
                     ],
                 },
-            )
+            ),
         )
+        await position_sync.apply(s)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         c.models = models  # type: ignore[attr-defined]

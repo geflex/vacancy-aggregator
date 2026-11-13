@@ -14,7 +14,7 @@ from vacancy_aggregator.config import EnvSettings, parse_config
 from vacancy_aggregator.config.store import ConfigStore
 from vacancy_aggregator.connectors.base import Connector, ConnectorError, NormalizedVacancy
 from vacancy_aggregator.db.models import Run, Vacancy
-from vacancy_aggregator.domain import groups
+from vacancy_aggregator.domain import groups, position_sync
 from vacancy_aggregator.domain.applications import ResumeStore
 from vacancy_aggregator.domain.same_page import link_same_page
 from vacancy_aggregator.domain.sources import sync_sources
@@ -212,6 +212,8 @@ async def test_refresh_added_vacancy(db) -> None:
     async with db.begin() as s:
         v = await s.get_one(Vacancy, run.vacancy_id)
         v.manual_metadata = {"company": "Mine"}
+        position_sync.touch(s, v)
+        await position_sync.apply(s)
         refresh = await enqueue_refresh(s, v, SETTINGS)
         assert (refresh.link, refresh.link_source) == (HH, "hh_light")
         assert await queued_refreshes(s) == [refresh.id]
