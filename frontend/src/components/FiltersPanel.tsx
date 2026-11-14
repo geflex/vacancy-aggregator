@@ -293,7 +293,11 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
           <Group gap="xs" wrap="nowrap">
             {/* Where to search (B73). */}
             <SegmentedControl size="xs" value={filters.q_in ?? 'all'} aria-label="Где искать"
-              onChange={(v) => setNow({ q_in: v === 'all' ? undefined : (v as FeedFilters['q_in']) })}
+              onChange={(v) => setNow(
+                // The typed query goes to the URL together with the mode, even unsubmitted (B73).
+                { q: q || undefined, q_in: v === 'all' ? undefined : (v as FeedFilters['q_in']) },
+                q !== (filters.q ?? ''),
+              )}
               data={[
                 { value: 'all', label: 'везде' },
                 { value: 'title', label: 'заголовок' },
