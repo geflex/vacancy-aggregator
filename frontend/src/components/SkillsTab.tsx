@@ -81,71 +81,75 @@ export function SkillsTab() {
             <Button size="xs" leftSection={<IconPlus size={14} />} onClick={() => setDialog({ kind: 'skill' })}>Навык</Button>
           </Group>
         </Group>
-        <Table verticalSpacing={4} highlightOnHover>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th w={220}>Название</Table.Th>
-              <Table.Th>Синонимы</Table.Th>
-              <CountSortHeader order={sort.order} onCycle={sort.cycle} />
-              <Table.Th w={70} />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {shown.map((s) => (
-              <Table.Tr key={s.name}>
-                <Table.Td>
-                  <Group gap={6}>
-                    <Text size="sm" c={s.not_skill ? 'dimmed' : undefined} td={s.not_skill ? 'line-through' : undefined}>{s.name}</Text>
-                    {s.not_skill && <Badge size="xs" color="gray" variant="light">не навык</Badge>}
-                  </Group>
-                </Table.Td>
-                <Table.Td>
-                  <Group gap={4}>
-                    {s.synonyms.map((x) => (
-                      <Badge key={x} size="sm" variant="light" color={x.startsWith('/') ? 'grape' : 'blue'} tt="none">{x}</Badge>
-                    ))}
-                  </Group>
-                </Table.Td>
-                <Table.Td ta="right"><Text size="sm">{s.not_skill ? '—' : s.vacancies}</Text></Table.Td>
-                <Table.Td>
-                  <Group gap={2} justify="end" wrap="nowrap">
-                    <Tooltip label="Изменить"><ActionIcon size="sm" variant="subtle" onClick={() => setDialog({ kind: 'skill', editing: skillEntry(s) })}><IconPencil size={14} /></ActionIcon></Tooltip>
-                    <Tooltip label="Удалить"><ActionIcon size="sm" variant="subtle" color="red" onClick={() => remove(s)}><IconTrash size={14} /></ActionIcon></Tooltip>
-                  </Group>
-                </Table.Td>
+        <Table.ScrollContainer minWidth={640}>
+          <Table verticalSpacing={4} highlightOnHover>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th w={220}>Название</Table.Th>
+                <Table.Th>Синонимы</Table.Th>
+                <CountSortHeader order={sort.order} onCycle={sort.cycle} />
+                <Table.Th w={70} />
               </Table.Tr>
-            ))}
-            {!shown.length && (
-              <Table.Tr><Table.Td colSpan={5}><Text size="sm" c="dimmed" ta="center" py="md">Ничего не найдено</Text></Table.Td></Table.Tr>
-            )}
-          </Table.Tbody>
-        </Table>
+            </Table.Thead>
+            <Table.Tbody>
+              {shown.map((s) => (
+                <Table.Tr key={s.name}>
+                  <Table.Td>
+                    <Group gap={6}>
+                      <Text size="sm" c={s.not_skill ? 'dimmed' : undefined} td={s.not_skill ? 'line-through' : undefined}>{s.name}</Text>
+                      {s.not_skill && <Badge size="xs" color="gray" variant="light">не навык</Badge>}
+                    </Group>
+                  </Table.Td>
+                  <Table.Td>
+                    <Group gap={4}>
+                      {s.synonyms.map((x) => (
+                        <Badge key={x} size="sm" variant="light" color={x.startsWith('/') ? 'grape' : 'blue'} tt="none">{x}</Badge>
+                      ))}
+                    </Group>
+                  </Table.Td>
+                  <Table.Td ta="right"><Text size="sm">{s.not_skill ? '—' : s.vacancies}</Text></Table.Td>
+                  <Table.Td>
+                    <Group gap={2} justify="end" wrap="nowrap">
+                      <Tooltip label="Изменить"><ActionIcon size="sm" variant="subtle" onClick={() => setDialog({ kind: 'skill', editing: skillEntry(s) })}><IconPencil size={14} /></ActionIcon></Tooltip>
+                      <Tooltip label="Удалить"><ActionIcon size="sm" variant="subtle" color="red" onClick={() => remove(s)}><IconTrash size={14} /></ActionIcon></Tooltip>
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+              {!shown.length && (
+                <Table.Tr><Table.Td colSpan={5}><Text size="sm" c="dimmed" ta="center" py="md">Ничего не найдено</Text></Table.Td></Table.Tr>
+              )}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       </Card>
       <Card withBorder>
         <Title order={5}>Неизвестные навыки ({unknown.data?.length ?? '…'})</Title>
         <Text size="sm" c="dimmed" mb="sm">Названия навыков с площадок, которых нет в реестре, — по числу вакансий.</Text>
-        <Table verticalSpacing={4} highlightOnHover>
-          <Table.Tbody>
-            {(unknown.data ?? []).slice(0, unknownLimit).map((u) => (
-              <Table.Tr key={u.name}>
-                <Table.Td><Text size="sm">{u.name}</Text></Table.Td>
-                <Table.Td w={90} ta="right"><Text size="sm">{u.vacancies}</Text></Table.Td>
-                <Table.Td w={50}>
-                  <Menu position="bottom-end">
-                    <Menu.Target><ActionIcon size="sm" variant="subtle"><IconDots size={14} /></ActionIcon></Menu.Target>
-                    <Menu.Dropdown>
-                      <Menu.Item onClick={() => setDialog({ kind: 'skill', initial: { name: u.name } })}>Добавить как навык</Menu.Item>
-                      <Menu.Item onClick={() => setDialog({ kind: 'synonym', synonym: u.name })}>Синонимом к …</Menu.Item>
-                      <Menu.Item onClick={() => edit.mutate({ op: 'add', skill: { name: u.name, synonyms: [], not_skill: true } })}>
-                        Не навык
-                      </Menu.Item>
-                    </Menu.Dropdown>
-                  </Menu>
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+        <Table.ScrollContainer minWidth={480}>
+          <Table verticalSpacing={4} highlightOnHover>
+            <Table.Tbody>
+              {(unknown.data ?? []).slice(0, unknownLimit).map((u) => (
+                <Table.Tr key={u.name}>
+                  <Table.Td><Text size="sm">{u.name}</Text></Table.Td>
+                  <Table.Td w={90} ta="right"><Text size="sm">{u.vacancies}</Text></Table.Td>
+                  <Table.Td w={50}>
+                    <Menu position="bottom-end">
+                      <Menu.Target><ActionIcon size="sm" variant="subtle"><IconDots size={14} /></ActionIcon></Menu.Target>
+                      <Menu.Dropdown>
+                        <Menu.Item onClick={() => setDialog({ kind: 'skill', initial: { name: u.name } })}>Добавить как навык</Menu.Item>
+                        <Menu.Item onClick={() => setDialog({ kind: 'synonym', synonym: u.name })}>Синонимом к …</Menu.Item>
+                        <Menu.Item onClick={() => edit.mutate({ op: 'add', skill: { name: u.name, synonyms: [], not_skill: true } })}>
+                          Не навык
+                        </Menu.Item>
+                      </Menu.Dropdown>
+                    </Menu>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
         {(unknown.data?.length ?? 0) > unknownLimit && (
           <Button size="xs" variant="subtle" mt="xs" onClick={() => setUnknownLimit((n) => n + UNKNOWN_SHOWN)}>Показать ещё</Button>
         )}

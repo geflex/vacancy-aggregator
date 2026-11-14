@@ -122,45 +122,47 @@ export function CompaniesTab() {
           Пары, которые могут быть одной компанией. «Разные компании» убирает пару из подсказок навсегда.
         </Text>
         {duplicates.data === undefined && <QueryStatus query={duplicates} size="sm" py="xs" />}
-        <Table verticalSpacing={4} highlightOnHover>
-          <Table.Tbody>
-            {(duplicates.data ?? []).slice(0, allDuplicates ? undefined : DUPLICATES_SHOWN).map((d) => (
-              <Table.Tr key={`${d.a.id}-${d.b.id}`}>
-                <Table.Td>
-                  <Group gap="xs" wrap="nowrap">
-                    <Anchor size="sm" onClick={() => open(d.a.id)}>{d.a.name}</Anchor>
-                    <Text size="xs" c="dimmed">{d.a.vacancies}</Text>
-                    <Text size="sm" c="dimmed">~</Text>
-                    <Anchor size="sm" onClick={() => open(d.b.id)}>{d.b.name}</Anchor>
-                    <Text size="xs" c="dimmed">{d.b.vacancies}</Text>
-                  </Group>
-                </Table.Td>
-                <Table.Td w={150}><Badge size="sm" variant="light" color="gray" tt="none">{REASONS[d.reason]}</Badge></Table.Td>
-                <Table.Td w={260}>
-                  <Group gap="xs" justify="end" wrap="nowrap">
-                    <Menu position="bottom-end">
-                      <Menu.Target>
-                        <Button size="compact-xs" variant="light" leftSection={<IconArrowsJoin size={12} />}>Объединить</Button>
-                      </Menu.Target>
-                      <Menu.Dropdown>
-                        <Menu.Label>Каноническое название</Menu.Label>
-                        <Menu.Item onClick={() => merge(d.a, d.b)}>{d.a.name}</Menu.Item>
-                        <Menu.Item onClick={() => merge(d.b, d.a)}>{d.b.name}</Menu.Item>
-                      </Menu.Dropdown>
-                    </Menu>
-                    <Button size="compact-xs" variant="subtle" color="gray"
-                      onClick={() => edit.mutate({ op: 'distinct', a_id: d.a.id, b_id: d.b.id })}>
-                      Разные компании
-                    </Button>
-                  </Group>
-                </Table.Td>
-              </Table.Tr>
-            ))}
-            {duplicates.data?.length === 0 && (
-              <Table.Tr><Table.Td><Text size="sm" c="dimmed" ta="center" py="sm">Подсказок нет</Text></Table.Td></Table.Tr>
-            )}
-          </Table.Tbody>
-        </Table>
+        <Table.ScrollContainer minWidth={560}>
+          <Table verticalSpacing={4} highlightOnHover>
+            <Table.Tbody>
+              {(duplicates.data ?? []).slice(0, allDuplicates ? undefined : DUPLICATES_SHOWN).map((d) => (
+                <Table.Tr key={`${d.a.id}-${d.b.id}`}>
+                  <Table.Td>
+                    <Group gap="xs" wrap="nowrap">
+                      <Anchor size="sm" onClick={() => open(d.a.id)}>{d.a.name}</Anchor>
+                      <Text size="xs" c="dimmed">{d.a.vacancies}</Text>
+                      <Text size="sm" c="dimmed">~</Text>
+                      <Anchor size="sm" onClick={() => open(d.b.id)}>{d.b.name}</Anchor>
+                      <Text size="xs" c="dimmed">{d.b.vacancies}</Text>
+                    </Group>
+                  </Table.Td>
+                  <Table.Td w={150}><Badge size="sm" variant="light" color="gray" tt="none">{REASONS[d.reason]}</Badge></Table.Td>
+                  <Table.Td w={260}>
+                    <Group gap="xs" justify="end" wrap="nowrap">
+                      <Menu position="bottom-end">
+                        <Menu.Target>
+                          <Button size="compact-xs" variant="light" leftSection={<IconArrowsJoin size={12} />}>Объединить</Button>
+                        </Menu.Target>
+                        <Menu.Dropdown>
+                          <Menu.Label>Каноническое название</Menu.Label>
+                          <Menu.Item onClick={() => merge(d.a, d.b)}>{d.a.name}</Menu.Item>
+                          <Menu.Item onClick={() => merge(d.b, d.a)}>{d.b.name}</Menu.Item>
+                        </Menu.Dropdown>
+                      </Menu>
+                      <Button size="compact-xs" variant="subtle" color="gray"
+                        onClick={() => edit.mutate({ op: 'distinct', a_id: d.a.id, b_id: d.b.id })}>
+                        Разные компании
+                      </Button>
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+              {duplicates.data?.length === 0 && (
+                <Table.Tr><Table.Td><Text size="sm" c="dimmed" ta="center" py="sm">Подсказок нет</Text></Table.Td></Table.Tr>
+              )}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
         {(duplicates.data?.length ?? 0) > DUPLICATES_SHOWN && (
           <Button size="xs" variant="subtle" mt="xs" onClick={() => setAllDuplicates((v) => !v)}>
             {allDuplicates ? 'Свернуть' : `Показать все (${duplicates.data?.length})`}
@@ -179,46 +181,48 @@ export function CompaniesTab() {
               onChange={(e) => (setQ(e.currentTarget.value), setLimit(PAGE))} w={300} />
           </Group>
         </Group>
-        <Table verticalSpacing={4} highlightOnHover>
-          <Table.Thead>
-            <Table.Tr>
-              {header('name', 'Название', 240)}
-              <Table.Th>Написания</Table.Th>
-              {header('vacancies', 'Вакансий', 90)}
-              {header('applications', 'Откликов', 90)}
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {shown.slice(0, limit).map((c) => (
-              <Table.Tr key={c.id} style={{ cursor: 'pointer' }} onClick={() => open(c.id)}>
-                <Table.Td>
-                  <Group gap={6} wrap="nowrap">
-                    <Text size="sm">{c.name}</Text>
-                    {c.notes.trim() && (
-                      <Tooltip label={c.notes} multiline w={320} style={{ whiteSpace: 'pre-wrap' }}>
-                        <IconNote size={14} color="var(--mantine-color-yellow-6)" />
-                      </Tooltip>
-                    )}
-                  </Group>
-                </Table.Td>
-                <Table.Td>
-                  <Group gap={4}>
-                    {c.names.filter((n) => n.name !== c.name).map((n) => (
-                      <Badge key={n.id} size="sm" variant={n.origin === 'auto' ? 'dot' : 'light'} color="blue" tt="none">{n.name}</Badge>
-                    ))}
-                  </Group>
-                </Table.Td>
-                <Table.Td ta="right">
-                  <Anchor component={Link} to={feedLink(c)} size="sm" onClick={(e) => e.stopPropagation()}>{c.vacancies}</Anchor>
-                </Table.Td>
-                <Table.Td ta="right"><Text size="sm" c={c.applications ? undefined : 'dimmed'}>{c.applications}</Text></Table.Td>
+        <Table.ScrollContainer minWidth={720}>
+          <Table verticalSpacing={4} highlightOnHover>
+            <Table.Thead>
+              <Table.Tr>
+                {header('name', 'Название', 240)}
+                <Table.Th>Написания</Table.Th>
+                {header('vacancies', 'Вакансий', 90)}
+                {header('applications', 'Откликов', 90)}
               </Table.Tr>
-            ))}
-            {!shown.length && (
-              <Table.Tr><Table.Td colSpan={4}><Text size="sm" c="dimmed" ta="center" py="md">Ничего не найдено</Text></Table.Td></Table.Tr>
-            )}
-          </Table.Tbody>
-        </Table>
+            </Table.Thead>
+            <Table.Tbody>
+              {shown.slice(0, limit).map((c) => (
+                <Table.Tr key={c.id} style={{ cursor: 'pointer' }} onClick={() => open(c.id)}>
+                  <Table.Td>
+                    <Group gap={6} wrap="nowrap">
+                      <Text size="sm">{c.name}</Text>
+                      {c.notes.trim() && (
+                        <Tooltip label={c.notes} multiline w={320} style={{ whiteSpace: 'pre-wrap' }}>
+                          <IconNote size={14} color="var(--mantine-color-yellow-6)" />
+                        </Tooltip>
+                      )}
+                    </Group>
+                  </Table.Td>
+                  <Table.Td>
+                    <Group gap={4}>
+                      {c.names.filter((n) => n.name !== c.name).map((n) => (
+                        <Badge key={n.id} size="sm" variant={n.origin === 'auto' ? 'dot' : 'light'} color="blue" tt="none">{n.name}</Badge>
+                      ))}
+                    </Group>
+                  </Table.Td>
+                  <Table.Td ta="right">
+                    <Anchor component={Link} to={feedLink(c)} size="sm" onClick={(e) => e.stopPropagation()}>{c.vacancies}</Anchor>
+                  </Table.Td>
+                  <Table.Td ta="right"><Text size="sm" c={c.applications ? undefined : 'dimmed'}>{c.applications}</Text></Table.Td>
+                </Table.Tr>
+              ))}
+              {!shown.length && (
+                <Table.Tr><Table.Td colSpan={4}><Text size="sm" c="dimmed" ta="center" py="md">Ничего не найдено</Text></Table.Td></Table.Tr>
+              )}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
         {shown.length > limit && (
           <Button size="xs" variant="subtle" mt="xs" onClick={() => setLimit((n) => n + PAGE)}>Показать ещё</Button>
         )}

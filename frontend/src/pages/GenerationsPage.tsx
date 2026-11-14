@@ -312,16 +312,18 @@ function CompareModal({ opened, items, onClose }: { opened: boolean; items: Gene
               <Card withBorder p="sm" mih={200}>
                 <Text size="sm" style={{ whiteSpace: 'pre-wrap' }} c={g.error ? 'red' : undefined}>{g.error ?? g.output}</Text>
               </Card>
-              <Table verticalSpacing={2} fz="xs">
-                <Table.Tbody>
-                  {keys.map((k) => (
-                    <Table.Tr key={k} bg={differs(k) ? 'var(--mantine-color-yellow-light)' : undefined}>
-                      <Table.Td c="dimmed" w="40%">{k}</Table.Td>
-                      <Table.Td style={{ wordBreak: 'break-all' }}>{all[i][k] ?? '—'}</Table.Td>
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
+              <Table.ScrollContainer minWidth={360}>
+                <Table verticalSpacing={2} fz="xs">
+                  <Table.Tbody>
+                    {keys.map((k) => (
+                      <Table.Tr key={k} bg={differs(k) ? 'var(--mantine-color-yellow-light)' : undefined}>
+                        <Table.Td c="dimmed" w="40%">{k}</Table.Td>
+                        <Table.Td style={{ wordBreak: 'break-all' }}>{all[i][k] ?? '—'}</Table.Td>
+                      </Table.Tr>
+                    ))}
+                  </Table.Tbody>
+                </Table>
+              </Table.ScrollContainer>
             </Stack>
           ))}
         </SimpleGrid>

@@ -65,40 +65,42 @@ function useReport() {
 /** Runs with fixed column widths: a long error wraps instead of squeezing the date, source and status. */
 function RunsTable({ runs, showSource = true }: { runs: RunOut[]; showSource?: boolean }) {
   return (
-    <Table verticalSpacing={6} layout="fixed">
-      <Table.Thead>
-        <Table.Tr>
-          <Table.Th w={160}>Время</Table.Th>
-          <Table.Th w={110}>Длительность</Table.Th>
-          {showSource && <Table.Th w={180}>Источник</Table.Th>}
-          <Table.Th w={150}>Запуск</Table.Th>
-          <Table.Th w={130}>Статус</Table.Th>
-          <Table.Th>Результат</Table.Th>
-        </Table.Tr>
-      </Table.Thead>
-      <Table.Tbody>
-        {runs.map((r) => (
-          <Table.Tr key={r.id}>
-            <Table.Td><Text size="sm">{formatDate(r.started_at ?? r.requested_at)}</Text></Table.Td>
-            <Table.Td><Text size="sm">{formatDuration(r.started_at, r.finished_at)}</Text></Table.Td>
-            {showSource && (
-              <Table.Td>
-                <Anchor component={Link} to={`/sources/${r.source_id}`} size="sm" display="block" truncate>{r.source_id}</Anchor>
-              </Table.Td>
-            )}
-            <Table.Td><Text size="sm">{TRIGGERS[r.trigger] ?? r.trigger}</Text></Table.Td>
-            <Table.Td><StatusBadge run={r} /></Table.Td>
-            <Table.Td>
-              <Text size="xs">{counters(r)}</Text>
-              {r.error && <Text size="xs" c="red" style={{ overflowWrap: 'anywhere' }}>{r.error}</Text>}
-            </Table.Td>
+    <Table.ScrollContainer minWidth={720}>
+      <Table verticalSpacing={6} layout="fixed">
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th w={160}>Время</Table.Th>
+            <Table.Th w={110}>Длительность</Table.Th>
+            {showSource && <Table.Th w={180}>Источник</Table.Th>}
+            <Table.Th w={150}>Запуск</Table.Th>
+            <Table.Th w={130}>Статус</Table.Th>
+            <Table.Th>Результат</Table.Th>
           </Table.Tr>
-        ))}
-        {!runs.length && (
-          <Table.Tr><Table.Td colSpan={showSource ? 6 : 5}><Text size="sm" c="dimmed" ta="center" py="md">Прогонов нет</Text></Table.Td></Table.Tr>
-        )}
-      </Table.Tbody>
-    </Table>
+        </Table.Thead>
+        <Table.Tbody>
+          {runs.map((r) => (
+            <Table.Tr key={r.id}>
+              <Table.Td><Text size="sm">{formatDate(r.started_at ?? r.requested_at)}</Text></Table.Td>
+              <Table.Td><Text size="sm">{formatDuration(r.started_at, r.finished_at)}</Text></Table.Td>
+              {showSource && (
+                <Table.Td>
+                  <Anchor component={Link} to={`/sources/${r.source_id}`} size="sm" display="block" truncate>{r.source_id}</Anchor>
+                </Table.Td>
+              )}
+              <Table.Td><Text size="sm">{TRIGGERS[r.trigger] ?? r.trigger}</Text></Table.Td>
+              <Table.Td><StatusBadge run={r} /></Table.Td>
+              <Table.Td>
+                <Text size="xs">{counters(r)}</Text>
+                {r.error && <Text size="xs" c="red" style={{ overflowWrap: 'anywhere' }}>{r.error}</Text>}
+              </Table.Td>
+            </Table.Tr>
+          ))}
+          {!runs.length && (
+            <Table.Tr><Table.Td colSpan={showSource ? 6 : 5}><Text size="sm" c="dimmed" ta="center" py="md">Прогонов нет</Text></Table.Td></Table.Tr>
+          )}
+        </Table.Tbody>
+      </Table>
+    </Table.ScrollContainer>
   )
 }
 

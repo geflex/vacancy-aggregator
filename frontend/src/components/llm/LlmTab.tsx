@@ -77,54 +77,56 @@ export function LlmTab() {
         <Text size="xs" c="dimmed" mb="sm">
           Протокол openai — любой OpenAI-совместимый API (OpenAI, Grok, DeepSeek, Qwen, Kimi, GLM…). Ключи хранятся в data/secrets.yaml (вне git); если ключа там нет — берётся переменная окружения.
         </Text>
-        <Table verticalSpacing={6}>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Провайдер</Table.Th>
-              <Table.Th>Протокол / адрес</Table.Th>
-              <Table.Th>PDF</Table.Th>
-              <Table.Th>Ключ API</Table.Th>
-              <Table.Th />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {data.providers.map((p) => {
-              const key = data.keys[p.id]
-              return (
-                <Table.Tr key={p.id}>
-                  <Table.Td>
-                    <Text size="sm">{p.name || p.id}</Text>
-                    <Text size="xs" c="dimmed">{p.id}</Text>
-                  </Table.Td>
-                  <Table.Td>
-                    <Text size="sm">{p.protocol}</Text>
-                    <Text size="xs" c="dimmed">{p.base_url ?? 'api.anthropic.com'}</Text>
-                  </Table.Td>
-                  <Table.Td><Text size="sm">{p.pdf_input ? 'файлом' : 'текстом'}</Text></Table.Td>
-                  <Table.Td>
-                    <Group gap={6}>
-                      {key?.set ? (
-                        <Badge variant="light" color="green">задан {key.last4 ? `…${key.last4}` : ''} · {key.source === 'env' ? 'из окружения' : 'из настроек'}</Badge>
-                      ) : (
-                        <Badge variant="light" color="gray">не задан</Badge>
-                      )}
-                      <Button size="compact-xs" variant="subtle" leftSection={<IconKey size={12} />} onClick={() => setKeyFor(p)}>
-                        {key?.source === 'settings' ? 'Заменить' : 'Задать'}
-                      </Button>
-                    </Group>
-                    {p.api_key_env && <Text size="xs" c="dimmed">запас: ${p.api_key_env}</Text>}
-                  </Table.Td>
-                  <Table.Td>
-                    <Group gap={4} justify="flex-end" wrap="nowrap">
-                      <ActionIcon variant="subtle" color="gray" onClick={() => setProvider({ editing: p })}><IconPencil size={14} /></ActionIcon>
-                      <ActionIcon variant="subtle" color="red" onClick={() => removeProvider(p)}><IconTrash size={14} /></ActionIcon>
-                    </Group>
-                  </Table.Td>
-                </Table.Tr>
-              )
-            })}
-          </Table.Tbody>
-        </Table>
+        <Table.ScrollContainer minWidth={720}>
+          <Table verticalSpacing={6}>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Провайдер</Table.Th>
+                <Table.Th>Протокол / адрес</Table.Th>
+                <Table.Th>PDF</Table.Th>
+                <Table.Th>Ключ API</Table.Th>
+                <Table.Th />
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {data.providers.map((p) => {
+                const key = data.keys[p.id]
+                return (
+                  <Table.Tr key={p.id}>
+                    <Table.Td>
+                      <Text size="sm">{p.name || p.id}</Text>
+                      <Text size="xs" c="dimmed">{p.id}</Text>
+                    </Table.Td>
+                    <Table.Td>
+                      <Text size="sm">{p.protocol}</Text>
+                      <Text size="xs" c="dimmed">{p.base_url ?? 'api.anthropic.com'}</Text>
+                    </Table.Td>
+                    <Table.Td><Text size="sm">{p.pdf_input ? 'файлом' : 'текстом'}</Text></Table.Td>
+                    <Table.Td>
+                      <Group gap={6}>
+                        {key?.set ? (
+                          <Badge variant="light" color="green">задан {key.last4 ? `…${key.last4}` : ''} · {key.source === 'env' ? 'из окружения' : 'из настроек'}</Badge>
+                        ) : (
+                          <Badge variant="light" color="gray">не задан</Badge>
+                        )}
+                        <Button size="compact-xs" variant="subtle" leftSection={<IconKey size={12} />} onClick={() => setKeyFor(p)}>
+                          {key?.source === 'settings' ? 'Заменить' : 'Задать'}
+                        </Button>
+                      </Group>
+                      {p.api_key_env && <Text size="xs" c="dimmed">запас: ${p.api_key_env}</Text>}
+                    </Table.Td>
+                    <Table.Td>
+                      <Group gap={4} justify="flex-end" wrap="nowrap">
+                        <ActionIcon variant="subtle" color="gray" onClick={() => setProvider({ editing: p })}><IconPencil size={14} /></ActionIcon>
+                        <ActionIcon variant="subtle" color="red" onClick={() => removeProvider(p)}><IconTrash size={14} /></ActionIcon>
+                      </Group>
+                    </Table.Td>
+                  </Table.Tr>
+                )
+              })}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       </Card>
 
       <Card withBorder>
@@ -137,39 +139,41 @@ export function LlmTab() {
             <Button size="xs" variant="light" mt="lg" leftSection={<IconPlus size={14} />} disabled={data.providers.length === 0} onClick={() => setPreset({ editing: null })}>Пресет</Button>
           </Group>
         </Group>
-        <Table verticalSpacing={6}>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Пресет</Table.Th>
-              <Table.Th>Провайдер · модель</Table.Th>
-              <Table.Th>Параметры</Table.Th>
-              <Table.Th>Промпт</Table.Th>
-              <Table.Th />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {data.presets.map((p) => (
-              <Table.Tr key={p.id}>
-                <Table.Td>
-                  <Group gap={6}>
-                    <Text size="sm">{presetTitle(p)}</Text>
-                    {p.id === data.default_preset && <Badge size="xs" variant="light">по умолчанию</Badge>}
-                  </Group>
-                  <Text size="xs" c="dimmed">{p.id}</Text>
-                </Table.Td>
-                <Table.Td><Text size="sm">{p.provider} · {p.model}</Text></Table.Td>
-                <Table.Td><Text size="xs" c="dimmed">{paramsLine(p.params) || '—'}</Text></Table.Td>
-                <Table.Td><Text size="xs" c="dimmed">{p.system_prompt ? 'свой' : 'встроенный'}</Text></Table.Td>
-                <Table.Td>
-                  <Group gap={4} justify="flex-end" wrap="nowrap">
-                    <ActionIcon variant="subtle" color="gray" onClick={() => setPreset({ editing: p })}><IconPencil size={14} /></ActionIcon>
-                    <ActionIcon variant="subtle" color="red" onClick={() => removePreset(p)}><IconTrash size={14} /></ActionIcon>
-                  </Group>
-                </Table.Td>
+        <Table.ScrollContainer minWidth={820}>
+          <Table verticalSpacing={6}>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Пресет</Table.Th>
+                <Table.Th>Провайдер · модель</Table.Th>
+                <Table.Th>Параметры</Table.Th>
+                <Table.Th>Промпт</Table.Th>
+                <Table.Th />
               </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+            </Table.Thead>
+            <Table.Tbody>
+              {data.presets.map((p) => (
+                <Table.Tr key={p.id}>
+                  <Table.Td>
+                    <Group gap={6}>
+                      <Text size="sm">{presetTitle(p)}</Text>
+                      {p.id === data.default_preset && <Badge size="xs" variant="light">по умолчанию</Badge>}
+                    </Group>
+                    <Text size="xs" c="dimmed">{p.id}</Text>
+                  </Table.Td>
+                  <Table.Td><Text size="sm">{p.provider} · {p.model}</Text></Table.Td>
+                  <Table.Td><Text size="xs" c="dimmed">{paramsLine(p.params) || '—'}</Text></Table.Td>
+                  <Table.Td><Text size="xs" c="dimmed">{p.system_prompt ? 'свой' : 'встроенный'}</Text></Table.Td>
+                  <Table.Td>
+                    <Group gap={4} justify="flex-end" wrap="nowrap">
+                      <ActionIcon variant="subtle" color="gray" onClick={() => setPreset({ editing: p })}><IconPencil size={14} /></ActionIcon>
+                      <ActionIcon variant="subtle" color="red" onClick={() => removePreset(p)}><IconTrash size={14} /></ActionIcon>
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       </Card>
 
       <AnalystPresets config={data} />
