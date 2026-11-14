@@ -83,8 +83,10 @@
   `_recheck_hidden`: для каждой — `connector.fetch_one(one_vacancy_context(...), stored)` с паузой
   `request_delay` между открытиями; `None` → `revisions.record_closed` + `is_archived = True`
   (как `refresh`); иначе — upsert без фильтра ключевых слов (`revision=collect`). Ошибка одной —
-  в лог, `item_errors`. Лимит — `max_items` источника, отдельно от лимита сбора. Кандидаты
-  выбираются до обхода (чтобы открытые обходом не открывать второй раз — фильтр по `seen`).
+  в лог, `item_errors`; ошибка коннектора (блокировка) прерывает перепроверку — прогон `partial`.
+  Лимит — `max_items` источника, отдельно от лимита сбора. Кандидаты выбираются после обхода:
+  обход скрытые не открывает (`visit` → `WINDOW`), а открытые им получают свежий `fetched_at`.
+  Модуль — `runs/recheck.py`.
 - `visit()` (028): скрытые в окне правок по-прежнему `WINDOW` — их открывает `_recheck_hidden`
   по своему интервалу; без отслеживаемых — не открываются нигде.
 - Telegram: `fetch_one` читает пост по id; `recheck_interval` из TG-источника.
@@ -113,9 +115,9 @@
 - `VacancyPatch.hide_reasons: list[ReasonKey] | None` — со `hidden=true` или у скрытой позиции —
   `set_reasons`.
 - `BulkHideRequest.hide_reasons`.
-- `POST /api/positions/{group_id}/keep` → `domain/groups.keep`.
+- `POST /api/vacancies/{id}/keep` → `domain/groups.keep`.
 - `VacancyDetail` и элементы ленты: `hide_reasons`, `returned_at`, `returned_changes`.
-- `GET /api/meta/hide-reasons` — список причин с подписями и полями (для чипов и настроек).
+- `GET /api/metadata/hide-reasons` — список причин с подписями и полями (для чипов и настроек).
 
 ### Миграция 0030
 

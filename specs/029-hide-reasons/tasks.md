@@ -1,32 +1,32 @@
 # 029 — Задачи
 
 ## Данные и настройки
-- [ ] T1. Миграция 0030: `vacancy_groups.hide_reasons`, `hide_snapshot`, `returned_at`,
+- [x] T1. Миграция 0030: `vacancy_groups.hide_reasons`, `hide_snapshot`, `returned_at`,
       `returned_changes`; модели.
-- [ ] T2. `HidingSettings` (`hiding.return`, `hiding.reasons`), `Settings.hiding`;
+- [x] T2. `HidingSettings` (`hiding.return`, `hiding.reasons`), `Settings.hiding`;
       `TelegramSource.recheck_interval`; тесты разбора на временном конфиге.
 
 ## Причины и сравнение
-- [ ] T3. `domain/hide_reasons.py`: `REASONS`, `employer_metadata`, `stored_employer_metadata`,
+- [x] T3. `domain/hide_reasons.py`: `REASONS`, `employer_metadata`, `stored_employer_metadata`,
       `field_value`, `watched`, `improved`, `snapshot`; тесты (улучшение по каждому полю, набор
       навыков, место без ручной локации).
 
 ## Скрытие
-- [ ] T4. `groups.set_hidden` с причинами и снимком, `set_reasons`, `keep`; снимок для вакансии,
+- [x] T4. `groups.set_hidden` с причинами и снимком, `set_reasons`, `keep`; снимок для вакансии,
       попавшей в скрытую позицию; `hide_matching` с причинами.
-- [ ] T5. API: `VacancyPatch.hide_reasons`, `BulkHideRequest.hide_reasons`,
-      `POST /positions/{id}/keep`, поля в карточке и ленте, `GET /meta/hide-reasons`; тесты.
+- [x] T5. API: `VacancyPatch.hide_reasons`, `BulkHideRequest.hide_reasons`,
+      `POST /vacancies/{id}/keep`, поля в карточке и ленте, `GET /metadata/hide-reasons`; тесты.
 
 ## Возврат
-- [ ] T6. `revisions.record` отдаёт старый item; `hide_watch.check`; `upsert_vacancy(hiding=…)`,
+- [x] T6. `revisions.record` отдаёт старый item; `hide_watch.check`; `upsert_vacancy(hiding=…)`,
       `UpsertResult.returned`; вызовы из `pipeline`, `refresh`, `by_link`.
-- [ ] T7. Тесты возврата (db): критерии 1–7, 9–11.
-- [ ] T8. Перепроверка скрытых в прогоне (`due_hidden`, `_recheck_hidden`); тесты с фейковым
+- [x] T7. Тесты возврата (db): критерии 1–7, 9–11.
+- [x] T8. Перепроверка скрытых в прогоне (`due_hidden`, `_recheck_hidden`); тесты с фейковым
       коннектором: критерии 8, 9 (вне окна), 10 (архивная).
-- [ ] T9. Уведомление: `RunResult.returned`, `should_notify`, строка в сводке; тест — критерий 17.
+- [x] T9. Уведомление: `RunResult.returned`, `should_notify`, строка в сводке; тест — критерий 17.
 
 ## Фильтры
-- [ ] T10. `FeedFilters.visibility`, `returned`, `notes`, `hide_reasons`; устаревший
+- [x] T10. `FeedFilters.visibility`, `returned`, `notes`, `hide_reasons`; устаревший
       `show_hidden` → `all`; тесты — критерии 11–13.
 
 ## Фронтенд
