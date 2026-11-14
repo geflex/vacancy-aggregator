@@ -153,6 +153,7 @@ async def _items(
                 link_pending=v.link_pending,
                 link_score=v.link_score,
                 group_pending=v.group_id in pending_groups,
+                compare_with=ctx.compare_with(v),
                 followed_platform=platform_of(v.followed_url),
                 **company,
             )

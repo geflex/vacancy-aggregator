@@ -51,6 +51,29 @@ export function DeadlineText({ v }: { v: DeadlineSource }) {
   return <Text size="sm" c={color}>Откликнуться до: {deadlineText(deadline)}</Text>
 }
 
+/** «ещё в N»: the linked duplicates; orange with a link icon while an auto link is unconfirmed
+ * (spec 004 §3.3). A click opens the comparison with a member — the unconfirmed one first. */
+function GroupBadge({ v }: { v: VacancyItem }) {
+  const pending = v.group_pending
+  const props = {
+    variant: pending ? 'light' : 'filled',
+    size: 'sm',
+    color: pending ? 'orange' : 'violet',
+    leftSection: pending ? <IconLinkPlus size={10} /> : <IconCopy size={10} />,
+    children: `ещё в ${v.group_size - 1}`,
+  } as const
+  const badge = v.compare_with !== null
+    ? <Badge {...props} component={Link} to={`/compare?ids=${v.id},${v.compare_with}`} style={{ cursor: 'pointer' }} />
+    : <Badge {...props} />
+  return (
+    <Tooltip multiline maw={320} label={pending
+      ? 'Дубли слинкованы автоматически и не подтверждены — клик: сравнить и подтвердить или отклонить'
+      : 'Слинкованные дубли в других источниках — клик: сравнить'}>
+      {badge}
+    </Tooltip>
+  )
+}
+
 /** The feed's «Ранжировать по»: the card's link carries it to the vacancy page (spec 011 §6.6, B72). */
 export interface RankBy { rank_by?: number; rank_document?: number }
 
@@ -111,7 +134,13 @@ export function VacancyCard({ v, extra, rank }: { v: VacancyItem; extra?: ReactN
         <Group gap="xs">
           {company && (
             <Group gap={4} wrap="nowrap">
-              <Text size="sm" fw={500}>{company}</Text>
+              {v.company_id !== null ? (
+                // The company's vacancies in the common feed (spec 001 §8.1).
+                <Anchor component={Link} to={`/?company=${v.company_id}`} size="sm" fw={500} c="inherit" underline="hover"
+                  title="Вакансии компании в общей ленте">{company}</Anchor>
+              ) : (
+                <Text size="sm" fw={500}>{company}</Text>
+              )}
               {v.company_notes.trim() && <NotesPopover notes={v.company_notes} label="Заметки о компании" />}
               <CompanyApplicationsBadge v={v} />
             </Group>
@@ -120,7 +149,11 @@ export function VacancyCard({ v, extra, rank }: { v: VacancyItem; extra?: ReactN
           {location && <Text size="sm" c="dimmed">{location}</Text>}
         </Group>
         <Group gap={6}>
-          <Badge variant="outline" size="sm">{v.platform === 'telegram' ? v.source_name : PLATFORM_LABELS[v.platform] ?? v.source_name}</Badge>
+          <Tooltip label={`Лента источника «${v.source_name}»`}>
+            <Badge variant="outline" size="sm" component={Link} to={`/feed/${v.source_id}`} style={{ cursor: 'pointer' }}>
+              {v.platform === 'telegram' ? v.source_name : PLATFORM_LABELS[v.platform] ?? v.source_name}
+            </Badge>
+          </Tooltip>
           {v.followed_platform && (
             <Tooltip label="Данные взяты со страницы вакансии по ссылке из поста">
               <Badge variant="light" size="sm" color="cyan" leftSection={<IconArrowForwardUp size={10} />}>
@@ -128,19 +161,8 @@ export function VacancyCard({ v, extra, rank }: { v: VacancyItem; extra?: ReactN
               </Badge>
             </Tooltip>
           )}
-          {v.group_size > 1 && (
-            <Tooltip label="Слинкованные дубли в других источниках">
-              <Badge variant="filled" size="sm" color="violet" leftSection={<IconCopy size={10} />}>
-                ещё в {v.group_size - 1}
-              </Badge>
-            </Tooltip>
-          )}
+          {v.group_size > 1 && <GroupBadge v={v} />}
           <HideStateBadges v={v} />
-          {v.group_pending && (
-            <Tooltip label="Дубли слинкованы автоматически — подтвердите или отклоните в карточке">
-              <Badge variant="light" size="sm" color="orange" leftSection={<IconLinkPlus size={10} />}>авто — подтвердить</Badge>
-            </Tooltip>
-          )}
           {v.hidden && <Badge size="sm" color="gray" variant="outline">скрыта</Badge>}
           {v.is_archived && <Badge size="sm" color="gray">архив</Badge>}
           <MetaBadges md={v.metadata} />

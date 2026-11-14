@@ -55,6 +55,7 @@ export interface VacancyItem {
   link_pending: boolean
   link_score: number | null
   group_pending: boolean
+  compare_with: number | null // the pair for «ещё в N» → the comparison (spec 001 §8.1)
   followed_platform: string | null // spec 005: data taken from this platform's page
   // Spec 021: the company of the registry (the position's; the vacancy's own in the card).
   company: string | null // canonical name, or the spelling if not in the registry yet

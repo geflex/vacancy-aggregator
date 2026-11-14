@@ -408,6 +408,27 @@ async def test_similar_link_dedup_unlink(client) -> None:
     assert len(await ids(client)) == 4  # group of one dissolved
 
 
+async def test_feed_compare_with(client, db: async_sessionmaker[AsyncSession]) -> None:
+    """«ещё в N» leads to the comparison: an unconfirmed member first (spec 001 §8.1, 004 §3.3)."""
+    a = await vid(client, "Senior Python Developer", "hh")
+    b = await vid(client, "Senior Python Developer", "tg")
+    c = await vid(client, "Старый Python стажёр", "tg")
+
+    async def pairs(**params) -> dict[int, int | None]:
+        items = (await client.get("/api/vacancies", params=params)).json()["items"]
+        return {i["id"]: i["compare_with"] for i in items}
+
+    assert (await pairs())[a] is None
+    await client.post(f"/api/vacancies/{a}/links", json={"other_id": b})
+    await client.post(f"/api/vacancies/{a}/links", json={"other_id": c})
+    assert (await pairs())[a] == b  # the first other member
+    async with db.begin() as s:
+        await s.execute(update(Vacancy).where(Vacancy.id == c).values(link_pending=True))
+    assert (await pairs())[a] == c  # the unconfirmed one
+    tg = await pairs(source_id="tg")
+    assert tg[c] == a and tg[b] == c  # the unconfirmed one compares with the canonical
+
+
 async def test_delete_exclusions_bulk(client) -> None:
     v = await vid(client, "Java разработчик", "hh")
     assert (await client.delete(f"/api/vacancies/{v}")).status_code == 204
