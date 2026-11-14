@@ -72,10 +72,10 @@ export function SkillGroups({ ctx, members, registryNames, label, color }: {
       {groups.map((g, i) => {
         const added = Object.entries(ctx.effective.skill_categories?.[g.id]?.skills ?? {}).filter(([, on]) => on).map(([k]) => k)
         const addedHere = (s: string) => !g.own && has(added, s)
-        const others = stackSkills.filter((s) => !has(g.skills, s))
         // Of the profile's or the parent's skills of the group.
         const removed = [...new Map([...g.removed, ...(inherited.get(g.id)?.skills ?? [])]
           .filter((s) => !has(g.skills, s)).map((s) => [skillKey(s), s])).values()]
+        const others = stackSkills.filter((s) => !has(g.skills, s) && !has(removed, s))
         return (
           <div key={g.id} style={{ borderTop: i ? '1px solid var(--mantine-color-default-border)' : undefined, paddingTop: i ? 8 : 0 }}>
             <Group gap="xs" wrap="nowrap" justify="space-between">

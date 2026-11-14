@@ -32,7 +32,11 @@ export function SortableSkills({ skills, onReorder, color, label, removeLabel, o
     if (!over || active.id === over.id) return
     onReorder(arrayMove(skills, skills.indexOf(String(active.id)), skills.indexOf(String(over.id))))
   }
-  const options = (addOptions ?? []).filter((g) => g.items.length)
+  // An item in the first group that has it: the picker rejects repeated options.
+  const seen = new Set<string>()
+  const options = (addOptions ?? [])
+    .map((g) => ({ ...g, items: g.items.filter((s) => !seen.has(s) && !!seen.add(s)) }))
+    .filter((g) => g.items.length)
   return (
     <div className="cv-sortable-skills">
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
