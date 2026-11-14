@@ -12,6 +12,7 @@ import {
 import { modals } from '@mantine/modals'
 import {
   IconCamera,
+  IconCameraPlus,
   IconCopy,
   IconDots,
   IconDownload,
@@ -33,6 +34,7 @@ import {
 } from '../../../api/hooks'
 import type { CvLibraryItem, CvLibraryKind } from '../../../api/types'
 import { SnapshotCopyModal } from '../Divergence'
+import { TakeSnapshotModal } from '../TakeSnapshotModal'
 import { OUTCOME_COLORS, STAGE_COLORS, useLabels } from '../../../lib/applications'
 import { levelLabel } from '../../../lib/cv'
 import { formatDate, plural } from '../../../lib/format'
@@ -105,6 +107,7 @@ function Badges({ item }: { item: CvLibraryItem }) {
 export function Actions({ item, actions }: { item: CvLibraryItem; actions: RowActions }) {
   const { onCopy, onTex } = actions
   const [snapshotCopy, setSnapshotCopy] = useState<'copy' | 'child' | null>(null)
+  const [taking, setTaking] = useState(false)
   const variants = useCvVariants().data ?? []
   const removeVariant = useDeleteCvVariant()
   const removeSnapshot = useDeleteCvSnapshot()
@@ -186,6 +189,12 @@ export function Actions({ item, actions }: { item: CvLibraryItem; actions: RowAc
             Править как TeX
           </Menu.Item>
         )}
+        {(item.kind === 'variant' || item.kind === 'document') && (
+          <Menu.Item leftSection={<IconCameraPlus size={14} />}
+            disabled={(item.kind === 'variant' && item.errors > 0) || item.build_failed} onClick={() => setTaking(true)}>
+            Сделать снимок
+          </Menu.Item>
+        )}
         <Menu.Item leftSection={<IconDownload size={14} />} component="a" href={download}
           disabled={(item.kind === 'variant' && item.errors > 0) || item.build_failed}>
           Скачать {item.kind === 'file' ? 'файл' : 'PDF'}
@@ -194,6 +203,8 @@ export function Actions({ item, actions }: { item: CvLibraryItem; actions: RowAc
       </Menu.Dropdown>
       <SnapshotCopyModal snapshot={snapshotCopy ? { id: item.id, name: item.name } : null} child={snapshotCopy === 'child'}
         onClose={() => setSnapshotCopy(null)} />
+      <TakeSnapshotModal source={taking ? { kind: item.kind as 'variant' | 'document', id: item.id, name: item.name } : null}
+        onClose={() => setTaking(false)} />
     </Menu>
   )
 }

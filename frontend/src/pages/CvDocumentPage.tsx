@@ -1,7 +1,7 @@
 import { ActionIcon, Alert, Anchor, Autocomplete, Badge, Button, Card, Group, NumberInput, Select, Stack, Text, Tooltip } from '@mantine/core'
 import { getHotkeyHandler } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
-import { IconCode, IconCopy, IconDeviceFloppy, IconDownload, IconExternalLink, IconFileTypography, IconPlayerPlay, IconPlus, IconTrash, IconX } from '@tabler/icons-react'
+import { IconCameraPlus, IconCode, IconCopy, IconDeviceFloppy, IconDownload, IconExternalLink, IconFileTypography, IconPlayerPlay, IconPlus, IconTrash, IconX } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import { Link, useBlocker, useNavigate, useParams } from 'react-router'
 
@@ -10,6 +10,7 @@ import { useCreateCvDocument, useCvDocument, useCvMatches, useDeleteCvDocument, 
 import type { CvDocumentOut } from '../api/types'
 import { CodeEditor } from '../components/cv/CodeEditor'
 import { CvPreview } from '../components/cv/Preview'
+import { TakeSnapshotModal } from '../components/cv/TakeSnapshotModal'
 import { MatchBadge } from '../components/MatchBadge'
 import { PageHeader } from '../components/PageHeader'
 import { SplitView } from '../components/SplitView'
@@ -44,6 +45,7 @@ function DocumentEditor({ document: d }: { document: CvDocumentOut }) {
   const [checked, setChecked] = useState(saved)
   const [error, setError] = useState<string | null>(null)
   const dirty = body !== saved
+  const [taking, setTaking] = useState(false)
 
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname)
   useEffect(() => {
@@ -100,6 +102,10 @@ function DocumentEditor({ document: d }: { document: CvDocumentOut }) {
                 <Group gap="xs" align="flex-end">
                   <NameInput value={d.name} onSave={(name) => patch.mutate({ name })} />
                   <Button variant="default" leftSection={<IconCopy size={14} />} loading={copy.isPending} onClick={doCopy}>Копировать</Button>
+                  <Tooltip label={dirty ? 'Сначала сохраните документ' : 'Без отклика — например, версия, размещённая на площадке'}>
+                    <Button variant="default" leftSection={<IconCameraPlus size={14} />} disabled={dirty} onClick={() => setTaking(true)}>Сделать снимок</Button>
+                  </Tooltip>
+                  <TakeSnapshotModal source={taking ? { kind: 'document', id: d.id, name: d.name } : null} onClose={() => setTaking(false)} />
                   <Tooltip label="Удалить документ">
                     <ActionIcon size="lg" variant="subtle" color="red" onClick={confirmDelete}><IconTrash size={16} /></ActionIcon>
                   </Tooltip>

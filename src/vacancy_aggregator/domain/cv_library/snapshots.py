@@ -138,6 +138,47 @@ async def snapshot_of_document(
     return snapshot, [pdf.path, source.path]
 
 
+@dataclass
+class ManualSnapshot:
+    """A snapshot taken by hand (spec 016 §3.2); `existing` — one with the same content was
+    already there and is now kept."""
+
+    snapshot: CvSnapshot
+    existing: bool
+
+
+def _keep(snapshot: CvSnapshot, written: list[str], name: str) -> ManualSnapshot:
+    existing = not written
+    if not existing and name.strip():
+        snapshot.name = name.strip()
+    if snapshot.origin != "manual":
+        snapshot.origin = "manual"
+        snapshot.updated_at = func.now()
+    return ManualSnapshot(snapshot, existing)
+
+
+async def take_snapshot(
+    session: AsyncSession, resumes: ResumeStore, variant: CvVariant, registry: Registry, name: str
+) -> ManualSnapshot:
+    """«Сделать снимок» of a variant: the same as an application makes, kept for good."""
+    snapshot, written = await snapshot_of(session, resumes, variant, registry)
+    result = _keep(snapshot, written, name)
+    await session.flush()
+    await session.refresh(snapshot)
+    return result
+
+
+async def take_document_snapshot(
+    session: AsyncSession, resumes: ResumeStore, document: CvDocument, registry: Registry, name: str
+) -> ManualSnapshot:
+    """«Сделать снимок» of a TeX document (spec 020 §6)."""
+    snapshot, written = await snapshot_of_document(session, resumes, document, registry)
+    result = _keep(snapshot, written, name)
+    await session.flush()
+    await session.refresh(snapshot)
+    return result
+
+
 def snapshot_files(snapshot: CvSnapshot) -> tuple[StoredFile, StoredFile | None]:
     """The snapshot's PDF and source as an application stores them."""
     pdf = StoredFile(snapshot.pdf_name, "application/pdf", snapshot.pdf_size, snapshot.pdf_path)
@@ -273,6 +314,8 @@ async def release(session: AsyncSession, released: Released) -> list[str]:
         return list(rows)
 
     for snapshot in await orphans(CvSnapshot, Application.cv_snapshot_id, released.snapshot_ids):
+        if snapshot.origin == "manual":  # taken by hand, kept (§3.3)
+            continue
         if await children_of(session, snapshot.id):  # a base of variants (spec 017 §5)
             continue
         paths += [p for p in (snapshot.pdf_path, snapshot.source_path) if p]

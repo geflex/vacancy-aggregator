@@ -16,6 +16,7 @@ import {
 import { modals } from '@mantine/modals'
 import {
   IconCamera,
+  IconCameraPlus,
   IconCode,
   IconCopy,
   IconDownload,
@@ -39,6 +40,7 @@ import { CvPreview } from '../components/cv/Preview'
 import { CopyVariantModal } from '../components/cv/CopyVariantModal'
 import { CreateDocumentModal } from '../components/cv/CreateDocumentModal'
 import { RebaseModal } from '../components/cv/Divergence'
+import { TakeSnapshotModal } from '../components/cv/TakeSnapshotModal'
 import { PageHeader } from '../components/PageHeader'
 import { SplitView } from '../components/SplitView'
 import { LANGS, LEVELS, getPath, merge, setPath } from '../lib/cv'
@@ -161,6 +163,7 @@ function VariantHeader({ ctx }: { ctx: Ctx }) {
   const variants = useCvVariants().data ?? []
   const navigate = useNavigate()
   const [copying, setCopying] = useState(false)
+  const [taking, setTaking] = useState(false)
   const [tex, setTex] = useState(false)
   const [name, setName] = useState(v.name)
   const [savedName, setSavedName] = useState(v.name)
@@ -246,8 +249,13 @@ function VariantHeader({ ctx }: { ctx: Ctx }) {
             disabled={v.errors > 0} onClick={() => setTex(true)}>Править как TeX</Button>
           <Button size="compact-xs" variant="subtle" leftSection={<IconCamera size={12} />} component={Link}
             to={`/cv?view=list&kinds=snapshot&base_id=${v.id}`}>Снимки</Button>
+          <Tooltip label="Без отклика — например, версия, размещённая на площадке">
+            <Button size="compact-xs" variant="subtle" leftSection={<IconCameraPlus size={12} />}
+              disabled={v.errors > 0} onClick={() => setTaking(true)}>Сделать снимок</Button>
+          </Tooltip>
           <Button size="compact-xs" variant="subtle" onClick={() => navigate('/cv')}>Все резюме</Button>
           <CopyVariantModal source={{ id: v.id, name: v.name }} opened={copying} onClose={() => setCopying(false)} />
+          <TakeSnapshotModal source={taking ? { kind: 'variant', id: v.id, name: v.name } : null} onClose={() => setTaking(false)} />
           <CreateDocumentModal source={{ origin: 'variant', id: v.id, name: v.name }} opened={tex} onClose={() => setTex(false)}
             vacancy={v.vacancy ? { id: v.vacancy.id, name: `${v.name} (TeX)` } : undefined} />
         </Group>

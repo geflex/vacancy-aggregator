@@ -88,6 +88,13 @@ export interface CvSnapshotOut {
   has_base: boolean // spec 017 §4: can be copied / inherited from
   profile_version: CvVersionRef | null
   children: CvVariantRef[]
+  manual: boolean // taken by hand, never removed automatically (spec 016 §3.2)
+}
+
+/** «Сделать снимок» (spec 016 §3.2): `existing` — one with the same content was already there. */
+export interface CvSnapshotTaken {
+  snapshot: CvSnapshotOut
+  existing: boolean
 }
 
 export interface CvDocumentOut {
