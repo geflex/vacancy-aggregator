@@ -21,6 +21,7 @@ from vacancy_aggregator.connectors.base import (
     StoredVacancy,
 )
 from vacancy_aggregator.db.models import Run, Vacancy
+from vacancy_aggregator.domain import revisions
 from vacancy_aggregator.domain.vacancies import upsert_vacancy
 from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.runs.by_link import add_by_link, refresh_link
@@ -123,6 +124,7 @@ async def refresh_vacancy(
         async with sessionmaker.begin() as session:
             if item is None:
                 vacancy = await session.get_one(Vacancy, run.vacancy_id)
+                await revisions.record_closed(session, vacancy, run_id, datetime.now(UTC))
                 vacancy.is_archived = True
                 error = "вакансии больше нет на площадке — помечена архивной"
             else:
@@ -132,7 +134,12 @@ async def refresh_vacancy(
                 text_ = f"{item.title}\n{item.description_text or ''}"
                 extracted = extract_metadata(text_, ignore_usernames=own)
                 result = await upsert_vacancy(
-                    session, source_id, item, extracted, dedup=settings.dedup
+                    session,
+                    source_id,
+                    item,
+                    extracted,
+                    dedup=settings.dedup,
+                    revision=revisions.RevisionOrigin(run_id, "refresh"),
                 )
                 updated = int(result.status == "updated")
                 if follow_error:

@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.config.models import DedupSettings
 from vacancy_aggregator.db.models import Exclusion, Vacancy
-from vacancy_aggregator.domain import position_sync
+from vacancy_aggregator.domain import position_sync, revisions
 from vacancy_aggregator.domain.autolink import auto_link
 from vacancy_aggregator.domain.same_page import link_same_page
 from vacancy_aggregator.extract import extract_metadata
@@ -126,11 +126,13 @@ async def upsert_vacancy(
     item: NormalizedVacancy,
     extracted: dict[str, Any] | None = None,
     dedup: DedupSettings | None = None,
+    revision: revisions.RevisionOrigin | None = None,
 ) -> UpsertResult:
     """Insert or update by (source_id, external_id). `manual_metadata` is never written here.
 
     With `dedup`, a new or changed text gets its similar pairs stored, and a new vacancy may be
-    auto-linked (spec 004 §2, §3.2).
+    auto-linked (spec 004 §2, §3.2). With `revision`, what the platform changed is kept as a
+    revision (spec 028); the item's input data are stored either way.
     """
     registry, places = current_registry(), current_places()
     version = extraction_version(registry, current_specializations(), places)
@@ -168,6 +170,8 @@ async def upsert_vacancy(
         )
         position_sync.new_vacancy(session, vacancy)
         await position_sync.apply(session)
+        if item.inputs is not None:
+            await revisions.save_inputs(session, vacancy.id, item.inputs)
         await index_vacancy(session, vacancy.id)
         # The same page added by a link (spec 023 §3.1): a confirmed link, no auto link needed.
         same_page = await link_same_page(session, vacancy.id)
@@ -184,6 +188,10 @@ async def upsert_vacancy(
         item.title,
         item.description_text,
     )
+    if revision is not None:
+        await revisions.record(session, existing, item, revision, now)
+    if item.inputs is not None:
+        await revisions.save_inputs(session, existing.id, item.inputs)
     existing.last_seen_at = now
     existing.raw = item.raw
     existing.skills_version = version

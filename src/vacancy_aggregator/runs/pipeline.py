@@ -22,6 +22,7 @@ from vacancy_aggregator.connectors.base import (
 )
 from vacancy_aggregator.db.models import Run, Source
 from vacancy_aggregator.db.session import get_sessionmaker
+from vacancy_aggregator.domain.revisions import RevisionOrigin
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.vacancies import excluded_ids, is_known, upsert_vacancy
 from vacancy_aggregator.extract import extract_metadata
@@ -124,7 +125,12 @@ async def _process_batch(
                 own = [u for u in [item.metadata.get("tg.channel")] if u]
                 extracted = extract_metadata(_text_of(item), ignore_usernames=own)
                 upserted = await upsert_vacancy(
-                    session, source_id, item, extracted, dedup=settings.dedup
+                    session,
+                    source_id,
+                    item,
+                    extracted,
+                    dedup=settings.dedup,
+                    revision=RevisionOrigin(result.run_id, "collect"),
                 )
         except Exception:
             result.item_errors += 1
