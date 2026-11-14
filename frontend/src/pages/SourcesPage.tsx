@@ -33,7 +33,7 @@ import { PageHeader } from '../components/PageHeader'
 import { SaveButtons, SaveErrors, SourceForm, Sticky } from '../components/SettingsForm'
 import { SourceGroups } from '../components/SourceGroups'
 import { SplitView } from '../components/SplitView'
-import { PLATFORM_LABELS, RUN_STATUS, formatDate, fromNow } from '../lib/format'
+import { PLATFORM_LABELS, RUN_STATUS, formatDate, formatDuration, fromNow } from '../lib/format'
 import { SubmitButton } from '../components/SubmitButton'
 
 function StatusBadge({ run, running }: { run: RunOut | null; running?: boolean }) {
@@ -70,6 +70,7 @@ function RunsTable({ runs, showSource = true }: { runs: RunOut[]; showSource?: b
       <Table.Thead>
         <Table.Tr>
           <Table.Th w={160}>Время</Table.Th>
+          <Table.Th w={110}>Длительность</Table.Th>
           {showSource && <Table.Th w={180}>Источник</Table.Th>}
           <Table.Th w={150}>Запуск</Table.Th>
           <Table.Th w={130}>Статус</Table.Th>
@@ -80,6 +81,7 @@ function RunsTable({ runs, showSource = true }: { runs: RunOut[]; showSource?: b
         {runs.map((r) => (
           <Table.Tr key={r.id}>
             <Table.Td><Text size="sm">{formatDate(r.started_at ?? r.requested_at)}</Text></Table.Td>
+            <Table.Td><Text size="sm">{formatDuration(r.started_at, r.finished_at)}</Text></Table.Td>
             {showSource && (
               <Table.Td>
                 <Anchor component={Link} to={`/sources/${r.source_id}`} size="sm" display="block" truncate>{r.source_id}</Anchor>
@@ -94,7 +96,7 @@ function RunsTable({ runs, showSource = true }: { runs: RunOut[]; showSource?: b
           </Table.Tr>
         ))}
         {!runs.length && (
-          <Table.Tr><Table.Td colSpan={showSource ? 5 : 4}><Text size="sm" c="dimmed" ta="center" py="md">Прогонов нет</Text></Table.Td></Table.Tr>
+          <Table.Tr><Table.Td colSpan={showSource ? 6 : 5}><Text size="sm" c="dimmed" ta="center" py="md">Прогонов нет</Text></Table.Td></Table.Tr>
         )}
       </Table.Tbody>
     </Table>

@@ -85,6 +85,18 @@ export function formatDay(value: string | null | undefined): string {
   return dayjs(value).format('D MMM YYYY')
 }
 
+/** Time between two moments: «45 с», «3 мин 12 с», «1 ч 5 мин»; «—» while either is missing. */
+export function formatDuration(start: string | null | undefined, end: string | null | undefined): string {
+  if (!start || !end) return '—'
+  const total = Math.max(0, Math.round(dayjs(end).diff(dayjs(start)) / 1000))
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const sec = total % 60
+  if (h) return m ? `${h} ч ${m} мин` : `${h} ч`
+  if (m) return sec ? `${m} мин ${sec} с` : `${m} мин`
+  return `${sec} с`
+}
+
 export function fromNow(value: string | null | undefined): string {
   return value ? dayjs(value).fromNow() : '—'
 }
