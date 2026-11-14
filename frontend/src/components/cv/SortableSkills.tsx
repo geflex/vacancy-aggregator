@@ -2,7 +2,8 @@ import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, us
 import type { DragEndEvent } from '@dnd-kit/core'
 import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { ActionIcon, Select, Text, Tooltip } from '@mantine/core'
+import { ActionIcon, Text, Tooltip } from '@mantine/core'
+import { AddSelect } from '../AddSelect'
 import { IconX } from '@tabler/icons-react'
 import { useSkillFilter } from '../../lib/synonyms'
 
@@ -43,8 +44,8 @@ export function SortableSkills({ skills, onReorder, color, label, removeLabel, o
         </SortableContext>
       </DndContext>
       {onAdd && options.length > 0 && (
-        <Select size="xs" w={150} placeholder="+ навык" searchable filter={skillFilter} value={null} data={options}
-          onChange={(s) => s && onAdd(s)} comboboxProps={{ width: 240 }} />
+        <AddSelect size="xs" w={150} placeholder="+ навык" filter={skillFilter} data={options}
+          onAdd={onAdd} comboboxProps={{ width: 240 }} />
       )}
     </div>
   )

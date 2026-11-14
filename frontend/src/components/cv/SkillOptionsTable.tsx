@@ -1,4 +1,5 @@
-import { ActionIcon, Badge, Checkbox, Group, Select, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, Badge, Checkbox, Group, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
+import { AddSelect } from '../AddSelect'
 import { IconArrowBackUp, IconX } from '@tabler/icons-react'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 
@@ -205,8 +206,8 @@ export function SkillOptionsTable({ skills, value, own, onChange, onReset, note,
       </div>
       {!rows.length && <Text size="sm" c="dimmed" mt="xs">Нет навыков.</Text>}
       {onAdd && addOptions && (
-        <Select size="xs" mt="xs" w={260} placeholder="+ навык без упоминания" searchable filter={skillFilter} value={null}
-          data={addOptions} onChange={(s) => s && add(s)}
+        <AddSelect size="xs" mt="xs" w={260} placeholder="+ навык без упоминания" filter={skillFilter}
+          data={addOptions} onAdd={add}
           description="Нет в стеках, в мэтче — без лет. Снимите «Скрыть в «Навыках»», чтобы показать (Claude Code, Cursor)" />
       )}
     </div>
