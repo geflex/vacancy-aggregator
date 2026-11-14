@@ -7,7 +7,7 @@
       `by_link`, `pipeline` — тесты `db`: критерии 1–15.
 - [x] T3. Окно правок: `Window`, `edit_window`/`recheck_interval`, `ctx.visit`, циклы семи веб-
       коннекторов — тесты: критерии 16–17.
-- [ ] T4. API: ревизии, `revisions_count`/`edited_at`, фильтр `edited`, статистика `edited` — тесты
+- [x] T4. API: ревизии, `revisions_count`/`edited_at`, фильтр `edited`, статистика `edited` — тесты
       `db`: критерии 18–19.
 - [ ] T5. Фронт: история на странице вакансии, фильтр, колонка статистики, поля формы источника;
       `tsc` + `oxlint`.

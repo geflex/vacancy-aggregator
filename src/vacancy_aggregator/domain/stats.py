@@ -9,12 +9,18 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import and_, delete, func, select
+from sqlalchemy import and_, delete, distinct, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.config.models import Settings
-from vacancy_aggregator.db.models import Application, SettingHistory, Vacancy, VacancyGroup
+from vacancy_aggregator.db.models import (
+    Application,
+    SettingHistory,
+    Vacancy,
+    VacancyGroup,
+    VacancyRevision,
+)
 
 DEADLINE = "deadline_days"
 GOAL = "daily_goal"
@@ -167,6 +173,7 @@ class DayStats:
     goal: int | None
     hidden: int
     expired: int
+    edited: int = 0  # positions the employer edited (spec 028 §4.3)
 
 
 async def _count_by_day(
@@ -181,6 +188,25 @@ async def _count_by_day(
         .group_by(day)
     )
     return dict(rows.all())
+
+
+async def _edited_by_day(
+    session: AsyncSession, settings: Settings, start: date, end: date
+) -> dict[date, int]:
+    """Positions with an employer's edit by day (spec 028 §4.3): one per position and day."""
+    since, until = _bounds(settings, start, end)
+    day = _local_day(settings, VacancyRevision.changed_at)
+    rows = await session.execute(
+        select(day, func.count(distinct(Vacancy.group_id)))
+        .join(Vacancy, Vacancy.id == VacancyRevision.vacancy_id)
+        .where(
+            VacancyRevision.edited,
+            VacancyRevision.changed_at >= since,
+            VacancyRevision.changed_at < until,
+        )
+        .group_by(day)
+    )
+    return dict(rows.tuples().all())
 
 
 async def daily_stats(
@@ -204,6 +230,7 @@ async def daily_stats(
         session, settings, VacancyGroup.hidden_at, start, end, VacancyGroup
     )
     expired = await expired_positions(session, settings, start, end, history[DEADLINE])
+    edited = await _edited_by_day(session, settings, start, end)
     days = []
     day = end
     while day >= start:
@@ -216,6 +243,7 @@ async def daily_stats(
                 goal=goal or None,
                 hidden=hidden.get(day, 0),
                 expired=len(expired.get(day, ())),
+                edited=edited.get(day, 0),
             )
         )
         day -= timedelta(days=1)

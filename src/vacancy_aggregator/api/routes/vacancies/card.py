@@ -28,6 +28,7 @@ from vacancy_aggregator.api.schemas import (
     GroupMember,
     MetadataPatch,
     VacancyDetail,
+    VacancyRevisionOut,
 )
 from vacancy_aggregator.cv.match import match
 from vacancy_aggregator.db.models import (
@@ -36,6 +37,7 @@ from vacancy_aggregator.db.models import (
 from vacancy_aggregator.domain import (
     groups,
     position_sync,
+    revisions,
     vacancy_views,
 )
 from vacancy_aggregator.domain.cv import cv_matches, position_skills
@@ -98,6 +100,7 @@ async def _detail(session: Session, vacancy: Vacancy) -> VacancyDetail:
     if company["company_id"] is not None:
         company_names = await vacancy_views.company_names(session, company["company_id"])
     manual_html = "description_text" in vacancy.manual_metadata
+    revisions_count, edited_at = await revisions.summary(session, vacancy.id)
     # The card shows and edits the vacancy's own values; the position's — next to them (006 §3.4).
     return VacancyDetail(
         **(item.model_dump() | {"metadata": vacancy.effective_metadata} | company),
@@ -114,6 +117,8 @@ async def _detail(session: Session, vacancy: Vacancy) -> VacancyDetail:
         manual_metadata=vacancy.manual_metadata,
         metadata_origin=vacancy.metadata_origin,
         platform_title=vacancy.title,
+        revisions_count=revisions_count,
+        edited_at=edited_at,
         added_by_link=refresh_link(vacancy) is not None,
         platform_description_html=sanitize_html(vacancy.description_html) if manual_html else None,
         platform_description_text=vacancy.description_text if manual_html else None,
@@ -133,6 +138,14 @@ async def _detail(session: Session, vacancy: Vacancy) -> VacancyDetail:
 @router.get("/vacancies/{vacancy_id}", response_model=VacancyDetail)
 async def get_vacancy(session: SessionDep, vacancy_id: int) -> VacancyDetail:
     return await _detail(session, await _get(session, vacancy_id))
+
+
+@router.get("/vacancies/{vacancy_id}/revisions", response_model=list[VacancyRevisionOut])
+async def get_revisions(session: SessionDep, vacancy_id: int) -> list[VacancyRevisionOut]:
+    """What the platform changed in the vacancy, newest first (spec 028 §5)."""
+    await _get(session, vacancy_id)
+    rows = await revisions.list_revisions(session, vacancy_id)
+    return [VacancyRevisionOut.model_validate(r, from_attributes=True) for r in rows]
 
 
 @router.get("/vacancies/{vacancy_id}/cv-matches", response_model=CvMatchesOut)
