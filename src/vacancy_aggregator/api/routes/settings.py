@@ -1,12 +1,21 @@
-"""settings.yaml from the UI, exclusion list, hh regions (spec §5.4, §8.5, §9)."""
+"""settings.yaml and the other config files from the UI, exclusion list, hh regions
+(spec §5.4, §8.5, §9)."""
 
 import time
-from typing import Annotated, Any
+from pathlib import Path
+from typing import Annotated, Any, Protocol
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query
 
-from vacancy_aggregator.api.deps import SessionDep, StoreDep
+from vacancy_aggregator.api.deps import (
+    LlmStoreDep,
+    PlaceStoreDep,
+    SessionDep,
+    SkillStoreDep,
+    SpecializationStoreDep,
+    StoreDep,
+)
 from vacancy_aggregator.api.schemas import (
     CountResult,
     ExclusionOut,
@@ -15,12 +24,15 @@ from vacancy_aggregator.api.schemas import (
     SettingsDocument,
     SettingsOut,
     SettingsRaw,
+    YamlFileOut,
 )
 from vacancy_aggregator.config import ConfigError
 from vacancy_aggregator.config.store import ConfigStore, StaleConfigError, to_plain
 from vacancy_aggregator.domain.deletion import exclusions, remove_exclusions
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.stats import record_history, rewrite_deadline_history
+from vacancy_aggregator.llm.config import LlmConfigError
+from vacancy_aggregator.skills import RegistryError
 
 router = APIRouter(tags=["settings"])
 
@@ -88,6 +100,80 @@ async def put_settings_raw(store: StoreDep, session: SessionDep, body: SettingsR
     await sync_sources(session, loaded.settings)
     await record_history(session, loaded.settings)  # spec 014 §2.1
     return _out(store)
+
+
+class YamlStore(Protocol):
+    path: Path
+
+    @property
+    def errors(self) -> list[str]: ...
+
+    def raw(self) -> str: ...
+    def version(self) -> str: ...
+    def check_version(self, expected: str | None) -> None: ...
+    def save_raw(self, text: str) -> object: ...
+
+
+def _yaml_stores(
+    llm: LlmStoreDep,
+    skills: SkillStoreDep,
+    specializations: SpecializationStoreDep,
+    places: PlaceStoreDep,
+) -> dict[str, YamlStore]:
+    """The config files besides settings.yaml, in the tab's order; secrets are not among them."""
+    return {"llm": llm, "skills": skills, "specializations": specializations, "places": places}
+
+
+def _yaml_out(name: str, store: YamlStore) -> YamlFileOut:
+    return YamlFileOut(
+        name=name,
+        path=str(store.path),
+        raw=store.raw(),
+        version=store.version(),
+        errors=store.errors,
+    )
+
+
+@router.get("/settings/yaml", response_model=list[YamlFileOut])
+async def get_yaml_files(
+    llm: LlmStoreDep,
+    skills: SkillStoreDep,
+    specializations: SpecializationStoreDep,
+    places: PlaceStoreDep,
+) -> list[YamlFileOut]:
+    stores = _yaml_stores(llm, skills, specializations, places)
+    return [_yaml_out(name, store) for name, store in stores.items()]
+
+
+@router.put("/settings/yaml/{name}", response_model=YamlFileOut)
+async def put_yaml_file(
+    llm: LlmStoreDep,
+    skills: SkillStoreDep,
+    specializations: SpecializationStoreDep,
+    places: PlaceStoreDep,
+    name: str,
+    body: SettingsRaw,
+) -> YamlFileOut:
+    """The whole file as typed: checked as on load; an invalid one is not written."""
+    store = _yaml_stores(llm, skills, specializations, places).get(name)
+    if store is None:
+        raise HTTPException(404, "нет такого файла")
+    file = store.path.name
+    try:
+        store.check_version(body.version)
+        store.save_raw(body.text)
+    except StaleConfigError as exc:
+        raise HTTPException(
+            409,
+            {
+                "message": f"{file} изменился после открытия страницы",
+                "errors": ["Загрузите актуальную версию и повторите правки."],
+                "stale": True,
+            },
+        ) from exc
+    except (RegistryError, LlmConfigError) as exc:
+        raise HTTPException(422, {"message": f"{file} не сохранён", "errors": exc.errors}) from exc
+    return _yaml_out(name, store)
 
 
 @router.get("/exclusions", response_model=ExclusionPage)

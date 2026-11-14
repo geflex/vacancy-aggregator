@@ -64,6 +64,16 @@ export type SourceDocument = Record<string, unknown> & {
   platform: string
 }
 
+/** A config file besides settings.yaml, as text — the YAML tab of the settings (spec 001 §8.5). */
+export interface YamlFile {
+  name: 'llm' | 'skills' | 'specializations' | 'places'
+  path: string
+  raw: string
+  version: string
+  /** The file's own errors: the last valid version is in use. */
+  errors: string[]
+}
+
 export interface SettingsOut {
   document: SettingsDocument
   effective: Record<string, any>

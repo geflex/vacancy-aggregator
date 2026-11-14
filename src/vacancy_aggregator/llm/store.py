@@ -133,6 +133,16 @@ class LlmStore:
         if expected is not None and expected != self.version():
             raise StaleConfigError(self.path)
 
+    def raw(self) -> str:
+        return self._read() or ""
+
+    def save_raw(self, text: str) -> LlmConfig:
+        """The whole file from the settings' YAML tab: checked as on load, saved as typed."""
+        _, config = self._parse(text)  # raises: the file stays as it was
+        write_atomic(self.path, text)
+        self._stamp, self._config, self._errors = None, config, []
+        return config
+
     def _edit(self, change: Any) -> LlmConfig:
         doc, _ = self._parse(self._read())  # the file's own errors refuse the edit
         if doc is None:

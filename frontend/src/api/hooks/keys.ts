@@ -11,6 +11,7 @@ export const keys = {
   sources: ['sources'] as const,
   runs: (sourceId?: string, limit?: number) => ['runs', sourceId, limit] as const,
   settings: ['settings'] as const,
+  yamlFiles: ['yaml-files'] as const,
   fields: ['fields'] as const,
   facets: (sourceId?: string) => ['facets', sourceId] as const,
   exclusions: (params: object) => ['exclusions', params] as const,

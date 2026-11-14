@@ -142,6 +142,7 @@ from vacancy_aggregator.api.schemas.sources import (
     SettingsRaw,
     SourceOrder,
     SourceOut,
+    YamlFileOut,
 )
 from vacancy_aggregator.api.schemas.stats import (
     DayStatsOut,
@@ -326,4 +327,5 @@ __all__ = [
     "VacancyItem",
     "VacancyPatch",
     "VacancyRevisionOut",
+    "YamlFileOut",
 ]
