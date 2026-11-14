@@ -4,7 +4,7 @@ The role is checked with `SET ROLE va_analyst` on the admin connection: its pass
 here, since the role is shared by every database of the server (the dev server included).
 """
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import asyncpg
 import pytest
@@ -100,6 +100,9 @@ async def data(db: async_sessionmaker[AsyncSession]) -> dict[str, int]:
         made["py"].group.notes = "звонили"
         made["tg"].group.priority = 4
         made["tg"].group.hidden = True
+        made["tg"].group.hide_reasons = ["location", "stack"]
+        made["bare"].group.hide_reasons = ["salary"]  # shown again: the reason stays (029 §3.3)
+        made["bare"].group.returned_at = datetime(2026, 11, 14, tzinfo=UTC)
         return {k: v.id for k, v in made.items()}
 
 
@@ -281,3 +284,23 @@ async def test_lookup(data: dict[str, int], sandbox) -> None:
     sources = await lookup(box, reg, "sources", "job", 10)
     assert sources.rows == [["tg-jobs", "tg", "jobs", True, 1]]
     assert (await lookup(box, reg, "sources", "", 10)).rows[0] == ["hh", "hh", "hh.ru", True, 2]
+
+
+async def test_hide_reasons(data: dict[str, int], sandbox) -> None:
+    """Hiding reasons and returns of the position (spec 025 §3, spec 029)."""
+    box = sandbox()
+    r = await box.run("SELECT id, hide_reasons, returned_at IS NOT NULL FROM vacancies ORDER BY id")
+    assert r.rows == [
+        [data["py"], [], False],
+        [data["tg"], ["location", "stack"], False],
+        [data["bare"], ["salary"], True],
+    ]
+    hidden = await box.run(
+        "SELECT id FROM vacancies WHERE hidden AND 'location' = ANY(hide_reasons)"
+    )
+    assert hidden.rows == [[data["tg"]]]
+    by_reason = await box.run(
+        "SELECT reason, count(DISTINCT position_id) FROM vacancies, unnest(hide_reasons) reason"
+        " GROUP BY 1 ORDER BY 1"
+    )
+    assert by_reason.rows == [["location", 1], ["salary", 1], ["stack", 1]]

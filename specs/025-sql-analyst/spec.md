@@ -56,7 +56,7 @@
 
 | Представление | Строка | Колонки (основные) |
 |---|---|---|
-| `analyst.vacancies` | вакансия | `id`, `position_id`, `source_id`, `platform`, `title`, `url`, `published_at`, `first_seen_at`, `last_seen_at`, `updated_at`, `is_archived`, `link_pending`, `link_score`, `hidden` (позиция скрыта), `hidden_at`, `priority` (приоритет позиции), `has_notes` (у позиции есть заметки), `company`, `company_id`, `seniority`, `employment`, `experience_min`, `english_level`, `salary_from`, `salary_to`, `salary_currency`, `salary_period`, `salary_gross`, `description` |
+| `analyst.vacancies` | вакансия | `id`, `position_id`, `source_id`, `platform`, `title`, `url`, `published_at`, `first_seen_at`, `last_seen_at`, `updated_at`, `is_archived`, `link_pending`, `link_score`, `hidden` (позиция скрыта), `hidden_at`, `hide_reasons` (причины скрытия, 029), `returned_at` (позиция вернулась сама, 029), `priority` (приоритет позиции), `has_notes` (у позиции есть заметки), `company`, `company_id`, `seniority`, `employment`, `experience_min`, `english_level`, `salary_from`, `salary_to`, `salary_currency`, `salary_period`, `salary_gross`, `description` |
 | `analyst.vacancy_skills` | навык вакансии | `vacancy_id`, `skill`, `extracted` (найден в тексте, а не дан площадкой), `optional`, `min_years` |
 | `analyst.vacancy_specializations` | специализация | `vacancy_id`, `specialization` |
 | `analyst.vacancy_work_formats` | формат работы | `vacancy_id`, `work_format` (`remote`, `hybrid`, `office`) |
@@ -76,6 +76,13 @@
 - **Даты вакансии:** `updated_at` — когда сборщик последний раз увидел изменение её данных на
   площадке (ручные правки его не меняют); `hidden_at` — когда позиция скрыта (пусто, если не
   скрыта).
+- **Причины скрытия** (029 §3.1): `hide_reasons` — массив ключей причин позиции (`salary`,
+  `experience`, `language`, `location`, `employment`, `stack`, `requirements`, `company`,
+  `other`), пустой — причин нет; у показанной позиции причины могут остаться от прошлого скрытия
+  (029 §3.3), поэтому «скрыто из-за X» — вместе с `hidden`. `returned_at` — когда позиция
+  вернулась в ленту сама, потому что работодатель изменил условия (029 §4.3); пусто — не
+  возвращалась или отметку сняли («Оставить», повторное скрытие). Список изменений возврата
+  агенту не передаётся.
 - **Приоритет** позиции (002): 1…5, больше — важнее; пусто — не задан.
 - **Неподтверждённая склейка** (004): `link_pending` — вакансию в позицию добавила автолинковка, а
   пользователь ещё не подтвердил; `link_score` — оценка сходства. Её `position_id` — гипотеза: при
@@ -498,3 +505,5 @@ analyst:
 - 2026-11-14 — §3, §4.2: список источников из описания схемы убран — источники ищутся через
   `lookup` (справочник `sources`): список рос с числом TG-каналов и занимал заметную долю
   описания.
+- 2026-11-14 — §3: в `analyst.vacancies` — причины скрытия позиции `hide_reasons` и момент
+  возврата `returned_at` (спека 029): агент отвечает на вопросы «почему скрываю», «что вернулось».
