@@ -17,7 +17,7 @@ from vacancy_aggregator.connectors.inputs import reparse
 from vacancy_aggregator.connectors.telegram import TgPost
 from vacancy_aggregator.connectors.telegram import to_vacancy as post_vacancy
 from vacancy_aggregator.connectors.telegraph import from_inputs as article_from_inputs
-from vacancy_aggregator.connectors.web_inputs import web_inputs
+from vacancy_aggregator.connectors.web_inputs import slim_html, web_inputs
 from vacancy_aggregator.telegram_links import TelegramTarget
 from vacancy_aggregator.vacancy import NormalizedVacancy
 
@@ -47,6 +47,7 @@ def test_hh(vid: str) -> None:
     html = _read("hh", f"vacancy-{vid}.html")
     item = _same(hh.from_inputs(web_inputs("hh", vid, html, card, NOW)))
     assert _without_inputs(item) == hh.to_vacancy(card, hh.parse_detail(html))
+    assert item.inputs is not None and "<style" not in item.inputs["detail"]
     # A refresh: the card made of the stored vacancy, by its fields.
     stored = hh.Card(vid, card.title)
     assert _same(hh.from_inputs(web_inputs("hh", vid, html, stored, NOW))) == dataclasses.replace(
@@ -125,6 +126,22 @@ def test_telegram_and_follow() -> None:
     stored = load(dump(data))
     assert stored.inputs is None
     _same(apply_followed(post, stored, where))
+
+
+@pytest.mark.parametrize(
+    "module", [hh, talanto, hirify, rvc, habr, getmatch, geekjob], ids=lambda m: m.__name__
+)
+def test_slim_pages_parse_the_same(module) -> None:
+    """Styles, icons and code go (§3.5): every saved page still parses to the same data."""
+    platform = module.__name__.rsplit(".", 1)[1]
+    for path in sorted((FIXTURES / platform).glob("*.html")):
+        html = path.read_text(encoding="utf-8")
+        slim = slim_html(html)
+        assert len(slim) < len(html)
+        for parse in (module.parse_detail, module.parse_cards):
+            dated = "now" in parse.__code__.co_varnames[: parse.__code__.co_argcount]
+            args = (NOW,) if dated else ()
+            assert parse(slim, *args) == parse(html, *args), (path.name, parse.__name__)
 
 
 def test_telegraph() -> None:

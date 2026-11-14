@@ -13,12 +13,31 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+from selectolax.lexbor import LexborHTMLParser
+
 from vacancy_aggregator.vacancy import NormalizedVacancy
 
 
 class _Card(Protocol):
     @property
     def external_id(self) -> str: ...
+
+
+# What a page needs only to be shown: inline styles alone are ~1.5 MB of an hh page (§3.5).
+_PRESENTATION = ("style", "svg", "noscript", "link", "iframe", "template")
+
+
+def slim_html(html: str) -> str:
+    """The page without styles, icons and code: ~10 times less to store. Script data that
+    parsers read (JSON-LD, `__NEXT_DATA__`: any `type` with `json`) stays."""
+    tree = LexborHTMLParser(html)
+    for tag in _PRESENTATION:
+        for node in tree.css(tag):
+            node.decompose()
+    for node in tree.css("script"):
+        if "json" not in (node.attributes.get("type") or "").lower():
+            node.decompose()
+    return tree.html or ""
 
 
 def _is_datetime(annotation: Any) -> bool:
@@ -30,7 +49,7 @@ def card_input(card: Any) -> dict[str, Any]:
     """The card as input data: its HTML if it came from a search page, else its fields."""
     html = getattr(card, "html", "")
     if html:
-        return {"html": html}
+        return {"html": slim_html(html)}
     fields: dict[str, Any] = {}
     for f in dataclasses.fields(card):
         if f.name == "html":
@@ -64,12 +83,13 @@ def web_inputs(
     card: Any = None,
     fetched_at: datetime | None = None,
 ) -> dict[str, Any]:
-    """`card`: only where the vacancy takes data from it (a title, a link, a date)."""
+    """`card`: only where the vacancy takes data from it (a title, a link, a date). The pages
+    are kept slim: the item is parsed from these very data, so a run and a re-parse agree."""
     return {
         "parser": platform,
         "external_id": external_id,
         "fetched_at": (fetched_at or datetime.now(UTC)).isoformat(),
-        "detail": detail,
+        "detail": slim_html(detail),
         "card": card_input(card) if card is not None else None,
     }
 

@@ -16,7 +16,7 @@ from vacancy_aggregator.connectors import hh
 from vacancy_aggregator.connectors.base import Connector, NormalizedVacancy
 from vacancy_aggregator.connectors.telegram import TgPost
 from vacancy_aggregator.connectors.telegram import to_vacancy as post_vacancy
-from vacancy_aggregator.connectors.web_inputs import web_inputs
+from vacancy_aggregator.connectors.web_inputs import slim_html, web_inputs
 from vacancy_aggregator.db.models import Run, Vacancy, VacancyInput, VacancyRevision
 from vacancy_aggregator.domain import revisions
 from vacancy_aggregator.domain.deletion import delete_vacancies
@@ -221,6 +221,6 @@ async def test_input_data_are_stored_compressed(db) -> None:
     async with db() as s:
         row = await s.get_one(VacancyInput, vacancy_id)
         assert len(row.data) < len(PAGE) / 3
-        assert revisions.unpack(row.data)["detail"] == page()
+        assert revisions.unpack(row.data)["detail"] == slim_html(page())
         count, edited_at = await revisions.summary(s, vacancy_id)
         assert (count, edited_at) == (0, None)
