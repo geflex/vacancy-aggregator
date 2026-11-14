@@ -297,6 +297,12 @@ const EDIT_WINDOW_HELP = 'На сколько назад каждый прого
   + 'Посты старше окна и старше последнего собранного не читаются, даже если вакансия удалена с «Не исключать» '
   + 'или порог «Не собирать вакансии старше» больше. Чтобы собрать старые посты заново, временно увеличьте окно и этот порог.'
 
+const WEB_EDIT_WINDOW_HELP = 'Известные вакансии моложе окна прогон открывает заново, чтобы увидеть правки работодателя '
+  + '(история на площадке, спека 028). Каждая открытая страница — несколько секунд и лишний заход на площадку. '
+  + '0 — не перепроверять.'
+const RECHECK_HELP = 'Одну вакансию из окна правок прогон открывает не чаще раза в этот интервал. '
+  + 'Раньше — только если в выдаче поменялся её заголовок.'
+
 /** A placeholder of an empty field: the value it inherits (spec 001 §8.4). */
 const inherited = (value: unknown) => `${value ?? 'нет'} (как в настройках)`
 
@@ -324,7 +330,8 @@ export function SourceForm({ source, defaults, onChange, onRemove }: {
         <TextInput label="Расписание" placeholder={inherited(defaults.default_schedule)} value={(source.schedule as string) ?? ''} onChange={(e) => set('schedule', e.currentTarget.value)} />
         <TextInput label="Разброс запуска" placeholder={inherited(defaults.schedule_jitter)} value={(source.schedule_jitter as string) ?? ''} onChange={(e) => set('schedule_jitter', e.currentTarget.value)} />
         <TextInput label="Не собирать вакансии старше" placeholder={inherited(defaults.max_age)} value={(source.max_age as string) ?? ''} onChange={(e) => set('max_age', e.currentTarget.value)} />
-        {tg && <TextInput label={<HelpLabel label="Окно правок" help={EDIT_WINDOW_HELP} />} placeholder="3d (по умолчанию)" value={(source.edit_window as string) ?? ''} onChange={(e) => set('edit_window', e.currentTarget.value)} />}
+        <TextInput label={<HelpLabel label="Окно правок" help={tg ? EDIT_WINDOW_HELP : WEB_EDIT_WINDOW_HELP} />} placeholder="3d (по умолчанию)" value={(source.edit_window as string) ?? ''} onChange={(e) => set('edit_window', e.currentTarget.value)} />
+        {!tg && <TextInput label={<HelpLabel label="Интервал перепроверки" help={RECHECK_HELP} />} placeholder="1d (по умолчанию)" value={(source.recheck_interval as string) ?? ''} onChange={(e) => set('recheck_interval', e.currentTarget.value)} />}
         {tg && (
           <TextInput label="Канал / топик" description="@channel, @forum/1 или ссылка t.me" placeholder="@job_python" style={{ gridColumn: 'span 2' }}
             value={(source.url as string) ?? ''} onChange={(e) => set('url', e.currentTarget.value)} />

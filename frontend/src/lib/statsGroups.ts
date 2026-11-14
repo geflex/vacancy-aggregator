@@ -17,6 +17,7 @@ export interface StatsRow {
   new: number
   hidden: number
   expired: number
+  edited: number // positions the employer edited (spec 028 §4.3); a group sums its days
 }
 
 function dayRow(d: DayStats, today: string | undefined): StatsRow {
@@ -37,7 +38,7 @@ export function groupStats(days: DayStats[], grouping: StatsGrouping, today: str
     const start = dayjs(d.day).startOf(grouping)
     const key = start.format('YYYY-MM-DD')
     const row = rows.get(key) ?? {
-      key, label: '', current: false, applications: 0, goal: null, new: 0, hidden: 0, expired: 0,
+      key, label: '', current: false, applications: 0, goal: null, new: 0, hidden: 0, expired: 0, edited: 0,
     }
     row.current ||= d.day === today
     row.label = periodLabel(start, grouping, row.current)
@@ -46,6 +47,7 @@ export function groupStats(days: DayStats[], grouping: StatsGrouping, today: str
     row.new += d.new
     row.hidden += d.hidden
     row.expired += d.expired
+    row.edited += d.edited
     rows.set(key, row)
   }
   return [...rows.values()]

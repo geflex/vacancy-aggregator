@@ -149,6 +149,7 @@ export function filterBadges(f: FeedFilters, defaultDays?: number, labels: Badge
     if (on) badges.push({ field: key, label, clear: (x) => ({ ...x, [key]: undefined }) })
   }
   flag('only_overrides', !!f.only_overrides, 'Только с ручными правками')
+  flag('edited', !!f.edited, 'Редактировалась работодателем')
   flag('show_hidden', !!f.show_hidden, 'Показывать скрытые')
   flag('show_archived', f.show_archived === false, 'Скрыть архивные')
   flag('dedup', f.dedup === false, 'Без дедупликации')

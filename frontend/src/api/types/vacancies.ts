@@ -92,6 +92,17 @@ export interface DedupStatus {
   total: number
 }
 
+/** A change of the platform's data (spec 028 §3.4): `{field: {old, new}}`, `meta.<key>` for
+ * the platform's properties. */
+export interface VacancyRevision {
+  id: number
+  changed_at: string
+  kind: 'collect' | 'refresh' | 'by_link' | 'closed'
+  edited: boolean
+  run_id: number | null
+  changes: Record<string, { old: unknown; new: unknown }>
+}
+
 export interface VacancyDetail extends VacancyItem {
   description_html: string | null
   description_text: string
@@ -104,6 +115,9 @@ export interface VacancyDetail extends VacancyItem {
   metadata_origin: Record<string, string>
   platform_title: string
   added_by_link: boolean // spec 023: refreshed from the page it was added by
+  // Spec 028 §4.1: changes on the platform; the time of the last employer's edit.
+  revisions_count: number
+  edited_at: string | null
   platform_description_html: string | null
   platform_description_text: string | null
   group: GroupMember[]
@@ -177,6 +191,7 @@ export interface FeedFilters {
   published_days_from?: number
   published_days_to?: number
   only_overrides?: boolean
+  edited?: boolean // edited by the employer on the platform (spec 028 §4.2)
   linked?: boolean | 'pending'
   missing?: string[] // fields filtered as «не задано»
   strict?: string[] // list fields whose value set must equal the selection («строго»)
