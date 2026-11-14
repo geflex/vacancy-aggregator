@@ -112,12 +112,6 @@ class ReturnedChange(BaseModel):
     manual: Any = None  # the manual value of the field, if set
 
 
-class HideReasonOut(BaseModel):
-    key: str
-    label: str
-    fields: list[str]
-
-
 class VacancyItem(BaseModel):
     id: int
     source_id: str

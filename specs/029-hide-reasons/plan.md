@@ -117,7 +117,8 @@
 - `BulkHideRequest.hide_reasons`.
 - `POST /api/vacancies/{id}/keep` → `domain/groups.keep`.
 - `VacancyDetail` и элементы ленты: `hide_reasons`, `returned_at`, `returned_changes`.
-- `GET /api/metadata/hide-reasons` — список причин с подписями и полями (для чипов и настроек).
+- Список причин с подписями — статический на фронте (`lib/hideReasons.ts`), как подписи значений
+  полей: он нужен и в чистой `filterBadges`.
 
 ### Миграция 0030
 

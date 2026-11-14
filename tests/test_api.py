@@ -813,8 +813,6 @@ async def test_hide_reasons_and_visibility(client) -> None:
     """Spec 029 §3.2, §6: reasons on hiding, the visibility, notes and reasons filters."""
     hh = await vid(client, "Senior Python Developer", "hh")
     java = await vid(client, "Java разработчик", "hh")
-    reasons = (await client.get("/api/metadata/hide-reasons")).json()
-    assert [r["key"] for r in reasons][:3] == ["salary", "experience", "language"]
     r = await client.patch(
         f"/api/vacancies/{hh}", json={"hidden": True, "hide_reasons": ["salary", "company"]}
     )

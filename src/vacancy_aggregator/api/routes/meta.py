@@ -10,11 +10,9 @@ from vacancy_aggregator.api.schemas import (
     ExtractOut,
     Facets,
     FieldOut,
-    HideReasonOut,
     MentionOut,
 )
 from vacancy_aggregator.domain.facets import facets as facet_values
-from vacancy_aggregator.domain.hide_reasons import REASONS
 from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.extract.mentions import find_mentions
 from vacancy_aggregator.fields import FIELDS
@@ -36,14 +34,6 @@ async def fields(specializations: SpecializationStoreDep, places: PlaceStoreDep)
             name=f.name, type=f.type, label=f.label, values=suggestions.get(f.name, list(f.values))
         )
         for f in FIELDS.values()
-    ]
-
-
-@router.get("/metadata/hide-reasons", response_model=list[HideReasonOut])
-async def hide_reasons() -> list[HideReasonOut]:
-    """Reasons to hide a position and the fields they watch (spec 029 §3.1), in order."""
-    return [
-        HideReasonOut(key=r.key, label=r.label, fields=list(r.fields)) for r in REASONS.values()
     ]
 
 

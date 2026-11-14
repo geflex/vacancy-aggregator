@@ -1,7 +1,7 @@
 import { Stack, Text } from '@mantine/core'
 import { modals } from '@mantine/modals'
 
-import { DontExclude } from './DontExclude'
+import { DeleteHint, DontExclude } from './DontExclude'
 
 /** The delete confirmation of one vacancy (spec §5.4), from its card or from the feed (§8.1). */
 export function confirmDeleteVacancy({ manual, ownApplication, inGroup, onConfirm }: {
@@ -25,6 +25,7 @@ export function confirmDeleteVacancy({ manual, ownApplication, inGroup, onConfir
             ? <Text span fw={600}> Отклик с этой вакансии перейдёт к другой вакансии группы.</Text>
             : <Text span c="red" fw={600}> У вакансии есть отклик — он удалится вместе с резюме и историей.</Text>)}
         </Text>
+        {!manual && <DeleteHint />}
         {!manual && <DontExclude onChange={(keep) => (choice.keep = keep)} />}
       </Stack>
     ),
