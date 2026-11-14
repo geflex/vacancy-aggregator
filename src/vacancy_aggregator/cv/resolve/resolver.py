@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from datetime import date
 from typing import Any
 
+from vacancy_aggregator.cv.categories import orphan_groups, variant_categories
 from vacancy_aggregator.cv.model import (
     GRADES,
     LEVELS,
@@ -72,6 +73,7 @@ class _Resolver:
         self.issues: list[Issue] = []
         self.elements: dict[str, ElementState] = {}
         self.locations = {loc.id: loc.name for loc in profile.locations}
+        self.categories = variant_categories(profile.skill_categories, self.o)  # 018 §3.8
 
     def issue(self, severity: Severity, ref: str, message: str) -> None:
         self.issues.append(Issue(severity=severity, ref=ref, message=message))
@@ -278,13 +280,13 @@ class _Resolver:
                 if entry is None:
                     self.issue("warning", f"skills.{skill}", f"навыка «{skill}» нет в реестре")
                 shown[k] = entry.name if entry else skill
-        in_category = {key(s) for c in self.p.skill_categories for s in c.skills}
+        in_category = {key(s) for c in self.categories for s in c.skills}
         for skill in unmentioned:
             if key(skill) not in in_category:
                 self.issue("warning", f"skills.{skill}", f"у навыка «{skill}» нет категории")
         groups = []
         seen: dict[str, str] = {}  # shown name → skill, for repeats
-        for category in self.p.skill_categories:
+        for category in self.categories:
             at = {key(s): i for i, s in enumerate(category.skills)}
             own = (self.o.skill_order or {}).get(category.id, [])
             first = {key(s): i for i, s in enumerate(own)}
@@ -328,6 +330,10 @@ class _Resolver:
                             f"orphan:companies.{cid}.{kind}.{item_id}",
                             f"переопределение удалённого элемента ({company.name})",
                         )
+        for cid in orphan_groups(self.p.skill_categories, self.o):
+            self.issue(
+                "error", f"orphan:skill_categories.{cid}", "переопределение удалённой группы"
+            )
         for kind, ids in (
             ("education", {i.id for i in self.p.education}),
             ("languages", {i.id for i in self.p.languages}),

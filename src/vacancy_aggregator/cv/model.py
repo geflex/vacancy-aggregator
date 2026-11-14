@@ -268,6 +268,15 @@ class LanguageOverride(_Model):
     level: Text | None = None
 
 
+class CategoryOverride(_Model):
+    """A «Навыки» group in a variant (spec 018 §3.8): only what differs; an id not in the
+    profile is the variant's own group."""
+
+    include: bool | None = None
+    name: Text | None = None  # over the profile's, each language on its own
+    skills: dict[str, bool] | None = None  # True — added (at the end), False — removed
+
+
 class Layout(_Model):
     justify: bool | None = None
     date_format: Literal["YYYY.MM", "MM.YYYY", "month"] | None = None
@@ -293,6 +302,8 @@ class Overrides(_Model):
     skills: dict[str, SkillOptions] | None = None  # over the profile's (spec 018 §3)
     core_skills: dict[str, bool] | None = None  # over the profile's (spec 010 §6)
     skill_order: dict[str, list[str]] | None = None  # {category id: skills first}
+    skill_categories: dict[str, CategoryOverride] | None = None  # spec 018 §3.8
+    category_order: list[str] | None = None  # group ids first
     education: dict[str, Include] | None = None
     languages: dict[str, LanguageOverride] | None = None
     contacts: dict[str, Include] | None = None

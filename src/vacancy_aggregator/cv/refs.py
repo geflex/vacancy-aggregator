@@ -60,4 +60,9 @@ def rename_in_overrides(doc: dict[str, Any], old: str, new: str) -> dict[str, An
             doc[field] = _rename_keys(doc[field], old, new)
     if "skill_order" in doc:
         doc["skill_order"] = {c: _rename_list(v, old, new) for c, v in doc["skill_order"].items()}
+    if "skill_categories" in doc:  # spec 018 §3.8
+        doc["skill_categories"] = {
+            cid: {**c, "skills": _rename_keys(c["skills"], old, new)} if "skills" in c else c
+            for cid, c in doc["skill_categories"].items()
+        }
     return doc
