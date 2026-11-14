@@ -56,3 +56,13 @@
 - `config/skills.yaml` в основном checkout с незакоммиченными правками — файл в ветке не трогаем.
 - После переноса правка навыка в реестре из UI переписывает его узел без `categories` — нормально,
   категории уже в профиле.
+
+## Правка 2026-11-14: группы в варианте (§3.8)
+- Модель: `CategoryOverride {include, name, skills: {навык: bool}}`, в `Overrides` —
+  `skill_categories: {id: CategoryOverride}` и `category_order`. Миграции нет (JSON переопределений).
+- `cv/categories.py`: `variant_categories(группы профиля, переопределения)` — итоговые группы в порядке
+  варианта; `orphan_groups` — переопределения удалённых групп без названия. Resolver, «Навыки вакансии»
+  (`cv/skills.py`) берут группы варианта; переименование навыка — `refs.rename_in_overrides`.
+- Frontend: `lib/cvCategories.ts` (зеркало `variant_categories`), `variant/SkillGroups.tsx` вместо
+  «Порядка в группах»; подсказки «переопределено» для новых путей; «где упоминается» — по группам
+  варианта. Стек профиля — пометки как в варианте (§6.3).

@@ -14,6 +14,13 @@ const SECTIONS: Record<string, string> = { experience: 'опыт', education: '�
 export function overrideLabel(path: string[]): string {
   const last = path[path.length - 1]
   const at = path.join('.')
+  if (path[0] === 'skill_categories') {
+    if (last === 'include') return 'Группа навыков в резюме'
+    if (last === 'name') return 'Название группы навыков'
+    if (last === 'skills') return 'Навыки группы'
+    return 'Группа навыков'
+  }
+  if (path[0] === 'category_order') return 'Порядок групп навыков'
   if (last === 'include') {
     if (path[0] === 'companies' && path.length === 3) return 'Компания в резюме'
     if (path.includes('projects')) return 'Проект в резюме'
@@ -80,7 +87,12 @@ export function overrideValue(ctx: Ctx, path: string[], value: unknown): string 
   if (Array.isArray(value)) {
     const names = path[0] === 'company_order'
       ? value.map((id) => ctx.profile.companies.find((c) => c.id === id)?.name ?? String(id))
-      : value.map(String)
+      : path[0] === 'category_order'
+        ? value.map((id) => {
+          const name = ctx.profile.skill_categories.find((c) => c.id === id)?.name ?? ctx.effective.skill_categories?.[String(id)]?.name
+          return textOf(name, 'ru') || textOf(name, 'en') || String(id)
+        })
+        : value.map(String)
     return cut(names.join(' → '), 160)
   }
   if (isText(value)) return textValue(value)

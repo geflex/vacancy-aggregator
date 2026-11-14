@@ -1,8 +1,9 @@
-import { Group, Stack, Text } from '@mantine/core'
+import { Stack, Text } from '@mantine/core'
 import { useSkills } from '../../../api/hooks'
 import type { CvAchievement, CvSkillOptions } from '../../../api/types'
 import { SkillOptionsTable } from '../SkillOptionsTable'
-import { SortableSkills } from '../SortableSkills'
+import { variantGroups } from '../../../lib/cvCategories'
+import { SkillGroups } from './SkillGroups'
 import { optionKey, shownName, skillKey, skillOptions } from '../../../lib/skills'
 import { type MentionCompany, projectName, skillMentions } from '../../../lib/skillMentions'
 import { Reset } from './common'
@@ -42,7 +43,7 @@ export function SkillsSection({ ctx }: { ctx: Ctx }) {
     const same = field === 'alias' ? (was as string | undefined ?? '').trim() === value : !!was === value
     ctx.set(['skills', optionKey(v.own.skills, skill) ?? skill, field], same ? undefined : value)
   }
-  // «Порядок в группах» with the hidden skills too, greyed like in the stacks (spec 018 §6.2): the
+  // «Группы» with the hidden skills too, greyed like in the stacks (spec 018 §6.2): the
   // profile's groups over the stacks of the variant's companies (as edited by it) and its skills
   // without a mention (§3.6); the order — the variant's, then the group's.
   const optionsOf = (s: string) => skillOptions(s, ctx.profile.skill_options, v.inherited.skills, v.own.skills)
@@ -59,17 +60,8 @@ export function SkillsSection({ ctx }: { ctx: Ctx }) {
   const outside = new Set(core.map(skillKey).filter((k) => !members.has(k)))
   core.forEach((s) => !members.has(skillKey(s)) && members.set(skillKey(s), s))
   const lang = ctx.effective.lang ?? 'ru'
-  const groups = ctx.profile.skill_categories
-    .map((cat) => {
-      const first = new Map((ctx.effective.skill_order?.[cat.id] ?? []).map((s, i) => [skillKey(s), i]))
-      const at = new Map(cat.skills.map((s, i) => [skillKey(s), i]))
-      const skills = [...at.keys()]
-        .filter((k) => members.has(k))
-        .sort((a, b) => (first.get(a) ?? 1e9) - (first.get(b) ?? 1e9) || at.get(a)! - at.get(b)!)
-        .map((k) => members.get(k)!)
-      return { id: cat.id, name: cat.name[lang] || cat.name.ru || cat.id, skills }
-    })
-    .filter((g) => g.skills.length)
+  // The variant's groups, for the mentions hint (spec 018 §3.8).
+  const shownGroups = variantGroups(ctx.profile.skill_categories, ctx.effective).filter((g) => !g.hidden)
   // Where a skill is mentioned, by the variant's result (spec 018 §6.2, B66): its companies, their
   // stacks as edited by it, the achievements it includes.
   const mentionCompanies: MentionCompany[] = ctx.profile.companies
@@ -99,27 +91,20 @@ export function SkillsSection({ ctx }: { ctx: Ctx }) {
         </Text>
         <SkillOptionsTable skills={[...rows.values()]}
           value={(s) => skillOptions(s, ctx.profile.skill_options, v.inherited.skills, v.own.skills)}
-          own={ownOf} onChange={setOption} mentions={(s) => skillMentions(s, mentionCompanies, ctx.profile.skill_categories, lang)} onReset={(s) => ctx.set(['skills', optionKey(v.own.skills, s) ?? s], undefined)}
+          own={ownOf} onChange={setOption} mentions={(s) => skillMentions(s, mentionCompanies, shownGroups, lang)} onReset={(s) => ctx.set(['skills', optionKey(v.own.skills, s) ?? s], undefined)}
           unmentioned={unmentioned}
           addOptions={skillNames.filter((s) => !inStacks.has(skillKey(s)) && !core.some((x) => skillKey(x) === skillKey(s)))}
           onAdd={(s) => setMap('core_skills', [...core, s], ctx.profile.core_skills)}
           onRemove={(s) => setMap('core_skills', core.filter((x) => skillKey(x) !== skillKey(s)), ctx.profile.core_skills)} />
         <Reset ctx={ctx} path={['core_skills']} />
       </div>
-      <Text size="sm" fw={500}>Порядок в группах</Text>
-      <Text size="xs" c="dimmed" mt={-8}>Перетащите навык, чтобы поменять порядок</Text>
-      {groups.map((g) => (
-        <div key={g.id}>
-          <Group gap={4}><Text size="sm" c="dimmed">{g.name}</Text><Reset ctx={ctx} path={['skill_order', g.id]} /></Group>
-          <SortableSkills skills={g.skills} onReorder={(next) => ctx.set(['skill_order', g.id], next)}
-            label={(s) => {
-              const o = optionsOf(s)
-              const mark = o.exclude ? ' (исключён)' : hiddenInSkills(s) ? ' (скрыт в навыках)' : ''
-              return `${shownName(s, o)}${mark}`
-            }}
-            color={(s) => (hiddenInSkills(s) ? 'dimmed' : outside.has(skillKey(s)) ? 'teal.8' : undefined)} />
-        </div>
-      ))}
+      <SkillGroups ctx={ctx} members={members} registryNames={skillNames}
+        label={(s) => {
+          const o = optionsOf(s)
+          const mark = o.exclude ? ' (исключён)' : hiddenInSkills(s) ? ' (скрыт в навыках)' : ''
+          return `${shownName(s, o)}${mark}`
+        }}
+        color={(s) => (hiddenInSkills(s) ? 'dimmed' : outside.has(skillKey(s)) ? 'teal.8' : undefined)} />
     </Stack>
   )
 }

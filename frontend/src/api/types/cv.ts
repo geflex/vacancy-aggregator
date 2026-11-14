@@ -76,6 +76,9 @@ export interface CvProfileDocument {
 
 export interface CvSkillCategory { id: string; name: CvText; skills: string[] }
 
+/** A group in a variant: `skills` — true added (at the end), false removed (spec 018 §3.8). */
+export interface CvCategoryOverride { include?: boolean; name?: CvText; skills?: Record<string, boolean> }
+
 /** How a skill is shown; absent — inherited (spec 018 §3). `alias: ""` — none. */
 export interface CvSkillOptions {
   hide_in_skills?: boolean
@@ -122,6 +125,10 @@ export interface CvOverrides {
   core_skills?: Record<string, boolean>
   /** {category id: skills first} */
   skill_order?: Record<string, string[]>
+  /** «Навыки» groups: differences over the profile's; an id not in it — the variant's own (spec 018 §3.8). */
+  skill_categories?: Record<string, CvCategoryOverride>
+  /** Group ids first. */
+  category_order?: string[]
   education?: Record<string, { include?: boolean }>
   languages?: Record<string, { include?: boolean; level?: CvText }>
   contacts?: Record<string, { include?: boolean }>

@@ -18,7 +18,7 @@ import { SubmitButton } from '../components/SubmitButton'
 import { CONTACT_KINDS } from '../lib/contacts'
 import { LEVELS, isEmptyText, moved, newId, textOf } from '../lib/cv'
 import { plural } from '../lib/format'
-import { optionKey, skillKey, skillOptions } from '../lib/skills'
+import { optionKey, shownName, skillKey, skillOptions } from '../lib/skills'
 import { profileCompanies, skillMentions } from '../lib/skillMentions'
 import { useSkillFilter } from '../lib/synonyms'
 import { QueryStatus } from '../components/QueryStatus'
@@ -322,6 +322,15 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
           <Text size="sm" fw={500}>Стек</Text>
           <Text size="xs" c="dimmed" mb={4}>Навыки реестра; порядок — как в строке «Стек» резюме, перетащите навык, чтобы поменять</Text>
           <SortableSkills skills={c.stack} onReorder={(stack) => set({ stack })} removeLabel="Убрать из стека"
+            label={(s) => {
+              // As in the variant, by the profile's skill options (spec 018 §6.3).
+              const o = skillOptions(s, doc.skill_options)
+              return `${shownName(s, o)}${o.exclude ? ' (исключён)' : o.hide_in_stacks ? ' (скрыт в стеках)' : ''}`
+            }}
+            color={(s) => {
+              const o = skillOptions(s, doc.skill_options)
+              return o.exclude || o.hide_in_stacks ? 'dimmed' : undefined
+            }}
             onRemove={(s) => set({ stack: c.stack.filter((x) => x !== s) })}
             addOptions={[{ group: 'Навыки реестра', items: skills.filter((s) => !c.stack.some((x) => skillKey(x) === skillKey(s))) }]}
             onAdd={(s) => set({ stack: [...c.stack, s] })} />
@@ -524,8 +533,8 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
       <Card withBorder>
         <Title order={5}>Навыки в резюме</Title>
         <Text size="sm" c="dimmed" mb="sm">
-          Группы раздела «Навыки» и порядок навыков в них — для всех вариантов (вариант может поменять порядок внутри
-          группы). Навык не из группы в «Навыках» не показывается. Серым — скрытые в «Навыках»; навык не из стеков
+          Группы раздела «Навыки» и порядок навыков в них — для всех вариантов (вариант может переименовать, скрыть,
+          поменять состав и порядок, добавить свои). Навык не из группы в «Навыках» не показывается. Серым — скрытые в «Навыках»; навык не из стеков
           показывается, если это навык без упоминания со снятой «Скрыть в «Навыках»» (ниже, в настройках).
         </Text>
         <Text size="xs" c="dimmed" mb="xs">Перетащите навык, чтобы поменять порядок.</Text>
