@@ -21,6 +21,7 @@ import { shownName, skillKey, skillOptions } from '../../../lib/skills'
 import { Include, IncludeCheckbox, Reset, TextOverride } from './common'
 import { companiesInOrder, companyState } from './context'
 import type { Ctx } from './context'
+import { companyOverrideLines } from './overrides'
 
 /** «Показывать проекты» and «Группировать по проектам» — in «Опыт» and in «Вёрстка», the same
  * values (spec 010 §5). Grouping is off while projects are hidden. */
@@ -79,7 +80,11 @@ function CompanyTitle({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
     <Text span inherit c={errors.length ? 'red' : undefined} opacity={included ? 1 : 0.5}>
       {c.name}
       {override.page_break === true && <Badge size="xs" ml={6} variant="light" color="gray">разрыв страницы</Badge>}
-      {changed && <Badge size="xs" ml={6} variant="light" color="orange">переопределено</Badge>}
+      {changed && (
+        <Tooltip multiline maw={420} label={companyOverrideLines(ctx, c).map((line) => <div key={line}>{line}</div>)}>
+          <Badge size="xs" ml={6} variant="light" color="orange">переопределено</Badge>
+        </Tooltip>
+      )}
       {errors.length > 0 && <Badge size="xs" ml={6} variant="light" color="red">ошибки: {errors.length}</Badge>}
     </Text>
   )
