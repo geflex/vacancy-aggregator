@@ -24,7 +24,8 @@ def should_notify(results: Sequence[RunResult], cfg: NotificationSettings) -> bo
     if not cfg.notify_manual_runs and all(r.trigger in _MANUAL_TRIGGERS for r in results):
         return False
     has_errors = any(r.status in ("failed", "partial") for r in results)
-    has_new = any(r.created or r.auto_linked for r in results)  # auto links: spec 004 §4a
+    # Auto links: spec 004 §4a; hidden positions returned: spec 029 §4.3.
+    has_new = any(r.created or r.auto_linked or r.returned for r in results)
     match cfg.mode:
         case "always":
             return True
@@ -53,6 +54,8 @@ def format_message(results: Sequence[RunResult], cfg: NotificationSettings) -> s
     lines += [_source_line(r) for r in results]
     if linked := sum(r.auto_linked for r in results):
         lines += ["", f"🔗 Автоматически слинковано: {linked} (требуют подтверждения)"]
+    if returned := sum(r.returned for r in results):  # spec 029 §4.3: the number only
+        lines += ["", f"↩️ Вернулись после скрытия: {returned}"]
 
     new = [(r, v) for r in results for v in r.new]
     shown: list[str] = []

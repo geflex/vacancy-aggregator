@@ -30,6 +30,7 @@ from vacancy_aggregator.domain.vacancies import excluded_ids, is_known, upsert_v
 from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.matching.keywords import match_keywords
 from vacancy_aggregator.runs.follow import Follower, keyword_text
+from vacancy_aggregator.runs.recheck import recheck_hidden
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +64,7 @@ class RunResult:
     skipped: int = 0
     item_errors: int = 0
     auto_linked: int = 0  # spec 004 §4a
+    returned: int = 0  # hidden positions returned (spec 029 §4.3)
     error: str | None = None
     new: list[NewVacancy] = field(default_factory=list)
 
@@ -133,12 +135,14 @@ async def _process_batch(
                     extracted,
                     dedup=settings.dedup,
                     revision=RevisionOrigin(result.run_id, "collect"),
+                    hiding=settings.hiding,
                 )
         except Exception:
             result.item_errors += 1
             log.exception("source %s: failed to store item %s", source_id, item.external_id)
             continue
         result.auto_linked += upserted.auto_linked
+        result.returned += upserted.returned
         if upserted.status == "created":
             result.created += 1
             metadata = {**extracted, **item.metadata}
@@ -343,6 +347,22 @@ async def _run_locked(
             except Exception:
                 log.exception("source %s: retrying links failed", source_id)
 
+    # Hidden vacancies with watched hiding reasons, opened again (spec 029 §4.4).
+    recheck_error = None
+    if result.status != "failed":
+        try:
+            rechecked = await recheck_hidden(
+                source, settings, env, sessionmaker, connector_factory, options,
+                run_id=run_id, now=now, follower=follower,
+            )  # fmt: skip
+            result.updated += rechecked.updated
+            result.returned += rechecked.returned
+            result.item_errors += rechecked.item_errors
+            recheck_error = rechecked.error
+        except Exception as exc:
+            log.exception("source %s: rechecking hidden vacancies failed", source_id)
+            recheck_error = f"{type(exc).__name__}: {exc}"
+
     if result.status != "failed":
         problems = []
         if result.item_errors:
@@ -350,6 +370,8 @@ async def _run_locked(
         if follower is not None and follower.errors:
             n = len(follower.errors)
             problems.append(f"не удалось открыть ссылок на площадки: {n} ({follower.errors[0]})")
+        if recheck_error:
+            problems.append(f"перепроверка скрытых прервана: {recheck_error}")
         result.status = "partial" if problems else "success"
         result.error = "; ".join(problems) or None
 

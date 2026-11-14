@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.db.models import Vacancy
 from vacancy_aggregator.domain import position_sync
-from vacancy_aggregator.domain.vacancies import PLATFORM_COUNTRY_KEYS
+from vacancy_aggregator.domain.source_metadata import PLATFORM_COUNTRY_KEYS
 from vacancy_aggregator.places import PlaceRegistry, derive_place
 from vacancy_aggregator.skills.registry import key
 

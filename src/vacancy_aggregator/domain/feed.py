@@ -146,7 +146,11 @@ class FeedFilters:
     strict: list[StrictField] = field(default_factory=list)  # «строго»
     exclude: list[ExcludeField] = field(default_factory=list)  # «исключить»
     confirmed: list[ConfirmedField] = field(default_factory=list)  # «только подтверждённые»
-    show_hidden: bool = False
+    # Spec 029 §6: visible / hidden / all positions, returned ones, notes, hiding reasons.
+    visibility: Literal["visible", "hidden", "all"] = "visible"
+    returned: bool = False
+    notes: Literal["has", "none"] | None = None
+    hide_reasons: list[str] = field(default_factory=list)
     show_archived: bool = True
     extra: dict[str, str] = field(default_factory=dict)  # extra.<key> contains value
     # Only these positions; set by the API from `expired_on` (spec 014 §5.2).
@@ -397,8 +401,18 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
         c.append(Vacancy.manual_metadata != literal_column("'{}'::jsonb"))
     # Groups to confirm include hidden ones: a wrong auto link to a hidden vacancy hides the new
     # one, which must still be found to be rejected (spec 004 §4).
-    if not f.show_hidden and f.linked != "pending":
-        c.append(VacancyGroup.hidden.is_(False))
+    if f.linked != "pending":
+        if f.visibility == "visible":
+            c.append(VacancyGroup.hidden.is_(False))
+        elif f.visibility == "hidden":
+            c.append(VacancyGroup.hidden.is_(True))
+    if f.returned:
+        c.append(VacancyGroup.returned_at.is_not(None))
+    if f.notes is not None:
+        blank = func.btrim(VacancyGroup.notes) == ""
+        c.append(~blank if f.notes == "has" else blank)
+    if f.hide_reasons:
+        c.append(VacancyGroup.hide_reasons.overlap(f.hide_reasons))
     if not f.show_archived:
         c.append(Vacancy.is_archived.is_(False))
     for key, value in f.extra.items():

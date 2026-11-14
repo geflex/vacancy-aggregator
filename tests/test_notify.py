@@ -40,6 +40,16 @@ def test_auto_links_are_a_change() -> None:
     assert "слинковано" not in format_message([result(created=1)], cfg())
 
 
+def test_returned_positions_are_a_change_counted_only() -> None:
+    back = result()
+    back.returned = 3
+    assert should_notify([back], cfg(mode="changes"))
+    assert not should_notify([back], cfg(mode="errors"))
+    message = format_message([back], cfg())
+    assert "Вернулись после скрытия: 3" in message
+    assert "Вернулись" not in format_message([result(created=1)], cfg())
+
+
 def test_manual_runs_can_be_muted() -> None:
     manual = result(created=1, trigger="manual")
     assert should_notify([manual], cfg())

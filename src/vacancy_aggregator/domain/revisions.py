@@ -151,7 +151,7 @@ async def save_inputs(session: AsyncSession, vacancy_id: int, inputs: dict[str, 
     )
 
 
-async def _old_data(session: AsyncSession, vacancy_id: int) -> dict[str, Any] | None:
+async def _old_item(session: AsyncSession, vacancy_id: int) -> NormalizedVacancy | None:
     """The stored input data parsed by today's code; None without them or if they fail."""
     row = await session.get(VacancyInput, vacancy_id)
     if row is None:
@@ -165,7 +165,16 @@ async def _old_data(session: AsyncSession, vacancy_id: int) -> dict[str, Any] | 
         return None
     if row.gone_at is not None:  # closed since: the old page still shows it open (§3.3)
         item.is_archived = True
-    return item_data(item)
+    return item
+
+
+@dataclass(frozen=True)
+class Recorded:
+    """A revision and the old input data parsed by today's code (spec 029 §4.2 compares the
+    employer's values of both)."""
+
+    revision: VacancyRevision
+    old: NormalizedVacancy
 
 
 async def record(
@@ -174,14 +183,14 @@ async def record(
     item: NormalizedVacancy,
     origin: RevisionOrigin,
     now: datetime,
-) -> VacancyRevision | None:
+) -> Recorded | None:
     """Before the vacancy takes the item's data: a revision of what the platform changed."""
     new = item_data(item)
     if not diff(stored_data(vacancy), new):
         return None
-    old = await _old_data(session, vacancy.id)
-    changes = diff(old, new) if old is not None else {}
-    if not changes:
+    old_item = await _old_item(session, vacancy.id)
+    changes = diff(item_data(old_item), new) if old_item is not None else {}
+    if old_item is None or not changes:
         return None
     revision = VacancyRevision(
         vacancy_id=vacancy.id,
@@ -192,7 +201,8 @@ async def record(
         changes=changes,
     )
     session.add(revision)
-    return revision
+    await session.flush()  # its id goes into the position's «returned» (spec 029 §4.3)
+    return Recorded(revision, old_item)
 
 
 async def record_closed(

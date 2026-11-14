@@ -6,13 +6,13 @@ from pathlib import Path
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.api.app import create_app
 from vacancy_aggregator.api.deps import get_resumes, get_session, get_store
 from vacancy_aggregator.config.store import ConfigStore
-from vacancy_aggregator.db.models import Vacancy
+from vacancy_aggregator.db.models import Vacancy, VacancyGroup
 from vacancy_aggregator.domain import position_sync
 from vacancy_aggregator.domain.applications import ResumeStore
 from vacancy_aggregator.domain.sources import sync_sources
@@ -807,6 +807,59 @@ async def test_bulk_hide(client) -> None:
     assert (await client.post("/api/vacancies/hide", json=shown)).json()["count"] == 0
     bad = {"filters": {"q": "(senior"}, "dry_run": True}
     assert (await client.post("/api/vacancies/hide", json=bad)).status_code == 422
+
+
+async def test_hide_reasons_and_visibility(client) -> None:
+    """Spec 029 §3.2, §6: reasons on hiding, the visibility, notes and reasons filters."""
+    hh = await vid(client, "Senior Python Developer", "hh")
+    java = await vid(client, "Java разработчик", "hh")
+    reasons = (await client.get("/api/metadata/hide-reasons")).json()
+    assert [r["key"] for r in reasons][:3] == ["salary", "experience", "language"]
+    r = await client.patch(
+        f"/api/vacancies/{hh}", json={"hidden": True, "hide_reasons": ["salary", "company"]}
+    )
+    assert r.status_code == 200, r.text
+    assert (r.json()["hidden"], r.json()["hide_reasons"]) == (True, ["salary", "company"])
+    bad = await client.patch(f"/api/vacancies/{hh}", json={"hide_reasons": ["mood"]})
+    assert bad.status_code == 422
+    await client.patch(f"/api/vacancies/{java}", json={"notes": "  "})
+    visible = await ids(client, source_id="hh")
+    assert visible == ["Java разработчик@hh"]
+    assert await ids(client, source_id="hh", visibility="hidden") == ["Senior Python Developer@hh"]
+    assert len(await ids(client, source_id="hh", visibility="all")) == 2
+    # Old links and saved filters: `show_hidden=true` is «all».
+    assert len(await ids(client, source_id="hh", show_hidden="true")) == 2
+    everything = {"source_id": "hh", "visibility": "all"}
+    assert await ids(client, **everything, hide_reasons="salary") == ["Senior Python Developer@hh"]
+    assert await ids(client, **everything, notes="has") == []  # spaces are no notes
+    assert len(await ids(client, **everything, notes="none")) == 2
+    await client.patch(f"/api/vacancies/{hh}", json={"notes": "6+ лет"})
+    assert await ids(client, **everything, notes="has") == ["Senior Python Developer@hh"]
+    assert await ids(client, **everything, returned="true") == []
+
+
+async def test_keep_drops_the_returned_mark(client, db) -> None:
+    hh = await vid(client, "Senior Python Developer", "hh")
+    async with db.begin() as s:
+        group_id = (await s.get_one(Vacancy, hh)).group_id
+        await s.execute(
+            update(VacancyGroup)
+            .where(VacancyGroup.id == group_id)
+            .values(returned_at=datetime.now(UTC), returned_changes=[])
+        )
+    assert await ids(client, source_id="hh", returned="true") == ["Senior Python Developer@hh"]
+    r = await client.post(f"/api/vacancies/{hh}/keep")
+    assert r.status_code == 200 and r.json()["returned_at"] is None
+    assert await ids(client, source_id="hh", returned="true") == []
+
+
+async def test_bulk_hide_sets_reasons(client) -> None:
+    java = await vid(client, "Java разработчик", "hh")
+    body = {"filters": {"source_id": "hh", "q": "java"}, "dry_run": False}
+    r = await client.post("/api/vacancies/hide", json=body | {"hide_reasons": ["stack"]})
+    assert r.json()["count"] == 1
+    detail = (await client.get(f"/api/vacancies/{java}")).json()
+    assert (detail["hidden"], detail["hide_reasons"]) == (True, ["stack"])
 
 
 async def test_board_candidates(client) -> None:
