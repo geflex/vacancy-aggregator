@@ -110,9 +110,9 @@ export const STATUS_COLORS: Record<Generation['status'], string> = {
   error: 'red',
 }
 
-/** Resume formats the generation can read (spec 015 §4.1). */
+/** Resume formats the generation can read (spec 015 §4.1); a `.tex` goes as its PDF (020 §5.2). */
 export function fileProblem(file: File | null): string | null {
   if (!file) return null
   const ext = file.name.toLowerCase().split('.').pop()
-  return ext === 'pdf' || ext === 'txt' || ext === 'md' ? null : 'для генерации — PDF, TXT или MD'
+  return ext === 'pdf' || ext === 'txt' || ext === 'md' || ext === 'tex' ? null : 'для генерации — PDF, TXT, MD или TEX'
 }

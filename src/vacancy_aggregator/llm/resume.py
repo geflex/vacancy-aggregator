@@ -12,7 +12,7 @@ from typing import Literal
 type FileKind = Literal["text", "pdf", "unsupported"]
 
 TEXT_EXTENSIONS = {".txt", ".md"}
-UNSUPPORTED = "для генерации — PDF, TXT или MD"
+UNSUPPORTED = "для генерации — PDF, TXT, MD или TEX"
 NO_TEXT_LAYER = "в PDF нет текстового слоя"
 
 

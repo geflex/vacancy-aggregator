@@ -261,9 +261,11 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
                   label: `${f.name}${f.lang ? ` (${f.lang.toUpperCase()})` : ''} — ${f.filename}, ${formatDate(f.created_at)}`,
                 }))} />
             ) : (
-              <FileInput label="Резюме" required clearable placeholder="PDF, DOC, DOCX, ODT, RTF, TXT, MD — до 10 МБ"
-                description="Файл попадёт в библиотеку резюме"
-                accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.md" leftSection={<IconFileText size={16} />} value={resume} onChange={setResume} />
+              <FileInput label="Резюме" required clearable placeholder="PDF, DOC, DOCX, ODT, RTF, TXT, MD — до 10 МБ; TEX — до 1 МБ"
+                description={resume?.name.toLowerCase().endsWith('.tex')
+                  ? 'Станет TeX-документом под эту вакансию; к отклику сохранится его снимок с PDF'
+                  : 'Файл попадёт в библиотеку резюме'}
+                accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.md,.tex" leftSection={<IconFileText size={16} />} value={resume} onChange={setResume} />
             )}
           </Stack>
         )}

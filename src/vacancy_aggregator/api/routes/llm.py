@@ -403,6 +403,15 @@ async def cover_letter(
             except CvError as exc:
                 raise HTTPException(422, f"TeX-документ: {exc}") from exc
             name = cv_documents.pdf_name(document)
+        elif resume is not None and cv_documents.is_tex(resume.filename or ""):
+            try:  # a `.tex` from the application dialog: its PDF too (spec 020 §5.2)
+                stem, body = cv_documents.read_tex(
+                    resume.filename or "", await resume.read(cv_documents.MAX_UPLOAD_BYTES + 1)
+                )
+                content, _ = await cv_documents.build(body)
+            except CvError as exc:
+                raise HTTPException(422, f"TeX-документ: {exc}") from exc
+            name = f"{stem}.pdf"
         else:
             assert resume is not None
             name = resume.filename or "resume"
