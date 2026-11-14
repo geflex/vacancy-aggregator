@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { readNdjson } from '../lib/llm'
-import { api } from './client'
+import { api, request } from './client'
 import type {
   InterviewAnswer,
   InterviewCreate,
@@ -78,7 +78,7 @@ export function useDeleteSession() {
 }
 
 async function stream(path: string, body: unknown, onEvent: (e: InterviewEvent) => void, signal?: AbortSignal): Promise<void> {
-  const response = await fetch(`/api${path}`, {
+  const response = await request(`/api${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),

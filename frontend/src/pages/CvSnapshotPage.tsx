@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Card, Center, Group, Loader, SegmentedControl, Select, Stack, Text, Textarea, TextInput, Tooltip } from '@mantine/core'
+import { Alert, Anchor, Badge, Button, Card, Group, SegmentedControl, Select, Stack, Text, Textarea, TextInput, Tooltip } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import { IconCamera, IconCode, IconCopy, IconDownload, IconExternalLink, IconFileText, IconFileTypography, IconGitBranch, IconTrash } from '@tabler/icons-react'
 import { useState } from 'react'
@@ -14,6 +14,7 @@ import { SplitView } from '../components/SplitView'
 import { OUTCOME_COLORS, STAGE_COLORS, useLabels } from '../lib/applications'
 import { LANGS, LEVELS, levelLabel } from '../lib/cv'
 import { formatDate, plural } from '../lib/format'
+import { QueryStatus } from '../components/QueryStatus'
 
 function formatSize(bytes: number): string {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} МБ` : `${Math.max(1, Math.round(bytes / 1024))} КБ`
@@ -74,7 +75,7 @@ export function CvSnapshotPage() {
   const [mode, setMode] = useState('pdf')
   const [copying, setCopying] = useState<'copy' | 'child' | null>(null)
   const [tex, setTex] = useState(false)
-  if (snapshot.isPending) return <Center py="xl"><Loader /></Center>
+  if (snapshot.data === undefined) return <QueryStatus query={snapshot} />
   if (!snapshot.data) return <Alert color="red">Снимок не найден</Alert>
   const s = snapshot.data
   const available = MODES.filter((m) => m.value === 'pdf' || (m.value === 'markdown' ? s.has_markdown : s.has_text))
@@ -194,7 +195,7 @@ export function CvFilePage() {
   const patch = usePatchCvFile(id)
   const remove = useDeleteCvFile()
   const navigate = useNavigate()
-  if (file.isPending) return <Center py="xl"><Loader /></Center>
+  if (file.data === undefined) return <QueryStatus query={file} />
   if (!file.data) return <Alert color="red">Файл не найден</Alert>
   const f = file.data
   const pdf = f.content_type === 'application/pdf' || f.filename.toLowerCase().endsWith('.pdf')

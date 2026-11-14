@@ -46,6 +46,7 @@ import { SpecializationsTab } from '../components/SpecializationsTab'
 import { LlmTab } from '../components/llm/LlmTab'
 import { formatDate } from '../lib/format'
 import { type Doc, setPath } from '../lib/settings'
+import { QueryStatus } from '../components/QueryStatus'
 
 const DEADLINE_HELP = 'Действует с дня изменения, прошлые дни статистики и фильтра «Истекли в день» не пересчитываются. Увеличили — ещё не истёкшие позиции истекут позже, уже истёкшие останутся в своих днях. Уменьшили — позиции, уже просроченные по новому сроку, попадут в «Истекло без отклика» и в фильтр за день изменения. Период ленты по умолчанию и сроки на карточках сразу считаются по новому значению. С галочкой «Пересчитать прошлые дни» статистика считается так, будто новый срок действовал всегда.'
 const GOAL_HELP = 'Действует с дня изменения: у прошлых дней в статистике остаётся цель, действовавшая тогда.'
@@ -263,7 +264,7 @@ function ExclusionsTab() {
           Убрать выбранные ({selected.length})
         </Button>
       </Group>
-      {list.isPending ? <Center><Loader /></Center> : (
+      {list.data === undefined ? <QueryStatus query={list} /> : (
         <Card withBorder p={0}>
           <Table verticalSpacing={6}>
             <Table.Thead>
@@ -328,7 +329,8 @@ export function SettingsPage() {
   }, [settings.data])
 
   if (!TABS.includes(tab)) return <Navigate to="/settings" replace />
-  if (settings.isPending || !doc) return settings.isError ? <SaveErrors error={settings.error} /> : <Center py="xl"><Loader /></Center>
+  if (settings.data === undefined) return <QueryStatus query={settings} />
+  if (!doc) return <Center py="xl"><Loader /></Center>
   const data = settings.data!
   const reload = async () => {
     save.reset()

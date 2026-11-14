@@ -6,10 +6,8 @@ import {
   Box,
   Button,
   Card,
-  Center,
   Collapse,
   Group,
-  Loader,
   Progress,
   Slider,
   Stack,
@@ -64,6 +62,7 @@ import { formatPlaces, usePlaceIndex } from '../lib/places'
 import type { FieldState, FieldStates, Step } from '../lib/history'
 import { dialogOpen } from '../lib/dialogs'
 import { fieldState, record, takeRedo, takeUndo, useHistory } from '../lib/history'
+import { QueryStatus } from '../components/QueryStatus'
 
 function useVacancyMutation(id: number) {
   const qc = useQueryClient()
@@ -232,7 +231,7 @@ function SimilarBlock({ vacancy, onLink }: { vacancy: VacancyDetail; onLink: (ot
             onChangeEnd={setThreshold} label={(v) => `${Math.round(v * 100)}%`} />
         </Group>
       </Group>
-      {similar.isPending && <Loader size="sm" />}
+      {similar.data === undefined && <QueryStatus query={similar} size="sm" py="xs" />}
       {similar.data?.length === 0 && <Text size="sm" c="dimmed">Нет вакансий выше порога</Text>}
       <Stack gap="xs">
         {similar.data?.map(({ vacancy: v, similarity }) => (
@@ -464,8 +463,7 @@ function VacancyCard() {
   const remove = useDeleteVacancy()
   const invalidate = useInvalidateVacancies()
 
-  if (vacancy.isPending) return <Center py="xl"><Loader /></Center>
-  if (vacancy.isError) return <Alert color="red">{vacancy.error.message}</Alert>
+  if (vacancy.data === undefined) return <QueryStatus query={vacancy} />
   const v = vacancy.data
   const salary = formatSalary(v.metadata)
 

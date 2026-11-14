@@ -1,4 +1,4 @@
-import { Anchor, Box, Group, Loader, Paper, Progress, SegmentedControl, Stack, Table, Text } from '@mantine/core'
+import { Anchor, Box, Group, Paper, Progress, SegmentedControl, Stack, Table, Text } from '@mantine/core'
 import { IconCheck, IconX } from '@tabler/icons-react'
 import dayjs from 'dayjs'
 import { useState } from 'react'
@@ -9,6 +9,7 @@ import { HelpLabel } from '../components/HelpLabel'
 import { PageHeader } from '../components/PageHeader'
 import { goalColor, goalColorVar } from '../lib/deadline'
 import { groupStats, type StatsGrouping, type StatsRow } from '../lib/statsGroups'
+import { QueryStatus } from '../components/QueryStatus'
 
 const PERIODS = ['7', '30', '90', '365']
 const GROUPINGS: { value: StatsGrouping; label: string }[] = [
@@ -72,7 +73,7 @@ export function StatsPage() {
           data={PERIODS.map((p) => ({ value: p, label: `${p} дней` }))} />
         <SegmentedControl w="fit-content" value={grouping} onChange={(v) => setGrouping(v as StatsGrouping)} data={GROUPINGS} />
       </Group>
-      {stats.isPending ? <Loader /> : (
+      {stats.data === undefined ? <QueryStatus query={stats} /> : (
         <Paper withBorder p={0} style={{ overflow: 'hidden' }}>
           <Table verticalSpacing={6} horizontalSpacing="md" highlightOnHover>
             <Table.Thead>

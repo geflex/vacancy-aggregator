@@ -11,6 +11,20 @@ export class ApiError extends Error {
   }
 }
 
+/** fetch() itself failed: the server is down or restarting, or the network is gone. */
+export const NETWORK_ERROR = 'Сервер недоступен — нет соединения с API'
+
+/** fetch() whose network failure is an `ApiError` with a readable message, not «Failed to fetch».
+ * An abort stays an `AbortError`: React Query and the streams cancel requests this way. */
+export async function request(input: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init)
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new ApiError(0, NETWORK_ERROR)
+  }
+}
+
 function errorFromBody(status: number, body: any): ApiError {
   const detail = body?.detail
   if (typeof detail === 'string') return new ApiError(status, detail)
@@ -23,7 +37,7 @@ function errorFromBody(status: number, body: any): ApiError {
 
 export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const { json, ...rest } = init
-  const response = await fetch(`/api${path}`, {
+  const response = await request(`/api${path}`, {
     ...rest,
     headers: json !== undefined ? { 'Content-Type': 'application/json', ...rest.headers } : rest.headers,
     body: json !== undefined ? JSON.stringify(json) : rest.body,

@@ -1,4 +1,4 @@
-import { Anchor, Badge, Drawer, Group, Loader, Stack, Text, Tooltip } from '@mantine/core'
+import { Anchor, Badge, Drawer, Group, Stack, Text, Tooltip } from '@mantine/core'
 import { useState } from 'react'
 import { Link } from 'react-router'
 
@@ -8,6 +8,7 @@ import { formatDate, formatDay } from '../../lib/format'
 import { dots, formatScore, MODE_LABELS, scoreColor } from '../../lib/interview'
 import { ItemAccordion } from '../ItemAccordion'
 import { AnswerDetail } from './AnswerDetail'
+import { QueryStatus } from '../QueryStatus'
 
 const hidden = (a: InterviewTopicAnswer) => a.session.mode === 'exam' && a.session.status === 'active'
 
@@ -38,8 +39,8 @@ export function TopicQuestionsDrawer({ topic, onClose }: { topic: string | null;
             <Badge size="sm" variant="light" color={scoreColor(stat.avg_score)}>{formatScore(stat.avg_score)}</Badge>
           </Group>
         )}
-        {answers.isPending ? (
-          <Group justify="center"><Loader size="sm" /></Group>
+        {answers.data === undefined ? (
+          <QueryStatus query={answers} size="sm" py="md" />
         ) : items.length === 0 ? (
           <Text size="sm" c="dimmed">Вопросов по теме пока не было.</Text>
         ) : (

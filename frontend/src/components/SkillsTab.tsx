@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Badge, Button, Card, Center, Group, Loader, Menu, Progress, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
+import { ActionIcon, Alert, Badge, Button, Card, Group, Menu, Progress, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import { IconDots, IconPencil, IconPlus, IconTrash } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
@@ -10,6 +10,7 @@ import { skillEntry, skillKey } from '../lib/skills'
 import { SkillModal, SynonymModal } from './SkillDialogs'
 import { CountSortHeader } from './CountSortHeader'
 import { sortByCount, useCountOrder } from '../lib/tableSort'
+import { QueryStatus } from './QueryStatus'
 
 const UNKNOWN_SHOWN = 50
 
@@ -34,8 +35,7 @@ export function SkillsTab() {
     wasStale.current = stale > 0
   }, [stale, invalidate])
 
-  if (skills.isPending) return <Center py="xl"><Loader /></Center>
-  if (!skills.data) return <SaveErrors error={skills.error} />
+  if (skills.data === undefined) return <QueryStatus query={skills} />
   const data = skills.data
   const needle = skillKey(q)
   const shown = sortByCount(

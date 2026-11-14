@@ -31,6 +31,7 @@ import { SortHeader } from './CountSortHeader'
 import { clickHint, clickSort, type ColumnSort, type SortDir } from '../lib/tableSort'
 import { SaveErrors } from './SettingsForm'
 import { useCompanyFilter } from '../lib/synonyms'
+import { QueryStatus } from './QueryStatus'
 
 const PAGE = 100
 const DUPLICATES_SHOWN = 10
@@ -95,8 +96,7 @@ export function CompaniesTab() {
     )
   }
 
-  if (companies.isPending) return <Center py="xl"><Loader /></Center>
-  if (!companies.data) return <SaveErrors error={companies.error} />
+  if (companies.data === undefined) return <QueryStatus query={companies} />
   const merge = (into: Company, from: Company) =>
     modals.openConfirmModal({
       title: `Объединить «${from.name}» в «${into.name}»?`,
@@ -121,7 +121,7 @@ export function CompaniesTab() {
         <Text size="sm" c="dimmed" mb="sm">
           Пары, которые могут быть одной компанией. «Разные компании» убирает пару из подсказок навсегда.
         </Text>
-        {duplicates.isPending && <Loader size="sm" />}
+        {duplicates.data === undefined && <QueryStatus query={duplicates} size="sm" py="xs" />}
         <Table verticalSpacing={4} highlightOnHover>
           <Table.Tbody>
             {(duplicates.data ?? []).slice(0, allDuplicates ? undefined : DUPLICATES_SHOWN).map((d) => (

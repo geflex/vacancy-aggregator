@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Center, Code, Collapse, Group, Loader, Modal, Radio, Stack, Text, TextInput, UnstyledButton } from '@mantine/core'
+import { Alert, Badge, Button, Code, Collapse, Group, Modal, Radio, Stack, Text, TextInput, UnstyledButton } from '@mantine/core'
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -7,6 +7,7 @@ import { useCopyCvSnapshot, useRebaseCvVariant, useSnapshotDivergence, useVarian
 import type { CvChange, CvDivergence } from '../../api/types'
 import { formatDate } from '../../lib/format'
 import { SubmitButton } from '../SubmitButton'
+import { QueryStatus } from '../QueryStatus'
 
 const KIND: Record<CvChange['kind'], { label: string; color: string }> = {
   added: { label: 'добавлено', color: 'green' },
@@ -110,7 +111,7 @@ function SnapshotCopyForm({ snapshot, child, onClose }: { snapshot: { id: number
   const navigate = useNavigate()
   const [name, setName] = useState(child ? `${snapshot.name} — наследник` : `${snapshot.name} (копия)`)
   const [base, setBase] = useState<'snapshot' | 'current'>('snapshot')
-  if (info.isPending) return <Center py="md"><Loader size="sm" /></Center>
+  if (info.data === undefined) return <QueryStatus query={info} size="sm" py="md" />
   const d = info.data
   if (!d?.has_base) {
     return <Alert color="gray">Снимок сделан до версий профиля — копировать его и наследоваться от него нельзя.</Alert>
@@ -162,8 +163,8 @@ export function RebaseModal({ variantId, opened, onClose }: { variantId: number;
   const d = info.data
   return (
     <Modal opened={opened} onClose={onClose} size="lg" title="Перенести на текущий профиль">
-      {info.isPending || !d ? (
-        <Center py="md"><Loader size="sm" /></Center>
+      {!d ? (
+        <QueryStatus query={info} size="sm" py="md" />
       ) : (
         <Stack gap="sm">
           <Text size="sm">

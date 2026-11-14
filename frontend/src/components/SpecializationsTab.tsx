@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Badge, Button, Card, Center, Group, Loader, Menu, Modal, Progress, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
+import { ActionIcon, Alert, Badge, Button, Card, Group, Menu, Modal, Progress, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import { IconDots, IconPencil, IconPlus, IconTrash } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
@@ -12,6 +12,7 @@ import { SubmitButton } from './SubmitButton'
 import { CountSortHeader } from './CountSortHeader'
 import { sortByCount, useCountOrder } from '../lib/tableSort'
 import { useSpecializationFilter } from '../lib/synonyms'
+import { QueryStatus } from './QueryStatus'
 
 const UNMATCHED_SHOWN = 50
 
@@ -51,8 +52,7 @@ export function SpecializationsTab() {
     wasStale.current = stale > 0
   }, [stale, invalidate, refetchUnmatched])
 
-  if (specializations.isPending) return <Center py="xl"><Loader /></Center>
-  if (!specializations.data) return <SaveErrors error={specializations.error} />
+  if (specializations.data === undefined) return <QueryStatus query={specializations} />
   const data = specializations.data
   const needle = skillKey(q)
   const shown = sortByCount(
