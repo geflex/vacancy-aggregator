@@ -7,6 +7,7 @@
 
     python3 scripts/stand.py up cv-markdown       # из корня: ветка, имя worktree или путь
     python3 scripts/stand.py up -d -w cv-markdown # фоном, с воркером
+    python3 scripts/stand.py up --inputs          # с входными данными вакансий (спека 028)
     python3 scripts/stand.py up                   # без имени — текущий worktree
     python3 scripts/stand.py status               # все стенды
     python3 scripts/stand.py logs -f [-s api|front|worker] cv-markdown
@@ -258,8 +259,10 @@ class Stand:
                 "`docker compose up -d postgres` в основной копии"
             ) from exc
 
-    def copy_db(self) -> None:
-        say(f"копирую БД va → {self.db}…")
+    def copy_db(self, *, inputs: bool = False) -> None:
+        """Без `inputs` — без данных `vacancy_inputs` (~100 МБ, спека 028 §3.5): таблица пустая."""
+        say(f"копирую БД va → {self.db}{'' if inputs else ' (без vacancy_inputs)'}…")
+        skip = "" if inputs else " --exclude-table-data=vacancy_inputs"
         started = time.monotonic()
         self.drop_db()
         self.psql(f'CREATE DATABASE "{self.db}"')
@@ -270,7 +273,8 @@ class Stand:
                 "postgres",
                 "sh",
                 "-c",
-                f"pg_dump -U va -Fc va | pg_restore -U va --no-owner --exit-on-error -d {self.db}",
+                f"pg_dump -U va -Fc{skip} va"
+                f" | pg_restore -U va --no-owner --exit-on-error -d {self.db}",
             ),
             capture=True,
         )
@@ -447,7 +451,7 @@ def cmd_up(stand: Stand, args: argparse.Namespace) -> int:
     try:
         settings = stand.copy_config()
         stand.copy_data()
-        stand.copy_db()
+        stand.copy_db(inputs=args.inputs)
         env = stand.env(notify=args.notify)
 
         say("миграции ветки на копию БД…")
@@ -628,6 +632,11 @@ def main() -> int:
         "--notify",
         action="store_true",
         help="оставить TELEGRAM_BOT_TOKEN (по умолчанию уведомления выключены)",
+    )
+    up.add_argument(
+        "--inputs",
+        action="store_true",
+        help="копировать и входные данные вакансий (vacancy_inputs, ~100 МБ; спека 028)",
     )
     up.add_argument("--no-reload", action="store_true", help="api без автоперезагрузки")
     up.add_argument("--api-port", type=int, help=f"порт api (по умолчанию от {API_PORT_FROM})")
