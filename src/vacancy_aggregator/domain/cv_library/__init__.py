@@ -62,6 +62,7 @@ from .listing import (
     library,
 )
 from .snapshots import (
+    ManualSnapshot,
     SnapshotLinks,
     _text,
     all_snapshots,
@@ -76,6 +77,8 @@ from .snapshots import (
     snapshot_match,
     snapshot_of,
     snapshot_of_document,
+    take_document_snapshot,
+    take_snapshot,
     unreferenced,
 )
 from .usage import (
@@ -102,6 +105,7 @@ __all__ = [
     "LibraryPage",
     "LibraryQuery",
     "LibraryVacancy",
+    "ManualSnapshot",
     "SnapshotDivergence",
     "SnapshotLinks",
     "UsedBy",
@@ -155,6 +159,8 @@ __all__ = [
     "snapshot_of",
     "snapshot_of_document",
     "snapshots_applications",
+    "take_document_snapshot",
+    "take_snapshot",
     "unreferenced",
     "update_file",
     "variant_divergence",

@@ -510,7 +510,7 @@ class CvVariant(Base):
 
 
 class CvSnapshot(Base):
-    """An unchangeable copy of a variant's resume made by an application (spec 016 §3)."""
+    """An unchangeable copy of a resume, made by an application or by hand (spec 016 §3)."""
 
     __tablename__ = "cv_snapshots"
     __table_args__ = (
@@ -519,6 +519,7 @@ class CvSnapshot(Base):
         CheckConstraint(
             "cv_variant_id IS NULL OR document_id IS NULL", name="ck_cv_snapshots_one_origin"
         ),
+        CheckConstraint("origin IN ('application', 'manual')", name="ck_cv_snapshots_origin"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -551,6 +552,8 @@ class CvSnapshot(Base):
     document_id: Mapped[int | None] = mapped_column(
         ForeignKey("cv_documents.id", ondelete="SET NULL")
     )
+    # `manual` — taken without an application, never removed automatically (spec 016 §3.2).
+    origin: Mapped[str] = mapped_column(Text, server_default=text("'application'"))
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
 

@@ -263,3 +263,16 @@ async def test_export_import(client, db) -> None:  # noqa: F811
     del plain["documents"]
     assert (await client.post("/api/cv/import", json=plain)).status_code == 204
     assert len((await _library(client, view="list", kinds="document"))["items"]) == 2
+
+
+async def test_manual_document_snapshot(client) -> None:  # noqa: F811
+    """Spec 016 §3.2: «Сделать снимок» of a TeX document."""
+    doc = await _create(client, origin="empty", name="Моё")
+    r = await client.post(f"/api/cv/documents/{doc['id']}/snapshot", json={"name": ""})
+    assert r.status_code == 201, r.text
+    taken = r.json()
+    assert not taken["existing"] and taken["snapshot"]["manual"]
+    assert taken["snapshot"]["name"] == "Моё" and taken["snapshot"]["document"]["id"] == doc["id"]
+    again = (await client.post(f"/api/cv/documents/{doc['id']}/snapshot", json={})).json()
+    assert again["existing"] and again["snapshot"]["id"] == taken["snapshot"]["id"]
+    assert (await client.post("/api/cv/documents/999/snapshot", json={})).status_code == 404

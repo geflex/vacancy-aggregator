@@ -115,6 +115,18 @@ class CvSnapshotOut(BaseModel):
     has_base: bool = False  # spec 017 §4: can be copied / inherited from
     profile_version: CvVersionRef | None = None
     children: list[CvVariantRef] = []
+    manual: bool = False  # taken by hand, never removed automatically (spec 016 §3.2)
+
+
+class CvSnapshotTake(BaseModel):
+    """«Сделать снимок» (spec 016 §3.2); an empty name — the variant's or document's."""
+
+    name: str = ""
+
+
+class CvSnapshotTaken(BaseModel):
+    snapshot: CvSnapshotOut
+    existing: bool  # one with the same content was already there
 
 
 class CvSnapshotCopy(BaseModel):

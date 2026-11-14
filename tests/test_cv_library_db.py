@@ -345,3 +345,67 @@ async def test_export_import_archive(client, db) -> None:  # noqa: F811
     assert len((await _library(client, view="list"))["items"]) == 3
     bad = await client.post("/api/cv/import-archive", files={"archive": ("x.zip", b"nope", "x")})
     assert bad.status_code == 422
+
+
+async def _take(client, variant_id: int, name: str = "") -> dict:  # noqa: F811
+    r = await client.post(f"/api/cv/variants/{variant_id}/snapshot", json={"name": name})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def _snapshot(client, snapshot_id: int) -> dict:  # noqa: F811
+    r = await client.get(f"/api/cv/snapshots/{snapshot_id}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_manual_snapshot(client, db) -> None:  # noqa: F811
+    """Spec 016 §3.2, §3.3: «Сделать снимок» without an application, kept for good."""
+    variant = await _setup(client)
+    v2 = await _vacancy(db, "2", "Go")
+    taken = await _take(client, variant["id"], "Senior — hh.ru")
+    snapshot = taken["snapshot"]
+    assert not taken["existing"] and snapshot["manual"]
+    assert snapshot["name"] == "Senior — hh.ru" and snapshot["applications"] == []
+    assert snapshot["variant"]["id"] == variant["id"] and snapshot["has_base"]
+    # Unchanged: the same snapshot, its name kept.
+    again = await _take(client, variant["id"], "другое")
+    assert again["existing"] and again["snapshot"]["id"] == snapshot["id"]
+    assert again["snapshot"]["name"] == "Senior — hh.ru"
+    # An application reuses it; cancelling the application does not remove it.
+    app = await _apply(client, 1, cv_variant_id=variant["id"])
+    assert app["cv_snapshot"]["id"] == snapshot["id"]
+    await client.delete("/api/vacancies/1/application")
+    assert (await _snapshot(client, snapshot["id"]))["manual"]
+
+    # A snapshot made by an application becomes manual and survives its cancelling.
+    await client.patch(f"/api/cv/variants/{variant['id']}", json={"overrides": {"lang": "en"}})
+    by_app = (await _apply(client, v2, cv_variant_id=variant["id"]))["cv_snapshot"]
+    assert not (await _snapshot(client, by_app["id"]))["manual"]
+    kept = await _take(client, variant["id"])
+    assert kept["existing"] and kept["snapshot"]["id"] == by_app["id"]
+    assert kept["snapshot"]["manual"]
+    await client.delete(f"/api/vacancies/{v2}/application")
+    assert (await _snapshot(client, by_app["id"]))["manual"]
+
+    # An empty name — the variant's; an unknown variant — 404.
+    await client.patch(f"/api/cv/variants/{variant['id']}", json={"overrides": {"lang": "ru"}})
+    r = await client.post(f"/api/cv/variants/{variant['id']}/snapshot", json={})
+    assert r.status_code == 201 and r.json()["existing"]  # the first one, still there
+    await client.patch(f"/api/cv/variants/{variant['id']}", json={"overrides": {"level": "lead"}})
+    fresh = await _take(client, variant["id"])
+    assert not fresh["existing"] and fresh["snapshot"]["name"] == "Senior"
+    assert (await client.post("/api/cv/variants/999/snapshot", json={})).status_code == 404
+
+
+async def test_manual_snapshot_in_archive(client, db) -> None:  # noqa: F811
+    variant = await _setup(client)
+    snapshot = (await _take(client, variant["id"]))["snapshot"]
+    archive = await client.get("/api/cv/export", params={"files": "true"})
+    await client.delete(f"/api/cv/snapshots/{snapshot['id']}")
+    r = await client.post(
+        "/api/cv/import-archive", files={"archive": ("cv.zip", archive.content, "application/zip")}
+    )
+    assert r.status_code == 204, r.text
+    [item] = (await _library(client, view="list", kinds="snapshot"))["items"]
+    assert (await _snapshot(client, item["id"]))["manual"]

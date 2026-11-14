@@ -16,6 +16,8 @@ from vacancy_aggregator.api.schemas import (
     CvRename,
     CvSnapshotCopy,
     CvSnapshotOut,
+    CvSnapshotTake,
+    CvSnapshotTaken,
     CvVariantDetail,
     CvVariantRef,
 )
@@ -99,6 +101,7 @@ def _snapshot_out(
         created_at=snapshot.created_at,
         updated_at=snapshot.updated_at,
         applications=applications,
+        manual=snapshot.origin == "manual",
     )
 
 
@@ -116,6 +119,40 @@ async def _snapshot_detail(session: SessionDep, snapshot: CvSnapshot) -> CvSnaps
         CvVariantRef(id=c.id, name=c.name) for c in await library.children_of(session, snapshot.id)
     ]
     return out
+
+
+@router.post("/variants/{variant_id}/snapshot", response_model=CvSnapshotTaken, status_code=201)
+async def take_variant_snapshot(
+    session: SessionDep,
+    store: SkillStoreDep,
+    resumes: ResumesDep,
+    variant_id: int,
+    body: CvSnapshotTake,
+) -> CvSnapshotTaken:
+    """«Сделать снимок» without an application (spec 016 §3.2)."""
+    variant = await _lib(domain.get_variant(session, variant_id))
+    taken = await _lib(library.take_snapshot(session, resumes, variant, store.load(), body.name))
+    return CvSnapshotTaken(
+        snapshot=await _snapshot_detail(session, taken.snapshot), existing=taken.existing
+    )
+
+
+@router.post("/documents/{document_id}/snapshot", response_model=CvSnapshotTaken, status_code=201)
+async def take_document_snapshot(
+    session: SessionDep,
+    store: SkillStoreDep,
+    resumes: ResumesDep,
+    document_id: int,
+    body: CvSnapshotTake,
+) -> CvSnapshotTaken:
+    """«Сделать снимок» of a TeX document (spec 016 §3.2, 020 §6)."""
+    document = await _lib(documents.get(session, document_id))
+    taken = await _lib(
+        library.take_document_snapshot(session, resumes, document, store.load(), body.name)
+    )
+    return CvSnapshotTaken(
+        snapshot=await _snapshot_detail(session, taken.snapshot), existing=taken.existing
+    )
 
 
 @router.get("/snapshots/{snapshot_id}/divergence", response_model=library.SnapshotDivergence)

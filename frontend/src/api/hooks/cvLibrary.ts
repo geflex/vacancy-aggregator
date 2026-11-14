@@ -11,6 +11,7 @@ import type {
   CvLibraryQuery,
   CvSnapshotDivergence,
   CvSnapshotOut,
+  CvSnapshotTaken,
   CvVariantDivergence,
   CvVariantDetail,
 } from '../types'
@@ -105,6 +106,22 @@ export function useCopyCvVariant() {
       qc.setQueryData(cvKeys.variant(data.id), data)
       qc.invalidateQueries({ queryKey: ['cv'], predicate: (q) => !(q.queryKey[1] === 'variant' && q.queryKey[2] === data.id) })
       qc.invalidateQueries({ queryKey: ['vacancy'] })
+    },
+  })
+}
+
+/** «Сделать снимок» of a variant or a TeX document without an application (spec 016 §3.2). */
+export function useTakeCvSnapshot() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ kind, id, name }: { kind: 'variant' | 'document'; id: number; name: string }) =>
+      api<CvSnapshotTaken>(`/cv/${kind === 'variant' ? 'variants' : 'documents'}/${id}/snapshot`, {
+        method: 'POST',
+        json: { name },
+      }),
+    onSuccess: (data) => {
+      qc.setQueryData(cvKeys.snapshot(data.snapshot.id), data.snapshot)
+      qc.invalidateQueries({ queryKey: ['cv'], predicate: (q) => q.queryKey[1] !== 'snapshot' })
     },
   })
 }

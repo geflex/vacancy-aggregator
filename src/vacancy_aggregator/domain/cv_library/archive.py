@@ -58,6 +58,7 @@ async def export_archive(session: AsyncSession, resumes: ResumeStore) -> bytes:
             "warnings": s.warnings,
             "overrides": s.overrides,
             "profile_version_id": s.profile_version_id,
+            "origin": s.origin,
             "created_at": s.created_at.isoformat(),
         }
         for s in snapshots
@@ -141,11 +142,13 @@ async def import_archive(session: AsyncSession, resumes: ResumeStore, content: b
         pdf = read(s.get("pdf"))
         if s.get("content_hash") and s["content_hash"] in hashes:
             snapshot_ids[s.get("id")] = hashes[s["content_hash"]]
+            existing = await session.get(CvSnapshot, hashes[s["content_hash"]])
             document_id = imported.documents.get(s.get("document_id"))
-            if document_id is not None:  # documents were replaced: link the one it came from
-                existing = await session.get(CvSnapshot, hashes[s["content_hash"]])
-                if existing is not None and existing.cv_variant_id is None:
-                    existing.document_id = document_id
+            # Documents were replaced: link the one it came from.
+            if document_id is not None and existing is not None and existing.cv_variant_id is None:
+                existing.document_id = document_id
+            if existing is not None and s.get("origin") == "manual":  # kept there — kept here
+                existing.origin = "manual"
             continue
         if pdf is None:
             continue
@@ -179,6 +182,7 @@ async def import_archive(session: AsyncSession, resumes: ResumeStore, content: b
             warnings=int(s.get("warnings") or 0),
             overrides=moved_templates(s.get("overrides")),
             profile_version_id=imported.versions.get(s.get("profile_version_id")),
+            origin="manual" if s.get("origin") == "manual" else "application",
             created_at=_when(s.get("created_at")),
         )
         session.add(created)
