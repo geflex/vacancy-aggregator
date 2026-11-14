@@ -30,6 +30,7 @@ from vacancy_aggregator.connectors.base import (
     Connector,
     ConnectorError,
     NormalizedVacancy,
+    OldIds,
     RunContext,
     StoredVacancy,
     on_site,
@@ -51,7 +52,6 @@ SERVICE_PARAMS = ("page",)  # set by the collector: dropped from a pasted search
 MAX_PAGES = 20
 # Relative times are coarse ("2 часа назад"): the cursor is kept with this margin.
 MARK_MARGIN = timedelta(hours=2)
-OLD_IDS_KEPT = 1000
 
 # Selectors in one place: the layout is what breaks first.
 CARD = "div.vacancy-card[data-vacancy-id]"
@@ -287,8 +287,7 @@ class HirifyConnector(Connector):
         recorder = Recorder(ctx)
         cursor = ctx.cursor or {}
         marks: dict[str, str] = dict(cursor.get("updated_at") or {})
-        old_ids: list[str] = list(cursor.get("old") or [])
-        old = set(old_ids)
+        old = OldIds(cursor, ctx.since)
         seen: set[str] = set()
         async with browser_context(ctx) as page:
             for preset_no, params in enumerate(source_as(ctx, WebSource).search_params()):
@@ -329,8 +328,9 @@ class HirifyConnector(Connector):
                         if vacancy is None:
                             continue
                         if vacancy.published_at and vacancy.published_at < ctx.since:
-                            old.add(vid)  # an old vacancy bumped up by the site
-                            old_ids.append(vid)
+                            old.add(
+                                vid, vacancy.published_at
+                            )  # an old vacancy bumped up by the site
                             continue
                         yield vacancy
                         if len(seen) >= ctx.max_items:
@@ -342,7 +342,7 @@ class HirifyConnector(Connector):
                 # Even when cut by max_items: like telegram, the first run takes only the newest.
                 if newest:
                     marks[key] = (newest - MARK_MARGIN).isoformat()
-        ctx.set_cursor({"updated_at": marks, "old": old_ids[-OLD_IDS_KEPT:]})
+        ctx.set_cursor({"updated_at": marks, "old": old.dump()})
 
     async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
         if not vacancy.url:

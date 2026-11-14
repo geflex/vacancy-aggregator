@@ -28,6 +28,7 @@ from vacancy_aggregator.connectors.base import (
     Connector,
     ConnectorError,
     NormalizedVacancy,
+    OldIds,
     RunContext,
     StoredVacancy,
     on_site,
@@ -45,7 +46,6 @@ from vacancy_aggregator.fields import seniority_from_title, skill_list
 
 BASE = "https://hh.ru"
 MAX_PAGES = 10  # per preset, 50 cards each
-OLD_IDS_KEPT = 1000
 # The API calls it `period`, the site `search_period`; config uses the API name.
 PARAM_ALIASES = {"period": "search_period"}
 # Set by the collector itself or analytics: dropped when a pasted search URL is parsed.
@@ -250,8 +250,7 @@ class HhConnector(Connector):
 
     async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
         recorder = Recorder(ctx)
-        old_ids: list[str] = list((ctx.cursor or {}).get("old") or [])
-        old = set(old_ids)
+        old = OldIds(ctx.cursor, ctx.since)
         seen: set[str] = set()
         async with browser_context(ctx, proxy=ctx.env.hh_proxy_url) as page:
             for preset_no, params in enumerate(source_as(ctx, WebSource).search_params()):
@@ -283,8 +282,7 @@ class HhConnector(Connector):
                         if vacancy is None:
                             continue
                         if vacancy.published_at and vacancy.published_at < ctx.since:
-                            old.add(vid)
-                            old_ids.append(vid)
+                            old.add(vid, vacancy.published_at)
                             continue
                         yield vacancy
                         if len(seen) >= ctx.max_items:
@@ -294,7 +292,7 @@ class HhConnector(Connector):
                         break
                     if not await self._next_page(page, cards):
                         break
-        ctx.set_cursor({"old": old_ids[-OLD_IDS_KEPT:]})
+        ctx.set_cursor({"old": old.dump()})
 
     async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
         async with browser_context(ctx, proxy=ctx.env.hh_proxy_url) as page:

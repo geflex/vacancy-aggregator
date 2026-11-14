@@ -28,6 +28,7 @@ from vacancy_aggregator.connectors.base import (
     Connector,
     ConnectorError,
     NormalizedVacancy,
+    OldIds,
     RunContext,
     StoredVacancy,
     on_site,
@@ -53,7 +54,6 @@ from vacancy_aggregator.fields import skill_list
 BASE = "https://career.habr.com"
 SERVICE_PARAMS = ("sort", "page")  # set by the collector: dropped from a pasted search URL
 MAX_PAGES = 20  # per preset, 25 cards each
-OLD_IDS_KEPT = 1000
 
 CARD = "[data-vacancy-card][data-vacancy-id]"
 CARD_TITLE = "a.vacancy-card__title-link"
@@ -198,8 +198,7 @@ class HabrConnector(Connector):
 
     async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
         recorder = Recorder(ctx)
-        old_ids: list[str] = list((ctx.cursor or {}).get("old") or [])
-        old = set(old_ids)
+        old = OldIds(ctx.cursor, ctx.since)
         seen: set[str] = set()
         async with browser_context(ctx) as page:
             for preset_no, params in enumerate(source_as(ctx, WebSource).search_params()):
@@ -235,8 +234,7 @@ class HabrConnector(Connector):
                         if vacancy is None:
                             continue
                         if vacancy.published_at and vacancy.published_at < ctx.since:
-                            old.add(vid)
-                            old_ids.append(vid)
+                            old.add(vid, vacancy.published_at)
                             continue
                         yield vacancy
                         if len(seen) >= ctx.max_items:
@@ -246,7 +244,7 @@ class HabrConnector(Connector):
                         break
                     if not await self._next_page(page, cards):
                         break
-        ctx.set_cursor({"old": old_ids[-OLD_IDS_KEPT:]})
+        ctx.set_cursor({"old": old.dump()})
 
     async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
         url = vacancy.url or f"{BASE}/vacancies/{vacancy.external_id}"
