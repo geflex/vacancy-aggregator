@@ -126,24 +126,26 @@ function RevisionBody({ rows }: { rows: Row[] }) {
         <Text size="sm">Переопубликована: {formatDay(published.change.old as string | null)} → {formatDay(published.change.new as string | null)}</Text>
       )}
       {table.length > 0 && (
-        <Table withRowBorders={false} verticalSpacing={4} fz="sm" layout="fixed">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th w="25%">Поле</Table.Th>
-              <Table.Th>Было</Table.Th>
-              <Table.Th>Стало</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {table.map((row) => (
-              <Table.Tr key={row.field}>
-                <Table.Td>{row.label}</Table.Td>
-                <Table.Td><Value row={row} side="old" /></Table.Td>
-                <Table.Td><Value row={row} side="new" /></Table.Td>
+        <Table.ScrollContainer minWidth={420}>
+          <Table withRowBorders={false} verticalSpacing={4} fz="sm" layout="fixed">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th w="25%">Поле</Table.Th>
+                <Table.Th>Было</Table.Th>
+                <Table.Th>Стало</Table.Th>
               </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+            </Table.Thead>
+            <Table.Tbody>
+              {table.map((row) => (
+                <Table.Tr key={row.field}>
+                  <Table.Td>{row.label}</Table.Td>
+                  <Table.Td><Value row={row} side="old" /></Table.Td>
+                  <Table.Td><Value row={row} side="new" /></Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       )}
       {skills && <SkillsChange change={skills.change} />}
       {description && <TextDiff change={description.change} />}

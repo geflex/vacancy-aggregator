@@ -518,7 +518,8 @@ function VacancyCard() {
           <PrioritySelect vacancy={v} />
           <Group gap="md">
             <Text size="sm" c="dimmed">
-              {v.source_name} · опубликовано {formatDate(v.published_at)} · найдено {formatDate(v.first_seen_at)}
+              <Anchor component={Link} to={`/feed/${v.source_id}`} size="sm" title="Лента источника">{v.source_name}</Anchor>
+              {` · опубликовано ${formatDate(v.published_at)} · найдено ${formatDate(v.first_seen_at)}`}
               {v.edited_at && (
                 <>
                   {' · '}

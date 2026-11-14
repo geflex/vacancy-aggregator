@@ -10,6 +10,7 @@ import {
   Loader,
   NumberInput,
   Pagination,
+  SegmentedControl,
   Select,
   SimpleGrid,
   Slider,
@@ -30,11 +31,13 @@ import { yaml } from '@codemirror/lang-yaml'
 import CodeMirror from '@uiw/react-codemirror'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { Link, Navigate, useNavigate, useParams } from 'react-router'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { api, toQuery } from '../api/client'
-import { useDedupStatus, useExclusions, useInvalidateVacancies, useSaveSettings, useSettings, useSources } from '../api/hooks'
-import type { SettingsDocument } from '../api/types'
+import {
+  useDedupStatus, useExclusions, useInvalidateVacancies, useSaveSettings, useSaveYamlFile, useSettings, useSources, useYamlFiles,
+} from '../api/hooks'
+import type { SettingsDocument, YamlFile } from '../api/types'
 import { HelpLabel } from '../components/HelpLabel'
 import { HIDE_REASONS, type HidingSettings } from '../lib/hideReasons'
 import { PageHeader } from '../components/PageHeader'
@@ -213,11 +216,25 @@ function HidingSettingsCard({ hiding, set }: { hiding: HidingSettings; set: (pat
   )
 }
 
-function YamlTab({ text, setText, path }: { text: string; setText: (t: string) => void; path: string }) {
+/** The YAML tab's files (spec 001 §8.5): settings.yaml and the registries; secrets — never. */
+const YAML_FILES: { value: 'settings' | YamlFile['name']; label: string }[] = [
+  { value: 'settings', label: 'settings.yaml' },
+  { value: 'llm', label: 'llm.yaml' },
+  { value: 'skills', label: 'skills.yaml' },
+  { value: 'specializations', label: 'specializations.yaml' },
+  { value: 'places', label: 'places.yaml' },
+]
+
+function YamlTab({ text, setText, path, errors }: { text: string; setText: (t: string) => void; path: string; errors?: string[] }) {
   const scheme = useComputedColorScheme('light')
   return (
     <Stack>
       <Text size="sm" c="dimmed">{path} — комментарии сохраняются. Перед сохранением файл проверяется.</Text>
+      {errors && errors.length > 0 && (
+        <Alert color="red" title="В файле ошибки — используется последняя валидная версия">
+          {errors.map((e) => <Text key={e} size="sm">{e}</Text>)}
+        </Alert>
+      )}
       <Card withBorder p={0} style={{ overflow: 'hidden' }}>
         <CodeMirror value={text} onChange={setText} extensions={[yaml()]} theme={scheme} minHeight="400px" basicSetup={{ foldGutter: false }} />
       </Card>
@@ -266,40 +283,42 @@ function ExclusionsTab() {
       </Group>
       {list.data === undefined ? <QueryStatus query={list} /> : (
         <Card withBorder p={0}>
-          <Table verticalSpacing={6}>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th w={40}>
-                  <Checkbox checked={allSelected} indeterminate={!allSelected && selected.length > 0}
-                    onChange={() => setSelected(allSelected ? [] : items.map((i) => i.id))} />
-                </Table.Th>
-                <Table.Th>Вакансия</Table.Th>
-                <Table.Th>Источник</Table.Th>
-                <Table.Th>Удалена</Table.Th>
-                <Table.Th />
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {items.map((e) => (
-                <Table.Tr key={e.id}>
-                  <Table.Td>
-                    <Checkbox checked={selected.includes(e.id)}
-                      onChange={() => setSelected(selected.includes(e.id) ? selected.filter((x) => x !== e.id) : [...selected, e.id])} />
-                  </Table.Td>
-                  <Table.Td>
-                    {e.url ? <Anchor href={e.url} target="_blank" size="sm">{e.title}</Anchor> : <Text size="sm">{e.title}</Text>}
-                    {e.company && <Text size="xs" c="dimmed">{e.company}</Text>}
-                  </Table.Td>
-                  <Table.Td><Text size="sm">{e.source_id}</Text></Table.Td>
-                  <Table.Td><Text size="sm">{formatDate(e.deleted_at)}</Text></Table.Td>
-                  <Table.Td><Button size="xs" variant="subtle" onClick={() => confirm([e.id])}>Убрать</Button></Table.Td>
+          <Table.ScrollContainer minWidth={720}>
+            <Table verticalSpacing={6}>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th w={40}>
+                    <Checkbox checked={allSelected} indeterminate={!allSelected && selected.length > 0}
+                      onChange={() => setSelected(allSelected ? [] : items.map((i) => i.id))} />
+                  </Table.Th>
+                  <Table.Th>Вакансия</Table.Th>
+                  <Table.Th>Источник</Table.Th>
+                  <Table.Th>Удалена</Table.Th>
+                  <Table.Th />
                 </Table.Tr>
-              ))}
-              {!items.length && (
-                <Table.Tr><Table.Td colSpan={5}><Text size="sm" c="dimmed" ta="center" py="md">Список пуст</Text></Table.Td></Table.Tr>
-              )}
-            </Table.Tbody>
-          </Table>
+              </Table.Thead>
+              <Table.Tbody>
+                {items.map((e) => (
+                  <Table.Tr key={e.id}>
+                    <Table.Td>
+                      <Checkbox checked={selected.includes(e.id)}
+                        onChange={() => setSelected(selected.includes(e.id) ? selected.filter((x) => x !== e.id) : [...selected, e.id])} />
+                    </Table.Td>
+                    <Table.Td>
+                      {e.url ? <Anchor href={e.url} target="_blank" size="sm">{e.title}</Anchor> : <Text size="sm">{e.title}</Text>}
+                      {e.company && <Text size="xs" c="dimmed">{e.company}</Text>}
+                    </Table.Td>
+                    <Table.Td><Text size="sm">{e.source_id}</Text></Table.Td>
+                    <Table.Td><Text size="sm">{formatDate(e.deleted_at)}</Text></Table.Td>
+                    <Table.Td><Button size="xs" variant="subtle" onClick={() => confirm([e.id])}>Убрать</Button></Table.Td>
+                  </Table.Tr>
+                ))}
+                {!items.length && (
+                  <Table.Tr><Table.Td colSpan={5}><Text size="sm" c="dimmed" ta="center" py="md">Список пуст</Text></Table.Td></Table.Tr>
+                )}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
         </Card>
       )}
       {(list.data?.total ?? 0) > limit && (
@@ -309,7 +328,7 @@ function ExclusionsTab() {
   )
 }
 
-const TABS = ['general', 'yaml', 'skills', 'specializations', 'places', 'companies', 'llm', 'exclusions']
+const TABS = ['general', 'skills', 'specializations', 'places', 'companies', 'llm', 'exclusions', 'yaml']
 
 export function SettingsPage() {
   const { tab: tabParam } = useParams()
@@ -320,6 +339,13 @@ export function SettingsPage() {
   const [doc, setDoc] = useState<Doc | null>(null)
   const [text, setText] = useState('')
   const [recalculate, setRecalculate] = useState(false)
+  // The YAML tab's file: `?file=`; unsaved edits of each file stay while another one is open.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const fileParam = searchParams.get('file')
+  const yamlFile = YAML_FILES.find((f) => f.value === fileParam)?.value ?? 'settings'
+  const files = useYamlFiles(tab === 'yaml' && yamlFile !== 'settings')
+  const saveFile = useSaveYamlFile()
+  const [fileEdits, setFileEdits] = useState<Partial<Record<YamlFile['name'], string>>>({})
 
   useEffect(() => {
     if (settings.data) {
@@ -340,11 +366,33 @@ export function SettingsPage() {
       setText(fresh.data.raw)
     }
   }
-  const editable = tab === 'general' || tab === 'yaml'
-  const dirty = tab === 'yaml' ? text !== data.raw : JSON.stringify(doc) !== JSON.stringify(data.document)
+  const otherFile = tab === 'yaml' && yamlFile !== 'settings' ? yamlFile : null
+  const file = otherFile ? files.data?.find((f) => f.name === otherFile) : undefined
+  const fileText = otherFile && file ? fileEdits[otherFile] ?? file.raw : ''
+  const setFileText = (t: string) => otherFile && setFileEdits((e) => ({ ...e, [otherFile]: t }))
+  const dropFileEdit = (name: YamlFile['name']) => setFileEdits((e) => {
+    const rest = { ...e }
+    delete rest[name]
+    return rest
+  })
+  const pickFile = (value: string) => {
+    saveFile.reset()
+    setSearchParams(value === 'settings' ? {} : { file: value }, { replace: true })
+  }
+  const editable = tab === 'general' || (tab === 'yaml' && (!otherFile || !!file))
+  const dirty = otherFile
+    ? !!file && fileText !== file.raw
+    : tab === 'yaml' ? text !== data.raw : JSON.stringify(doc) !== JSON.stringify(data.document)
   const deadlineChanged = (doc.applications?.deadline_days ?? null) !== ((data.document as Doc).applications?.deadline_days ?? null)
   const onSave = () =>
-    tab === 'yaml'
+    otherFile && file
+      ? saveFile.mutate({ name: otherFile, text: fileText, version: file.version }, {
+        onSuccess: () => {
+          dropFileEdit(otherFile)
+          notifications.show({ message: `${YAML_FILES.find((f) => f.value === otherFile)?.label} сохранён` })
+        },
+      })
+      : tab === 'yaml'
       ? save.mutate({ text, version: data.version }, { onSuccess: () => notifications.show({ message: 'settings.yaml сохранён' }) })
       : save.mutate({ document: doc as SettingsDocument, version: data.version, recalculate_deadline: deadlineChanged && recalculate }, {
         onSuccess: () => {
@@ -352,9 +400,16 @@ export function SettingsPage() {
           notifications.show({ message: 'Настройки сохранены в settings.yaml' })
         },
       })
+  const reloadFile = async () => {
+    if (!otherFile) return
+    saveFile.reset()
+    await files.refetch()
+    dropFileEdit(otherFile)
+  }
   const onCancel = () => {
     setRecalculate(false)
-    if (tab === 'yaml') setText(data.raw)
+    if (otherFile) dropFileEdit(otherFile)
+    else if (tab === 'yaml') setText(data.raw)
     else setDoc(data.document)
   }
 
@@ -365,13 +420,13 @@ export function SettingsPage() {
         <Sticky mb="md">
           <Tabs.List>
             <Tabs.Tab value="general">Основное</Tabs.Tab>
-            <Tabs.Tab value="yaml">YAML</Tabs.Tab>
             <Tabs.Tab value="skills">Навыки</Tabs.Tab>
             <Tabs.Tab value="specializations">Специализации</Tabs.Tab>
             <Tabs.Tab value="places">Локации</Tabs.Tab>
             <Tabs.Tab value="companies">Компании</Tabs.Tab>
             <Tabs.Tab value="llm">LLM</Tabs.Tab>
             <Tabs.Tab value="exclusions">Исключённые вакансии</Tabs.Tab>
+            <Tabs.Tab value="yaml">YAML</Tabs.Tab>
             {editable && (
               <Box ms="auto" pb={6}>
                 <SaveButtons dirty={dirty} saving={save.isPending} onSave={onSave} onCancel={onCancel} />
@@ -379,9 +434,11 @@ export function SettingsPage() {
             )}
           </Tabs.List>
         </Sticky>
-        {((editable && save.error) || data.warnings.length > 0) && (
+        {((editable && (otherFile ? saveFile.error : save.error)) || data.warnings.length > 0) && (
           <Stack mb="md" gap="sm">
-            {editable && <SaveErrors error={save.error} onReload={reload} />}
+            {editable && (otherFile
+              ? <SaveErrors error={saveFile.error} onReload={reloadFile} />
+              : <SaveErrors error={save.error} onReload={reload} />)}
             {data.warnings.length > 0 && (
               <Alert color="yellow" title="Неизвестные ключи в settings.yaml — игнорируются">
                 {data.warnings.map((w) => <Text key={w} size="sm">{w}</Text>)}
@@ -395,13 +452,24 @@ export function SettingsPage() {
           </Text>
           <GeneralTab doc={doc} setDoc={setDoc} deadlineChanged={deadlineChanged} recalculate={recalculate} setRecalculate={setRecalculate} />
         </Tabs.Panel>
-        <Tabs.Panel value="yaml"><YamlTab text={text} setText={setText} path={data.path} /></Tabs.Panel>
         <Tabs.Panel value="skills">{tab === 'skills' && <SkillsTab />}</Tabs.Panel>
         <Tabs.Panel value="specializations">{tab === 'specializations' && <SpecializationsTab />}</Tabs.Panel>
         <Tabs.Panel value="places">{tab === 'places' && <PlacesTab />}</Tabs.Panel>
         <Tabs.Panel value="companies">{tab === 'companies' && <CompaniesTab />}</Tabs.Panel>
         <Tabs.Panel value="llm">{tab === 'llm' && <LlmTab />}</Tabs.Panel>
         <Tabs.Panel value="exclusions"><ExclusionsTab /></Tabs.Panel>
+        <Tabs.Panel value="yaml">
+          <Stack>
+            <SegmentedControl data={YAML_FILES} value={yamlFile} onChange={pickFile} style={{ alignSelf: 'flex-start' }} />
+            {!otherFile ? (
+              <YamlTab text={text} setText={setText} path={data.path} />
+            ) : file ? (
+              <YamlTab key={otherFile} text={fileText} setText={setFileText} path={file.path} errors={file.errors} />
+            ) : (
+              <QueryStatus query={files} />
+            )}
+          </Stack>
+        </Tabs.Panel>
       </Tabs>
     </Stack>
   )

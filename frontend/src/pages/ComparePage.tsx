@@ -468,95 +468,97 @@ export function ComparePage() {
       </Sticky>
 
       <Card withBorder p={0}>
-        <Table layout="fixed" verticalSpacing={6} className="compare-table">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th w={130} />
-              <Table.Th>
-                <Stack gap={4}>
-                  <Select size="xs" data={options} value={String(left.id)} onChange={(v) => pick(0, v)} searchable />
-                  <Head vacancy={left} label="слева" onCanonical={data.same_position ? () => run(`/groups/${data.group_id}/canonical`, 'POST', { other_id: left.id }) : undefined} />
-                </Stack>
-              </Table.Th>
-              <Table.Th>
-                <Stack gap={4} align="center">
-                  <Text fw={600}>Позиция</Text>
-                  {data.same_position ? (
-                    conflicts.length > 0 && (
-                      <Group gap={4}>
-                        <Button size="compact-xs" variant="light" leftSection={<IconArrowLeft size={12} />}
-                          onClick={() => run(`/groups/${data.group_id}/resolutions`, 'POST', { from: left.id })}>Принять всё слева</Button>
-                        <Button size="compact-xs" variant="light" rightSection={<IconArrowRight size={12} />}
-                          onClick={() => run(`/groups/${data.group_id}/resolutions`, 'POST', { from: right.id })}>Принять всё справа</Button>
-                      </Group>
-                    )
-                  ) : (
-                    <Text size="xs" c="dimmed">превью слияния</Text>
-                  )}
-                </Stack>
-              </Table.Th>
-              <Table.Th>
-                <Stack gap={4}>
-                  <Select size="xs" data={options} value={String(right.id)} onChange={(v) => pick(1, v)} searchable />
-                  <Head vacancy={right} label="справа" onCanonical={data.same_position ? () => run(`/groups/${data.group_id}/canonical`, 'POST', { other_id: right.id }) : undefined} />
-                </Stack>
-              </Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {(!onlyDiff || titleDiffers) && (
-              <Table.Tr className={titleDiffers ? 'compare-differs' : undefined}>
-                <Table.Td><Text size="sm" c="dimmed">Заголовок</Text></Table.Td>
-                {[left, right].map((v, i) => {
-                  const cell = (
-                    <Table.Td key={v.id}>
-                      {editing === `title:${v.id}` ? (
-                        <Editor type="string" values={[]} field="title" initial={v.title}
-                          onSave={(t) => t && String(t).trim() && run(`/vacancies/${v.id}/metadata`, 'PATCH', { set: { title: t } }).then(() => setEditing(null))}
-                          onCancel={() => setEditing(null)} />
-                      ) : (
-                        <Group gap={4} wrap="nowrap" justify="space-between">
-                          <Text size="sm" fw={500}>{v.title}</Text>
-                          <Group gap={2} wrap="nowrap">
-                            <ActionIcon size="sm" variant="subtle" className="row-action" onClick={() => setEditing(`title:${v.id}`)}><IconPencil size={14} /></ActionIcon>
-                            {v.title !== v.platform_title && (
-                              <Tooltip label={`Вернуть заголовок с площадки: «${v.platform_title}»`}>
-                                <ActionIcon size="sm" variant="subtle" color="orange" onClick={() => run(`/vacancies/${v.id}/metadata`, 'PATCH', { reset: ['title'] })}><IconArrowBackUp size={14} /></ActionIcon>
-                              </Tooltip>
-                            )}
-                          </Group>
+        <Table.ScrollContainer minWidth={700}>
+          <Table layout="fixed" verticalSpacing={6} className="compare-table">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th w={130} />
+                <Table.Th>
+                  <Stack gap={4}>
+                    <Select size="xs" data={options} value={String(left.id)} onChange={(v) => pick(0, v)} searchable />
+                    <Head vacancy={left} label="слева" onCanonical={data.same_position ? () => run(`/groups/${data.group_id}/canonical`, 'POST', { other_id: left.id }) : undefined} />
+                  </Stack>
+                </Table.Th>
+                <Table.Th>
+                  <Stack gap={4} align="center">
+                    <Text fw={600}>Позиция</Text>
+                    {data.same_position ? (
+                      conflicts.length > 0 && (
+                        <Group gap={4}>
+                          <Button size="compact-xs" variant="light" leftSection={<IconArrowLeft size={12} />}
+                            onClick={() => run(`/groups/${data.group_id}/resolutions`, 'POST', { from: left.id })}>Принять всё слева</Button>
+                          <Button size="compact-xs" variant="light" rightSection={<IconArrowRight size={12} />}
+                            onClick={() => run(`/groups/${data.group_id}/resolutions`, 'POST', { from: right.id })}>Принять всё справа</Button>
                         </Group>
-                      )}
-                    </Table.Td>
-                  )
-                  const canonical = data.vacancies.find((x) => x.is_canonical && x.group_id === left.group_id) ?? left
-                  return i === 0 ? [cell, <Table.Td key="result"><Text size="sm" ta="center" c="dimmed">{canonical.title}</Text></Table.Td>] : cell
-                })}
+                      )
+                    ) : (
+                      <Text size="xs" c="dimmed">превью слияния</Text>
+                    )}
+                  </Stack>
+                </Table.Th>
+                <Table.Th>
+                  <Stack gap={4}>
+                    <Select size="xs" data={options} value={String(right.id)} onChange={(v) => pick(1, v)} searchable />
+                    <Head vacancy={right} label="справа" onCanonical={data.same_position ? () => run(`/groups/${data.group_id}/canonical`, 'POST', { other_id: right.id }) : undefined} />
+                  </Stack>
+                </Table.Th>
               </Table.Tr>
-            )}
-            {visible.map((f) => (
-              <Table.Tr key={f.key} ref={(el) => { rows.current[f.key] = el }}
-                className={f.status === 'conflict' ? 'compare-conflict' : f.status !== 'same' ? 'compare-differs' : undefined}>
-                <Table.Td><Text size="sm" c="dimmed">{f.label}</Text></Table.Td>
-                <Table.Td>
-                  <SideCell field={f} spec={specs.get(f.key)} vacancy={left} editing={editing === `${f.key}:${left.id}`}
-                    setEditing={(on) => setEditing(on ? `${f.key}:${left.id}` : null)}
-                    onSave={(v) => setSide(left, f.key, v).then(() => setEditing(null))} />
-                </Table.Td>
-                <Table.Td>
-                  <ResultCell field={f} spec={specs.get(f.key)} data={data} left={left} right={right}
-                    editing={editing === `${f.key}:result`} setEditing={(on) => setEditing(on ? `${f.key}:result` : null)}
-                    act={(method, json) => resolve(f.key)(method, json)} />
-                </Table.Td>
-                <Table.Td>
-                  <SideCell field={f} spec={specs.get(f.key)} vacancy={right} editing={editing === `${f.key}:${right.id}`}
-                    setEditing={(on) => setEditing(on ? `${f.key}:${right.id}` : null)}
-                    onSave={(v) => setSide(right, f.key, v).then(() => setEditing(null))} />
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+            </Table.Thead>
+            <Table.Tbody>
+              {(!onlyDiff || titleDiffers) && (
+                <Table.Tr className={titleDiffers ? 'compare-differs' : undefined}>
+                  <Table.Td><Text size="sm" c="dimmed">Заголовок</Text></Table.Td>
+                  {[left, right].map((v, i) => {
+                    const cell = (
+                      <Table.Td key={v.id}>
+                        {editing === `title:${v.id}` ? (
+                          <Editor type="string" values={[]} field="title" initial={v.title}
+                            onSave={(t) => t && String(t).trim() && run(`/vacancies/${v.id}/metadata`, 'PATCH', { set: { title: t } }).then(() => setEditing(null))}
+                            onCancel={() => setEditing(null)} />
+                        ) : (
+                          <Group gap={4} wrap="nowrap" justify="space-between">
+                            <Text size="sm" fw={500}>{v.title}</Text>
+                            <Group gap={2} wrap="nowrap">
+                              <ActionIcon size="sm" variant="subtle" className="row-action" onClick={() => setEditing(`title:${v.id}`)}><IconPencil size={14} /></ActionIcon>
+                              {v.title !== v.platform_title && (
+                                <Tooltip label={`Вернуть заголовок с площадки: «${v.platform_title}»`}>
+                                  <ActionIcon size="sm" variant="subtle" color="orange" onClick={() => run(`/vacancies/${v.id}/metadata`, 'PATCH', { reset: ['title'] })}><IconArrowBackUp size={14} /></ActionIcon>
+                                </Tooltip>
+                              )}
+                            </Group>
+                          </Group>
+                        )}
+                      </Table.Td>
+                    )
+                    const canonical = data.vacancies.find((x) => x.is_canonical && x.group_id === left.group_id) ?? left
+                    return i === 0 ? [cell, <Table.Td key="result"><Text size="sm" ta="center" c="dimmed">{canonical.title}</Text></Table.Td>] : cell
+                  })}
+                </Table.Tr>
+              )}
+              {visible.map((f) => (
+                <Table.Tr key={f.key} ref={(el) => { rows.current[f.key] = el }}
+                  className={f.status === 'conflict' ? 'compare-conflict' : f.status !== 'same' ? 'compare-differs' : undefined}>
+                  <Table.Td><Text size="sm" c="dimmed">{f.label}</Text></Table.Td>
+                  <Table.Td>
+                    <SideCell field={f} spec={specs.get(f.key)} vacancy={left} editing={editing === `${f.key}:${left.id}`}
+                      setEditing={(on) => setEditing(on ? `${f.key}:${left.id}` : null)}
+                      onSave={(v) => setSide(left, f.key, v).then(() => setEditing(null))} />
+                  </Table.Td>
+                  <Table.Td>
+                    <ResultCell field={f} spec={specs.get(f.key)} data={data} left={left} right={right}
+                      editing={editing === `${f.key}:result`} setEditing={(on) => setEditing(on ? `${f.key}:result` : null)}
+                      act={(method, json) => resolve(f.key)(method, json)} />
+                  </Table.Td>
+                  <Table.Td>
+                    <SideCell field={f} spec={specs.get(f.key)} vacancy={right} editing={editing === `${f.key}:${right.id}`}
+                      setEditing={(on) => setEditing(on ? `${f.key}:${right.id}` : null)}
+                      onSave={(v) => setSide(right, f.key, v).then(() => setEditing(null))} />
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       </Card>
 
       <DescriptionDiff left={left} right={right}

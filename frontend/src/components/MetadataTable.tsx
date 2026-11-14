@@ -340,104 +340,106 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onPatch }: Props
 
   return (
     <Stack gap="xs">
-      <Table verticalSpacing={6} highlightOnHover layout="fixed">
-        {/* Widths of the columns: an editor row spans the value and the actions (spec 008 §2). */}
-        <colgroup>
-          <col style={{ width: 130 }} />
-          <col />
-          <col style={{ width: 84 }} />
-        </colgroup>
-        <Table.Tbody>
-          {rows.flatMap(({ name, label, type, values }) => {
-            const effective = vacancy.metadata[name]
-            // The salary fields are one row «Зарплата» (spec 008 §2.1).
-            if (SALARY_KEYS.includes(name)) {
-              if (name !== SALARY_KEYS[0]) return []
-              const currencies = rows.find((r) => r.name === 'salary_currency')?.values ?? []
-              if (editing === 'salary') {
-                return [editorRow('salary', fieldLabel('Зарплата'), <SalaryEditor initial={vacancy.metadata} currencies={currencies}
-                  platform={vacancy.source_metadata} overridden={SALARY_KEYS.filter((k) => k in vacancy.manual_metadata)}
-                  onSave={(set, reset) => (Object.keys(set).length || reset.length ? onPatch(set, reset) : Promise.resolve()).then(() => setEditing(null))}
-                  onCancel={() => setEditing(null)} />)]
+      <Table.ScrollContainer minWidth={360}>
+        <Table verticalSpacing={6} highlightOnHover layout="fixed">
+          {/* Widths of the columns: an editor row spans the value and the actions (spec 008 §2). */}
+          <colgroup>
+            <col style={{ width: 130 }} />
+            <col />
+            <col style={{ width: 84 }} />
+          </colgroup>
+          <Table.Tbody>
+            {rows.flatMap(({ name, label, type, values }) => {
+              const effective = vacancy.metadata[name]
+              // The salary fields are one row «Зарплата» (spec 008 §2.1).
+              if (SALARY_KEYS.includes(name)) {
+                if (name !== SALARY_KEYS[0]) return []
+                const currencies = rows.find((r) => r.name === 'salary_currency')?.values ?? []
+                if (editing === 'salary') {
+                  return [editorRow('salary', fieldLabel('Зарплата'), <SalaryEditor initial={vacancy.metadata} currencies={currencies}
+                    platform={vacancy.source_metadata} overridden={SALARY_KEYS.filter((k) => k in vacancy.manual_metadata)}
+                    onSave={(set, reset) => (Object.keys(set).length || reset.length ? onPatch(set, reset) : Promise.resolve()).then(() => setEditing(null))}
+                    onCancel={() => setEditing(null)} />)]
+                }
+                const shown = Object.fromEntries(SALARY_KEYS.filter(highlightable).map((k) => [k, vacancy.metadata[k]]))
+                const salary = formatSalary(vacancy.metadata)
+                return [fieldRow({
+                  key: 'salary', label: 'Зарплата', names: SALARY_KEYS,
+                  display: <Text size="sm" c={salary ? undefined : 'dimmed'}>{salary ?? '—'}</Text>,
+                  platformDisplay: formatSalary(vacancy.source_metadata) ?? '—',
+                  spans: (text, mentions) => salarySpans(shown, text, mentions),
+                  onEdit: () => setEditing('salary'),
+                })]
               }
-              const shown = Object.fromEntries(SALARY_KEYS.filter(highlightable).map((k) => [k, vacancy.metadata[k]]))
-              const salary = formatSalary(vacancy.metadata)
-              return [fieldRow({
-                key: 'salary', label: 'Зарплата', names: SALARY_KEYS,
-                display: <Text size="sm" c={salary ? undefined : 'dimmed'}>{salary ?? '—'}</Text>,
-                platformDisplay: formatSalary(vacancy.source_metadata) ?? '—',
-                spans: (text, mentions) => salarySpans(shown, text, mentions),
-                onEdit: () => setEditing('salary'),
-              })]
-            }
-            // The platform's location is shown under «Локация» and not edited (spec 022 §4.2).
-            if (name === 'location') return []
-            if (name === 'place') {
-              if (editing === name) {
-                return [editorRow(name, fieldLabel(label), <PlaceEditor index={places} initial={effective}
+              // The platform's location is shown under «Локация» and not edited (spec 022 §4.2).
+              if (name === 'location') return []
+              if (name === 'place') {
+                if (editing === name) {
+                  return [editorRow(name, fieldLabel(label), <PlaceEditor index={places} initial={effective}
+                    onSave={(v) => save(name, v)} onCancel={() => setEditing(null)} />)]
+                }
+                return [fieldRow({
+                  key: name, label, names: [name],
+                  display: <PlaceValue place={effective} location={vacancy.metadata.location} index={places} />,
+                  platformDisplay: formatPlaces(vacancy.source_metadata.place, vacancy.source_metadata.location, places) || '—',
+                  spans: (text, mentions) => (highlightable(name) ? valueSpans(name, effective, text, mentions) : []),
+                  onEdit: () => setEditing(name),
+                  derived: true,
+                })]
+              }
+              const overridden = name in vacancy.manual_metadata
+              const empty = effective === undefined
+              if (empty && !overridden && editing !== name && !known.has(name)) return []
+              const skills = type === 'skill_list'
+              if (!skills && editing === name) {
+                return [editorRow(name, fieldLabel(label), <Editor type={type} values={values} field={name} initial={effective}
                   onSave={(v) => save(name, v)} onCancel={() => setEditing(null)} />)]
               }
-              return [fieldRow({
+              const spansOf = (value: Value) => (text: string, mentions: Mention[]) => (highlightable(name) ? valueSpans(name, value, text, mentions) : [])
+              const field = fieldRow({
                 key: name, label, names: [name],
-                display: <PlaceValue place={effective} location={vacancy.metadata.location} index={places} />,
-                platformDisplay: formatPlaces(vacancy.source_metadata.place, vacancy.source_metadata.location, places) || '—',
-                spans: (text, mentions) => (highlightable(name) ? valueSpans(name, effective, text, mentions) : []),
-                onEdit: () => setEditing(name),
-                derived: true,
-              })]
-            }
-            const overridden = name in vacancy.manual_metadata
-            const empty = effective === undefined
-            if (empty && !overridden && editing !== name && !known.has(name)) return []
-            const skills = type === 'skill_list'
-            if (!skills && editing === name) {
-              return [editorRow(name, fieldLabel(label), <Editor type={type} values={values} field={name} initial={effective}
-                onSave={(v) => save(name, v)} onCancel={() => setEditing(null)} />)]
-            }
-            const spansOf = (value: Value) => (text: string, mentions: Mention[]) => (highlightable(name) ? valueSpans(name, value, text, mentions) : [])
-            const field = fieldRow({
-              key: name, label, names: [name],
-              display: skills
-                ? empty && <Text size="sm" c="dimmed">—</Text>
-                : <Text size="sm" c={empty ? 'dimmed' : undefined}>{formatValue(name, effective)}</Text>,
-              platformDisplay: formatValue(name, vacancy.source_metadata[name]),
-              spans: spansOf(effective),
-              onEdit: skills ? undefined : () => setEditing(name),
-            })
-            if (!skills) return [field]
-            // Skills: a row per group, each edited separately (spec 008 §5).
-            const all = isSkills(effective) ? effective : []
-            const groups = (['required', 'optional'] as const).map((group) => {
-              const key = `${name}:${group}`
-              const groupLabel = <Text size="xs" c="dimmed" pl="xs">{GROUP_LABELS[group]}</Text>
-              if (editing === key) {
-                return editorRow(key, groupLabel, <SkillGroupEditor initial={all} group={group} suggestions={values}
-                  onDraft={(skills) => setSkillDraft({ key, skills })}
-                  onSave={(v) => save(name, v)} onCancel={() => setEditing(null)} />)
-              }
-              const saved = all.filter((s) => inGroup(s, group))
-              // The other group is being edited: its moves show here before saving.
-              const draft = skillDraft && skillDraft.key === editing && editing.startsWith(`${name}:`) ? skillDraft.skills : null
-              const members = draft ? draft.filter((s) => s.name.trim() && inGroup(s, group)) : saved
-              const movedIn = new Set(members.filter((s) => !saved.some((x) => skillKey(x.name) === skillKey(s.name))).map((s) => skillKey(s.name)))
-              return (
-                <Table.Tr key={key} {...hover(spansOf(members))}>
-                  <Table.Td valign="top">{groupLabel}</Table.Td>
-                  <Table.Td style={{ overflowWrap: 'anywhere' }}>
-                    <div className="metadata-value" onClick={() => setEditing(key)}><SkillsValue skills={members} moved={movedIn} /></div>
-                  </Table.Td>
-                  <Table.Td valign="top" px={0}>
-                    <Group gap={2} justify="end" wrap="nowrap">
-                      <Tooltip label={`Изменить «${GROUP_LABELS[group]}»`}><ActionIcon size="sm" variant="subtle" onClick={() => setEditing(key)}><IconPencil size={14} /></ActionIcon></Tooltip>
-                    </Group>
-                  </Table.Td>
-                </Table.Tr>
-              )
-            })
-            return [field, ...groups]
-          })}
-        </Table.Tbody>
-      </Table>
+                display: skills
+                  ? empty && <Text size="sm" c="dimmed">—</Text>
+                  : <Text size="sm" c={empty ? 'dimmed' : undefined}>{formatValue(name, effective)}</Text>,
+                platformDisplay: formatValue(name, vacancy.source_metadata[name]),
+                spans: spansOf(effective),
+                onEdit: skills ? undefined : () => setEditing(name),
+              })
+              if (!skills) return [field]
+              // Skills: a row per group, each edited separately (spec 008 §5).
+              const all = isSkills(effective) ? effective : []
+              const groups = (['required', 'optional'] as const).map((group) => {
+                const key = `${name}:${group}`
+                const groupLabel = <Text size="xs" c="dimmed" pl="xs">{GROUP_LABELS[group]}</Text>
+                if (editing === key) {
+                  return editorRow(key, groupLabel, <SkillGroupEditor initial={all} group={group} suggestions={values}
+                    onDraft={(skills) => setSkillDraft({ key, skills })}
+                    onSave={(v) => save(name, v)} onCancel={() => setEditing(null)} />)
+                }
+                const saved = all.filter((s) => inGroup(s, group))
+                // The other group is being edited: its moves show here before saving.
+                const draft = skillDraft && skillDraft.key === editing && editing.startsWith(`${name}:`) ? skillDraft.skills : null
+                const members = draft ? draft.filter((s) => s.name.trim() && inGroup(s, group)) : saved
+                const movedIn = new Set(members.filter((s) => !saved.some((x) => skillKey(x.name) === skillKey(s.name))).map((s) => skillKey(s.name)))
+                return (
+                  <Table.Tr key={key} {...hover(spansOf(members))}>
+                    <Table.Td valign="top">{groupLabel}</Table.Td>
+                    <Table.Td style={{ overflowWrap: 'anywhere' }}>
+                      <div className="metadata-value" onClick={() => setEditing(key)}><SkillsValue skills={members} moved={movedIn} /></div>
+                    </Table.Td>
+                    <Table.Td valign="top" px={0}>
+                      <Group gap={2} justify="end" wrap="nowrap">
+                        <Tooltip label={`Изменить «${GROUP_LABELS[group]}»`}><ActionIcon size="sm" variant="subtle" onClick={() => setEditing(key)}><IconPencil size={14} /></ActionIcon></Tooltip>
+                      </Group>
+                    </Table.Td>
+                  </Table.Tr>
+                )
+              })
+              return [field, ...groups]
+            })}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
       <Group gap="xs" align="end">
         <TextInput size="xs" label="Новое поле" placeholder="my.note" value={newName} onChange={(e) => setNewName(e.currentTarget.value.trim())} />
         <TextInput size="xs" label="Значение" flex={1} value={newValue} onChange={(e) => setNewValue(e.currentTarget.value)} />

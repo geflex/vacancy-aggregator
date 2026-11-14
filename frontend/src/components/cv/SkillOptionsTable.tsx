@@ -18,6 +18,12 @@ const FLAG_LABELS: Record<CvSkillFlag, string> = {
   exclude: 'Исключить полностью',
 }
 
+/** A variant's own options of a skill, in words (spec 011 §4). */
+const ownOptionLines = (own: CvSkillOptions) => [
+  ...SKILL_FLAGS.filter((f) => own[f] !== undefined).map((f) => `${FLAG_LABELS[f]}: ${own[f] ? 'да' : 'нет'}`),
+  ...(own.alias !== undefined ? [`Псевдоним: ${own.alias ? `«${own.alias}»` : 'нет'}`] : []),
+]
+
 const FLAG_HINTS: Record<CvSkillFlag, string> = {
   hide_in_skills: 'Нет в разделе «Навыки»; в мэтче остаётся',
   hide_in_stacks: 'Нет в строках «Стек» мест работы; в мэтче остаётся',
@@ -115,8 +121,8 @@ export function SkillOptionsTable({ skills, value, own, onChange, onReset, note,
       </Group>
       {/* Its own scroll with a sticky header: in a long list the columns stay named (spec 018 §6.1);
           a page-level sticky header would not work inside a Card (overflow: hidden). */}
-      <div style={{ maxHeight: '60vh', overflowY: 'auto', overscrollBehavior: 'contain' }}>
-        <Table verticalSpacing={2} highlightOnHover stickyHeader stickyHeaderOffset={0}>
+      <div style={{ maxHeight: '60vh', overflowY: 'auto', overflowX: 'auto', overscrollBehaviorY: 'contain' }}>
+        <Table verticalSpacing={2} highlightOnHover stickyHeader stickyHeaderOffset={0} miw={640}>
           <Table.Thead>
             <Table.Tr>
               {header('name', 'Навык')}
@@ -172,7 +178,10 @@ export function SkillOptionsTable({ skills, value, own, onChange, onReset, note,
                     <Table.Td>
                       <Group gap={2} wrap="nowrap" justify="end">
                         {onReset && mine && (
-                          <Tooltip label="Переопределено — вернуть унаследованное">
+                          <Tooltip multiline maw={360} label={[
+                            ...ownOptionLines(mine).map((line) => `Переопределено — ${line}`),
+                            'Клик — вернуть унаследованное',
+                          ].map((line) => <div key={line}>{line}</div>)}>
                             <ActionIcon size="xs" variant="subtle" color="orange" onClick={() => onReset(s)}>
                               <IconArrowBackUp size={14} />
                             </ActionIcon>

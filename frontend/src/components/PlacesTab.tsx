@@ -142,51 +142,53 @@ export function PlacesTab() {
               onClick={() => setDialog({ kind: 'node', place: { kind: 'country', name: '', synonyms: [] } })}>Страна</Button>
           </Group>
         </Group>
-        <Table verticalSpacing={4} highlightOnHover>
-          {head}
-          <Table.Tbody>
-            {countries.map((c) => (
-              <Fragment key={c.name}>
-                <Table.Tr>
-                  <Table.Td>
-                    <Group gap={4} wrap="nowrap">
-                      <ActionIcon size="xs" variant="subtle" color="gray" disabled={!c.cities.length} onClick={() => toggle(c.name)}
-                        aria-label={expanded(c.name) ? 'Свернуть' : 'Раскрыть'}>
-                        {expanded(c.name) ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />}
-                      </ActionIcon>
-                      <Text size="sm" fw={500}>{c.name}</Text>
-                      {c.cities.length > 0 && <Text size="xs" c="dimmed">{c.cities.length}</Text>}
-                    </Group>
-                  </Table.Td>
-                  <Table.Td><Text size="sm" c="dimmed">{c.code}</Text></Table.Td>
-                  <Table.Td><Group gap={4}>{chips(c.synonyms)}</Group></Table.Td>
-                  <Table.Td ta="right"><Text size="sm">{c.vacancies}</Text></Table.Td>
-                  <Table.Td>
-                    {actions('country', { kind: 'country', name: c.name, code: c.code, synonyms: c.synonyms },
-                      <Tooltip label="Добавить город">
-                        <ActionIcon size="sm" variant="subtle"
-                          onClick={() => setDialog({ kind: 'node', place: { kind: 'city', name: '', synonyms: [], country: c.name } })}>
-                          <IconPlus size={14} />
+        <Table.ScrollContainer minWidth={640}>
+          <Table verticalSpacing={4} highlightOnHover>
+            {head}
+            <Table.Tbody>
+              {countries.map((c) => (
+                <Fragment key={c.name}>
+                  <Table.Tr>
+                    <Table.Td>
+                      <Group gap={4} wrap="nowrap">
+                        <ActionIcon size="xs" variant="subtle" color="gray" disabled={!c.cities.length} onClick={() => toggle(c.name)}
+                          aria-label={expanded(c.name) ? 'Свернуть' : 'Раскрыть'}>
+                          {expanded(c.name) ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />}
                         </ActionIcon>
-                      </Tooltip>)}
-                  </Table.Td>
-                </Table.Tr>
-                {expanded(c.name) && c.cities.map((city) => (
-                  <Table.Tr key={city.name}>
-                    <Table.Td pl={40}><Text size="sm">{city.name}</Text></Table.Td>
-                    <Table.Td />
-                    <Table.Td><Group gap={4}>{chips(city.synonyms)}</Group></Table.Td>
-                    <Table.Td ta="right"><Text size="sm">{city.vacancies}</Text></Table.Td>
-                    <Table.Td>{actions('city', { kind: 'city', name: city.name, synonyms: city.synonyms, country: c.name })}</Table.Td>
+                        <Text size="sm" fw={500}>{c.name}</Text>
+                        {c.cities.length > 0 && <Text size="xs" c="dimmed">{c.cities.length}</Text>}
+                      </Group>
+                    </Table.Td>
+                    <Table.Td><Text size="sm" c="dimmed">{c.code}</Text></Table.Td>
+                    <Table.Td><Group gap={4}>{chips(c.synonyms)}</Group></Table.Td>
+                    <Table.Td ta="right"><Text size="sm">{c.vacancies}</Text></Table.Td>
+                    <Table.Td>
+                      {actions('country', { kind: 'country', name: c.name, code: c.code, synonyms: c.synonyms },
+                        <Tooltip label="Добавить город">
+                          <ActionIcon size="sm" variant="subtle"
+                            onClick={() => setDialog({ kind: 'node', place: { kind: 'city', name: '', synonyms: [], country: c.name } })}>
+                            <IconPlus size={14} />
+                          </ActionIcon>
+                        </Tooltip>)}
+                    </Table.Td>
                   </Table.Tr>
-                ))}
-              </Fragment>
-            ))}
-            {!countries.length && (
-              <Table.Tr><Table.Td colSpan={5}><Text size="sm" c="dimmed" ta="center" py="md">Ничего не найдено</Text></Table.Td></Table.Tr>
-            )}
-          </Table.Tbody>
-        </Table>
+                  {expanded(c.name) && c.cities.map((city) => (
+                    <Table.Tr key={city.name}>
+                      <Table.Td pl={40}><Text size="sm">{city.name}</Text></Table.Td>
+                      <Table.Td />
+                      <Table.Td><Group gap={4}>{chips(city.synonyms)}</Group></Table.Td>
+                      <Table.Td ta="right"><Text size="sm">{city.vacancies}</Text></Table.Td>
+                      <Table.Td>{actions('city', { kind: 'city', name: city.name, synonyms: city.synonyms, country: c.name })}</Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Fragment>
+              ))}
+              {!countries.length && (
+                <Table.Tr><Table.Td colSpan={5}><Text size="sm" c="dimmed" ta="center" py="md">Ничего не найдено</Text></Table.Td></Table.Tr>
+              )}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       </Card>
       <Card withBorder>
         <Group justify="space-between" mb="sm">
@@ -197,26 +199,28 @@ export function PlacesTab() {
           <Button size="xs" leftSection={<IconPlus size={14} />}
             onClick={() => setDialog({ kind: 'node', place: { kind: 'region', name: '', synonyms: [] } })}>Регион</Button>
         </Group>
-        <Table verticalSpacing={4} highlightOnHover>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th w={240}>Название</Table.Th>
-              <Table.Th>Синонимы</Table.Th>
-              <CountSortHeader order={sort.order} onCycle={sort.cycle} />
-              <Table.Th w={100} />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {regions.map((r) => (
-              <Table.Tr key={r.name}>
-                <Table.Td w={240}><Text size="sm" fw={500}>{r.name}</Text></Table.Td>
-                <Table.Td><Group gap={4}>{chips(r.synonyms)}</Group></Table.Td>
-                <Table.Td w={90} ta="right"><Text size="sm">{r.vacancies}</Text></Table.Td>
-                <Table.Td w={100}>{actions('region', { kind: 'region', name: r.name, synonyms: r.synonyms })}</Table.Td>
+        <Table.ScrollContainer minWidth={640}>
+          <Table verticalSpacing={4} highlightOnHover>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th w={240}>Название</Table.Th>
+                <Table.Th>Синонимы</Table.Th>
+                <CountSortHeader order={sort.order} onCycle={sort.cycle} />
+                <Table.Th w={100} />
               </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+            </Table.Thead>
+            <Table.Tbody>
+              {regions.map((r) => (
+                <Table.Tr key={r.name}>
+                  <Table.Td w={240}><Text size="sm" fw={500}>{r.name}</Text></Table.Td>
+                  <Table.Td><Group gap={4}>{chips(r.synonyms)}</Group></Table.Td>
+                  <Table.Td w={90} ta="right"><Text size="sm">{r.vacancies}</Text></Table.Td>
+                  <Table.Td w={100}>{actions('region', { kind: 'region', name: r.name, synonyms: r.synonyms })}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       </Card>
       <IgnoreCard key={data.ignore.join('\n')} data={data} />
       <Card withBorder>
@@ -225,28 +229,30 @@ export function PlacesTab() {
           Строки локации с площадки, в которых не нашлось ни одного места реестра, и неизвестные коды стран, — по числу
           вакансий.
         </Text>
-        <Table verticalSpacing={4} highlightOnHover>
-          <Table.Tbody>
-            {(unmatched.data ?? []).slice(0, unmatchedLimit).map((u) => (
-              <Table.Tr key={u.text}>
-                <Table.Td><Text size="sm">{u.text}</Text></Table.Td>
-                <Table.Td w={90} ta="right"><Text size="sm">{u.vacancies}</Text></Table.Td>
-                <Table.Td w={50}>
-                  <Menu position="bottom-end">
-                    <Menu.Target><ActionIcon size="sm" variant="subtle"><IconDots size={14} /></ActionIcon></Menu.Target>
-                    <Menu.Dropdown>
-                      <Menu.Item onClick={() => setDialog({ kind: 'node', place: { kind: 'city', name: u.text, synonyms: [], country: null } })}>
-                        Добавить городом в …
-                      </Menu.Item>
-                      <Menu.Item onClick={() => setDialog({ kind: 'synonym', text: u.text })}>Добавить синонимом к …</Menu.Item>
-                      <Menu.Item onClick={() => edit.mutate({ op: 'ignore', text: u.text })}>Игнорировать</Menu.Item>
-                    </Menu.Dropdown>
-                  </Menu>
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+        <Table.ScrollContainer minWidth={480}>
+          <Table verticalSpacing={4} highlightOnHover>
+            <Table.Tbody>
+              {(unmatched.data ?? []).slice(0, unmatchedLimit).map((u) => (
+                <Table.Tr key={u.text}>
+                  <Table.Td><Text size="sm">{u.text}</Text></Table.Td>
+                  <Table.Td w={90} ta="right"><Text size="sm">{u.vacancies}</Text></Table.Td>
+                  <Table.Td w={50}>
+                    <Menu position="bottom-end">
+                      <Menu.Target><ActionIcon size="sm" variant="subtle"><IconDots size={14} /></ActionIcon></Menu.Target>
+                      <Menu.Dropdown>
+                        <Menu.Item onClick={() => setDialog({ kind: 'node', place: { kind: 'city', name: u.text, synonyms: [], country: null } })}>
+                          Добавить городом в …
+                        </Menu.Item>
+                        <Menu.Item onClick={() => setDialog({ kind: 'synonym', text: u.text })}>Добавить синонимом к …</Menu.Item>
+                        <Menu.Item onClick={() => edit.mutate({ op: 'ignore', text: u.text })}>Игнорировать</Menu.Item>
+                      </Menu.Dropdown>
+                    </Menu>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
         {(unmatched.data?.length ?? 0) > unmatchedLimit && (
           <Button size="xs" variant="subtle" mt="xs" onClick={() => setUnmatchedLimit((n) => n + UNMATCHED_SHOWN)}>Показать ещё</Button>
         )}

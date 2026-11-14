@@ -147,6 +147,7 @@ class VacancyItem(BaseModel):
     link_pending: bool = False
     link_score: float | None = None
     group_pending: bool = False
+    compare_with: int | None = None  # the pair for «ещё в N» → the comparison (spec 001 §8.1)
     followed_platform: str | None = None  # spec 005: data taken from this platform's page
     # Spec 021: the company of the registry (the position's; the vacancy's own in the card).
     company: str | None = None  # canonical name, or the spelling if not in the registry yet

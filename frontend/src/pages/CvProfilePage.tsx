@@ -12,7 +12,7 @@ import { ItemAccordion } from '../components/ItemAccordion'
 import { SkillOptionsTable } from '../components/cv/SkillOptionsTable'
 import { SortableSkills } from '../components/cv/SortableSkills'
 import { PageHeader } from '../components/PageHeader'
-import { SaveErrors } from '../components/SettingsForm'
+import { SaveErrors, Sticky } from '../components/SettingsForm'
 import { ProfileHistory } from '../components/cv/ProfileHistory'
 import { SubmitButton } from '../components/SubmitButton'
 import { CONTACT_KINDS } from '../lib/contacts'
@@ -89,9 +89,12 @@ export function CvProfilePage() {
       <PageHeader>Профиль резюме</PageHeader>
       <SaveErrors error={save.error} onReload={reload} />
       <Tabs value={tab} onChange={(t) => navigate(t === 'header' ? '/cv/profile' : `/cv/profile/${t}`)} keepMounted={false}>
-        <Tabs.List mb="md">
-          {TABS.map((t) => <Tabs.Tab key={t.value} value={t.value}>{t.label}</Tabs.Tab>)}
-        </Tabs.List>
+        {/* The tabs stay in view while a long tab scrolls (spec 009 §6). */}
+        <Sticky mb="md">
+          <Tabs.List>
+            {TABS.map((t) => <Tabs.Tab key={t.value} value={t.value}>{t.label}</Tabs.Tab>)}
+          </Tabs.List>
+        </Sticky>
         <Tabs.Panel value="header"><HeaderTab doc={draft} update={update} /></Tabs.Panel>
         <Tabs.Panel value="experience"><ExperienceTab doc={draft} update={update} /></Tabs.Panel>
         <Tabs.Panel value="education"><EducationTab doc={draft} update={update} /></Tabs.Panel>

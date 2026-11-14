@@ -6,6 +6,7 @@ import { BiText } from '../fields'
 import { isEmptyText, merge, textOf } from '../../../lib/cv'
 import { useInclude } from './context'
 import type { Ctx } from './context'
+import { overrideHint } from './overrides'
 
 export function Section({ value, title, children }: { value: string; title: string; children: ReactNode }) {
   return (
@@ -16,11 +17,12 @@ export function Section({ value, title, children }: { value: string; title: stri
   )
 }
 
-/** «Переопределено» + «Вернуть к основе» for a path of the variant's own overrides. */
+/** «Переопределено» + «Вернуть к основе» for a path of the variant's own overrides; the hint tells
+ * what is overridden and with what (spec 011 §4). */
 export function Reset({ ctx, path }: { ctx: Ctx; path: string[] }) {
   if (ctx.own(path) === undefined) return null
   return (
-    <Tooltip label={ctx.variant.parent_id ? 'Переопределено — вернуть к родителю' : 'Переопределено — вернуть к профилю'}>
+    <Tooltip multiline maw={420} label={overrideHint(ctx, path).map((line) => <div key={line}>{line}</div>)}>
       <ActionIcon size="xs" variant="subtle" color="orange" onClick={() => ctx.set(path, undefined)}>
         <IconArrowBackUp size={14} />
       </ActionIcon>

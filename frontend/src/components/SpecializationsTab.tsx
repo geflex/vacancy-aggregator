@@ -97,59 +97,63 @@ export function SpecializationsTab() {
             <Button size="xs" leftSection={<IconPlus size={14} />} onClick={() => setDialog({ kind: 'entry' })}>Специализация</Button>
           </Group>
         </Group>
-        <Table verticalSpacing={4} highlightOnHover>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th w={200}>Название</Table.Th>
-              <Table.Th>Синонимы</Table.Th>
-              <Table.Th>По умолчанию</Table.Th>
-              <CountSortHeader order={sort.order} onCycle={sort.cycle} />
-              <Table.Th w={70} />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {shown.map((s) => (
-              <Table.Tr key={s.name}>
-                <Table.Td><Text size="sm">{s.name}</Text></Table.Td>
-                <Table.Td><Group gap={4}>{chips(s.synonyms, 'blue')}</Group></Table.Td>
-                <Table.Td><Group gap={4}>{chips(s.fallback, 'gray')}</Group></Table.Td>
-                <Table.Td ta="right"><Text size="sm">{s.vacancies}</Text></Table.Td>
-                <Table.Td>
-                  <Group gap={2} justify="end" wrap="nowrap">
-                    <Tooltip label="Изменить"><ActionIcon size="sm" variant="subtle" onClick={() => setDialog({ kind: 'entry', editing: entryOf(s) })}><IconPencil size={14} /></ActionIcon></Tooltip>
-                    <Tooltip label="Удалить"><ActionIcon size="sm" variant="subtle" color="red" onClick={() => remove(s)}><IconTrash size={14} /></ActionIcon></Tooltip>
-                  </Group>
-                </Table.Td>
+        <Table.ScrollContainer minWidth={640}>
+          <Table verticalSpacing={4} highlightOnHover>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th w={200}>Название</Table.Th>
+                <Table.Th>Синонимы</Table.Th>
+                <Table.Th>По умолчанию</Table.Th>
+                <CountSortHeader order={sort.order} onCycle={sort.cycle} />
+                <Table.Th w={70} />
               </Table.Tr>
-            ))}
-            {!shown.length && (
-              <Table.Tr><Table.Td colSpan={5}><Text size="sm" c="dimmed" ta="center" py="md">Ничего не найдено</Text></Table.Td></Table.Tr>
-            )}
-          </Table.Tbody>
-        </Table>
+            </Table.Thead>
+            <Table.Tbody>
+              {shown.map((s) => (
+                <Table.Tr key={s.name}>
+                  <Table.Td><Text size="sm">{s.name}</Text></Table.Td>
+                  <Table.Td><Group gap={4}>{chips(s.synonyms, 'blue')}</Group></Table.Td>
+                  <Table.Td><Group gap={4}>{chips(s.fallback, 'gray')}</Group></Table.Td>
+                  <Table.Td ta="right"><Text size="sm">{s.vacancies}</Text></Table.Td>
+                  <Table.Td>
+                    <Group gap={2} justify="end" wrap="nowrap">
+                      <Tooltip label="Изменить"><ActionIcon size="sm" variant="subtle" onClick={() => setDialog({ kind: 'entry', editing: entryOf(s) })}><IconPencil size={14} /></ActionIcon></Tooltip>
+                      <Tooltip label="Удалить"><ActionIcon size="sm" variant="subtle" color="red" onClick={() => remove(s)}><IconTrash size={14} /></ActionIcon></Tooltip>
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+              {!shown.length && (
+                <Table.Tr><Table.Td colSpan={5}><Text size="sm" c="dimmed" ta="center" py="md">Ничего не найдено</Text></Table.Td></Table.Tr>
+              )}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       </Card>
       <Card withBorder>
         <Title order={5}>Без специализации ({unmatched.data?.length ?? '…'})</Title>
         <Text size="sm" c="dimmed" mb="sm">Названия вакансий, в которых специализация не нашлась, — по числу вакансий.</Text>
-        <Table verticalSpacing={4} highlightOnHover>
-          <Table.Tbody>
-            {(unmatched.data ?? []).slice(0, unmatchedLimit).map((u) => (
-              <Table.Tr key={u.title}>
-                <Table.Td><Text size="sm">{u.title}</Text></Table.Td>
-                <Table.Td w={90} ta="right"><Text size="sm">{u.vacancies}</Text></Table.Td>
-                <Table.Td w={50}>
-                  <Menu position="bottom-end">
-                    <Menu.Target><ActionIcon size="sm" variant="subtle"><IconDots size={14} /></ActionIcon></Menu.Target>
-                    <Menu.Dropdown>
-                      <Menu.Item onClick={() => setDialog({ kind: 'synonym', title: u.title })}>Синонимом к …</Menu.Item>
-                      <Menu.Item onClick={() => setDialog({ kind: 'entry', initial: { name: u.title } })}>Добавить как специализацию</Menu.Item>
-                    </Menu.Dropdown>
-                  </Menu>
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+        <Table.ScrollContainer minWidth={480}>
+          <Table verticalSpacing={4} highlightOnHover>
+            <Table.Tbody>
+              {(unmatched.data ?? []).slice(0, unmatchedLimit).map((u) => (
+                <Table.Tr key={u.title}>
+                  <Table.Td><Text size="sm">{u.title}</Text></Table.Td>
+                  <Table.Td w={90} ta="right"><Text size="sm">{u.vacancies}</Text></Table.Td>
+                  <Table.Td w={50}>
+                    <Menu position="bottom-end">
+                      <Menu.Target><ActionIcon size="sm" variant="subtle"><IconDots size={14} /></ActionIcon></Menu.Target>
+                      <Menu.Dropdown>
+                        <Menu.Item onClick={() => setDialog({ kind: 'synonym', title: u.title })}>Синонимом к …</Menu.Item>
+                        <Menu.Item onClick={() => setDialog({ kind: 'entry', initial: { name: u.title } })}>Добавить как специализацию</Menu.Item>
+                      </Menu.Dropdown>
+                    </Menu>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
         {(unmatched.data?.length ?? 0) > unmatchedLimit && (
           <Button size="xs" variant="subtle" mt="xs" onClick={() => setUnmatchedLimit((n) => n + UNMATCHED_SHOWN)}>Показать ещё</Button>
         )}

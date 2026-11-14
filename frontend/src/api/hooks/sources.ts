@@ -12,6 +12,7 @@ import type {
   SettingsDocument,
   SettingsOut,
   SourceOut,
+  YamlFile,
 } from '../types'
 import { keys } from './keys'
 
@@ -88,6 +89,31 @@ export function useRunSources() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.sources })
       qc.invalidateQueries({ queryKey: ['runs'] })
+    },
+  })
+}
+
+/** llm.yaml, skills.yaml, specializations.yaml, places.yaml as text (spec 001 §8.5). */
+export function useYamlFiles(enabled: boolean) {
+  return useQuery({ queryKey: keys.yamlFiles, queryFn: () => api<YamlFile[]>('/settings/yaml'), enabled })
+}
+
+/** What reads a file: its registry tab and whatever shows its data. */
+const YAML_DEPENDENTS: Record<YamlFile['name'], (readonly unknown[])[]> = {
+  llm: [['llm']],
+  skills: [keys.skills, ['facets']],
+  specializations: [keys.specializations, ['facets']],
+  places: [keys.places, ['facets']],
+}
+
+export function useSaveYamlFile() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ name, text, version }: { name: YamlFile['name']; text: string; version: string }) =>
+      api<YamlFile>(`/settings/yaml/${name}`, { method: 'PUT', json: { text, version } }),
+    onSuccess: (data) => {
+      qc.setQueryData<YamlFile[]>(keys.yamlFiles, (files) => files?.map((f) => (f.name === data.name ? data : f)))
+      for (const queryKey of YAML_DEPENDENTS[data.name]) qc.invalidateQueries({ queryKey })
     },
   })
 }

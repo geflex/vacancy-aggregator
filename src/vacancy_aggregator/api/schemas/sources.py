@@ -104,6 +104,16 @@ class SettingsRaw(BaseModel):
     version: str | None = None
 
 
+class YamlFileOut(BaseModel):
+    """A config file besides settings.yaml, as text — the settings' YAML tab (spec 001 §8.5)."""
+
+    name: str  # llm | skills | specializations | places
+    path: str
+    raw: str
+    version: str
+    errors: list[str] = []  # the file's own errors: the last valid version is in use
+
+
 class FieldOut(BaseModel):
     name: str
     type: str

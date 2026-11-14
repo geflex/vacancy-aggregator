@@ -75,69 +75,71 @@ export function StatsPage() {
       </Group>
       {stats.data === undefined ? <QueryStatus query={stats} /> : (
         <Paper withBorder p={0} style={{ overflow: 'hidden' }}>
-          <Table verticalSpacing={6} horizontalSpacing="md" highlightOnHover>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>{GROUPING_TITLES[grouping]}</Table.Th>
-                <Table.Th colSpan={2} p={0}>
-                  <HelpLabel label="Откликов" help="Откликов, отправленных в этот день. Отменённый отклик удаляется и пропадает из счёта, в том числе за прошлые дни: цель того дня может стать невыполненной, а позиция снова попадёт в «Истекло без отклика», если её срок прошёл." />
-                </Table.Th>
-                <Table.Th ta="right"><HelpLabel label="Цель" help="Цель, действовавшая в этот день; смена в настройках прошлые дни не меняет." /></Table.Th>
-                <Table.Th ta="right">
-                  <HelpLabel label="Собрано" help="Позиций, впервые собранных в этот день. Скрытые считаются, удалённые — нет: удалённая вакансия пропадает из статистики." />
-                </Table.Th>
-                <Table.Th ta="right"><HelpLabel label="Скрыто" help="Позиций, скрытых в этот день (и всё ещё скрытых)." /></Table.Th>
-                <Table.Th ta="right">
-                  <HelpLabel label="Итого новых" help="Собрано минус скрыто за этот день. Скрывают часто вакансии прошлых дней, поэтому значение бывает отрицательным." />
-                </Table.Th>
-                <Table.Th ta="right">
-                  <HelpLabel label="Изменено" help="Позиций, которые работодатель отредактировал в этот день: текст, зарплата, условия. Закрытие и поднятие не считаются." />
-                </Table.Th>
-                <Table.Th ta="right">
-                  <HelpLabel label="Истекло без отклика" help="Позиций, у которых это был последний день, без отклика к его концу. Смена срока в настройках прошлые дни не меняет (если не отметить «Пересчитать прошлые дни»). Увеличили — ещё не истёкшие позиции истекут позже. Уменьшили — уже просроченные по новому сроку попадут в день изменения, в этот день будет всплеск." />
-                </Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {rows.map((r) => {
-                return (
-                  <Table.Tr key={r.key}>
-                    <Table.Td>
-                      <Text size="sm" fw={r.current ? 600 : undefined} tt="none">{r.label}</Text>
-                    </Table.Td>
-                    <Applications row={r} />
-                    <Table.Td ta="right" c="dimmed">{r.goal ?? '—'}</Table.Td>
-                    <Table.Td ta="right">{r.new}</Table.Td>
-                    <Table.Td ta="right" c={r.hidden ? undefined : 'dimmed'}>{r.hidden}</Table.Td>
-                    <Table.Td ta="right" fw={600}>{r.new - r.hidden}</Table.Td>
-                    <Table.Td ta="right" c={r.edited ? undefined : 'dimmed'}>{r.edited}</Table.Td>
-                    <Table.Td ta="right">
-                      {!r.expired ? <Text size="sm" c="dimmed" span>0</Text> : r.day ? (
-                        <Anchor component={Link} to={`/?expired_on=${r.day}&published_from=all`} size="sm">
-                          {r.expired}{r.current && ' (истекает сегодня)'}
-                        </Anchor>
-                      ) : r.expired}
-                    </Table.Td>
-                  </Table.Tr>
-                )
-              })}
-            </Table.Tbody>
-            <Table.Tfoot>
-              <Table.Tr>
-                <Table.Th>Итого</Table.Th>
-                <Table.Th colSpan={2} p={0}>
-                  {total('applications')}
-                  {withGoal > 0 && <Text span size="sm" c="dimmed" fw={400}> · цель выполнена {goalDays} из {withGoal} дн.</Text>}
-                </Table.Th>
-                <Table.Th />
-                <Table.Th ta="right">{total('new')}</Table.Th>
-                <Table.Th ta="right">{total('hidden')}</Table.Th>
-                <Table.Th ta="right">{total('new') - total('hidden')}</Table.Th>
-                <Table.Th ta="right">{total('edited')}</Table.Th>
-                <Table.Th ta="right">{total('expired')}</Table.Th>
-              </Table.Tr>
-            </Table.Tfoot>
-          </Table>
+          <Table.ScrollContainer minWidth={900}>
+            <Table verticalSpacing={6} horizontalSpacing="md" highlightOnHover>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>{GROUPING_TITLES[grouping]}</Table.Th>
+                  <Table.Th colSpan={2} p={0}>
+                    <HelpLabel label="Откликов" help="Откликов, отправленных в этот день. Отменённый отклик удаляется и пропадает из счёта, в том числе за прошлые дни: цель того дня может стать невыполненной, а позиция снова попадёт в «Истекло без отклика», если её срок прошёл." />
+                  </Table.Th>
+                  <Table.Th ta="right"><HelpLabel label="Цель" help="Цель, действовавшая в этот день; смена в настройках прошлые дни не меняет." /></Table.Th>
+                  <Table.Th ta="right">
+                    <HelpLabel label="Собрано" help="Позиций, впервые собранных в этот день. Скрытые считаются, удалённые — нет: удалённая вакансия пропадает из статистики." />
+                  </Table.Th>
+                  <Table.Th ta="right"><HelpLabel label="Скрыто" help="Позиций, скрытых в этот день (и всё ещё скрытых)." /></Table.Th>
+                  <Table.Th ta="right">
+                    <HelpLabel label="Итого новых" help="Собрано минус скрыто за этот день. Скрывают часто вакансии прошлых дней, поэтому значение бывает отрицательным." />
+                  </Table.Th>
+                  <Table.Th ta="right">
+                    <HelpLabel label="Изменено" help="Позиций, которые работодатель отредактировал в этот день: текст, зарплата, условия. Закрытие и поднятие не считаются." />
+                  </Table.Th>
+                  <Table.Th ta="right">
+                    <HelpLabel label="Истекло без отклика" help="Позиций, у которых это был последний день, без отклика к его концу. Смена срока в настройках прошлые дни не меняет (если не отметить «Пересчитать прошлые дни»). Увеличили — ещё не истёкшие позиции истекут позже. Уменьшили — уже просроченные по новому сроку попадут в день изменения, в этот день будет всплеск." />
+                  </Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {rows.map((r) => {
+                  return (
+                    <Table.Tr key={r.key}>
+                      <Table.Td>
+                        <Text size="sm" fw={r.current ? 600 : undefined} tt="none">{r.label}</Text>
+                      </Table.Td>
+                      <Applications row={r} />
+                      <Table.Td ta="right" c="dimmed">{r.goal ?? '—'}</Table.Td>
+                      <Table.Td ta="right">{r.new}</Table.Td>
+                      <Table.Td ta="right" c={r.hidden ? undefined : 'dimmed'}>{r.hidden}</Table.Td>
+                      <Table.Td ta="right" fw={600}>{r.new - r.hidden}</Table.Td>
+                      <Table.Td ta="right" c={r.edited ? undefined : 'dimmed'}>{r.edited}</Table.Td>
+                      <Table.Td ta="right">
+                        {!r.expired ? <Text size="sm" c="dimmed" span>0</Text> : r.day ? (
+                          <Anchor component={Link} to={`/?expired_on=${r.day}&published_from=all`} size="sm">
+                            {r.expired}{r.current && ' (истекает сегодня)'}
+                          </Anchor>
+                        ) : r.expired}
+                      </Table.Td>
+                    </Table.Tr>
+                  )
+                })}
+              </Table.Tbody>
+              <Table.Tfoot>
+                <Table.Tr>
+                  <Table.Th>Итого</Table.Th>
+                  <Table.Th colSpan={2} p={0}>
+                    {total('applications')}
+                    {withGoal > 0 && <Text span size="sm" c="dimmed" fw={400}> · цель выполнена {goalDays} из {withGoal} дн.</Text>}
+                  </Table.Th>
+                  <Table.Th />
+                  <Table.Th ta="right">{total('new')}</Table.Th>
+                  <Table.Th ta="right">{total('hidden')}</Table.Th>
+                  <Table.Th ta="right">{total('new') - total('hidden')}</Table.Th>
+                  <Table.Th ta="right">{total('edited')}</Table.Th>
+                  <Table.Th ta="right">{total('expired')}</Table.Th>
+                </Table.Tr>
+              </Table.Tfoot>
+            </Table>
+          </Table.ScrollContainer>
         </Paper>
       )}
     </Stack>

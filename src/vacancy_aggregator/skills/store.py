@@ -114,6 +114,16 @@ class RegistryStore[R, E]:
         if expected is not None and expected != self.version():
             raise StaleConfigError(self.path)
 
+    def raw(self) -> str:
+        return self._read() or ""
+
+    def save_raw(self, text: str) -> R:
+        """The whole file from the settings' YAML tab: checked as on load, saved as typed."""
+        _, registry = self._parse(text)  # raises: the file stays as it was
+        write_atomic(self.path, text)
+        self._stamp, self._registry, self._errors = None, registry, []
+        return registry
+
     def _edit(self, change: Any, *, whole: bool = False) -> R:
         """`change(entries_seq)`, or `change(doc)` with `whole`."""
         doc, _ = self._parse(self._read())  # the file's own errors refuse the edit
