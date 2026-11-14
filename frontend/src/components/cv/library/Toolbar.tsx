@@ -21,7 +21,7 @@ import {
   IconPlus,
   IconUpload,
 } from '@tabler/icons-react'
-import { useState } from 'react'
+import { type ChangeEvent, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { api } from '../../../api/client'
 import {
@@ -39,7 +39,17 @@ export function NewDocumentMenu() {
   const upload = useUploadCvDocument()
   const navigate = useNavigate()
   const open = (made: { id: number }) => navigate(`/cv/documents/${made.id}`)
+  // Outside the menu: a FileButton inside a Menu.Item unmounts with the closing menu and loses
+  // the chosen file.
+  const input = useRef<HTMLInputElement>(null)
+  const pick = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.currentTarget.files?.[0]
+    e.currentTarget.value = '' // the same file again → a new change
+    if (file) upload.mutate(file, { onSuccess: open })
+  }
   return (
+    <>
+    <input ref={input} type="file" accept=".tex" hidden onChange={pick} />
     <Menu position="bottom-start" withinPortal>
       <Menu.Target>
         <Button variant="light" color="violet" leftSection={<IconFileTypography size={16} />} rightSection={<IconChevronDown size={14} />}
@@ -47,12 +57,11 @@ export function NewDocumentMenu() {
       </Menu.Target>
       <Menu.Dropdown>
         <Menu.Item leftSection={<IconPlus size={14} />} onClick={() => create.mutate({ origin: 'empty' }, { onSuccess: open })}>Пустой</Menu.Item>
-        <FileButton accept=".tex" onChange={(file) => file && upload.mutate(file, { onSuccess: open })}>
-          {(props) => <Menu.Item {...props} leftSection={<IconUpload size={14} />}>Загрузить .tex</Menu.Item>}
-        </FileButton>
+        <Menu.Item leftSection={<IconUpload size={14} />} onClick={() => input.current?.click()}>Загрузить .tex</Menu.Item>
         <Menu.Label>Из варианта или снимка — «Править как TeX» в его меню</Menu.Label>
       </Menu.Dropdown>
     </Menu>
+    </>
   )
 }
 
