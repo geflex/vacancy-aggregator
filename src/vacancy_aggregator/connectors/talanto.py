@@ -19,7 +19,7 @@ connector read the site's JSON API and saw a single item: the site changed what 
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any, ClassVar
 from urllib.parse import urlencode
 
@@ -35,6 +35,7 @@ from vacancy_aggregator.connectors.base import (
     OldIds,
     RunContext,
     StoredVacancy,
+    Visit,
     on_site,
     source_as,
 )
@@ -46,6 +47,7 @@ from vacancy_aggregator.connectors.browser import (
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
 from vacancy_aggregator.connectors.human import click, open_start, read_pause, vacancy_tab
+from vacancy_aggregator.connectors.web_inputs import fetched_at, web_inputs, with_inputs
 from vacancy_aggregator.fields import skill_list
 
 BASE = "https://talanto.work"
@@ -222,6 +224,14 @@ def search_url(params: dict[str, Any]) -> str:
     return f"{BASE}/?{urlencode(params, doseq=True)}" if params else f"{BASE}/"
 
 
+def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
+    """The vacancy from its input data (spec 028 §3.5); None if the page is not a vacancy."""
+    detail = parse_detail(inputs["detail"], fetched_at(inputs))
+    if detail is None:
+        return None
+    return with_inputs(to_vacancy(Card(inputs["external_id"], "", ""), detail), inputs)
+
+
 class TalantoConnector(Connector):
     platform: ClassVar[str] = "talanto"
 
@@ -252,10 +262,15 @@ class TalantoConnector(Connector):
                     fresh = 0
                     for card in cards:
                         vid = card.external_id
-                        if vid in seen or vid in old or await ctx.known(vid):
+                        if vid in seen or vid in old:
+                            continue
+                        visit = await ctx.visit(vid, card.label, None)
+                        if visit is Visit.KNOWN:
+                            continue
+                        fresh += 1  # new or in the edit window: the page is not caught up yet
+                        if visit is Visit.WINDOW:
                             continue
                         seen.add(vid)
-                        fresh += 1
                         vacancy = await self._open(page, card, ctx, recorder)
                         if vacancy is None:
                             continue
@@ -265,7 +280,7 @@ class TalantoConnector(Connector):
                         yield vacancy
                         if len(seen) >= ctx.max_items:
                             break
-                    # A page without new cards means we caught up.
+                    # A page without new or in-window cards means we caught up.
                     if not fresh or len(seen) >= ctx.max_items or page_no + 1 >= MAX_PAGES:
                         break
                     if not await self._next_page(page, cards):
@@ -277,11 +292,8 @@ class TalantoConnector(Connector):
         url = vacancy.url or f"{BASE}/jobs/{vacancy.external_id}"
         async with browser_context(ctx) as page:
             await open_start(page, url, site="talanto")
-            detail = parse_detail(await page.content(), datetime.now(UTC))
-        if detail is None:
-            return None
-        card = Card(vacancy.external_id, f"/jobs/{vacancy.external_id}", vacancy.title)
-        return to_vacancy(card, detail)
+            html = await page.content()
+        return from_inputs(web_inputs("talanto", vacancy.external_id, html))
 
     async def _open(
         self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
@@ -307,8 +319,7 @@ class TalantoConnector(Connector):
                     return None
                 html = await tab.content()
                 recorder.save_page(f"detail-{card.external_id}.html", html)
-                detail = parse_detail(html, datetime.now(UTC))
-                vacancy = to_vacancy(card, detail) if detail else None
+                vacancy = from_inputs(web_inputs("talanto", card.external_id, html))
                 if vacancy is None:
                     await check_not_blocked(tab, "talanto")
                     ctx.log.warning("talanto: no details on %s", tab.url)

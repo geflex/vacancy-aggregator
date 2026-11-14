@@ -1,7 +1,8 @@
 """The vacancy card and the result of adding by link: they refer to applications, resumes
 and runs, so they live apart from the feed models."""
 
-from typing import Any
+from datetime import datetime
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -9,6 +10,17 @@ from vacancy_aggregator.api.schemas.applications import ApplicationOut
 from vacancy_aggregator.api.schemas.cv import CvVariantRef
 from vacancy_aggregator.api.schemas.sources import RunOut
 from vacancy_aggregator.api.schemas.vacancies import CompanyApplication, GroupMember, VacancyItem
+
+
+class VacancyRevisionOut(BaseModel):
+    """A change of the platform's data (spec 028 §3.4): `{field: {old, new}}`."""
+
+    id: int
+    changed_at: datetime
+    kind: Literal["collect", "refresh", "by_link", "closed"]
+    edited: bool
+    run_id: int | None
+    changes: dict[str, dict[str, Any]]
 
 
 class VacancyDetail(VacancyItem):
@@ -22,6 +34,9 @@ class VacancyDetail(VacancyItem):
     company_applications_list: list[CompanyApplication] = []
     metadata_origin: dict[str, str]
     platform_title: str
+    # Spec 028 §4.1: changes on the platform; the time of the last employer's edit.
+    revisions_count: int = 0
+    edited_at: datetime | None = None
     added_by_link: bool = False  # spec 023: refreshed from the page it was added by
     # The platform's description when it is overridden by hand (spec §8.3: "show the original").
     platform_description_html: str | None = None

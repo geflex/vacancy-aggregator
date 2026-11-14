@@ -12,7 +12,7 @@ salary, the description and required skills/languages. The numeric id is the ext
 
 import re
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar
 from urllib.parse import parse_qs, urlencode
@@ -28,12 +28,19 @@ from vacancy_aggregator.connectors.base import (
     NormalizedVacancy,
     RunContext,
     StoredVacancy,
+    Visit,
     on_site,
     source_as,
 )
 from vacancy_aggregator.connectors.browser import Recorder, browser_context, pause
 from vacancy_aggregator.connectors.htmltext import html_to_text
 from vacancy_aggregator.connectors.human import click, open_start, read_pause
+from vacancy_aggregator.connectors.web_inputs import (
+    card_from_input,
+    fetched_at,
+    web_inputs,
+    with_inputs,
+)
 from vacancy_aggregator.fields import seniority_from_title, skill_list
 
 BASE = "https://app.rvc.global"
@@ -96,6 +103,7 @@ class Card:
     external_id: str
     title: str
     published_at: datetime | None
+    html: str = field(default="", compare=False, repr=False)  # the node (spec 028 §3.5)
 
     @property
     def url(self) -> str:
@@ -117,6 +125,7 @@ def parse_cards(html: str, now: datetime) -> list[Card]:
                 external_id=match.group(1),
                 title=(title.attributes.get("title") or title.text()).strip() if title else "",
                 published_at=parse_ago(ago, now),
+                html=node.html or "",
             )
         )
     return cards
@@ -267,6 +276,16 @@ def masked_id_of(vacancy: StoredVacancy) -> str | None:
     return masked
 
 
+def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
+    """The vacancy from its input data (spec 028 §3.5); None if the page shows no vacancy."""
+    now = fetched_at(inputs)
+    detail = parse_detail(inputs["detail"], now)
+    card = card_from_input(Card, inputs, lambda html: parse_cards(html, now))
+    if detail is None or card is None:
+        return None
+    return with_inputs(to_vacancy(card, detail), inputs)
+
+
 class RvcConnector(Connector):
     platform: ClassVar[str] = "rvc"
     _next_broken: bool = False
@@ -300,16 +319,21 @@ class RvcConnector(Connector):
                         if card.published_at and card.published_at < ctx.since:
                             too_old = True
                             break
-                        if card.external_id in seen or await ctx.known(card.external_id):
+                        if card.external_id in seen:
+                            continue
+                        visit = await ctx.visit(card.external_id, card.title, card.published_at)
+                        if visit is Visit.KNOWN:
+                            continue
+                        fresh += 1  # new or in the edit window: the page is not caught up yet
+                        if visit is Visit.WINDOW:
                             continue
                         seen.add(card.external_id)
-                        fresh += 1
                         vacancy = await self._open(page, card, ctx, recorder)
                         if vacancy is not None:
                             yield vacancy
                         if len(seen) >= ctx.max_items:
                             break
-                    # Newest first: a page without new cards means we caught up.
+                    # Newest first: a page without new or in-window cards means we caught up.
                     if too_old or not fresh or len(seen) >= ctx.max_items:
                         break
                     if not await self._next_page(page, cards, ctx):
@@ -332,10 +356,9 @@ class RvcConnector(Connector):
             # for an unknown job, drops it and shows the list.
             if masked not in page.url:
                 return None
-            detail = parse_detail(await page.content(), datetime.now(UTC))
-        if detail is None:
-            return None
-        return to_vacancy(Card(masked, vacancy.external_id, vacancy.title, None), detail)
+            html = await page.content()
+        card = Card(masked, vacancy.external_id, vacancy.title, None)
+        return from_inputs(web_inputs("rvc", card.external_id, html, card))
 
     async def _dismiss_cookies(self, page: Page) -> None:
         button = page.locator(COOKIE_DECLINE)
@@ -360,12 +383,12 @@ class RvcConnector(Connector):
             return None
         html = await page.content()
         recorder.save_page(f"detail-{card.external_id}.html", html)
-        detail = parse_detail(html, datetime.now(UTC))
-        if detail is None:
+        vacancy = from_inputs(web_inputs("rvc", card.external_id, html, card))
+        if vacancy is None:
             ctx.log.warning("rvc: no details for %s", card.masked_id)
             return None
-        await read_pause(len(detail["description_html"] or ""))
-        return to_vacancy(card, detail)
+        await read_pause(len(vacancy.description_html or ""))
+        return vacancy
 
     async def _next_page(self, page: Page, cards: list[Card], ctx: RunContext) -> bool:
         """'Next' in the pagination, else 'Load more'; waits for the new cards.

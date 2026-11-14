@@ -171,6 +171,7 @@ from vacancy_aggregator.api.schemas.vacancies import (
 from vacancy_aggregator.api.schemas.vacancy_card import (
     ByLinkResult,
     VacancyDetail,
+    VacancyRevisionOut,
 )
 
 __all__ = [
@@ -322,4 +323,5 @@ __all__ = [
     "VacancyDetail",
     "VacancyItem",
     "VacancyPatch",
+    "VacancyRevisionOut",
 ]

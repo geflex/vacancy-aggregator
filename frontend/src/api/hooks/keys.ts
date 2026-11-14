@@ -5,6 +5,8 @@ import type { CvLibraryQuery, FeedFilters } from '../types'
 export const keys = {
   feed: (filters: FeedFilters) => ['feed', filters] as const,
   vacancy: (id: number) => ['vacancy', id] as const,
+  // Under the vacancy's key: whatever refreshes the card refreshes its history.
+  revisions: (id: number) => ['vacancy', id, 'revisions'] as const,
   similar: (id: number, threshold?: number) => ['similar', id, threshold] as const,
   sources: ['sources'] as const,
   runs: (sourceId?: string, limit?: number) => ['runs', sourceId, limit] as const,

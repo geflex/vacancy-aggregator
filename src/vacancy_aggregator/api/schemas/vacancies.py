@@ -48,6 +48,7 @@ class FeedQuery(BaseModel):
     published_from: datetime | None = None
     published_to: datetime | None = None
     only_overrides: bool = False
+    edited: bool = False  # spec 028 §4.2
     linked: bool | Literal["pending"] | None = None
     missing: list[MissingField | Literal["match"]] = []  # "match": no score (spec 011 §6.7)
     strict: list[StrictField] = []

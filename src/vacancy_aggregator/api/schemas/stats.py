@@ -24,3 +24,4 @@ class DayStatsOut(BaseModel):
     goal: int | None
     hidden: int
     expired: int
+    edited: int  # spec 028 §4.3

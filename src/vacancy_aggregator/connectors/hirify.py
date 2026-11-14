@@ -16,7 +16,7 @@ vacancies older than `max_age` are remembered in the cursor so they are not open
 import json
 import re
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar
 from urllib.parse import urlencode
@@ -33,6 +33,7 @@ from vacancy_aggregator.connectors.base import (
     OldIds,
     RunContext,
     StoredVacancy,
+    Visit,
     on_site,
     source_as,
 )
@@ -44,6 +45,12 @@ from vacancy_aggregator.connectors.browser import (
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
 from vacancy_aggregator.connectors.human import click, open_start, read_pause, vacancy_tab
+from vacancy_aggregator.connectors.web_inputs import (
+    card_from_input,
+    fetched_at,
+    web_inputs,
+    with_inputs,
+)
 from vacancy_aggregator.fields import skill_list
 
 BASE = "https://hirify.me"
@@ -108,6 +115,7 @@ class Card:
     path: str  # /jobs/<id>-<slug>
     title: str
     updated_at: datetime | None
+    html: str = field(default="", compare=False, repr=False)  # the node (spec 028 §3.5)
 
 
 def parse_cards(html: str, now: datetime) -> list[Card]:
@@ -124,6 +132,7 @@ def parse_cards(html: str, now: datetime) -> list[Card]:
                 path=(link.attributes.get("href") or "") if link else "",
                 title=title.text().strip() if title else "",
                 updated_at=updated,
+                html=node.html or "",
             )
         )
     return [c for c in cards if c.external_id.isdigit()]
@@ -280,6 +289,15 @@ def search_url(params: dict[str, Any], page: int = 1) -> str:
     return f"{BASE}/?{urlencode(query)}" if query else f"{BASE}/"
 
 
+def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
+    """The vacancy from its input data (spec 028 §3.5); None if the page is not a vacancy."""
+    detail = parse_detail(inputs["detail"])
+    card = card_from_input(Card, inputs, lambda html: parse_cards(html, fetched_at(inputs)))
+    if detail is None or card is None:
+        return None
+    return with_inputs(to_vacancy(card, detail), inputs)
+
+
 class HirifyConnector(Connector):
     platform: ClassVar[str] = "hirify"
 
@@ -320,10 +338,15 @@ class HirifyConnector(Connector):
                             caught_up = True  # everything below was seen or is too old
                             break
                         vid = card.external_id
-                        if vid in seen or vid in old or await ctx.known(vid):
+                        if vid in seen or vid in old:
+                            continue
+                        visit = await ctx.visit(vid, card.title, None)
+                        if visit is Visit.KNOWN:
+                            continue
+                        fresh += 1  # new or in the edit window: the page is not caught up yet
+                        if visit is Visit.WINDOW:
                             continue
                         seen.add(vid)
-                        fresh += 1
                         vacancy = await self._open(page, card, ctx, recorder)
                         if vacancy is None:
                             continue
@@ -350,10 +373,12 @@ class HirifyConnector(Connector):
         path = vacancy.url.removeprefix(BASE)
         async with browser_context(ctx) as page:
             await open_start(page, vacancy.url, site="hirify")
-            detail = parse_detail(await page.content())
+            html = await page.content()
+        detail = parse_detail(html)
         if detail is None or not detail["title"]:
             return None
-        return to_vacancy(Card(vacancy.external_id, path, vacancy.title, None), detail)
+        card = Card(vacancy.external_id, path, vacancy.title, None)
+        return from_inputs(web_inputs("hirify", card.external_id, html, card))
 
     async def _open(
         self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
@@ -376,8 +401,7 @@ class HirifyConnector(Connector):
                     return None
                 html = await tab.content()
                 recorder.save_page(f"detail-{card.external_id}.html", html)
-                detail = parse_detail(html)
-                vacancy = to_vacancy(card, detail) if detail else None
+                vacancy = from_inputs(web_inputs("hirify", card.external_id, html, card))
                 if vacancy is None:
                     await check_not_blocked(tab, "hirify")
                     ctx.log.warning("hirify: no details on %s", tab.url)

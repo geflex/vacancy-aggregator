@@ -58,3 +58,4 @@ specs/
 | 025 | [Аналитик: вопросы к базе вакансий обычным языком](025-sql-analyst/spec.md) | Approved |
 | 026 | [Подготовка к собеседованию по вакансии](026-interview-prep/spec.md) | Implemented |
 | 027 | [Чистка архитектуры backend: позиции без flush-хуков, границы слоёв, крупные модули](027-architecture-cleanup/spec.md) | Implemented |
+| 028 | [История вакансии на площадке](028-vacancy-revisions/spec.md) | Implemented |

@@ -60,7 +60,7 @@ export function StatsPage() {
   const stats = useDailyStats(from, end)
   const dayRows = stats.data ?? []
   const rows = groupStats(dayRows, grouping, end)
-  const total = (key: 'new' | 'applications' | 'hidden' | 'expired') => rows.reduce((sum, r) => sum + r[key], 0)
+  const total = (key: 'new' | 'applications' | 'hidden' | 'expired' | 'edited') => rows.reduce((sum, r) => sum + r[key], 0)
   const goalDays = dayRows.filter((r) => r.goal !== null && r.applications >= r.goal).length
   const withGoal = dayRows.filter((r) => r.goal !== null).length
 
@@ -90,6 +90,9 @@ export function StatsPage() {
                   <HelpLabel label="Итого новых" help="Собрано минус скрыто за этот день. Скрывают часто вакансии прошлых дней, поэтому значение бывает отрицательным." />
                 </Table.Th>
                 <Table.Th ta="right">
+                  <HelpLabel label="Изменено" help="Позиций, которые работодатель отредактировал в этот день: текст, зарплата, условия. Закрытие и поднятие не считаются." />
+                </Table.Th>
+                <Table.Th ta="right">
                   <HelpLabel label="Истекло без отклика" help="Позиций, у которых это был последний день, без отклика к его концу. Смена срока в настройках прошлые дни не меняет (если не отметить «Пересчитать прошлые дни»). Увеличили — ещё не истёкшие позиции истекут позже. Уменьшили — уже просроченные по новому сроку попадут в день изменения, в этот день будет всплеск." />
                 </Table.Th>
               </Table.Tr>
@@ -106,6 +109,7 @@ export function StatsPage() {
                     <Table.Td ta="right">{r.new}</Table.Td>
                     <Table.Td ta="right" c={r.hidden ? undefined : 'dimmed'}>{r.hidden}</Table.Td>
                     <Table.Td ta="right" fw={600}>{r.new - r.hidden}</Table.Td>
+                    <Table.Td ta="right" c={r.edited ? undefined : 'dimmed'}>{r.edited}</Table.Td>
                     <Table.Td ta="right">
                       {!r.expired ? <Text size="sm" c="dimmed" span>0</Text> : r.day ? (
                         <Anchor component={Link} to={`/?expired_on=${r.day}&published_from=all`} size="sm">
@@ -128,6 +132,7 @@ export function StatsPage() {
                 <Table.Th ta="right">{total('new')}</Table.Th>
                 <Table.Th ta="right">{total('hidden')}</Table.Th>
                 <Table.Th ta="right">{total('new') - total('hidden')}</Table.Th>
+                <Table.Th ta="right">{total('edited')}</Table.Th>
                 <Table.Th ta="right">{total('expired')}</Table.Th>
               </Table.Tr>
             </Table.Tfoot>

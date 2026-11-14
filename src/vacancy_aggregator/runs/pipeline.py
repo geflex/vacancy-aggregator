@@ -11,7 +11,8 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.companies import registry
-from vacancy_aggregator.config import EnvSettings, Settings, get_env
+from vacancy_aggregator.config import EnvSettings, Settings, get_env, parse_window
+from vacancy_aggregator.config.models import WebSource, parse_duration
 from vacancy_aggregator.connectors.base import (
     DEFAULT_OPTIONS,
     Connector,
@@ -19,9 +20,11 @@ from vacancy_aggregator.connectors.base import (
     FetchOptions,
     NormalizedVacancy,
     RunContext,
+    Visit,
 )
 from vacancy_aggregator.db.models import Run, Source
 from vacancy_aggregator.db.session import get_sessionmaker
+from vacancy_aggregator.domain.revisions import RevisionOrigin, visit
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.vacancies import excluded_ids, is_known, upsert_vacancy
 from vacancy_aggregator.extract import extract_metadata
@@ -124,7 +127,12 @@ async def _process_batch(
                 own = [u for u in [item.metadata.get("tg.channel")] if u]
                 extracted = extract_metadata(_text_of(item), ignore_usernames=own)
                 upserted = await upsert_vacancy(
-                    session, source_id, item, extracted, dedup=settings.dedup
+                    session,
+                    source_id,
+                    item,
+                    extracted,
+                    dedup=settings.dedup,
+                    revision=RevisionOrigin(result.run_id, "collect"),
                 )
         except Exception:
             result.item_errors += 1
@@ -243,8 +251,13 @@ async def _run_locked(
         else None
     )
     seen: set[str] = set()
+    card_titles: dict[str, str] = {}  # the search titles of opened cards (spec 028 §3.6)
 
     async def store(batch: list[NormalizedVacancy]) -> None:
+        for item in batch:
+            title = card_titles.get(item.external_id)
+            if item.inputs is not None and title is not None:
+                item.inputs["card_title"] = title
         if follower is not None:  # spec 005: before the keyword check, outside a transaction
             await follower.follow_batch(source_id, platforms, batch, since)
             seen.update(i.external_id for i in batch)
@@ -258,6 +271,22 @@ async def _run_locked(
         async def known(external_id: str) -> bool:
             return await is_known(known_session, source_id, external_id)
 
+        visit_fn = None
+        if isinstance(source, WebSource):
+            window = parse_window(source.edit_window)
+            interval = parse_duration(source.recheck_interval)
+
+            async def visit_fn(
+                external_id: str, title: str | None, published_at: datetime | None
+            ) -> Visit:
+                result = await visit(
+                    known_session, source_id, external_id, title, published_at,
+                    window=window, interval=interval, now=now,
+                )  # fmt: skip
+                if title and result in (Visit.NEW, Visit.RECHECK):
+                    card_titles[external_id] = title
+                return result
+
         ctx = RunContext(
             source=source,
             settings=settings,
@@ -267,6 +296,7 @@ async def _run_locked(
             since=since,
             max_items=settings.max_items_for(source, first_run=cursor is None),
             known=known,
+            visit_fn=visit_fn,
             log=logging.getLogger(f"vacancy_aggregator.source.{source_id}"),
             options=options,
             request_delay=settings.request_delay_for(source),

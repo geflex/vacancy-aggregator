@@ -31,9 +31,14 @@ def get_connector(platform: str) -> Connector:
     return getattr(importlib.import_module(module_name), class_name)()
 
 
+def module_of(platform: str) -> str:
+    """The connector's module name."""
+    return _CONNECTORS[platform].split(":")[0]
+
+
 def vacancy_ref(platform: str, url: str) -> tuple[str, str] | None:
     """(external_id, canonical URL) if `url` is a vacancy page of the platform (spec 005 §3)."""
-    module = importlib.import_module(_CONNECTORS[platform].split(":")[0])
+    module = importlib.import_module(module_of(platform))
     return module.vacancy_ref(url)
 
 

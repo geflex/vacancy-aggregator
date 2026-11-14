@@ -17,4 +17,5 @@ export interface DayStats {
   goal: number | null
   hidden: number
   expired: number
+  edited: number // positions the employer edited that day (spec 028 §4.3)
 }

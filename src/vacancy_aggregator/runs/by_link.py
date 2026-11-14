@@ -30,6 +30,7 @@ from vacancy_aggregator.connectors.base import (
 )
 from vacancy_aggregator.connectors.registry import is_redirect, page_platforms, vacancy_ref
 from vacancy_aggregator.db.models import Run, Vacancy
+from vacancy_aggregator.domain import revisions
 from vacancy_aggregator.domain.same_page import TELEGRAM, find_existing
 from vacancy_aggregator.domain.vacancies import upsert_vacancy
 from vacancy_aggregator.extract import extract_metadata
@@ -261,6 +262,7 @@ async def add_by_link(
                 if vacancy_id is None:
                     raise ConnectorError(gone)
                 vacancy = await session.get_one(Vacancy, vacancy_id)
+                await revisions.record_closed(session, vacancy, run_id, datetime.now(UTC))
                 vacancy.is_archived = True
                 error = f"{gone} — помечена архивной"
             else:
@@ -271,7 +273,12 @@ async def add_by_link(
                 text_ = f"{item.title}\n{item.description_text or ''}"
                 extracted = extract_metadata(text_, ignore_usernames=own)
                 result = await upsert_vacancy(
-                    session, MANUAL_SOURCE_ID, item, extracted, dedup=settings.dedup
+                    session,
+                    MANUAL_SOURCE_ID,
+                    item,
+                    extracted,
+                    dedup=settings.dedup,
+                    revision=revisions.RevisionOrigin(run_id, "by_link"),
                 )
                 vacancy_id = result.vacancy_id
                 created = int(result.status == "created")

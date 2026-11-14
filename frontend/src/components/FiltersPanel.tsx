@@ -575,6 +575,7 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, def
       />
       <SimpleGrid cols={2} spacing="sm" verticalSpacing="xs" pt="sm" className="va-filters-switches">
         <Switch label="Только с ручными правками" checked={!!draft.only_overrides} onChange={(e) => set({ only_overrides: e.currentTarget.checked || undefined })} />
+        <Switch label="Редактировалась работодателем" checked={!!draft.edited} onChange={(e) => set({ edited: e.currentTarget.checked || undefined })} />
         <Switch label="Показывать скрытые" checked={!!draft.show_hidden} onChange={(e) => set({ show_hidden: e.currentTarget.checked || undefined })} />
         <Switch label="Скрыть архивные" checked={draft.show_archived === false} onChange={(e) => set({ show_archived: e.currentTarget.checked ? false : undefined })} />
         {!sourceId && (

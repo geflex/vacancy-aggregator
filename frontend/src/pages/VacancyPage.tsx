@@ -49,6 +49,7 @@ import { InterviewBlock } from '../components/interview/InterviewBlock'
 import { CompanyBlock } from '../components/Company'
 import { confirmDeleteVacancy } from '../components/DeleteVacancy'
 import { HideModal } from '../components/HideModal'
+import { HISTORY_ID, VacancyHistory } from '../components/VacancyHistory'
 import { MatchBadge } from '../components/MatchBadge'
 import { MetadataTable } from '../components/MetadataTable'
 import { PickableDescription, PickerProvider, usePicker } from '../components/Picker'
@@ -516,7 +517,18 @@ function VacancyCard() {
           </Group>
           <PrioritySelect vacancy={v} />
           <Group gap="md">
-            <Text size="sm" c="dimmed">{v.source_name} · опубликовано {formatDate(v.published_at)} · найдено {formatDate(v.first_seen_at)}</Text>
+            <Text size="sm" c="dimmed">
+              {v.source_name} · опубликовано {formatDate(v.published_at)} · найдено {formatDate(v.first_seen_at)}
+              {v.edited_at && (
+                <>
+                  {' · '}
+                  <Anchor size="sm" href={`#${HISTORY_ID}`} title="История на площадке"
+                    onClick={(e) => { e.preventDefault(); document.getElementById(HISTORY_ID)?.scrollIntoView({ behavior: 'smooth' }) }}>
+                    изменена работодателем {formatDate(v.edited_at)}
+                  </Anchor>
+                </>
+              )}
+            </Text>
             <DeadlineText v={v} />
             {v.url && (
               <Anchor href={v.url} target="_blank" rel="noopener noreferrer" size="sm">
@@ -537,6 +549,7 @@ function VacancyCard() {
           <HideModal vacancy={v} opened={hiding} onClose={hidingHandlers.close} />
           {v.followed_url && <FollowedNote vacancy={v} />}
           <DescriptionCard vacancy={v} onSave={(t) => setField('description_text', t)} onReset={() => resetField('description_text')} />
+          <VacancyHistory vacancy={v} fields={fields.data ?? []} />
         </Stack>
       </Box>
       <Box className="vacancy-split-side">

@@ -40,6 +40,7 @@ from vacancy_aggregator.db.models import (
     Source,
     Vacancy,
     VacancyGroup,
+    VacancyRevision,
 )
 from vacancy_aggregator.fields import ENGLISH_LEVELS
 from vacancy_aggregator.matching.query import Node, compile_query, parse_query, rank_expression
@@ -139,6 +140,7 @@ class FeedFilters:
     published_from: datetime | None = None
     published_to: datetime | None = None
     only_overrides: bool = False
+    edited: bool = False  # edited by the employer (spec 028 §4.2)
     linked: bool | Literal["pending"] | None = None  # in a group; pending: to confirm (004)
     missing: list[MissingField] = field(default_factory=list)  # «не задано»
     strict: list[StrictField] = field(default_factory=list)  # «строго»
@@ -244,6 +246,17 @@ def is_linked() -> ColumnElement[bool]:
     return (
         select(member.id).where(member.group_id == Vacancy.group_id, member.id != Vacancy.id)
     ).exists()
+
+
+def edited_by_employer() -> ColumnElement[bool]:
+    """A vacancy of the position has an employer's edit (spec 028 §2, §4.2)."""
+    member = aliased(Vacancy)
+    return (
+        select(VacancyRevision.id)
+        .join(member, member.id == VacancyRevision.vacancy_id)
+        .where(VacancyRevision.edited, member.group_id == Vacancy.group_id)
+        .exists()
+    )
 
 
 def position_hidden() -> ColumnElement[bool]:
@@ -378,6 +391,8 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
         c.append(group_pending())
     elif f.linked is not None:
         c.append(is_linked() if f.linked else ~is_linked())
+    if f.edited:
+        c.append(edited_by_employer())
     if f.only_overrides:
         c.append(Vacancy.manual_metadata != literal_column("'{}'::jsonb"))
     # Groups to confirm include hidden ones: a wrong auto link to a hidden vacancy hides the new

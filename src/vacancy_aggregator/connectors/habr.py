@@ -31,6 +31,7 @@ from vacancy_aggregator.connectors.base import (
     OldIds,
     RunContext,
     StoredVacancy,
+    Visit,
     on_site,
     source_as,
 )
@@ -49,6 +50,7 @@ from vacancy_aggregator.connectors.pagedata import (
     ld_remote,
     ld_salary,
 )
+from vacancy_aggregator.connectors.web_inputs import web_inputs, with_inputs
 from vacancy_aggregator.fields import skill_list
 
 BASE = "https://career.habr.com"
@@ -193,6 +195,14 @@ def search_url(params: dict[str, Any]) -> str:
     return f"{BASE}/vacancies?{urlencode(query, doseq=True)}"
 
 
+def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
+    """The vacancy from its input data (spec 028 §3.5); None if the page is not a vacancy."""
+    detail = parse_detail(inputs["detail"])
+    if detail is None:
+        return None
+    return with_inputs(to_vacancy(inputs["external_id"], detail), inputs)
+
+
 class HabrConnector(Connector):
     platform: ClassVar[str] = "habr"
 
@@ -226,10 +236,15 @@ class HabrConnector(Connector):
                         if card.published_at and card.published_at < ctx.since:
                             reached_old = True
                             break
-                        if vid in seen or vid in old or await ctx.known(vid):
+                        if vid in seen or vid in old:
+                            continue
+                        visit = await ctx.visit(vid, card.title, card.published_at)
+                        if visit is Visit.KNOWN:
+                            continue
+                        fresh += 1  # new or in the edit window: the page is not caught up yet
+                        if visit is Visit.WINDOW:
                             continue
                         seen.add(vid)
-                        fresh += 1
                         vacancy = await self._open(page, card, ctx, recorder)
                         if vacancy is None:
                             continue
@@ -239,7 +254,7 @@ class HabrConnector(Connector):
                         yield vacancy
                         if len(seen) >= ctx.max_items:
                             break
-                    # A page without new cards means we caught up.
+                    # A page without new or in-window cards means we caught up.
                     if reached_old or not fresh or len(seen) >= ctx.max_items:
                         break
                     if not await self._next_page(page, cards):
@@ -250,8 +265,8 @@ class HabrConnector(Connector):
         url = vacancy.url or f"{BASE}/vacancies/{vacancy.external_id}"
         async with browser_context(ctx) as page:
             await open_start(page, url, site="habr")
-            detail = parse_detail(await page.content())
-        return to_vacancy(vacancy.external_id, detail) if detail else None
+            html = await page.content()
+        return from_inputs(web_inputs("habr", vacancy.external_id, html))
 
     async def _open(
         self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
@@ -272,12 +287,11 @@ class HabrConnector(Connector):
                     return None
                 html = await tab.content()
                 recorder.save_page(f"detail-{card.external_id}.html", html)
-                detail = parse_detail(html)
-                if detail is None:
+                vacancy = from_inputs(web_inputs("habr", card.external_id, html))
+                if vacancy is None:
                     await check_not_blocked(tab, "habr")
                     ctx.log.warning("habr: no details on %s", tab.url)
                     return None
-                vacancy = to_vacancy(card.external_id, detail)
                 await read_pause(len(vacancy.description_text or ""))
                 return vacancy
         except PlaywrightTimeout:

@@ -19,6 +19,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     SmallInteger,
     Text,
     UniqueConstraint,
@@ -193,6 +194,42 @@ class Vacancy(Base):
     )
 
     group: Mapped[VacancyGroup] = relationship(foreign_keys=[group_id])
+
+
+class VacancyRevision(Base):
+    """A change of the platform's data of a vacancy (spec 028 §3.4): `changes` holds
+    `{field: {"old", "new"}}` of the changed fields only."""
+
+    __tablename__ = "vacancy_revisions"
+    __table_args__ = (
+        Index("ix_vacancy_revisions_vacancy", "vacancy_id", text("changed_at DESC")),
+        Index("ix_vacancy_revisions_edited", "changed_at", postgresql_where=text("edited")),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    vacancy_id: Mapped[int] = mapped_column(ForeignKey("vacancies.id", ondelete="CASCADE"))
+    changed_at: Mapped[datetime] = _now()
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("runs.id", ondelete="SET NULL"))
+    kind: Mapped[str] = mapped_column(Text)  # collect | refresh | by_link | closed
+    # An edit by the employer: more than `is_archived` / `published_at` changed (§2).
+    edited: Mapped[bool] = mapped_column(Boolean)
+    changes: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class VacancyInput(Base):
+    """The last input data of a vacancy (spec 028 §3.5): zlib-compressed JSON, apart from the
+    vacancy so the feed never reads it. `gone_at`: the platform said the vacancy is gone since."""
+
+    __tablename__ = "vacancy_inputs"
+
+    vacancy_id: Mapped[int] = mapped_column(
+        ForeignKey("vacancies.id", ondelete="CASCADE"), primary_key=True
+    )
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    gone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The card's title in the search when last opened from it (§3.6): a changed one is due.
+    card_title: Mapped[str | None] = mapped_column(Text)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
 
 
 class VacancyLsh(Base):
