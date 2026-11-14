@@ -8,6 +8,7 @@ import { ApiError } from '../api/client'
 import { useSavedFilterMutation, useSavedFilters } from '../api/hooks'
 import type { SavedFilter } from '../api/types'
 import { SubmitButton } from './SubmitButton'
+import { QueryStatus } from './QueryStatus'
 
 /** The same feed state whatever the order of the parameters. */
 function normalized(query: string): string {
@@ -60,7 +61,8 @@ export function SavedFilters() {
         </Popover.Target>
         <Popover.Dropdown p="xs">
           <Stack gap={2}>
-            {!items.length && <Text size="sm" c="dimmed" px={6}>Сохранённых наборов нет</Text>}
+            {sets.data === undefined && <QueryStatus query={sets} size="xs" py="xs" />}
+            {sets.data?.length === 0 && <Text size="sm" c="dimmed" px={6}>Сохранённых наборов нет</Text>}
             {items.map((item) => (
               <Group key={item.id} gap={4} wrap="nowrap" className="va-saved-filter">
                 <UnstyledButton flex={1} px={6} py={4} onClick={() => apply(item)} style={{ minWidth: 0 }}>

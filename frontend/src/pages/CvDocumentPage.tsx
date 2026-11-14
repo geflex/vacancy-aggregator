@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Anchor, Autocomplete, Badge, Button, Card, Center, Group, Loader, NumberInput, Select, Stack, Text, Tooltip } from '@mantine/core'
+import { ActionIcon, Alert, Anchor, Autocomplete, Badge, Button, Card, Group, NumberInput, Select, Stack, Text, Tooltip } from '@mantine/core'
 import { getHotkeyHandler } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
 import { IconCode, IconCopy, IconDeviceFloppy, IconDownload, IconExternalLink, IconFileTypography, IconPlayerPlay, IconPlus, IconTrash, IconX } from '@tabler/icons-react'
@@ -19,6 +19,7 @@ import { formatDate, plural } from '../lib/format'
 import { skillKey } from '../lib/skills'
 import { ApplicationsList, NameInput, NoteInput } from './CvSnapshotPage'
 import { useSkillFilter } from '../lib/synonyms'
+import { QueryStatus } from '../components/QueryStatus'
 
 /** The line LuaLaTeX stopped at, from «…, строка N» (spec 020 §4.1). */
 const errorLine = (error: string | null) => Number(error?.match(/строка (\d+)/)?.[1]) || null
@@ -27,7 +28,7 @@ const errorLine = (error: string | null) => Number(error?.match(/строка (\
 export function CvDocumentPage() {
   const id = Number(useParams().id)
   const document = useCvDocument(id)
-  if (document.isPending) return <Center py="xl"><Loader /></Center>
+  if (document.data === undefined) return <QueryStatus query={document} />
   if (!document.data || document.data.body === null) return <Alert color="red">TeX-документ не найден</Alert>
   return <DocumentEditor key={id} document={document.data} />
 }
@@ -253,8 +254,8 @@ function VacancySkillsCard({ document: d, vacancyId }: { document: CvDocumentOut
         <Text fw={500}>Навыки вакансии</Text>
         <MatchBadge match={match} tooltip={false} />
       </Group>
-      {matches.isPending ? (
-        <Loader size="xs" />
+      {matches.data === undefined ? (
+        <QueryStatus query={matches} size="xs" py="xs" />
       ) : !match ? (
         <Text size="sm" c="dimmed">{Object.keys(d.skills).length ? 'У вакансии нет навыков.' : 'Добавьте навыки документа — появится оценка.'}</Text>
       ) : (

@@ -14,6 +14,7 @@ import { PageHeader } from '../components/PageHeader'
 import { formatDate, formatDay } from '../lib/format'
 import { dots, formatScore, MODE_LABELS, scoreColor, sortRows, STATUS } from '../lib/interview'
 import type { ColumnSort } from '../lib/tableSort'
+import { QueryStatus } from '../components/QueryStatus'
 
 /** «Подготовка» (spec 026 §8.2): the review plan of the topics and the sessions. */
 export function InterviewPage() {
@@ -70,7 +71,9 @@ function ReviewPlan({ due, canStart, onReview }: { due: number; canStart: boolea
           {due ? `Повторить темы: ${due}` : 'Повторять пока нечего'}
         </Button>
       </Group>
-      {all.length === 0 ? (
+      {topics.data === undefined ? (
+        <QueryStatus query={topics} size="sm" py="md" />
+      ) : all.length === 0 ? (
         <Text size="sm" c="dimmed">
           Тем пока нет: они появятся после первой завершённой сессии. Начните её со страницы вакансии — кнопка «Подготовиться к собеседованию».
         </Text>
@@ -149,7 +152,9 @@ function Sessions() {
     })
   return (
     <Card withBorder>
-      {rows.length === 0 ? (
+      {sessions.data === undefined ? (
+        <QueryStatus query={sessions} size="sm" py="md" />
+      ) : rows.length === 0 ? (
         <Text size="sm" c="dimmed">Сессий пока нет.</Text>
       ) : (
         <Table.ScrollContainer minWidth={900}>

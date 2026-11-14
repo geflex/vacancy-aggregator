@@ -4,9 +4,7 @@ import {
   Box,
   Button,
   Card,
-  Center,
   Group,
-  Loader,
   Modal,
   NavLink,
   Select,
@@ -30,6 +28,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import { keys, useRunSources, useRuns, useSaveSettings, useSettings, useSources } from '../api/hooks'
 import type { EnqueueResult, RunOut, SettingsDocument, SourceDocument, SourceOut } from '../api/types'
 import { PageHeader } from '../components/PageHeader'
+import { QueryErrorAlert, QueryStatus } from '../components/QueryStatus'
 import { SaveButtons, SaveErrors, SourceForm, Sticky } from '../components/SettingsForm'
 import { SourceGroups } from '../components/SourceGroups'
 import { SplitView } from '../components/SplitView'
@@ -115,7 +114,7 @@ function RunsTab({ sources }: { sources: SourceOut[] }) {
           data={sources.map((s) => ({ value: s.id, label: s.name }))} />
       </Group>
       <Card withBorder p={0}>
-        {runs.isPending ? <Center py="md"><Loader /></Center> : <RunsTable runs={runs.data ?? []} />}
+        {runs.data ? <RunsTable runs={runs.data} /> : <Box p="sm"><QueryStatus query={runs} py="md" /></Box>}
       </Card>
     </Stack>
   )
@@ -239,6 +238,10 @@ function SourceDetail({ source, settings }: { source: SourceOut; settings: Retur
         </Group>
       </Sticky>
       <SaveErrors error={save.error} onReload={() => (save.reset(), settings.refetch())} />
+      {settings.isError && (
+        <QueryErrorAlert title="Не удалось загрузить настройки источника" error={settings.error}
+          onRetry={() => settings.refetch()} retrying={settings.isFetching} />
+      )}
 
       <Card withBorder>
         <SimpleGrid cols={{ base: 1, sm: 3 }}>
@@ -279,7 +282,7 @@ function SourceDetail({ source, settings }: { source: SourceOut; settings: Retur
           <Title order={5}>Последние прогоны</Title>
           <Anchor component={Link} to={`/runs?source_id=${encodeURIComponent(source.id)}`} size="sm">Вся история</Anchor>
         </Group>
-        {runs.isPending ? <Center py="md"><Loader size="sm" /></Center> : <RunsTable runs={runs.data ?? []} showSource={false} />}
+        {runs.data ? <RunsTable runs={runs.data} showSource={false} /> : <Box p="sm"><QueryStatus query={runs} size="sm" py="md" /></Box>}
       </Card>
     </Stack>
   )
@@ -314,7 +317,7 @@ export function SourcesPage() {
           </Box>
         </Tabs.List>
         <Tabs.Panel value="sources">
-          {sources.isPending ? <Center py="xl"><Loader /></Center> : (
+          {!sources.data ? <QueryStatus query={sources} /> : (
             <SplitView className="sources-split">
               <Box className="sources-split-list">
                 <Stack gap="sm">

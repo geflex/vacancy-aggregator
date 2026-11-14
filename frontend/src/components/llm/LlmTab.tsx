@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Badge, Button, Card, Center, Checkbox, Group, Loader, Modal, PasswordInput, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
+import { ActionIcon, Alert, Badge, Button, Card, Checkbox, Group, Modal, PasswordInput, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
 import { IconKey, IconPencil, IconPlus, IconTrash } from '@tabler/icons-react'
@@ -11,6 +11,7 @@ import { draftOf, paramsLine, type PresetDraft, presetTitle } from '../../lib/ll
 import { SaveErrors } from '../SettingsForm'
 import { AnalystPresets, InterviewPresets } from './AnalystPresets'
 import { PresetFields } from './PresetFields'
+import { QueryStatus } from '../QueryStatus'
 
 /** Settings → «LLM»: providers with their keys, presets, the default preset (spec 015 §6). */
 export function LlmTab() {
@@ -20,8 +21,7 @@ export function LlmTab() {
   const [preset, setPreset] = useState<{ editing: LlmPreset | null } | null>(null)
   const [keyFor, setKeyFor] = useState<LlmProvider | null>(null)
 
-  if (config.isPending) return <Center py="xl"><Loader /></Center>
-  if (!config.data) return <SaveErrors error={config.error} />
+  if (config.data === undefined) return <QueryStatus query={config} />
   const data = config.data
 
   const write = (patch: Partial<Pick<LlmConfig, 'providers' | 'presets' | 'default_preset'>>, message: string, onDone?: () => void) =>

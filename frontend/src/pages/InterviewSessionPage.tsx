@@ -16,6 +16,7 @@ import { PageHeader } from '../components/PageHeader'
 import { formatDay } from '../lib/format'
 import { dots, formatScore, MODE_LABELS, scoreColor, sortRows, STATUS, STEP_LABELS } from '../lib/interview'
 import type { ColumnSort } from '../lib/tableSort'
+import { QueryStatus } from '../components/QueryStatus'
 
 type Runner = (onEvent: (e: InterviewEvent) => void, signal: AbortSignal) => Promise<void>
 
@@ -68,7 +69,7 @@ export function InterviewSessionPage() {
     }
   })
 
-  if (session.isPending) return <Group justify="center"><Loader size="sm" /></Group>
+  if (session.data === undefined) return <QueryStatus query={session} size="sm" py="md" />
   if (!s) return <Alert color="red">Сессия не найдена</Alert>
 
   const active = s.status === 'active'

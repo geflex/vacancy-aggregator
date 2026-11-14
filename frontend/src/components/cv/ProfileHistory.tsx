@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Card, Center, Group, Loader, Modal, Stack, Text, Tooltip } from '@mantine/core'
+import { Alert, Anchor, Badge, Button, Card, Group, Modal, Stack, Text, Tooltip } from '@mantine/core'
 import { useState } from 'react'
 import { Link } from 'react-router'
 
@@ -8,6 +8,7 @@ import { formatDate } from '../../lib/format'
 import { ItemAccordion } from '../ItemAccordion'
 import { SubmitButton } from '../SubmitButton'
 import { DivergenceReport } from './Divergence'
+import { QueryStatus } from '../QueryStatus'
 
 const NO_CHANGES = 'Изменений нет.'
 
@@ -24,8 +25,7 @@ export function ProfileHistory({ dirty, profileVersion }: { dirty: boolean; prof
   const versions = useCvProfileVersions()
   const [open, setOpen] = useState<string | null>(null)
   const [target, setTarget] = useState<CvProfileVersionRow | null>(null)
-  if (versions.isPending) return <Center py="xl"><Loader size="sm" /></Center>
-  if (versions.isError) return <Alert color="red">{versions.error.message}</Alert>
+  if (versions.data === undefined) return <QueryStatus query={versions} size="sm" py="md" />
   return (
     <>
       <Card withBorder py="xs">
@@ -56,8 +56,8 @@ function VersionPanel({ version, dirty, onRestore }: { version: CvProfileVersion
   const diff = useCvVersionDiff(version.id)
   return (
     <Stack gap="sm">
-      {diff.isPending ? (
-        <Center py="sm"><Loader size="sm" /></Center>
+      {diff.data === undefined ? (
+        <QueryStatus query={diff} size="sm" py="sm" />
       ) : diff.data?.report ? (
         <Stack gap={4}>
           <Text size="xs" c="dimmed">По сравнению с версией {diff.data.against_number} от {formatDate(diff.data.against_date)}</Text>
@@ -99,8 +99,7 @@ function RestoreForm({ target, profileVersion, onClose, onDone }: {
 }) {
   const preview = useCvRestorePreview(target.id)
   const restore = useRestoreCvVersion()
-  if (preview.isPending) return <Center py="md"><Loader size="sm" /></Center>
-  if (preview.isError) return <Alert color="red">{preview.error.message}</Alert>
+  if (preview.data === undefined) return <QueryStatus query={preview} size="sm" py="md" />
   return (
     <Stack gap="sm">
       <Text size="sm">

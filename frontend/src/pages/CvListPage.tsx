@@ -1,9 +1,7 @@
 import {
   Button,
   Card,
-  Center,
   Group,
-  Loader,
   Pagination,
   SegmentedControl,
   Stack,
@@ -30,6 +28,7 @@ import { ExportButton, ImportButton, NewDocumentMenu, UploadFileModal } from '..
 import { ListView, TreeView } from '../components/cv/library/Views'
 import { SAVED_QUERY, hasFilters, parseQuery, storage, toSearch } from '../components/cv/library/query'
 import type { RowActions } from '../components/cv/library/query'
+import { QueryStatus } from '../components/QueryStatus'
 
 /** «Резюме»: the library of variants, snapshots and files (spec 016 §5, §6; 009 §10). */
 export function CvListPage() {
@@ -82,8 +81,8 @@ export function CvListPage() {
               { value: 'list', label: <Group gap={4} wrap="nowrap"><IconTable size={14} />Список</Group> },
             ]} />
         </Group>
-        {page.isPending ? (
-          <Center py="xl"><Loader /></Center>
+        {page.data === undefined ? (
+          <QueryStatus query={page} />
         ) : !page.data?.items.length ? (
           <Text c="dimmed" ta="center" py="xl">
             {hasFilters(query) ? 'Ничего не найдено — измените фильтры.' : 'Резюме пока нет. Заполните профиль и создайте первый вариант.'}

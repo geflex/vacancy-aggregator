@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Card, Center, Checkbox, Group, Loader, MultiSelect, SegmentedControl, Select, Stack, Tabs, Text, TextInput, Title } from '@mantine/core'
+import { ActionIcon, Button, Card, Checkbox, Group, MultiSelect, SegmentedControl, Select, Stack, Tabs, Text, TextInput, Title } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import { IconChevronDown, IconChevronRight, IconPlus } from '@tabler/icons-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -21,6 +21,7 @@ import { plural } from '../lib/format'
 import { optionKey, skillKey, skillOptions } from '../lib/skills'
 import { profileCompanies, skillMentions } from '../lib/skillMentions'
 import { useSkillFilter } from '../lib/synonyms'
+import { QueryStatus } from '../components/QueryStatus'
 
 const TABS = [
   { value: 'header', label: 'Шапка' },
@@ -74,7 +75,7 @@ export function CvProfilePage() {
     })
   }, [blocker])
 
-  if (profile.isPending || !draft) return <Center py="xl"><Loader /></Center>
+  if (profile.data === undefined || !draft) return <QueryStatus query={profile} />
   const update: Update = (change) => setDraft((d) => change(d ?? draft))
   const submit = () => save.mutate({ document: draft, version: profile.data?.version ?? null }, { onSuccess: () => setDraft(null) })
   const reload = async () => {

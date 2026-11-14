@@ -5,9 +5,7 @@ import {
   Anchor,
   Button,
   Card,
-  Center,
   Group,
-  Loader,
   SegmentedControl,
   Select,
   Stack,
@@ -51,6 +49,7 @@ import { SkillsSection } from '../components/cv/variant/SkillsSection'
 import { VacancySkills } from '../components/cv/variant/VacancySkills'
 import { Reset, Section } from '../components/cv/variant/common'
 import type { Ctx } from '../components/cv/variant/context'
+import { QueryStatus } from '../components/QueryStatus'
 
 /** A variant: its choices over the profile, with the preview (spec 009 §4, §10). */
 export function CvVariantPage() {
@@ -58,7 +57,8 @@ export function CvVariantPage() {
   const variant = useCvVariant(id)
   const profile = useCvProfile()
   const change = useSetCvOverrides(id)
-  if (variant.isPending || profile.isPending) return <Center py="xl"><Loader /></Center>
+  if (variant.data === undefined) return <QueryStatus query={variant} />
+  if (profile.data === undefined) return <QueryStatus query={profile} />
   if (!variant.data || !profile.data) return <Alert color="red">Вариант не найден</Alert>
   const v = variant.data
   const ctx: Ctx = {

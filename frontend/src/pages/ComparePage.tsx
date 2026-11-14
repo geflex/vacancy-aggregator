@@ -37,7 +37,7 @@ import {
 } from '@tabler/icons-react'
 import { useMutation } from '@tanstack/react-query'
 import { diffLines, diffWords } from 'diff'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 
 import { api } from '../api/client'
@@ -49,6 +49,7 @@ import { PageHeader } from '../components/PageHeader'
 import { Sticky } from '../components/SettingsForm'
 import { SALARY_KEYS, confirmUnlink, differs } from '../components/Positions'
 import { PLATFORM_LABELS, formatDate, formatSalary, formatValue, valueLabel } from '../lib/format'
+import { QueryErrorAlert, QueryStatus } from '../components/QueryStatus'
 
 const STATUS: Record<MergeStatus, { label: string; color: string; hint: string }> = {
   same: { label: 'совпадает', color: 'gray', hint: 'Значения одинаковые' },
@@ -335,11 +336,17 @@ function DescriptionDiff({ left, right, onSave, onReset }: {
 /** Without `ids`: the next position with unconfirmed vacancies (the confirmation queue). */
 function useQueue(enabled: boolean, after: number, go: (next: PendingNext | null) => void) {
   const started = useRef(false)
+  const [error, setError] = useState<unknown>(null)
+  const fetchNext = useCallback(
+    () => api<PendingNext | null>(`/groups/pending/next?after=${after}`).then(go, setError),
+    [after, go],
+  )
   useEffect(() => {
     if (!enabled || started.current) return
     started.current = true
-    api<PendingNext | null>(`/groups/pending/next?after=${after}`).then(go)
-  }, [enabled, after, go])
+    fetchNext()
+  }, [enabled, fetchNext])
+  return { error, retry: () => (setError(null), fetchNext()) }
 }
 
 export function ComparePage() {
@@ -352,7 +359,7 @@ export function ComparePage() {
     if (next) setParams({ ids: next.ids.join(','), queue: '1' })
     else setQueueEmpty(true)
   }
-  useQueue(queue && ids.length < 2, 0, goNext)
+  const queueNext = useQueue(queue && ids.length < 2, 0, goNext)
 
   const compare = useCompare(ids)
   const fields = useFields()
@@ -363,9 +370,9 @@ export function ComparePage() {
   const [conflictAt, setConflictAt] = useState(-1)
 
   if (queueEmpty) return <Alert color="green" maw={600}>Неподтверждённых автоссылок нет</Alert>
+  if (ids.length < 2 && queue && queueNext.error) return <QueryErrorAlert error={queueNext.error} onRetry={queueNext.retry} />
   if (ids.length < 2) return queue ? <Center py="xl"><Loader /></Center> : <Alert color="red">Нужны две вакансии: /compare?ids=A,B</Alert>
-  if (compare.isPending) return <Center py="xl"><Loader /></Center>
-  if (compare.isError) return <Alert color="red">{compare.error.message}</Alert>
+  if (compare.data === undefined) return <QueryStatus query={compare} />
   const data = compare.data
   const byId = new Map(data.vacancies.map((v) => [v.id, v]))
   const left = byId.get(ids[0])!

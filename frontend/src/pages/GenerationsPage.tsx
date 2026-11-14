@@ -11,6 +11,7 @@ import { PageHeader } from '../components/PageHeader'
 import { formatDate } from '../lib/format'
 import { formatValue, paramsLine, STATUS_COLORS, STATUS_LABELS } from '../lib/llm'
 import { clickHint, clickSort, type ColumnKind, type ColumnSort, type SortDir } from '../lib/tableSort'
+import { QueryStatus } from '../components/QueryStatus'
 
 const PAGE = 50
 const num = (v: number | null, digits = 0) => (v === null ? '—' : v.toFixed(digits))
@@ -155,7 +156,7 @@ export function GenerationsPage() {
         </Group>
       </Group>
 
-      {list.isPending ? <Loader /> : items.length === 0 ? (
+      {list.data === undefined ? <QueryStatus query={list} /> : items.length === 0 ? (
         <Text c="dimmed" size="sm">Генераций нет. Письмо генерируется в диалоге отклика на вакансию.</Text>
       ) : (
         <Table.ScrollContainer minWidth={1000}>

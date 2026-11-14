@@ -1,4 +1,4 @@
-import { Accordion, ActionIcon, Alert, Badge, Button, Card, Center, Code, Group, Loader, NavLink, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core'
+import { Accordion, ActionIcon, Alert, Badge, Button, Card, Code, Group, NavLink, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core'
 import { getHotkeyHandler } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
 import { IconCopy, IconDeviceFloppy, IconPlayerPlay, IconTrash } from '@tabler/icons-react'
@@ -12,6 +12,7 @@ import { CodeEditor } from '../components/cv/CodeEditor'
 import { CvPreview } from '../components/cv/Preview'
 import { PageHeader } from '../components/PageHeader'
 import { SplitView } from '../components/SplitView'
+import { QueryStatus } from '../components/QueryStatus'
 
 const ENGINE = { latex: 'LaTeX', html: 'HTML', markdown: 'Markdown', text: 'TXT' } as const
 const ENGINE_COLOR = { latex: 'teal', html: 'blue', markdown: 'grape', text: 'gray' } as const
@@ -22,7 +23,7 @@ export function CvTemplatesPage() {
   const navigate = useNavigate()
   const { id } = useParams()
   const create = useCreateCvTemplate()
-  if (templates.isPending) return <Center py="xl"><Loader /></Center>
+  if (templates.data === undefined) return <QueryStatus query={templates} />
   const list = templates.data ?? []
   const current = list.find((t) => t.id === id) ?? list[0]
   const copy = (t: CvTemplate) =>

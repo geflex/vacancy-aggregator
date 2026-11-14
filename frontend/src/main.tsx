@@ -6,7 +6,7 @@ import './index.css'
 import { type CSSVariablesResolver, MantineProvider, type MantineTheme, createTheme } from '@mantine/core'
 import { ModalsProvider } from '@mantine/modals'
 import { Notifications, notifications } from '@mantine/notifications'
-import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode, Suspense, lazy } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Navigate, RouterProvider, createBrowserRouter } from 'react-router'
@@ -34,21 +34,49 @@ import { installDialogSubmit } from './lib/dialogs'
 // CodeMirror is heavy and only needed on the settings page.
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 
+const QUERY_ERROR = 'query-error'
+let queryErrorShown = false
+/** Errors already shown (or shown in place): a `mutateAsync` nobody caught doesn't show them twice. */
+const reported = new WeakSet<Error>()
+
+const errorMessage = (error: Error) => [error.message, ...(error instanceof ApiError ? error.errors : [])].join('\n')
+
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 10_000, retry: 1, refetchOnWindowFocus: false } },
+  // A failed load is never silent: the page may still show the old data or nothing at all
+  // (a list without its own error state). One notification for all failed queries — while the
+  // API restarts every query on the page fails — and it goes once loading works again.
+  queryCache: new QueryCache({
+    onError: (error, query) => {
+      if (query.meta?.silent) return
+      const message = errorMessage(error)
+      notifications.show({ id: QUERY_ERROR, color: 'red', title: 'Не удалось загрузить данные', message, autoClose: 8000 })
+      notifications.update({ id: QUERY_ERROR, message })
+      queryErrorShown = true
+    },
+    onSuccess: () => {
+      if (!queryErrorShown) return
+      queryErrorShown = false
+      notifications.hide(QUERY_ERROR)
+    },
+  }),
   // Every failed mutation shows a notification unless the caller handles it in place.
   mutationCache: new MutationCache({
     onError: (error, _vars, _ctx, mutation) => {
+      reported.add(error)
       if (mutation.meta?.silent) return
-      const errors = error instanceof ApiError ? error.errors : []
-      notifications.show({
-        color: 'red',
-        title: 'Ошибка',
-        message: [error.message, ...errors].join('\n'),
-        autoClose: 8000,
-      })
+      notifications.show({ color: 'red', title: 'Ошибка', message: errorMessage(error), autoClose: 8000 })
     },
   }),
+})
+
+// A request outside React Query that nobody caught — a button's direct `api()` call — still
+// shows its error instead of failing silently.
+window.addEventListener('unhandledrejection', (event) => {
+  const error = event.reason
+  if (!(error instanceof ApiError) || reported.has(error)) return
+  event.preventDefault()
+  notifications.show({ color: 'red', title: 'Ошибка', message: errorMessage(error), autoClose: 8000 })
 })
 
 const router = createBrowserRouter([

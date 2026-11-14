@@ -4,6 +4,8 @@ import { notifications } from '@mantine/notifications'
 import { IconCopy } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 
+import { request } from '../../api/client'
+
 /** The A4 page is wider than the column: the HTML frame is scaled to fit its width. */
 const PAGE_WIDTH = 830 // 210mm + margins of the screen view
 
@@ -27,7 +29,7 @@ export function CvPreview({ url, body, version, text = false }: { url: string; b
     const timer = setTimeout(async () => {
       setLoading(true)
       try {
-        const response = await fetch(url, body === undefined ? { signal: abort.signal } : {
+        const response = await request(url, body === undefined ? { signal: abort.signal } : {
           method: 'POST',
           signal: abort.signal,
           headers: { 'Content-Type': 'application/json' },
@@ -51,7 +53,7 @@ export function CvPreview({ url, body, version, text = false }: { url: string; b
           setShown({ url: objectUrl, pdf: blob.type === 'application/pdf' })
         }
       } catch (exc) {
-        if (!abort.signal.aborted) setShown({ error: String(exc), details: [] })
+        if (!abort.signal.aborted) setShown({ error: exc instanceof Error ? exc.message : String(exc), details: [] })
       } finally {
         if (!abort.signal.aborted) setLoading(false)
       }

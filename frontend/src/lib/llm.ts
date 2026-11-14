@@ -1,4 +1,4 @@
-import { ApiError } from '../api/client'
+import { ApiError, request } from '../api/client'
 import type { Generation, LlmConfig, LlmPreset } from '../api/types'
 
 export type StreamEvent =
@@ -10,7 +10,7 @@ export type StreamEvent =
 /** POST the form and read the NDJSON stream line by line (spec 015 §7). Aborting stops the
  * generation: the server keeps what had arrived as `stopped`. */
 export async function streamCoverLetter(vacancyId: number, body: FormData, onEvent: (e: StreamEvent) => void, signal: AbortSignal): Promise<void> {
-  const response = await fetch(`/api/vacancies/${vacancyId}/cover-letter`, { method: 'POST', body, signal })
+  const response = await request(`/api/vacancies/${vacancyId}/cover-letter`, { method: 'POST', body, signal })
   await readNdjson(response, onEvent)
 }
 

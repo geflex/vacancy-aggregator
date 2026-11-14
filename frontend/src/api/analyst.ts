@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { readNdjson } from '../lib/llm'
-import { api } from './client'
+import { api, request } from './client'
 import type { AnalystEvent, AnalystRun, AnalystRunsPage, AnalystStatus } from './types'
 
 export const analystKeys = {
@@ -45,7 +45,7 @@ export function useMarkRun() {
 /** Ask and read the run's events as they come (spec 025 §7.3). Aborting stops the run: the
  * server keeps it as `stopped`. */
 export async function streamAnalyst(question: string, presetId: string | null, onEvent: (e: AnalystEvent) => void, signal: AbortSignal): Promise<void> {
-  const response = await fetch('/api/analyst/runs', {
+  const response = await request('/api/analyst/runs', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ question, preset_id: presetId }),

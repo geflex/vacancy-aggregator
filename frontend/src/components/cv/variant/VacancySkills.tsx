@@ -1,10 +1,11 @@
-import { Badge, Button, Card, Group, Loader, Stack, Text, Tooltip } from '@mantine/core'
+import { Badge, Button, Card, Group, Stack, Text, Tooltip } from '@mantine/core'
 import { useCvMatches, useCvVacancySkills } from '../../../api/hooks'
 import type { CvOverrides, CvVacancySkill } from '../../../api/types'
 import { MatchBadge } from '../../MatchBadge'
 import { setPath } from '../../../lib/cv'
 import { optionKey, skillOptions } from '../../../lib/skills'
 import type { Ctx } from './context'
+import { QueryStatus } from '../../QueryStatus'
 
 const STATUS: Record<CvVacancySkill['status'], { label: string; color: string }> = {
   in_cv: { label: 'в резюме', color: 'green' },
@@ -39,7 +40,7 @@ export function VacancySkills({ ctx }: { ctx: Ctx }) {
         <Text fw={500}>Навыки вакансии</Text>
         <MatchBadge match={match} />
       </Group>
-      {skills.isPending ? <Loader size="xs" /> : !skills.data?.length ? (
+      {skills.data === undefined ? <QueryStatus query={skills} size="xs" py="xs" /> : !skills.data?.length ? (
         <Text size="sm" c="dimmed">У вакансии нет навыков.</Text>
       ) : (
         <Stack gap={4}>

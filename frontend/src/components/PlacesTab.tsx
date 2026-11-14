@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Badge, Button, Card, Center, Group, Loader, Menu, Modal, Progress, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
+import { ActionIcon, Alert, Badge, Button, Card, Group, Menu, Modal, Progress, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import { IconChevronDown, IconChevronRight, IconDots, IconPencil, IconPlus, IconTrash } from '@tabler/icons-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
@@ -12,6 +12,7 @@ import { SynonymsInput } from './SkillDialogs'
 import { SubmitButton } from './SubmitButton'
 import { CountSortHeader } from './CountSortHeader'
 import { sortByCount, useCountOrder } from '../lib/tableSort'
+import { QueryStatus } from './QueryStatus'
 
 const UNMATCHED_SHOWN = 50
 const KIND_LABELS: Record<PlaceKind, string> = { country: 'Страна', city: 'Город', region: 'Регион' }
@@ -59,8 +60,7 @@ export function PlacesTab() {
     wasStale.current = stale > 0
   }, [stale, invalidate, refetchUnmatched])
 
-  if (places.isPending) return <Center py="xl"><Loader /></Center>
-  if (!places.data) return <SaveErrors error={places.error} />
+  if (places.data === undefined) return <QueryStatus query={places} />
   const data = places.data
   const needle = placeKey(q)
   const byCount = <T extends { vacancies: number }>(items: T[]) => sortByCount(items, sort.order, (x) => x.vacancies)
