@@ -7,6 +7,7 @@ tree is turned into the description html.
 
 import html as html_lib
 import re
+from datetime import UTC, datetime
 from typing import Any, ClassVar
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
@@ -91,6 +92,14 @@ def parse_page(path: str, data: dict[str, Any]) -> NormalizedVacancy | None:
     )
 
 
+def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
+    """The article from its input data (spec 028 §3.5): the API answer as it came."""
+    item = parse_page(inputs["path"], inputs["data"])
+    if item is not None:
+        item.inputs = inputs
+    return item
+
+
 class TelegraphConnector(Connector):
     platform: ClassVar[str] = "telegraph"
 
@@ -110,4 +119,11 @@ class TelegraphConnector(Connector):
                 data = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise ConnectorError(f"telegra.ph: {exc or type(exc).__name__}") from exc
-        return parse_page(vacancy.external_id, data)
+        return from_inputs(
+            {
+                "parser": "telegraph",
+                "fetched_at": datetime.now(UTC).isoformat(),
+                "path": vacancy.external_id,
+                "data": data,
+            }
+        )

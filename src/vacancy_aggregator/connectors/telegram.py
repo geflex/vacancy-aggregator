@@ -3,7 +3,7 @@
 import json
 import re
 from collections.abc import AsyncIterator, Iterable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
@@ -75,7 +75,6 @@ class TgPost:
     html: str
     edit_date: datetime | None = None
     grouped_id: int | None = None
-    views: int | None = None
     author: str | None = None  # sender @username in groups
     forum_topic: bool = False  # reply header says the message belongs to a non-General topic
     topic_id: int | None = None
@@ -100,7 +99,6 @@ class TgPost:
             html=fix_hrefs(tg_html.unparse(text, msg.entities or [])),
             edit_date=msg.edit_date,
             grouped_id=msg.grouped_id,
-            views=msg.views,
             author=f"@{author}" if author else None,
             forum_topic=forum_topic,
             topic_id=topic_id,
@@ -118,7 +116,8 @@ class TgPost:
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> "TgPost":
-        data = dict(data)
+        known = {f.name for f in fields(cls)}  # older fixtures have `views` (spec 028 §3.1)
+        data = {k: v for k, v in data.items() if k in known}
         for key in ("date", "edit_date"):
             if data.get(key):
                 data[key] = datetime.fromisoformat(data[key])
@@ -180,7 +179,6 @@ def posts_to_vacancy(
     hashtags = list(dict.fromkeys(h for p in group for h in p.hashtags))
     links = list(dict.fromkeys(link for p in group for link in p.links))
     metadata: dict[str, Any] = {
-        "tg.views": max((p.views for p in group if p.views is not None), default=None),
         "tg.hashtags": [f"#{h.lower()}" for h in hashtags] or None,
         "tg.channel": f"@{target.username}" if target.username else None,
         "tg.author": first.author,
@@ -201,6 +199,42 @@ def posts_to_vacancy(
             "posts": [p.to_json() for p in group],
             "edit_date": max(edit_dates).isoformat() if edit_dates else None,
         },
+    )
+
+
+def post_inputs(
+    group: list[TgPost], target: TelegramTarget, *, is_group_chat: bool, is_private: bool
+) -> dict[str, Any]:
+    """Input data of a post (spec 028 §3.5): its messages and how they were read."""
+    return {
+        "parser": "telegram",
+        "fetched_at": datetime.now(UTC).isoformat(),
+        "posts": [p.to_json() for p in group],
+        "target": asdict(target),
+        "is_group_chat": is_group_chat,
+        "is_private": is_private,
+    }
+
+
+def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
+    """The vacancy from its input data (spec 028 §3.5); None if the post has no text."""
+    item = posts_to_vacancy(
+        [TgPost.from_json(p) for p in inputs["posts"]],
+        TelegramTarget(**inputs["target"]),
+        is_group_chat=inputs["is_group_chat"],
+        is_private=inputs["is_private"],
+    )
+    if item is not None:
+        item.inputs = inputs
+    return item
+
+
+def to_vacancy(
+    group: list[TgPost], target: TelegramTarget, *, is_group_chat: bool, is_private: bool
+) -> NormalizedVacancy | None:
+    """The vacancy of a post as collected: parsed from its input data."""
+    return from_inputs(
+        post_inputs(group, target, is_group_chat=is_group_chat, is_private=is_private)
     )
 
 
@@ -302,9 +336,7 @@ class TelegramConnector(Connector):
         if ctx.options.record_dir:
             _record(ctx.options.record_dir, ctx.source.id, posts)
         for group in group_albums(posts):
-            vacancy = posts_to_vacancy(
-                group, target, is_group_chat=is_group_chat, is_private=is_private
-            )
+            vacancy = to_vacancy(group, target, is_group_chat=is_group_chat, is_private=is_private)
             if vacancy is not None:
                 yield vacancy
         ctx.set_cursor({"last_id": max_id})
@@ -331,7 +363,7 @@ class TelegramConnector(Connector):
         except errors.RPCError as exc:
             raise ConnectorError(f"Telegram: {exc.__class__.__name__}: {exc}") from exc
         posts = sorted((TgPost.from_message(m) for m in messages), key=lambda p: p.id)
-        return posts_to_vacancy(
+        return to_vacancy(
             posts,
             target,
             is_group_chat=bool(getattr(entity, "megagroup", False)),

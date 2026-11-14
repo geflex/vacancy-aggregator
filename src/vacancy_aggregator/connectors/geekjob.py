@@ -52,6 +52,7 @@ from vacancy_aggregator.connectors.pagedata import (
     ld_salary,
     ru_date,
 )
+from vacancy_aggregator.connectors.web_inputs import fetched_at, web_inputs, with_inputs
 from vacancy_aggregator.fields import skill_list
 
 BASE = "https://geekjob.ru"
@@ -217,6 +218,14 @@ def search_url(params: dict[str, Any]) -> str:
     return f"{BASE}/vacancies?{urlencode({**params, 'sort': 1}, doseq=True)}"
 
 
+def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
+    """The vacancy from its input data (spec 028 §3.5); None if the page is not a vacancy."""
+    detail = parse_detail(inputs["detail"], fetched_at(inputs))
+    if detail is None:
+        return None
+    return with_inputs(to_vacancy(inputs["external_id"], detail), inputs)
+
+
 class GeekjobConnector(Connector):
     platform: ClassVar[str] = "geekjob"
 
@@ -284,8 +293,8 @@ class GeekjobConnector(Connector):
         url = vacancy.url or f"{BASE}/vacancy/{vacancy.external_id}"
         async with browser_context(ctx) as page:
             await open_start(page, url, site="geekjob")
-            detail = parse_detail(await page.content(), datetime.now(UTC))
-        return to_vacancy(vacancy.external_id, detail) if detail else None
+            html = await page.content()
+        return from_inputs(web_inputs("geekjob", vacancy.external_id, html))
 
     async def _open(
         self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
@@ -304,12 +313,11 @@ class GeekjobConnector(Connector):
             await tab.locator(f"{VACANCY} h1").wait_for(timeout=20_000)
             html = await tab.content()
             recorder.save_page(f"detail-{card.external_id}.html", html)
-            detail = parse_detail(html, datetime.now(UTC))
-            if detail is None:
+            vacancy = from_inputs(web_inputs("geekjob", card.external_id, html))
+            if vacancy is None:
                 await check_not_blocked(tab, "geekjob")
                 ctx.log.warning("geekjob: no details on %s", tab.url)
                 return None
-            vacancy = to_vacancy(card.external_id, detail)
             await read_pause(len(vacancy.description_text or ""))
             return vacancy
         except ConnectorError:

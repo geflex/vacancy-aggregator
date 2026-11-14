@@ -13,7 +13,7 @@ import dataclasses
 import logging
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urljoin
@@ -32,6 +32,14 @@ from vacancy_aggregator.connectors.base import (
     RunContext,
     StoredVacancy,
 )
+from vacancy_aggregator.connectors.followed import (
+    Target,
+    apply_followed,
+    load,
+    not_followed,
+    post_of,
+    with_redirects,
+)
 from vacancy_aggregator.connectors.registry import is_redirect, vacancy_ref
 from vacancy_aggregator.db.models import Vacancy
 from vacancy_aggregator.domain.vacancies import excluded_ids
@@ -42,18 +50,6 @@ REDIRECT_TIMEOUT = 15.0
 ARTICLES = "telegraph"  # telegra.ph articles: followed only without a platform vacancy (§3.1)
 
 _URL_RE = re.compile(r"https?://[^\s<>\"'`)\]]+")
-
-
-@dataclass(frozen=True)
-class Target:
-    platform: str
-    external_id: str
-    url: str  # canonical link to the platform vacancy
-    redirects: dict[str, str | None] = field(default_factory=dict, compare=False)
-
-    @property
-    def key(self) -> str:
-        return f"{self.platform}:{self.external_id}"
 
 
 def links_of(item: NormalizedVacancy) -> list[str]:
@@ -94,66 +90,6 @@ async def location(url: str, transport: httpx.AsyncBaseTransport | None = None) 
         response = await client.get(url, follow_redirects=False)
     target = response.headers.get("location") if response.is_redirect else None
     return urljoin(url, target) if target else None
-
-
-def dump(item: NormalizedVacancy) -> dict[str, Any]:
-    data = dataclasses.asdict(item)
-    if item.published_at is not None:
-        data["published_at"] = item.published_at.isoformat()
-    return data
-
-
-def load(data: dict[str, Any]) -> NormalizedVacancy:
-    fields = {f.name for f in dataclasses.fields(NormalizedVacancy)}
-    item = NormalizedVacancy(**{k: v for k, v in data.items() if k in fields})
-    if isinstance(item.published_at, str):
-        item.published_at = datetime.fromisoformat(item.published_at)
-    return item
-
-
-def post_of(item: NormalizedVacancy) -> NormalizedVacancy:
-    """The post itself, whether or not platform data was laid over it."""
-    raw = item.raw or {}
-    return load(raw["post"]) if "follow" in raw else item
-
-
-def _follow(target: Target, attempts: int, error: str | None) -> dict[str, Any]:
-    follow = {"target": target.key, "url": target.url, "attempts": attempts, "error": error}
-    return follow | ({"redirects": target.redirects} if target.redirects else {})
-
-
-def with_redirects(post: NormalizedVacancy, redirects: dict[str, str | None]) -> NormalizedVacancy:
-    """The post without a target, its expanded redirects remembered for a re-read post (§3)."""
-    follow = {"target": None, "redirects": redirects}
-    return dataclasses.replace(post, raw={"post": dump(post), "follow": follow})
-
-
-def apply_followed(
-    post: NormalizedVacancy, data: NormalizedVacancy, target: Target
-) -> NormalizedVacancy:
-    """The platform data replaces the post's (§4); the post's link, date and `tg.*` stay."""
-    own = {k: v for k, v in post.metadata.items() if k.startswith("tg.")}
-    follow = _follow(target, 0, None)
-    return dataclasses.replace(
-        post,
-        title=data.title or post.title,  # an article may have no title (§4)
-        description_text=data.description_text,
-        description_html=data.description_html,
-        metadata={**data.metadata, **own},
-        is_archived=data.is_archived,
-        followed_url=target.url,
-        raw={"post": dump(post), "follow": follow | {"data": dump(data)}},
-    )
-
-
-def not_followed(
-    post: NormalizedVacancy, target: Target, attempts: int, error: str | None
-) -> NormalizedVacancy:
-    """The post's own data, with the failed attempt remembered for a retry."""
-    follow = _follow(target, attempts, error)
-    return dataclasses.replace(
-        post, followed_url=None, raw={"post": dump(post), "follow": follow | {"data": None}}
-    )
 
 
 def keyword_text(item: NormalizedVacancy) -> str:

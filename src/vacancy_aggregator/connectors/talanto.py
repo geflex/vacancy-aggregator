@@ -19,7 +19,7 @@ connector read the site's JSON API and saw a single item: the site changed what 
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any, ClassVar
 from urllib.parse import urlencode
 
@@ -45,6 +45,7 @@ from vacancy_aggregator.connectors.browser import (
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
 from vacancy_aggregator.connectors.human import click, open_start, read_pause, vacancy_tab
+from vacancy_aggregator.connectors.web_inputs import fetched_at, web_inputs, with_inputs
 from vacancy_aggregator.fields import skill_list
 
 BASE = "https://talanto.work"
@@ -222,6 +223,14 @@ def search_url(params: dict[str, Any]) -> str:
     return f"{BASE}/?{urlencode(params, doseq=True)}" if params else f"{BASE}/"
 
 
+def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
+    """The vacancy from its input data (spec 028 §3.5); None if the page is not a vacancy."""
+    detail = parse_detail(inputs["detail"], fetched_at(inputs))
+    if detail is None:
+        return None
+    return with_inputs(to_vacancy(Card(inputs["external_id"], "", ""), detail), inputs)
+
+
 class TalantoConnector(Connector):
     platform: ClassVar[str] = "talanto"
 
@@ -279,11 +288,8 @@ class TalantoConnector(Connector):
         url = vacancy.url or f"{BASE}/jobs/{vacancy.external_id}"
         async with browser_context(ctx) as page:
             await open_start(page, url, site="talanto")
-            detail = parse_detail(await page.content(), datetime.now(UTC))
-        if detail is None:
-            return None
-        card = Card(vacancy.external_id, f"/jobs/{vacancy.external_id}", vacancy.title)
-        return to_vacancy(card, detail)
+            html = await page.content()
+        return from_inputs(web_inputs("talanto", vacancy.external_id, html))
 
     async def _open(
         self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
@@ -309,8 +315,7 @@ class TalantoConnector(Connector):
                     return None
                 html = await tab.content()
                 recorder.save_page(f"detail-{card.external_id}.html", html)
-                detail = parse_detail(html, datetime.now(UTC))
-                vacancy = to_vacancy(card, detail) if detail else None
+                vacancy = from_inputs(web_inputs("talanto", card.external_id, html))
                 if vacancy is None:
                     await check_not_blocked(tab, "talanto")
                     ctx.log.warning("talanto: no details on %s", tab.url)

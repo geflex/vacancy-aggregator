@@ -15,7 +15,7 @@ without new cards does; keep the feed short with the site's `period` (days). Vac
 import json
 import re
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, ClassVar
 from urllib.parse import urlencode
@@ -41,6 +41,7 @@ from vacancy_aggregator.connectors.browser import (
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
 from vacancy_aggregator.connectors.human import click, open_start, read_pause
+from vacancy_aggregator.connectors.web_inputs import card_from_input, web_inputs, with_inputs
 from vacancy_aggregator.fields import seniority_from_title, skill_list
 
 BASE = "https://hh.ru"
@@ -101,6 +102,7 @@ def search_url(params: dict[str, Any], page: int = 0) -> str:
 class Card:
     external_id: str
     title: str
+    html: str = field(default="", compare=False, repr=False)  # the node (spec 028 §3.5)
 
 
 def parse_cards(html: str) -> list[Card]:
@@ -109,7 +111,7 @@ def parse_cards(html: str) -> list[Card]:
         title = node.css_first(CARD_TITLE)
         m = _ID_RE.search(title.attributes.get("href") or "") if title else None
         if title and m:
-            cards.append(Card(m.group(1), title.text().strip()))
+            cards.append(Card(m.group(1), title.text().strip(), node.html or ""))
     return list({c.external_id: c for c in cards}.values())
 
 
@@ -245,6 +247,15 @@ def to_vacancy(card: Card, detail: dict[str, Any]) -> NormalizedVacancy:
     )
 
 
+def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
+    """The vacancy from its input data (spec 028 §3.5); None if the page is not a vacancy."""
+    detail = parse_detail(inputs["detail"])
+    card = card_from_input(Card, inputs, parse_cards)
+    if detail is None or card is None:
+        return None
+    return with_inputs(to_vacancy(card, detail), inputs)
+
+
 class HhConnector(Connector):
     platform: ClassVar[str] = "hh"
 
@@ -299,10 +310,9 @@ class HhConnector(Connector):
     async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
         async with browser_context(ctx, proxy=ctx.env.hh_proxy_url) as page:
             await open_start(page, f"{BASE}/vacancy/{vacancy.external_id}", site="hh")
-            detail = parse_detail(await page.content())
-        if detail is None:
-            return None
-        return to_vacancy(Card(vacancy.external_id, vacancy.title), detail)
+            html = await page.content()
+        card = Card(vacancy.external_id, vacancy.title)
+        return from_inputs(web_inputs("hh", card.external_id, html, card))
 
     async def _answer_popups(self, page: Page) -> None:
         for text in POPUP_BUTTONS:
@@ -327,12 +337,11 @@ class HhConnector(Connector):
             await tab.locator("[data-qa='vacancy-title']").wait_for(timeout=20_000)
             html = await tab.content()
             recorder.save_page(f"vacancy-{card.external_id}.html", html)
-            detail = parse_detail(html)
-            if detail is None:
+            vacancy = from_inputs(web_inputs("hh", card.external_id, html, card))
+            if vacancy is None:
                 await check_not_blocked(tab, "hh")
                 ctx.log.warning("hh: vacancy %s page has no vacancy data", card.external_id)
                 return None
-            vacancy = to_vacancy(card, detail)
             await read_pause(len(vacancy.description_text or ""))
             return vacancy
         except Exception as exc:

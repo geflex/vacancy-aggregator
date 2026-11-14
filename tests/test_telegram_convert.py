@@ -32,15 +32,14 @@ def test_albums_are_grouped() -> None:
 def test_vacancy_from_album_uses_first_post() -> None:
     target = TelegramTarget(username="belit_jobs", topic_id=1)
     group = [
-        post(10, "Python dev #remote", views=100, author="@hr_anna", hashtags=["remote"]),
-        post(11, "", views=120),
+        post(10, "Python dev #remote", author="@hr_anna", hashtags=["remote"]),
+        post(11, ""),
     ]
     vacancy = posts_to_vacancy(group, target, is_group_chat=True)
     assert vacancy is not None
     assert vacancy.external_id == "10"
     assert vacancy.url == "https://t.me/belit_jobs/10"
     assert vacancy.metadata == {
-        "tg.views": 120,
         "tg.hashtags": ["#remote"],
         "tg.channel": "@belit_jobs",
         "tg.author": "@hr_anna",

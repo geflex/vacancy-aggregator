@@ -1,6 +1,6 @@
 # 028 — Задачи
 
-- [ ] T1. Входные данные: `NormalizedVacancy.inputs`, `from_inputs` во всех коннекторах (сбор и
+- [x] T1. Входные данные: `NormalizedVacancy.inputs`, `from_inputs` во всех коннекторах (сбор и
       `fetch_one` идут через неё), `connectors/followed.py`, `connectors/inputs.py`; `tg.views` убран —
       тесты на фикстурах: `reparse(inputs) == item` для каждой площадки.
 - [ ] T2. Миграция 0029, модели; `domain/revisions.py`; `upsert_vacancy(origin=…)`, `refresh`,
