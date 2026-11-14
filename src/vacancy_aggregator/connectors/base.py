@@ -5,6 +5,7 @@ from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum
 from pathlib import Path
 from typing import Any, ClassVar
 from urllib.parse import SplitResult, urlsplit
@@ -39,6 +40,18 @@ class FetchOptions:
 DEFAULT_OPTIONS = FetchOptions()
 
 
+class Visit(Enum):
+    """What to do with a card of the search (spec 028 §3.6)."""
+
+    NEW = "new"  # unknown: open it
+    RECHECK = "recheck"  # known, in the edit window and due: open it again
+    WINDOW = "window"  # known, in the window, not due: skip, but the page is not caught up yet
+    KNOWN = "known"  # known outside the window (or excluded): skip
+
+
+VisitFn = Callable[[str, str | None, datetime | None], Awaitable[Visit]]
+
+
 @dataclass
 class RunContext:
     source: SourceConfig
@@ -57,6 +70,16 @@ class RunContext:
     request_delay: tuple[float, float] = (1.5, 4.0)
     block_resources: bool = False
     new_cursor: Cursor | None = None
+    # Spec 028 §3.6: decides about known vacancies; none — known ones are skipped.
+    visit_fn: VisitFn | None = None
+
+    async def visit(
+        self, external_id: str, title: str | None = None, published_at: datetime | None = None
+    ) -> Visit:
+        """The card's fate: `title` and `published_at` as the search shows them, if it does."""
+        if self.visit_fn is not None:
+            return await self.visit_fn(external_id, title, published_at)
+        return Visit.KNOWN if await self.known(external_id) else Visit.NEW
 
     def set_cursor(self, cursor: Cursor) -> None:
         """Cursor to persist if the run finishes without a connector error."""

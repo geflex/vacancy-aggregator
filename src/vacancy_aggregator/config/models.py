@@ -33,6 +33,16 @@ def _validate_duration(value: str) -> str:
     return value
 
 
+def parse_window(value: str) -> timedelta:
+    """An edit window (spec 028 §3.6): a duration, or `0` — off."""
+    return timedelta(0) if value.strip() == "0" else parse_duration(value)
+
+
+def _validate_window(value: str) -> str:
+    parse_window(value)
+    return value
+
+
 def schedule_interval(schedule: str) -> timedelta | None:
     """The interval of an interval schedule (`2h`); None for cron."""
     return parse_duration(schedule) if _DURATION_RE.match(schedule.strip()) else None
@@ -54,6 +64,7 @@ class _Model(BaseModel):
 
 
 Duration = Annotated[str, AfterValidator(_validate_duration)]
+Window = Annotated[str, AfterValidator(_validate_window)]
 """`30m`, `2h`, `7d`, ..."""
 Schedule = Annotated[str, AfterValidator(_validate_schedule)]
 """Interval (`2h`) or cron (`0 9 * * 1-5`)."""
@@ -214,6 +225,10 @@ class WebSource(SourceBase):
     params: WebParams = WebParams()
     # Sequence: a platform narrows the item type (HhSource), a list would be invariant.
     param_presets: Sequence[WebParams] = []
+    # Known vacancies this recent are opened again to see the platform's edits, each at most
+    # once per `recheck_interval` (spec 028 §3.6); `0` — never.
+    edit_window: Window = "3d"
+    recheck_interval: Duration = "1d"
 
     def search_params(self) -> list[dict[str, Any]]:
         """One dict per search: preset over params, `None` dropped; no presets -> params alone.
@@ -267,8 +282,8 @@ FollowPlatform = Literal[
 class TelegramSource(SourceBase):
     platform: Literal["telegram"]
     url: str
-    # Recent posts are re-read every run to pick up edits (plan §4.5).
-    edit_window: Duration = "3d"
+    # Recent posts are re-read every run to pick up edits (plan §4.5); `0` — never.
+    edit_window: Window = "3d"
     # Spec 005: a post linking to one vacancy of these platforms (or to one telegra.ph article)
     # takes its data from there.
     follow_links: list[FollowPlatform] = []

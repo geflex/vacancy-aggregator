@@ -34,6 +34,7 @@ from vacancy_aggregator.connectors.base import (
     NormalizedVacancy,
     RunContext,
     StoredVacancy,
+    Visit,
     on_site,
     source_as,
 )
@@ -262,10 +263,15 @@ class TalantoConnector(Connector):
                     fresh = 0
                     for card in cards:
                         vid = card.external_id
-                        if vid in seen or vid in old or await ctx.known(vid):
+                        if vid in seen or vid in old:
+                            continue
+                        visit = await ctx.visit(vid, card.label, None)
+                        if visit is Visit.KNOWN:
+                            continue
+                        fresh += 1  # new or in the edit window: the page is not caught up yet
+                        if visit is Visit.WINDOW:
                             continue
                         seen.add(vid)
-                        fresh += 1
                         vacancy = await self._open(page, card, ctx, recorder)
                         if vacancy is None:
                             continue
@@ -276,7 +282,7 @@ class TalantoConnector(Connector):
                         yield vacancy
                         if len(seen) >= ctx.max_items:
                             break
-                    # A page without new cards means we caught up.
+                    # A page without new or in-window cards means we caught up.
                     if not fresh or len(seen) >= ctx.max_items or page_no + 1 >= MAX_PAGES:
                         break
                     if not await self._next_page(page, cards):

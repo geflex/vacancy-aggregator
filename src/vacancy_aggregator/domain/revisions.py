@@ -12,15 +12,22 @@ import re
 import zlib
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from vacancy_aggregator.connectors.base import Visit
 from vacancy_aggregator.connectors.inputs import reparse
-from vacancy_aggregator.db.models import Vacancy, VacancyInput, VacancyRevision
+from vacancy_aggregator.db.models import (
+    Exclusion,
+    Vacancy,
+    VacancyGroup,
+    VacancyInput,
+    VacancyRevision,
+)
 from vacancy_aggregator.vacancy import NormalizedVacancy
 
 log = logging.getLogger(__name__)
@@ -128,13 +135,18 @@ async def save_inputs(session: AsyncSession, vacancy_id: int, inputs: dict[str, 
         "vacancy_id": vacancy_id,
         "fetched_at": datetime.fromisoformat(inputs["fetched_at"]),
         "gone_at": None,
+        "card_title": inputs.get("card_title"),
         "data": pack(inputs),
     }
     stmt = insert(VacancyInput).values(**values)
     await session.execute(
         stmt.on_conflict_do_update(
             index_elements=[VacancyInput.vacancy_id],
-            set_={k: stmt.excluded[k] for k in ("fetched_at", "gone_at", "data")},
+            set_={
+                **{k: stmt.excluded[k] for k in ("fetched_at", "gone_at", "data")},
+                # Opened by its own link (a refresh): the search title seen before stays.
+                "card_title": func.coalesce(stmt.excluded.card_title, VacancyInput.card_title),
+            },
         )
     )
 
@@ -202,6 +214,56 @@ async def record_closed(
     row = await session.get(VacancyInput, vacancy.id)
     if row is not None and row.gone_at is None:
         row.gone_at = now
+
+
+async def visit(
+    session: AsyncSession,
+    source_id: str,
+    external_id: str,
+    title: str | None,
+    published_at: datetime | None,
+    *,
+    window: timedelta,
+    interval: timedelta,
+    now: datetime,
+) -> Visit:
+    """What a run does with a search card (§3.6). Known: stored with a description (else it is
+    opened again as new, as before) or excluded. In the window: published (by the card, else as
+    stored, else first seen) less than `window` ago. Due: input data older than `interval`, none,
+    or the card's title changed since it was last opened from the search."""
+    excluded = await session.scalar(
+        select(
+            exists().where(Exclusion.source_id == source_id, Exclusion.external_id == external_id)
+        )
+    )
+    if excluded:
+        return Visit.KNOWN
+    row = (
+        await session.execute(
+            select(
+                Vacancy.published_at,
+                Vacancy.first_seen_at,
+                Vacancy.description_text.is_not(None).label("complete"),
+                VacancyGroup.hidden,
+                VacancyInput.fetched_at,
+                VacancyInput.card_title,
+            )
+            .join(VacancyGroup, VacancyGroup.id == Vacancy.group_id)
+            .outerjoin(VacancyInput, VacancyInput.vacancy_id == Vacancy.id)
+            .where(Vacancy.source_id == source_id, Vacancy.external_id == external_id)
+        )
+    ).one_or_none()
+    if row is None or not row.complete:
+        return Visit.NEW
+    published = published_at or row.published_at or row.first_seen_at
+    if not window or published < now - window:
+        return Visit.KNOWN
+    if row.hidden:
+        return Visit.WINDOW
+    renamed = title is not None and row.card_title is not None and title != row.card_title
+    if row.fetched_at is None or row.fetched_at <= now - interval or renamed:
+        return Visit.RECHECK
+    return Visit.WINDOW
 
 
 async def list_revisions(session: AsyncSession, vacancy_id: int) -> list[VacancyRevision]:

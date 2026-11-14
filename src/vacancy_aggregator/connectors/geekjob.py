@@ -34,6 +34,7 @@ from vacancy_aggregator.connectors.base import (
     NormalizedVacancy,
     RunContext,
     StoredVacancy,
+    Visit,
     on_site,
     source_as,
 )
@@ -259,7 +260,10 @@ class GeekjobConnector(Connector):
                     fresh, reached_old = 0, False
                     for card in cards:
                         vid = card.external_id
-                        if vid in seen or vid in old or await ctx.known(vid):
+                        if vid in seen or vid in old:
+                            continue
+                        visit = await ctx.visit(vid, card.title, card.published_at)
+                        if visit is Visit.KNOWN:
                             continue
                         if card.published_at and card.published_at + DAY < ctx.since:
                             if not search:  # the list is newest first
@@ -268,8 +272,10 @@ class GeekjobConnector(Connector):
                             old.add(vid)
                             old_ids.append(vid)
                             continue
+                        fresh += 1  # new or in the edit window: the page is not caught up yet
+                        if visit is Visit.WINDOW:
+                            continue
                         seen.add(vid)
-                        fresh += 1
                         vacancy = await self._open(page, card, ctx, recorder)
                         if vacancy is None:
                             continue

@@ -32,6 +32,7 @@ from vacancy_aggregator.connectors.base import (
     NormalizedVacancy,
     RunContext,
     StoredVacancy,
+    Visit,
     on_site,
     source_as,
 )
@@ -338,10 +339,15 @@ class HirifyConnector(Connector):
                             caught_up = True  # everything below was seen or is too old
                             break
                         vid = card.external_id
-                        if vid in seen or vid in old or await ctx.known(vid):
+                        if vid in seen or vid in old:
+                            continue
+                        visit = await ctx.visit(vid, card.title, None)
+                        if visit is Visit.KNOWN:
+                            continue
+                        fresh += 1  # new or in the edit window: the page is not caught up yet
+                        if visit is Visit.WINDOW:
                             continue
                         seen.add(vid)
-                        fresh += 1
                         vacancy = await self._open(page, card, ctx, recorder)
                         if vacancy is None:
                             continue

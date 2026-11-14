@@ -227,6 +227,8 @@ class VacancyInput(Base):
     )
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     gone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The card's title in the search when last opened from it (§3.6): a changed one is due.
+    card_title: Mapped[str | None] = mapped_column(Text)
     data: Mapped[bytes] = mapped_column(LargeBinary)
 
 

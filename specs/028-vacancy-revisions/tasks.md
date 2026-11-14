@@ -5,7 +5,7 @@
       тесты на фикстурах: `reparse(inputs) == item` для каждой площадки.
 - [x] T2. Миграция 0029, модели; `domain/revisions.py`; `upsert_vacancy(origin=…)`, `refresh`,
       `by_link`, `pipeline` — тесты `db`: критерии 1–15.
-- [ ] T3. Окно правок: `Window`, `edit_window`/`recheck_interval`, `ctx.visit`, циклы семи веб-
+- [x] T3. Окно правок: `Window`, `edit_window`/`recheck_interval`, `ctx.visit`, циклы семи веб-
       коннекторов — тесты: критерии 16–17.
 - [ ] T4. API: ревизии, `revisions_count`/`edited_at`, фильтр `edited`, статистика `edited` — тесты
       `db`: критерии 18–19.
