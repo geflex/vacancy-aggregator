@@ -11,8 +11,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.db.models import Application, LinkRejection, Vacancy, VacancyGroup
+from vacancy_aggregator.domain import hide_reasons, position_sync
 from vacancy_aggregator.domain import merge as merging
-from vacancy_aggregator.domain import position_sync
 
 SHARED = ("priority", "notes", "hidden")
 NOTES_SEPARATOR = "\n\n---\n\n"
@@ -40,22 +40,55 @@ async def position(session: AsyncSession, vacancy: Vacancy) -> VacancyGroup:
 
 
 def set_hidden(group: VacancyGroup, hidden: bool) -> None:
-    """`hidden_at` is the moment it got hidden (spec 014 §5): kept while it stays hidden."""
+    """`hidden_at` is the moment it got hidden (spec 014 §5): kept while it stays hidden.
+
+    Hiding drops the mark «returned» (spec 029 §4.3); showing drops the snapshot, the reasons
+    stay as a hint for the next hiding. A new snapshot is taken by `ensure_snapshot`."""
     if not hidden:
         group.hidden_at = None
+        group.hide_snapshot = None
     elif not group.hidden or group.hidden_at is None:
         group.hidden_at = datetime.now(UTC)
+        group.returned_at = group.returned_changes = None
     group.hidden = hidden
 
 
+async def ensure_snapshot(
+    session: AsyncSession, group: VacancyGroup, *, fresh: bool = False
+) -> None:
+    """The employer's values of the reasons' fields for every member of a hidden position
+    (spec 029 §3.3): members without one get it; `fresh` — taken anew for all."""
+    if not group.hidden:
+        group.hide_snapshot = None
+        return
+    current = {} if fresh or group.hide_snapshot is None else dict(group.hide_snapshot)
+    missing = [m for m in await members(session, group.id) if str(m.id) not in current]
+    if missing or group.hide_snapshot is None or fresh:
+        group.hide_snapshot = current | hide_reasons.snapshot(missing, group.hide_reasons)
+
+
 async def share(session: AsyncSession, vacancy: Vacancy, **values: Any) -> None:
-    """Set the shared fields on the vacancy's position."""
+    """Set the shared fields on the vacancy's position. `hide_reasons` (spec 029 §3.2) of a
+    hidden position take a new snapshot."""
     group = await position(session, vacancy)
+    was_hidden = group.hidden
+    reasons = values.pop("hide_reasons", None)
     for name, value in values.items():
         if name == "hidden":
             set_hidden(group, value)
         else:
             setattr(group, name, value)
+    if reasons is not None:
+        group.hide_reasons = list(dict.fromkeys(reasons))
+    await session.flush()
+    await ensure_snapshot(session, group, fresh=reasons is not None or not was_hidden)
+    await session.flush()
+
+
+async def keep(session: AsyncSession, vacancy: Vacancy) -> None:
+    """«Оставить»: the mark «returned» is dropped, the position stays visible (spec 029 §4.3)."""
+    group = await position(session, vacancy)
+    group.returned_at = group.returned_changes = None
     await session.flush()
 
 
@@ -189,6 +222,14 @@ async def link(
     hidden_at = min(
         (g.hidden_at for g in (group, absorbed) if g.hidden and g.hidden_at), default=None
     )
+    # Hiding reasons (spec 029): of the hidden one; both hidden — together, snapshots joined.
+    hidden = [g for g in (group, absorbed) if g.hidden]
+    group.hide_reasons = list(dict.fromkeys(r for g in hidden or [group] for r in g.hide_reasons))
+    snapshots = [g.hide_snapshot for g in hidden if g.hide_snapshot]
+    group.hide_snapshot = {k: v for s in snapshots for k, v in s.items()} if hidden else None
+    group.returned_at = max((t for g in (group, absorbed) if (t := g.returned_at)), default=None)
+    if group.returned_at is not None:
+        group.returned_changes = [c for g in (group, absorbed) for c in g.returned_changes or []]
     group.hidden = group.hidden or absorbed.hidden
     group.hidden_at = hidden_at if group.hidden else None
     group.notes = merge_notes(group.notes, absorbed.notes)
@@ -202,6 +243,7 @@ async def link(
     await session.flush()
     await session.delete(absorbed)
     await session.flush()
+    await ensure_snapshot(session, group)
     await refresh(session, group.id)
     return group
 
@@ -228,6 +270,7 @@ async def _repair(session: AsyncSession, group_id: int) -> None:
                 setattr(group, name, value)
         _confirm(alone)
         group.resolutions = {}
+        await ensure_snapshot(session, group)
     elif not any(m.link_pending for m in vacancies):
         for m in vacancies:
             m.pre_link = None
@@ -274,11 +317,21 @@ async def unlink(
         vacancy.manual_metadata = manual
     _confirm(vacancy)
     hidden = shared.pop("hidden", False)
-    new = VacancyGroup(canonical=vacancy, hidden=old.hidden, hidden_at=old.hidden_at, **shared)
+    new = VacancyGroup(
+        canonical=vacancy,
+        hidden=old.hidden,
+        hidden_at=old.hidden_at,
+        hide_reasons=list(old.hide_reasons),
+        hide_snapshot=old.hide_snapshot,
+        **shared,
+    )
     set_hidden(new, hidden)
     session.add(new)
     vacancy.group = new
     await session.flush()
+    if new.hide_snapshot is not None:  # only its own vacancy's values
+        new.hide_snapshot = {k: v for k, v in new.hide_snapshot.items() if k == str(vacancy.id)}
+    await ensure_snapshot(session, new)
     if remember:
         await _remember_rejections(session, vacancy_id, others)
     await refresh(session, new.id)

@@ -9,6 +9,7 @@ import { confirmDeleteVacancy } from './DeleteVacancy'
 import { ApplicationBadges, NotesPopover } from './Application'
 import { CompanyApplicationsBadge } from './Company'
 import { HideModal } from './HideModal'
+import { HideStateBadges } from './HideReasons'
 import { MatchBadge } from './MatchBadge'
 import type { VacancyItem } from '../api/types'
 import { DEADLINE_COLORS, deadlineBadge, deadlineOf, deadlineText } from '../lib/deadline'
@@ -134,6 +135,7 @@ export function VacancyCard({ v, extra, rank }: { v: VacancyItem; extra?: ReactN
               </Badge>
             </Tooltip>
           )}
+          <HideStateBadges v={v} />
           {v.group_pending && (
             <Tooltip label="Дубли слинкованы автоматически — подтвердите или отклоните в карточке">
               <Badge variant="light" size="sm" color="orange" leftSection={<IconLinkPlus size={10} />}>авто — подтвердить</Badge>

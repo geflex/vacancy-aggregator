@@ -126,6 +126,37 @@ class ApplicationSettings(_Model):
     daily_goal: int = Field(7, ge=0, le=1000)
 
 
+# Reasons to hide a position (spec 029 §3.1); `company` and `other` watch nothing.
+HideReason = Literal[
+    "salary",
+    "experience",
+    "language",
+    "location",
+    "employment",
+    "stack",
+    "requirements",
+    "company",
+    "other",
+]
+WatchedReason = Literal[
+    "salary", "experience", "language", "location", "employment", "stack", "requirements"
+]
+ReturnMode = Literal["off", "any", "better"]
+
+
+class HidingSettings(_Model):
+    """Returning hidden positions when the employer changes a hiding reason (spec 029 §5)."""
+
+    # `return` is a keyword: the field is `return_`, the YAML and JSON key `return`.
+    model_config = ConfigDict(extra="forbid", validate_by_name=True, serialize_by_alias=True)
+
+    return_: ReturnMode = Field("better", alias="return")
+    reasons: dict[WatchedReason, ReturnMode] = {}
+
+    def mode_for(self, reason: str) -> ReturnMode:
+        return self.reasons.get(reason, self.return_)  # type: ignore[call-overload]
+
+
 class AnalystSettings(_Model):
     """Limits of the analyst (spec 025 §9)."""
 
@@ -284,6 +315,8 @@ class TelegramSource(SourceBase):
     url: str
     # Recent posts are re-read every run to pick up edits (plan §4.5); `0` — never.
     edit_window: Window = "3d"
+    # Hidden posts with watched hiding reasons are read again at most this often (spec 029 §4.4).
+    recheck_interval: Duration = "1d"
     # Spec 005: a post linking to one vacancy of these platforms (or to one telegra.ph article)
     # takes its data from there.
     follow_links: list[FollowPlatform] = []
@@ -332,6 +365,7 @@ class Settings(_Model):
     applications: ApplicationSettings = ApplicationSettings()
     analyst: AnalystSettings = AnalystSettings()
     interview: InterviewSettings = InterviewSettings()
+    hiding: HidingSettings = HidingSettings()
     sources: list[SourceConfig] = []
 
     @field_validator("keywords", "exclude_keywords")

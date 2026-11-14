@@ -49,7 +49,17 @@ async def patch_vacancy(session: SessionDep, vacancy_id: int, body: VacancyPatch
         values["priority"] = body.priority
     if body.notes is not None:
         values["notes"] = body.notes
+    if body.hide_reasons is not None:
+        values["hide_reasons"] = body.hide_reasons
     await groups.share(session, vacancy, **values)  # the whole group (spec 002 §3 p.8)
+    return await _detail(session, vacancy)
+
+
+@router.post("/vacancies/{vacancy_id}/keep", response_model=VacancyDetail)
+async def keep_returned(session: SessionDep, vacancy_id: int) -> VacancyDetail:
+    """«Оставить»: drop the mark «returned» of the position (spec 029 §4.3)."""
+    vacancy = await _get(session, vacancy_id)
+    await groups.keep(session, vacancy)
     return await _detail(session, vacancy)
 
 
@@ -102,7 +112,9 @@ async def bulk_hide(
     """
     filters, _, _ = await _ranked_filters(session, settings, store, body.filters)
     try:
-        count = await vacancy_views.hide_matching(session, filters, dry_run=body.dry_run)
+        count = await vacancy_views.hide_matching(
+            session, filters, dry_run=body.dry_run, reasons=body.hide_reasons
+        )
     except QuerySyntaxError as exc:
         raise HTTPException(422, f"Ошибка в поисковом запросе: {exc}") from exc
     return CountResult(count=count)

@@ -5,7 +5,13 @@ import time
 from fastapi import APIRouter
 
 from vacancy_aggregator.api.deps import PlaceStoreDep, SessionDep, SpecializationStoreDep
-from vacancy_aggregator.api.schemas import ExtractIn, ExtractOut, Facets, FieldOut, MentionOut
+from vacancy_aggregator.api.schemas import (
+    ExtractIn,
+    ExtractOut,
+    Facets,
+    FieldOut,
+    MentionOut,
+)
 from vacancy_aggregator.domain.facets import facets as facet_values
 from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.extract.mentions import find_mentions

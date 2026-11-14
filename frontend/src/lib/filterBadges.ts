@@ -2,6 +2,7 @@
 
 import type { FeedFilters } from '../api/types'
 import { VALUE_LABELS } from './format'
+import { reasonLabel } from './hideReasons'
 
 export interface FilterBadge {
   /** A panel field: lights it up in the open panel. */
@@ -150,7 +151,13 @@ export function filterBadges(f: FeedFilters, defaultDays?: number, labels: Badge
   }
   flag('only_overrides', !!f.only_overrides, 'Только с ручными правками')
   flag('edited', !!f.edited, 'Редактировалась работодателем')
-  flag('show_hidden', !!f.show_hidden, 'Показывать скрытые')
+  // Spec 029 §6.
+  if (f.visibility) flag('visibility', true, f.visibility === 'hidden' ? 'Скрытые' : 'Видимые и скрытые')
+  flag('returned', !!f.returned, 'Вернулись')
+  if (f.notes) flag('notes', true, f.notes === 'has' ? 'С заметками' : 'Без заметок')
+  if (f.hide_reasons?.length) {
+    badges.push({ field: 'hide_reasons', label: `Причины скрытия: ${f.hide_reasons.map(reasonLabel).join(', ')}`, clear: (x) => ({ ...x, hide_reasons: undefined }) })
+  }
   flag('show_archived', f.show_archived === false, 'Скрыть архивные')
   flag('dedup', f.dedup === false, 'Без дедупликации')
   return badges

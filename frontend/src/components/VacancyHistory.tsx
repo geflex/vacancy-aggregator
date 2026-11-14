@@ -1,6 +1,7 @@
 import { Anchor, Box, Card, Group, SegmentedControl, Stack, Table, Text, Title } from '@mantine/core'
 import { diffLines, diffWords } from 'diff'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useLocation } from 'react-router'
 
 import { useRevisions } from '../api/hooks'
 import type { FieldOut, Metadata, VacancyDetail, VacancyRevision } from '../api/types'
@@ -63,7 +64,18 @@ function rowsOf(r: VacancyRevision, labelOf: (field: string) => string, salary?:
 export function VacancyHistory({ vacancy, fields }: { vacancy: VacancyDetail; fields: FieldOut[] }) {
   const count = vacancy.revisions_count
   const revisions = useRevisions(vacancy.id, count > 0)
-  const [open, setOpen] = useState<string | null>(null)
+  // `#revision-<id>` opens that revision (spec 029 §4.3: «Вернулась» links here).
+  const { hash } = useLocation()
+  const fromHash = /^#revision-(\d+)$/.exec(hash)?.[1] ?? null
+  const [open, setOpen] = useState<string | null>(fromHash)
+  const [seenHash, setSeenHash] = useState(hash)
+  if (hash !== seenHash) {
+    setSeenHash(hash)
+    if (fromHash) setOpen(fromHash)
+  }
+  useEffect(() => {
+    if (fromHash) document.getElementById(HISTORY_ID)?.scrollIntoView({ behavior: 'smooth' })
+  }, [fromHash])
   const items = useMemo(() => revisions.data ?? [], [revisions.data])
   const labelOf = (field: string) => {
     if (field in LABELS) return LABELS[field]

@@ -7,6 +7,19 @@ import type { RunOut } from './sources'
 
 export type Metadata = Record<string, unknown>
 
+/** Reasons to hide a position (spec 029 §3.1). */
+export type HideReason = 'salary' | 'experience' | 'language' | 'location' | 'employment' | 'stack' | 'requirements' | 'company' | 'other'
+
+/** A watched field the employer changed, which returned the position (spec 029 §4.3). */
+export interface ReturnedChange {
+  vacancy_id: number
+  revision_id: number
+  field: string
+  old: unknown
+  new: unknown
+  manual: unknown // the manual value of the field, if set
+}
+
 export interface VacancyItem {
   id: number
   source_id: string
@@ -24,6 +37,10 @@ export interface VacancyItem {
   is_canonical: boolean
   is_new: boolean
   hidden: boolean
+  // Spec 029: why the position is hidden; the mark «returned» and what changed.
+  hide_reasons: HideReason[]
+  returned_at: string | null
+  returned_changes: ReturnedChange[]
   is_archived: boolean
   has_overrides: boolean
   rank: number | null
@@ -197,7 +214,11 @@ export interface FeedFilters {
   strict?: string[] // list fields whose value set must equal the selection («строго»)
   exclude?: string[] // list fields whose selection is excluded («исключить»)
   confirmed?: string[] // fields matched against confirmed values only («только подтверждённые»)
-  show_hidden?: boolean
+  /** Spec 029 §6: visible (default) / hidden / all positions. */
+  visibility?: 'hidden' | 'all'
+  returned?: boolean // only positions returned after hiding
+  notes?: 'has' | 'none'
+  hide_reasons?: HideReason[]
   show_archived?: boolean
   extra?: string[]
   dedup?: boolean

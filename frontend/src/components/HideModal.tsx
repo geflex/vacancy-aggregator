@@ -2,15 +2,19 @@ import { Button, Group, Modal, Stack, Textarea } from '@mantine/core'
 import { useState } from 'react'
 
 import { useSetHidden } from '../api/hooks'
+import type { HideReason } from '../api/types'
+import { HideReasonsField } from './HideReasons'
 import { SubmitButton } from './SubmitButton'
 
-type Props = { vacancy: { id: number; notes: string }; opened: boolean; onClose: () => void }
+type Vacancy = { id: number; notes: string; hidden: boolean; hide_reasons: HideReason[] }
+type Props = { vacancy: Vacancy; opened: boolean; onClose: () => void }
 
-/** «Скрыть» first offers to edit the notes, e.g. why it is hidden (spec §8.1); «Показать» needs no dialog. */
+/** «Скрыть» asks why — the reasons (spec 029 §3.2) and the notes (spec §8.1); on a hidden position
+ * the same dialog changes the reasons. «Показать» needs no dialog. */
 export function HideModal({ vacancy, opened, onClose }: Props) {
   return (
-    <Modal opened={opened} onClose={onClose} title="Скрыть вакансию" size="lg">
-      {/* The content mounts on open, so the draft starts from the current notes. */}
+    <Modal opened={opened} onClose={onClose} title={vacancy.hidden ? 'Причины скрытия' : 'Скрыть вакансию'} size="lg">
+      {/* The content mounts on open, so the draft starts from the current notes and reasons. */}
       <HideForm vacancy={vacancy} onClose={onClose} />
     </Modal>
   )
@@ -18,16 +22,26 @@ export function HideModal({ vacancy, opened, onClose }: Props) {
 
 function HideForm({ vacancy, onClose }: Omit<Props, 'opened'>) {
   const [draft, setDraft] = useState(vacancy.notes)
+  const [reasons, setReasons] = useState<HideReason[]>(vacancy.hide_reasons)
   const setHidden = useSetHidden()
-  const hide = () =>
-    setHidden.mutate({ id: vacancy.id, hidden: true, notes: draft !== vacancy.notes ? draft : undefined }, { onSuccess: onClose })
+  const save = () =>
+    setHidden.mutate(
+      {
+        id: vacancy.id,
+        hidden: vacancy.hidden ? undefined : true,
+        notes: draft !== vacancy.notes ? draft : undefined,
+        hide_reasons: reasons,
+      },
+      { onSuccess: onClose },
+    )
   return (
     <Stack gap="sm">
+      <HideReasonsField value={reasons} onChange={setReasons} />
       <Textarea label="Заметки" description="Например, почему скрыта; можно оставить как есть" autosize minRows={4} maxRows={16}
         data-autofocus value={draft} onChange={(e) => setDraft(e.currentTarget.value)} />
       <Group justify="flex-end">
         <Button variant="subtle" onClick={onClose}>Отмена</Button>
-        <SubmitButton loading={setHidden.isPending} onClick={hide}>Скрыть</SubmitButton>
+        <SubmitButton loading={setHidden.isPending} onClick={save}>{vacancy.hidden ? 'Сохранить' : 'Скрыть'}</SubmitButton>
       </Group>
     </Stack>
   )
