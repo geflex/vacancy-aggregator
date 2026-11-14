@@ -8,6 +8,7 @@ import type {
   DedupStatus,
   FeedFilters,
   FeedPage,
+  HideReason,
   SimilarItem,
   VacancyCreate,
   VacancyDetail,
@@ -94,12 +95,26 @@ export function useCreateVacancy() {
   })
 }
 
+type HidePatch = { id: number; hidden?: boolean; notes?: string; hide_reasons?: HideReason[] }
+
 export function useSetHidden() {
   const invalidate = useInvalidateVacancies()
   return useMutation({
-    // Notes go in the same request when hiding with edited notes (spec §8.1).
-    mutationFn: ({ id, hidden, notes }: { id: number; hidden: boolean; notes?: string }) =>
-      api<VacancyDetail>(`/vacancies/${id}`, { method: 'PATCH', json: notes === undefined ? { hidden } : { hidden, notes } }),
+    // Notes and hiding reasons go in the same request (spec §8.1, 029 §3.2); unsent ones stay.
+    mutationFn: ({ id, ...body }: HidePatch) =>
+      api<VacancyDetail>(`/vacancies/${id}`, {
+        method: 'PATCH',
+        json: Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)),
+      }),
+    onSuccess: invalidate,
+  })
+}
+
+/** «Оставить»: drop the mark «returned» of the position (spec 029 §4.3). */
+export function useKeepReturned() {
+  const invalidate = useInvalidateVacancies()
+  return useMutation({
+    mutationFn: (id: number) => api<VacancyDetail>(`/vacancies/${id}/keep`, { method: 'POST' }),
     onSuccess: invalidate,
   })
 }

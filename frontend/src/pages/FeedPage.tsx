@@ -9,9 +9,10 @@ import { Link, useParams } from 'react-router'
 
 import { api } from '../api/client'
 import { useDedupStatus, useFeed, useInvalidateVacancies, useMarkSeen, useRunSources, useSources, useToday } from '../api/hooks'
-import type { FeedFilters } from '../api/types'
-import { DontExclude } from '../components/DontExclude'
+import type { FeedFilters, HideReason } from '../api/types'
+import { DeleteHint, DontExclude } from '../components/DontExclude'
 import { FiltersPanel } from '../components/FiltersPanel'
+import { HideReasonsField } from '../components/HideReasons'
 import { HeaderFilterBadges } from '../components/HeaderFilterBadges'
 import { PageHeader } from '../components/PageHeader'
 import { VacancyCard } from '../components/VacancyCard'
@@ -45,6 +46,7 @@ function BulkDeleteDialog({
           </>
         )}
       </Text>
+      <DeleteHint />
       {groups && (
         <Checkbox
           label="Все вакансии группы"
@@ -113,9 +115,10 @@ function useBulkDelete(filters: FeedFilters) {
 /** «Скрыть отфильтрованные»: hides the positions of the matching vacancies (spec 001 §8.3). */
 function useBulkHide(filters: FeedFilters) {
   const invalidate = useInvalidateVacancies()
-  const hide = (dry_run: boolean) => api<{ count: number }>('/vacancies/hide', { method: 'POST', json: { filters, dry_run } })
+  const hide = (dry_run: boolean, hide_reasons?: HideReason[]) =>
+    api<{ count: number }>('/vacancies/hide', { method: 'POST', json: { filters, dry_run, hide_reasons } })
   const confirm = useMutation({
-    mutationFn: () => hide(false),
+    mutationFn: (reasons: HideReason[]) => hide(false, reasons),
     onSuccess: (r) => {
       notifications.show({ message: `Скрыто позиций: ${r.count}` })
       invalidate()
@@ -128,19 +131,29 @@ function useBulkHide(filters: FeedFilters) {
       notifications.show({ message: 'Под фильтры не попадает ни одной нескрытой вакансии' })
       return
     }
+    let reasons: HideReason[] = [] // the dialog's chips (spec 029 §3.2)
     modals.openConfirmModal({
       title: 'Скрыть отфильтрованные вакансии?',
+      size: 'lg',
       children: (
-        <Text size="sm">
-          Будет скрыто <b>{count}</b> позиций, подходящих под текущие фильтры. Вернуть — с фильтром «Показывать скрытые» и
-          «Показать в лентах».
-          {!deduplicated && <><br />Позиция скрывается целиком — и в других лентах.</>}
-        </Text>
+        <Stack gap="sm">
+          <Text size="sm">
+            Будет скрыто <b>{count}</b> позиций, подходящих под текущие фильтры. Вернуть — с фильтром «Видимость: скрыта» и
+            «Показать в лентах».
+            {!deduplicated && <><br />Позиция скрывается целиком — и в других лентах.</>}
+          </Text>
+          <BulkReasons onChange={(v) => { reasons = v }} />
+        </Stack>
       ),
       labels: { confirm: 'Скрыть', cancel: 'Отмена' },
-      onConfirm: () => confirm.mutate(),
+      onConfirm: () => confirm.mutate(reasons),
     })
   }
+}
+
+function BulkReasons({ onChange }: { onChange: (v: HideReason[]) => void }) {
+  const [value, setValue] = useState<HideReason[]>([])
+  return <HideReasonsField value={value} onChange={(v) => { setValue(v); onChange(v) }} />
 }
 
 export function FeedPage() {

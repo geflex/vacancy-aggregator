@@ -279,6 +279,7 @@ async def add_by_link(
                     extracted,
                     dedup=settings.dedup,
                     revision=revisions.RevisionOrigin(run_id, "by_link"),
+                    hiding=settings.hiding,
                 )
                 vacancy_id = result.vacancy_id
                 created = int(result.status == "created")

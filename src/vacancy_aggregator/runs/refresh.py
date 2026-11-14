@@ -140,6 +140,7 @@ async def refresh_vacancy(
                     extracted,
                     dedup=settings.dedup,
                     revision=revisions.RevisionOrigin(run_id, "refresh"),
+                    hiding=settings.hiding,
                 )
                 updated = int(result.status == "updated")
                 if follow_error:

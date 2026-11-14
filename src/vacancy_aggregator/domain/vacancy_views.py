@@ -1,7 +1,7 @@
 """What the feed, the vacancy card and the bulk actions read and change (spec 001 §5.3, §8;
 027 §3.1): the queries behind `api/routes/vacancies.py`, which only shapes the answers."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -172,16 +172,26 @@ async def matching_ids(
     return list(await session.scalars(query))
 
 
-async def hide_matching(session: AsyncSession, filters: FeedFilters, *, dry_run: bool) -> int:
+async def hide_matching(
+    session: AsyncSession,
+    filters: FeedFilters,
+    *,
+    dry_run: bool,
+    reasons: Sequence[str] | None = None,
+) -> int:
     """Hide the positions of the vacancies matching the filters (spec §8.3): a whole group is
-    hidden, hidden ones stay as they are. Returns how many positions. Raises `QuerySyntaxError`."""
+    hidden, hidden ones stay as they are. `reasons` are set on every position hidden now
+    (spec 029 §3.2). Returns how many positions. Raises `QuerySyntaxError`."""
     matched = base_select(filters, VacancyGroup.id).where(VacancyGroup.hidden.is_(False))
     group_ids = list(await session.scalars(matched.distinct()))
     if not dry_run and group_ids:
-        for group in await session.scalars(
-            select(VacancyGroup).where(VacancyGroup.id.in_(group_ids))
+        for group in list(
+            await session.scalars(select(VacancyGroup).where(VacancyGroup.id.in_(group_ids)))
         ):
             groups.set_hidden(group, True)
+            if reasons is not None:
+                group.hide_reasons = list(dict.fromkeys(reasons))
+            await groups.ensure_snapshot(session, group, fresh=True)
         await session.flush()
     return len(group_ids)
 

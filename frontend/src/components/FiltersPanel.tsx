@@ -27,10 +27,11 @@ import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import { memo, useEffect, useState } from 'react'
 
 import { useCvDocuments, useCvProfile, useCvVariants, useFacets } from '../api/hooks'
-import type { FeedFilters } from '../api/types'
+import type { FeedFilters, HideReason } from '../api/types'
 import { useLabels } from '../lib/applications'
 import { useBadgeLabels } from '../lib/badgeLabels'
 import { filterBadges } from '../lib/filterBadges'
+import { HIDE_REASONS } from '../lib/hideReasons'
 import { VALUE_LABELS } from '../lib/format'
 import { placeKey, usePlaceIndex } from '../lib/places'
 import { type ChangeFilters, FilterChip } from './FilterChip'
@@ -577,10 +578,35 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, def
           { value: 'pending', label: 'Подтвердить' },
         ]}
       />
+      {/* Spec 029 §6: which positions by hiding, notes, hiding reasons. */}
+      <SegmentedField
+        className={hl('visibility')}
+        label="Видимость"
+        value={draft.visibility ?? 'visible'}
+        onChange={(v) => set({ visibility: v === 'visible' ? undefined : (v as 'hidden' | 'all') })}
+        data={[
+          { value: 'visible', label: 'Видна' },
+          { value: 'hidden', label: 'Скрыта' },
+          { value: 'all', label: 'Все' },
+        ]}
+      />
+      <SegmentedField
+        className={hl('notes')}
+        label="Заметки"
+        value={draft.notes ?? 'any'}
+        onChange={(v) => set({ notes: v === 'any' ? undefined : (v as 'has' | 'none') })}
+        data={[
+          { value: 'any', label: 'Все' },
+          { value: 'has', label: 'Есть' },
+          { value: 'none', label: 'Нет' },
+        ]}
+      />
+      <MultiSelect className={hl('hide_reasons')} label="Причины скрытия" data={HIDE_REASONS.map((r) => ({ value: r.key, label: r.label }))}
+        value={draft.hide_reasons ?? []} onChange={(v) => set({ hide_reasons: v.length ? (v as HideReason[]) : undefined })} />
       <SimpleGrid cols={2} spacing="sm" verticalSpacing="xs" pt="sm" className="va-filters-switches">
         <Switch label="Только с ручными правками" checked={!!draft.only_overrides} onChange={(e) => set({ only_overrides: e.currentTarget.checked || undefined })} />
         <Switch label="Редактировалась работодателем" checked={!!draft.edited} onChange={(e) => set({ edited: e.currentTarget.checked || undefined })} />
-        <Switch label="Показывать скрытые" checked={!!draft.show_hidden} onChange={(e) => set({ show_hidden: e.currentTarget.checked || undefined })} />
+        <Switch label="Вернулась после скрытия" checked={!!draft.returned} onChange={(e) => set({ returned: e.currentTarget.checked || undefined })} />
         <Switch label="Скрыть архивные" checked={draft.show_archived === false} onChange={(e) => set({ show_archived: e.currentTarget.checked ? false : undefined })} />
         {!sourceId && (
           <Switch label="Без дедупликации" checked={draft.dedup === false} onChange={(e) => set({ dedup: e.currentTarget.checked ? false : undefined })} />

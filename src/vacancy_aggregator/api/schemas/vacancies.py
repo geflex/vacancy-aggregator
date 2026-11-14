@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from vacancy_aggregator.config.models import HideReason
 from vacancy_aggregator.cv.match import Match
 from vacancy_aggregator.domain.feed import (
     ConfirmedField,
@@ -54,7 +55,12 @@ class FeedQuery(BaseModel):
     strict: list[StrictField] = []
     exclude: list[ExcludeField] = []
     confirmed: list[ConfirmedField] = []
-    show_hidden: bool = False
+    # Spec 029 §6.1: `show_hidden=true` of old links and saved filters means `visibility=all`.
+    visibility: Literal["visible", "hidden", "all"] = "visible"
+    show_hidden: bool | None = None
+    returned: bool = False
+    notes: Literal["has", "none"] | None = None
+    hide_reasons: list[HideReason] = []
     show_archived: bool = True
     extra: list[str] = []
     expired_on: date | None = None  # positions expired that day (spec 014 §5.2)
@@ -71,6 +77,8 @@ class FeedQuery(BaseModel):
         """Without what the route resolves: `expired_on` (it needs the settings) and the skill
         match (it is computed in Python, spec 011 §6.4)."""
         data = self.model_dump(include=set(FeedQuery.model_fields) - _ROUTE_RESOLVED)
+        if data.pop("show_hidden") and self.visibility == "visible":
+            data["visibility"] = "all"
         data["missing"] = [m for m in self.missing if m != "match"]
         extra = dict(item.split(":", 1) for item in self.extra if ":" in item)
         return FeedFilters(**data, extra=extra)
@@ -93,6 +101,17 @@ class CompanyApplication(BaseModel):
     outcome: str | None
 
 
+class ReturnedChange(BaseModel):
+    """A watched field the employer changed (spec 029 §4.3)."""
+
+    vacancy_id: int
+    revision_id: int
+    field: str
+    old: Any = None
+    new: Any = None
+    manual: Any = None  # the manual value of the field, if set
+
+
 class VacancyItem(BaseModel):
     id: int
     source_id: str
@@ -110,6 +129,10 @@ class VacancyItem(BaseModel):
     is_canonical: bool = True
     is_new: bool = False
     hidden: bool
+    # Spec 029: why the position is hidden; the mark «returned» and what changed.
+    hide_reasons: list[str] = []
+    returned_at: datetime | None = None
+    returned_changes: list[ReturnedChange] = []
     is_archived: bool
     has_overrides: bool
     rank: float | None = None
@@ -213,9 +236,11 @@ class ByLinkRequest(BaseModel):
 
 
 class VacancyPatch(BaseModel):
-    """Only the fields sent are changed; `priority: null` clears it."""
+    """Only the fields sent are changed; `priority: null` clears it. `hide_reasons` — of the
+    position (spec 029 §3.2): a hidden one takes a new snapshot."""
 
     hidden: bool | None = None
+    hide_reasons: list[HideReason] | None = None
     priority: int | None = Field(None, ge=1, le=5)
     notes: str | None = None
 
@@ -236,6 +261,7 @@ class BulkHideRequest(BaseModel):
 
     filters: FeedQuery = FeedQuery()
     dry_run: bool = True
+    hide_reasons: list[HideReason] | None = None  # set on every position hidden (spec 029 §3.2)
 
 
 class CountResult(BaseModel):

@@ -10,16 +10,20 @@ from typing import Any, Literal
 from sqlalchemy import ColumnElement, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from vacancy_aggregator.config.models import DedupSettings
+from vacancy_aggregator.config.models import DedupSettings, HidingSettings
 from vacancy_aggregator.db.models import Exclusion, Vacancy
-from vacancy_aggregator.domain import position_sync, revisions
+from vacancy_aggregator.domain import hide_watch, position_sync, revisions
 from vacancy_aggregator.domain.autolink import auto_link
 from vacancy_aggregator.domain.same_page import link_same_page
+from vacancy_aggregator.domain.source_metadata import (
+    apply_place,
+    build_source_metadata,
+    platform_skill_names,
+)
 from vacancy_aggregator.extract import extract_metadata
-from vacancy_aggregator.places import PlaceRegistry, current_places, derive_place
+from vacancy_aggregator.places import PlaceRegistry, current_places
 from vacancy_aggregator.similarity.search import index_vacancy, store_similar
 from vacancy_aggregator.skills import Registry, current_registry
-from vacancy_aggregator.skills.registry import key
 from vacancy_aggregator.specializations import SpecializationRegistry, current_specializations
 from vacancy_aggregator.vacancy import NormalizedVacancy
 
@@ -47,77 +51,7 @@ class UpsertResult:
     status: UpsertStatus
     vacancy_id: int
     auto_linked: bool = False  # spec 004 §3.2
-
-
-def _is_empty(value: Any) -> bool:
-    return value is None or value == "" or value == []
-
-
-def build_source_metadata(
-    platform: dict[str, Any], extracted: dict[str, Any], registry: Registry | None = None
-) -> tuple[dict[str, Any], dict[str, str]]:
-    """Platform data wins; extracted values only fill empty fields (spec §3.5).
-
-    Skills are the exception (spec 007 §3): the platform's names become canonical, and skills
-    found in the text are added after them marked `extracted`.
-    """
-    registry = registry if registry is not None else current_registry()
-    platform = dict(platform)
-    if platform.get("skills"):
-        platform["skills"] = registry.normalize_skills(platform["skills"])
-    found = [{"name": n} for n in extracted.get("skills") or []]
-    extracted = {k: v for k, v in extracted.items() if k != "skills"}
-    metadata = {k: v for k, v in platform.items() if not _is_empty(v)}
-    origin = dict.fromkeys(metadata, "platform")
-    for name, value in extracted.items():
-        if name not in metadata and not _is_empty(value):
-            metadata[name] = value
-            origin[name] = "extracted"
-    if "skills" in metadata:
-        have = {key(s["name"]) for s in metadata["skills"]}
-        added = [{**s, "extracted": True} for s in found if key(s["name"]) not in have]
-        if added:
-            metadata["skills"] = [*metadata["skills"], *added]
-    elif found:
-        metadata["skills"], origin["skills"] = found, "extracted"
-    return metadata, origin
-
-
-# Platform keys with a country (a code or a name) of the vacancy (spec 022 §3.1 p.2).
-PLATFORM_COUNTRY_KEYS = ("hh.country",)
-
-
-def apply_place(
-    metadata: dict[str, Any],
-    origin: dict[str, Any],
-    manual: dict[str, Any] | None,
-    places: PlaceRegistry | None = None,
-) -> None:
-    """`place` from the effective location (spec 022 §3.1): the manual one if set, else the
-    platform's/extracted; plus the platform's country. In place, into the source metadata."""
-    places = places if places is not None else current_places()
-    manual = manual or {}
-    location = manual["location"] if "location" in manual else metadata.get("location")
-    if isinstance(location, str):
-        location = [location]
-    countries = [
-        c
-        for value in (metadata.get(k) for k in PLATFORM_COUNTRY_KEYS)
-        for c in (value if isinstance(value, list) else [value])
-        if isinstance(c, str)
-    ]
-    derived = derive_place(location or [], countries, places)
-    metadata.pop("place", None)
-    origin.pop("place", None)
-    if derived.place:
-        metadata["place"] = derived.place
-        origin["place"] = derived.origin or "extracted"
-
-
-def platform_skill_names(metadata: dict[str, Any]) -> list[str] | None:
-    """The platform's own skill names, kept to normalize again later (spec 007 §3.3)."""
-    names = [s["name"] for s in metadata.get("skills") or [] if s.get("name")]
-    return names or None
+    returned: bool = False  # its hidden position returned (spec 029 §4.3)
 
 
 async def upsert_vacancy(
@@ -127,6 +61,7 @@ async def upsert_vacancy(
     extracted: dict[str, Any] | None = None,
     dedup: DedupSettings | None = None,
     revision: revisions.RevisionOrigin | None = None,
+    hiding: HidingSettings | None = None,
 ) -> UpsertResult:
     """Insert or update by (source_id, external_id). `manual_metadata` is never written here.
 
@@ -188,8 +123,11 @@ async def upsert_vacancy(
         item.title,
         item.description_text,
     )
-    if revision is not None:
+    recorded = (
         await revisions.record(session, existing, item, revision, now)
+        if revision is not None
+        else None
+    )
     if item.inputs is not None:
         await revisions.save_inputs(session, existing.id, item.inputs)
     existing.last_seen_at = now
@@ -201,11 +139,16 @@ async def upsert_vacancy(
         existing.updated_at = now
         position_sync.touch(session, existing)
     await position_sync.apply(session)
+    returned = (
+        recorded is not None
+        and hiding is not None
+        and await hide_watch.check(session, existing, recorded, item, hiding, now)
+    )
     if text_changed:
         await index_vacancy(session, existing.id)
         if dedup is not None:
             await store_similar(session, existing.id, dedup)
-    return UpsertResult("updated" if changed else "unchanged", existing.id)
+    return UpsertResult("updated" if changed else "unchanged", existing.id, returned=returned)
 
 
 async def find(session: AsyncSession, vacancy_id: int) -> Vacancy | None:

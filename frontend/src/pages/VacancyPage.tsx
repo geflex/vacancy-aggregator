@@ -49,6 +49,7 @@ import { InterviewBlock } from '../components/interview/InterviewBlock'
 import { CompanyBlock } from '../components/Company'
 import { confirmDeleteVacancy } from '../components/DeleteVacancy'
 import { HideModal } from '../components/HideModal'
+import { HideStateBadges, ReturnedNote } from '../components/HideReasons'
 import { HISTORY_ID, VacancyHistory } from '../components/VacancyHistory'
 import { MatchBadge } from '../components/MatchBadge'
 import { MetadataTable } from '../components/MetadataTable'
@@ -512,7 +513,8 @@ function VacancyCard() {
             {salary && <Text c="green.7" fw={600}>{salary}</Text>}
             <MetaBadges md={v.metadata} />
             {v.is_archived && <Badge color="gray">архив</Badge>}
-            {v.hidden && <Badge color="gray">скрыта</Badge>}
+            {v.hidden && !v.hide_reasons.length && <Badge color="gray">скрыта</Badge>}
+            <HideStateBadges v={v} returned={false} />
             <ApplicationBadges v={v} />
           </Group>
           <PrioritySelect vacancy={v} />
@@ -541,12 +543,18 @@ function VacancyCard() {
               onClick={() => (v.hidden ? mutate.mutate({ path: `/vacancies/${id}`, method: 'PATCH', json: { hidden: false } }) : hidingHandlers.open())}>
               {v.hidden ? 'Показать в лентах' : 'Скрыть'}
             </Button>
+            {v.hidden && (
+              <Button size="xs" variant="subtle" onClick={hidingHandlers.open}>
+                {v.hide_reasons.length ? 'Изменить причины' : 'Указать причины'}
+              </Button>
+            )}
             {(v.platform !== 'manual' || v.added_by_link) && <RefreshButton vacancyId={id} />}
             <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={confirmDelete} loading={remove.isPending}>
               Удалить
             </Button>
           </Group>
           <HideModal vacancy={v} opened={hiding} onClose={hidingHandlers.close} />
+          <ReturnedNote v={v} />
           {v.followed_url && <FollowedNote vacancy={v} />}
           <DescriptionCard vacancy={v} onSave={(t) => setField('description_text', t)} onReset={() => resetField('description_text')} />
           <VacancyHistory vacancy={v} fields={fields.data ?? []} />

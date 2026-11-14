@@ -36,6 +36,7 @@ import { api, toQuery } from '../api/client'
 import { useDedupStatus, useExclusions, useInvalidateVacancies, useSaveSettings, useSettings, useSources } from '../api/hooks'
 import type { SettingsDocument } from '../api/types'
 import { HelpLabel } from '../components/HelpLabel'
+import { HIDE_REASONS, type HidingSettings } from '../lib/hideReasons'
 import { PageHeader } from '../components/PageHeader'
 import { DelayInput, SaveButtons, SaveErrors, Sticky, SwitchField } from '../components/SettingsForm'
 import { SkillsTab } from '../components/SkillsTab'
@@ -172,14 +173,42 @@ function GeneralTab({ doc, setDoc, deadlineChanged, recalculate, setRecalculate 
               set('notifications.chat_id', /^-?\d+$/.test(v) ? Number(v) : v)
             }} />
           <Select label="Когда" value={n.mode ?? 'changes'} onChange={(v) => set('notifications.mode', v)} allowDeselect={false}
-            data={[{ value: 'changes', label: 'новые вакансии или ошибки' }, { value: 'always', label: 'после каждого прогона' }, { value: 'errors', label: 'только ошибки' }]} />
+            data={[{ value: 'changes', label: 'новые, вернувшиеся, ошибки' }, { value: 'always', label: 'после каждого прогона' }, { value: 'errors', label: 'только ошибки' }]} />
           <NumberInput label="Вакансий в сообщении" placeholder="10" min={0} max={50} value={n.max_items ?? ''}
             onChange={(v) => set('notifications.max_items', v === '' ? undefined : Number(v))} />
           <SwitchField label="Уведомлять о ручных запусках" checked={n.notify_manual_runs ?? true}
             onChange={(e) => set('notifications.notify_manual_runs', e.currentTarget.checked)} />
         </SimpleGrid>
       </Card>
+      <HidingSettingsCard hiding={(doc.hiding ?? {}) as HidingSettings} set={set} />
     </Stack>
+  )
+}
+
+const RETURN_MODES = [
+  { value: 'better', label: 'только если стало лучше' },
+  { value: 'any', label: 'при любом изменении' },
+  { value: 'off', label: 'не возвращать' },
+]
+const RETURN_HELP = 'Скрытая позиция с причиной возвращается в ленту, когда работодатель меняет то, из-за чего она скрыта. '
+  + '«Лучше» — выросла зарплата, снизились требования к опыту или английскому, появилась удалёнка; '
+  + 'для грейда, стека, локации, занятости и текста — любое изменение.'
+
+/** Returning hidden positions (spec 029 §5): the default and per-reason overrides. */
+function HidingSettingsCard({ hiding, set }: { hiding: HidingSettings; set: (path: string, value: unknown) => void }) {
+  const watched = HIDE_REASONS.filter((r) => r.watches)
+  return (
+    <Card withBorder>
+      <Title order={5} mb="sm">Скрытие</Title>
+      <SimpleGrid cols={{ base: 1, md: 4 }}>
+        <Select label={<HelpLabel label="Возвращать скрытые" help={RETURN_HELP} />} value={hiding.return ?? 'better'} allowDeselect={false}
+          data={RETURN_MODES} onChange={(v) => set('hiding.return', v === 'better' ? undefined : v)} />
+        {watched.map((r) => (
+          <Select key={r.key} label={r.label} placeholder="как по умолчанию" clearable value={hiding.reasons?.[r.key] ?? null}
+            data={RETURN_MODES} onChange={(v) => set(`hiding.reasons.${r.key}`, v ?? undefined)} />
+        ))}
+      </SimpleGrid>
+    </Card>
   )
 }
 

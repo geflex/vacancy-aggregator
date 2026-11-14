@@ -27,7 +27,7 @@ from sqlalchemy import (
     or_,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, REAL, TSVECTOR, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, REAL, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 # --- generated-column expressions (keep in sync with the migration) ---------------------------
@@ -101,6 +101,14 @@ class VacancyGroup(Base):
     hidden: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # When it was hidden; None while not hidden (spec 014 §5, «Скрыто»).
     hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Spec 029: why it was hidden, the employer's values of the watched fields then
+    # ({vacancy_id: {field: value}}; None — not hidden), and the return when they changed.
+    hide_reasons: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), server_default=text("'{}'::text[]")
+    )
+    hide_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    returned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    returned_changes: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     # Spec 006 §3: {field: {"from": vacancy_id} | {"value": ...}} and the merged metadata.
     resolutions: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     # `metadata` is reserved by the declarative base: the attribute is `merged`.
