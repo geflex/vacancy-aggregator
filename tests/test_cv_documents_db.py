@@ -161,6 +161,29 @@ async def test_upload_and_copy(client) -> None:  # noqa: F811
     assert copy["name"] == "my cv (копия)" and copy["body"] == tex and copy["vacancy"]["id"] == 1
 
 
+async def test_apply_with_tex_file(client, db) -> None:  # noqa: F811
+    # A `.tex` in the «Файл» mode: a document for the vacancy, sent as one (§6).
+    broken = await client.post(
+        "/api/vacancies/1/application", files={"resume": ("bad.tex", BROKEN.encode())}
+    )
+    assert broken.status_code == 422
+    assert (await client.get("/api/cv/documents")).json() == []
+
+    tex = "\\documentclass{article}\n\\begin{document}\nПривет\n\\end{document}\n"
+    r = await client.post(
+        "/api/vacancies/1/application",
+        files={"resume": ("my cv.tex", tex.encode(), "text/x-tex")},
+        data={"cover_letter": ""},
+    )
+    assert r.status_code == 201, r.text
+    app = r.json()
+    docs = (await client.get("/api/cv/documents")).json()
+    assert [(d["name"], d["vacancy"]["id"]) for d in docs] == [("my cv", 1)]
+    assert app["cv_document"]["id"] == docs[0]["id"] and app["cv_file"] is None
+    snapshot_id = app["cv_snapshot"]["id"]
+    assert (await client.get(f"/api/cv/snapshots/{snapshot_id}/source")).text == tex
+
+
 async def test_rename_skill(client, db) -> None:  # noqa: F811
     from vacancy_aggregator.domain import cv as cv_domain
 

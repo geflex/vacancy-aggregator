@@ -251,12 +251,13 @@ async def create(
     return document
 
 
-async def upload(
-    session: AsyncSession, filename: str, content: bytes, *, vacancy_id: int | None = None
-) -> CvDocument:
-    """A document from an uploaded `.tex` (UTF-8, up to 1 MB), without a base."""
-    await _check_vacancy(session, vacancy_id)
-    if not filename.lower().endswith(".tex"):
+def is_tex(filename: str) -> bool:
+    return filename.lower().endswith(".tex")
+
+
+def read_tex(filename: str, content: bytes) -> tuple[str, str]:
+    """An uploaded `.tex` (UTF-8, up to 1 MB) → (name without the extension, text)."""
+    if not is_tex(filename):
         raise CvError(422, "нужен файл .tex")
     if len(content) > MAX_UPLOAD_BYTES:
         raise CvError(422, "файл больше 1 МБ")
@@ -267,6 +268,15 @@ async def upload(
     if not body.strip():
         raise CvError(422, "пустой файл")
     stem = filename.rsplit("/", 1)[-1][: -len(".tex")].strip() or "TeX-документ"
+    return stem, body
+
+
+async def upload(
+    session: AsyncSession, filename: str, content: bytes, *, vacancy_id: int | None = None
+) -> CvDocument:
+    """A document from an uploaded `.tex` (UTF-8, up to 1 MB), without a base."""
+    await _check_vacancy(session, vacancy_id)
+    stem, body = read_tex(filename, content)
     document = CvDocument(
         name=stem, body=body, initial_body=body, vacancy_id=vacancy_id, experience={}
     )

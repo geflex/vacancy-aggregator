@@ -301,7 +301,7 @@ async def test_generate_by_file(client) -> None:
     assert isinstance(user, str) and "Python developer" in user  # text extracted locally
 
     for files, message in (
-        ({"resume": ("cv.docx", b"PK", "application/octet-stream")}, "PDF, TXT или MD"),
+        ({"resume": ("cv.docx", b"PK", "application/octet-stream")}, "PDF, TXT, MD или TEX"),
         ({"resume": ("scan.pdf", _pdf(None), "application/pdf")}, "текстового слоя"),
     ):
         r = await client.post(
@@ -328,6 +328,16 @@ async def test_generate_by_document(client, monkeypatch) -> None:
     assert (g["resume_mode"], g["resume_filename"]) == ("text", "Моё.pdf")
     both = {**form, "cv_variant_id": "1"}
     assert (await client.post("/api/vacancies/1/cover-letter", data=both)).status_code == 422
+
+    # A `.tex` from the application dialog's «Файл» mode — its PDF as well.
+    tex = {"resume": ("my cv.tex", b"\\documentclass{article}", "text/x-tex")}
+    data = {"lang": "ru", "preset_id": "d"}
+    events = lines(await client.post("/api/vacancies/1/cover-letter", data=data, files=tex))
+    g = (await client.get(f"/api/llm/generations/{events[0]['generation_id']}")).json()
+    assert (g["resume_mode"], g["resume_filename"]) == ("text", "my cv.pdf")
+    bad = {"resume": ("cv.tex", "Привет".encode("cp1251"), "text/x-tex")}
+    r = await client.post("/api/vacancies/1/cover-letter", data=data, files=bad)
+    assert r.status_code == 422 and "UTF-8" in r.text
 
 
 async def test_provider_error_is_kept(client) -> None:

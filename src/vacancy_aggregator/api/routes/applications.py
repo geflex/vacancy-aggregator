@@ -145,8 +145,17 @@ async def apply(
                 )
                 stored, source = library.snapshot_files(snapshot)
                 snapshot_id = snapshot.id
-            elif cv_document_id is not None:
-                document = await cv_documents.get(session, cv_document_id)
+            elif cv_document_id is not None or (
+                resume is not None and cv_documents.is_tex(resume.filename or "")
+            ):
+                if cv_document_id is not None:
+                    document = await cv_documents.get(session, cv_document_id)
+                else:  # a `.tex` file: a document for this vacancy, sent as one (spec 020 §6)
+                    assert resume is not None
+                    content = await resume.read(cv_documents.MAX_UPLOAD_BYTES + 1)
+                    document = await cv_documents.upload(
+                        session, resume.filename or "", content, vacancy_id=vacancy_id
+                    )
                 snapshot, written = await library.snapshot_of_document(
                     session, resumes, document, skill_store.load()
                 )
