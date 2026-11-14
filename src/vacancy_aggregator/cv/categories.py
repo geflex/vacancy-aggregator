@@ -38,7 +38,8 @@ def variant_categories(
     out: dict[str, SkillCategory] = {}
     for category in categories:
         o = own.get(category.id) or CategoryOverride()
-        if o.include is False:
+        # Off by default in the profile — only where a variant includes it (spec 009 §3.1).
+        if (o.include if o.include is not None else not category.off_by_default) is False:
             continue
         out[category.id] = SkillCategory(
             id=category.id,

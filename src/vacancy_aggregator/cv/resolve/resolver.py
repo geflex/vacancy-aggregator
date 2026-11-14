@@ -58,6 +58,11 @@ DEFAULT_TEXT_TEMPLATE = "builtin:text"
 _PLACEHOLDER = re.compile(r"\{\{|\}\}|\{years\}|\{grade\}")
 
 
+def _included(include: bool | None, off_by_default: bool) -> bool:
+    """A variant's include over the profile's default (spec 009 §3.1)."""
+    return include if include is not None else not off_by_default
+
+
 class _Resolver:
     def __init__(self, profile: Profile, raw: dict[str, Any], registry: Registry, today: date):
         self.p = profile
@@ -65,7 +70,7 @@ class _Resolver:
         self.registry = registry
         self.lang: Lang = self.o.lang or DEFAULT_LANG
         self.level: Level = self.o.level or DEFAULT_LEVEL
-        included = [c for c in profile.companies if self.company_override(c).include is not False]
+        included = [c for c in profile.companies if self.company_included(c)]
         self.years = str(years_of_experience(included, today))
         own_grade = profile.levels[self.level].grade
         self.grade = (own_grade and own_grade.get(self.lang)) or GRADES[self.level]
@@ -148,6 +153,9 @@ class _Resolver:
 
     # --- sections ---
 
+    def company_included(self, company: Company) -> bool:
+        return _included(self.company_override(company).include, company.off_by_default)
+
     def companies(self) -> list[tuple[Company, list[str]]]:
         by_id = {c.id: c for c in self.p.companies}
         order = [by_id[i] for i in dict.fromkeys(self.o.company_order or []) if i in by_id]
@@ -156,9 +164,9 @@ class _Resolver:
         out = []
         for company in order:
             ref = f"companies.{company.id}"
-            include = self.company_override(company).include
-            self.elements[ref] = ElementState(included=include is not False, auto=True)
-            if include is False:
+            included = self.company_included(company)
+            self.elements[ref] = ElementState(included=included, auto=not company.off_by_default)
+            if not included:
                 continue
             out.append((company, self.stack(company)))
         return out
@@ -203,10 +211,12 @@ class _Resolver:
             pref = f"{ref}.projects.{project.id}"
             own_project = (override.projects or {}).get(project.id)
             manual = own_project.include if own_project else None
-            if manual is False:
+            # Off by default — as if excluded by hand, until included (spec 009 §3.1).
+            if not _included(manual, project.off_by_default):
                 excluded_projects.add(project.id)
-            included = show_projects and manual is not False
-            self.elements[pref] = ElementState(included=included, auto=show_projects)
+            included = show_projects and project.id not in excluded_projects
+            auto = show_projects and not project.off_by_default
+            self.elements[pref] = ElementState(included=included, auto=auto)
             if included:
                 projects.append(RItem(id=project.id, text=self.t(project.text, pref, "проект")))
 
@@ -220,7 +230,9 @@ class _Resolver:
         for achievement in order:
             aref = f"{ref}.achievements.{achievement.id}"
             own = (override.achievements or {}).get(achievement.id)
-            auto = self.achievement_auto(achievement, hidden_by, excluded_projects)
+            auto = not achievement.off_by_default and self.achievement_auto(
+                achievement, hidden_by, excluded_projects
+            )
             included = own.include if own and own.include is not None else auto
             self.elements[aref] = ElementState(included=included, auto=auto)
             if not included:
@@ -361,9 +373,9 @@ class _Resolver:
         for item in self.p.education:
             ref = f"education.{item.id}"
             own_item = (self.o.education or {}).get(item.id)
-            include = own_item.include if own_item else None
-            self.elements[ref] = ElementState(included=include is not False, auto=True)
-            if include is False:
+            include = _included(own_item.include if own_item else None, item.off_by_default)
+            self.elements[ref] = ElementState(included=include, auto=not item.off_by_default)
+            if not include:
                 continue
             dates = f"{item.start} – {item.end}" if item.start else str(item.end)
             education.append(
@@ -379,10 +391,9 @@ class _Resolver:
         for language in self.p.languages:
             ref = f"languages.{language.id}"
             own = (self.o.languages or {}).get(language.id)
-            self.elements[ref] = ElementState(
-                included=not (own and own.include is False), auto=True
-            )
-            if own and own.include is False:
+            shown = _included(own.include if own else None, language.off_by_default)
+            self.elements[ref] = ElementState(included=shown, auto=not language.off_by_default)
+            if not shown:
                 continue
             level = own.level if own and own.level and not own.level.empty else language.level
             languages.append(

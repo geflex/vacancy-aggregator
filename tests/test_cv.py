@@ -708,3 +708,53 @@ def test_rename_skill_in_variant_categories() -> None:
     assert rename_in_overrides(overrides, "Redis", "KeyDB") == {
         "skill_categories": {"a": {"skills": {"KeyDB": False}}, "b": {"include": False}}
     }
+
+
+def test_off_by_default_items() -> None:
+    """Spec 009 §3.1: any item a variant includes can be off by default in the profile."""
+    profile = PROFILE.model_copy(deep=True)
+    acme, old = profile.companies
+    old.off_by_default = True
+    acme.projects[0].off_by_default = True
+    next(a for a in acme.achievements if a.id == "cache").off_by_default = True
+    profile.education[0].off_by_default = True
+    profile.languages[0].off_by_default = True
+    next(c for c in profile.skill_categories if c.id == "Брокеры").off_by_default = True
+
+    # Stored only when set: older documents stay as they were.
+    assert "off_by_default" not in PROFILE.model_dump()["companies"][1]
+    assert profile.model_dump()["companies"][1]["off_by_default"] is True
+
+    def go(overrides: dict):
+        return resolve(profile, clean(overrides), REGISTRY, TODAY)
+
+    res = go({})
+    assert [c.id for c in res.cv.companies] == ["acme"]
+    assert res.cv.about.startswith("Разработчик с 2-летним")  # OldCo is not counted
+    assert res.elements["companies.old"].model_dump() == {"included": False, "auto": False}
+    # The project is out with its achievements (as excluded by hand, spec 010 §5).
+    assert res.cv.companies[0].projects == [] and "ui" not in achievements(res)
+    assert "cache" not in achievements(res)
+    assert not res.cv.education and not res.cv.languages
+    assert all(g.category != "Брокеры" for g in res.cv.skills)
+
+    res = go(
+        {
+            "companies": {
+                "old": {"include": True},
+                "acme": {
+                    "projects": {"p1": {"include": True}},
+                    "achievements": {"cache": {"include": True}},
+                },
+            },
+            "education": {"uni": {"include": True}},
+            "languages": {"en": {"include": True}},
+            "skill_categories": {"Брокеры": {"include": True}},
+        }
+    )
+    assert [c.id for c in res.cv.companies] == ["acme", "old"]
+    assert res.cv.about.startswith("Разработчик с 5-летним")
+    assert {"ui", "cache"} <= set(achievements(res))
+    assert res.cv.companies[0].projects and res.cv.education and res.cv.languages
+    assert any(g.category == "Брокеры" for g in res.cv.skills)
+    assert res.elements["companies.old"].model_dump() == {"included": True, "auto": False}
