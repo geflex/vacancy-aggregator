@@ -18,10 +18,12 @@ export interface CvLocation { id: string; name: CvText }
 
 export interface CvPosition { level: CvLevel; title?: CvText | null }
 
-export interface CvProject { id: string; text: CvText }
+export interface CvProject { id: string; text: CvText; off_by_default?: boolean }
 
 export interface CvAchievement {
   id: string
+  /** Not in a variant until it includes it (spec 009 §3.1). */
+  off_by_default?: boolean
   text: CvText
   levels: CvLevel[]
   skills: string[]
@@ -31,6 +33,8 @@ export interface CvAchievement {
 
 export interface CvCompany {
   id: string
+  /** Not in a variant until it includes it (spec 009 §3.1). */
+  off_by_default?: boolean
   name: string
   location?: string | null
   /** YYYY-MM */
@@ -45,6 +49,8 @@ export interface CvCompany {
 
 export interface CvEducation {
   id: string
+  /** Not in a variant until it includes it (spec 009 §3.1). */
+  off_by_default?: boolean
   name: CvText
   qualification: CvText
   location?: string | null
@@ -52,7 +58,7 @@ export interface CvEducation {
   end: number
 }
 
-export interface CvLanguage { id: string; name: CvText; level: CvText }
+export interface CvLanguage { id: string; name: CvText; level: CvText; off_by_default?: boolean }
 
 export interface CvProfileDocument {
   name: CvText
@@ -74,7 +80,7 @@ export interface CvProfileDocument {
   core_skills: string[]
 }
 
-export interface CvSkillCategory { id: string; name: CvText; skills: string[] }
+export interface CvSkillCategory { id: string; name: CvText; skills: string[]; off_by_default?: boolean }
 
 /** A group in a variant: `skills` — true added (at the end), false removed (spec 018 §3.8). */
 export interface CvCategoryOverride { include?: boolean; name?: CvText; skills?: Record<string, boolean> }

@@ -37,7 +37,8 @@ export function variantGroups(profile: CvSkillCategory[], o: CvOverrides): Varia
       id: cat.id,
       name: nameOver(cat.name, c?.name),
       skills: applySkills(cat.skills, c?.skills),
-      hidden: c?.include === false,
+      // Off by default in the profile — only where a variant includes it (spec 009 §3.1).
+      hidden: (c?.include ?? !cat.off_by_default) === false,
       own: false,
       removed: removedOf(c).filter((s) => cat.skills.some((x) => skillKey(x) === skillKey(s))),
     })
