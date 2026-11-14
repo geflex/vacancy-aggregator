@@ -32,6 +32,7 @@ from vacancy_aggregator.connectors.base import (
     Connector,
     ConnectorError,
     NormalizedVacancy,
+    OldIds,
     RunContext,
     StoredVacancy,
     Visit,
@@ -51,7 +52,6 @@ from vacancy_aggregator.fields import skill_list
 
 BASE = "https://talanto.work"
 MAX_PAGES = 10  # per preset, 24 cards each
-OLD_IDS_KEPT = 1000
 
 # Selectors in one place: the layout is what breaks first.
 CARD_LINK = "article h3 a[href^='/jobs/']"  # the article also links to the company
@@ -237,8 +237,7 @@ class TalantoConnector(Connector):
 
     async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
         recorder = Recorder(ctx)
-        old_ids: list[str] = list((ctx.cursor or {}).get("old") or [])
-        old = set(old_ids)
+        old = OldIds(ctx.cursor, ctx.since)
         seen: set[str] = set()
         async with browser_context(ctx) as page:
             for preset_no, params in enumerate(source_as(ctx, WebSource).search_params()):
@@ -276,8 +275,7 @@ class TalantoConnector(Connector):
                         if vacancy is None:
                             continue
                         if vacancy.published_at and vacancy.published_at < ctx.since:
-                            old.add(vid)
-                            old_ids.append(vid)
+                            old.add(vid, vacancy.published_at)
                             continue
                         yield vacancy
                         if len(seen) >= ctx.max_items:
@@ -288,7 +286,7 @@ class TalantoConnector(Connector):
                     if not await self._next_page(page, cards):
                         break
                     page_no += 1
-        ctx.set_cursor({"old": old_ids[-OLD_IDS_KEPT:]})
+        ctx.set_cursor({"old": old.dump()})
 
     async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
         url = vacancy.url or f"{BASE}/jobs/{vacancy.external_id}"

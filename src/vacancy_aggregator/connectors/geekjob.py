@@ -32,6 +32,7 @@ from vacancy_aggregator.connectors.base import (
     Connector,
     ConnectorError,
     NormalizedVacancy,
+    OldIds,
     RunContext,
     StoredVacancy,
     Visit,
@@ -59,7 +60,6 @@ from vacancy_aggregator.fields import skill_list
 BASE = "https://geekjob.ru"
 SERVICE_PARAMS = ("sort",)  # set by the collector: dropped from a pasted search URL
 MAX_PAGES = 20  # per preset: 20 cards a page in the list
-OLD_IDS_KEPT = 1000
 # Card dates are days: a card of `since`'s day may still be newer than `since`.
 DAY = timedelta(days=1)
 
@@ -232,8 +232,7 @@ class GeekjobConnector(Connector):
 
     async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
         recorder = Recorder(ctx)
-        old_ids: list[str] = list((ctx.cursor or {}).get("old") or [])
-        old = set(old_ids)
+        old = OldIds(ctx.cursor, ctx.since)
         seen: set[str] = set()
         async with browser_context(ctx) as page:
             for preset_no, params in enumerate(source_as(ctx, WebSource).search_params()):
@@ -269,8 +268,7 @@ class GeekjobConnector(Connector):
                             if not search:  # the list is newest first
                                 reached_old = True
                                 break
-                            old.add(vid)
-                            old_ids.append(vid)
+                            old.add(vid, card.published_at + DAY)
                             continue
                         fresh += 1  # new or in the edit window: the page is not caught up yet
                         if visit is Visit.WINDOW:
@@ -280,8 +278,7 @@ class GeekjobConnector(Connector):
                         if vacancy is None:
                             continue
                         if vacancy.published_at and vacancy.published_at < ctx.since:
-                            old.add(vid)
-                            old_ids.append(vid)
+                            old.add(vid, vacancy.published_at)
                             continue
                         yield vacancy
                         if len(seen) >= ctx.max_items:
@@ -293,7 +290,7 @@ class GeekjobConnector(Connector):
                     more = await (self._show_more(page) if search else self._next_page(page, cards))
                     if not more:
                         break
-        ctx.set_cursor({"old": old_ids[-OLD_IDS_KEPT:]})
+        ctx.set_cursor({"old": old.dump()})
 
     async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
         url = vacancy.url or f"{BASE}/vacancy/{vacancy.external_id}"

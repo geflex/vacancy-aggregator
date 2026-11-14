@@ -95,6 +95,41 @@ def source_as[S: SourceBase](ctx: RunContext, kind: type[S]) -> S:
     return ctx.source
 
 
+OLD_IDS_KEPT = 1000
+
+
+class OldIds:
+    """Vacancies found older than `max_age`, kept in the cursor under `old` (spec 003 §2).
+
+    An id is skipped without opening only while its publication date is before `since`: a
+    longer `max_age` brings such vacancies back. Entries are `[id, ISO date]`; bare ids from
+    older cursors have no date and are opened once more.
+    """
+
+    def __init__(self, cursor: Cursor | None, since: datetime) -> None:
+        self.since = since
+        self._dates: dict[str, datetime] = {}
+        for entry in (cursor or {}).get("old") or []:
+            if isinstance(entry, list) and len(entry) == 2:
+                try:
+                    self._dates[str(entry[0])] = datetime.fromisoformat(entry[1])
+                except (TypeError, ValueError):
+                    continue
+
+    def __contains__(self, external_id: object) -> bool:
+        date = self._dates.get(external_id) if isinstance(external_id, str) else None
+        return date is not None and date < self.since
+
+    def add(self, external_id: str, published_at: datetime) -> None:
+        self._dates.pop(external_id, None)  # the newest goes last, the oldest is dropped first
+        self._dates[external_id] = published_at
+
+    def dump(self) -> list[list[str]]:
+        """For the cursor: the last `OLD_IDS_KEPT` ids still older than `since`."""
+        kept = [[vid, date.isoformat()] for vid, date in self._dates.items() if date < self.since]
+        return kept[-OLD_IDS_KEPT:]
+
+
 @dataclass(frozen=True)
 class StoredVacancy:
     """What a connector gets to refresh one vacancy (spec §8.3)."""
