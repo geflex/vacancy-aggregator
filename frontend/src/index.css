@@ -216,7 +216,9 @@ body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow-x: hidden;
+  /* Only vertically: a sideways swipe over a column scrolls the board (touchpad). */
+  overscroll-behavior-y: contain;
 }
 
 /* A group's skills in a line, dragged to reorder (spec 011 §3.1). */

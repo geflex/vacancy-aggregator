@@ -121,7 +121,7 @@ export function SkillOptionsTable({ skills, value, own, onChange, onReset, note,
       </Group>
       {/* Its own scroll with a sticky header: in a long list the columns stay named (spec 018 §6.1);
           a page-level sticky header would not work inside a Card (overflow: hidden). */}
-      <div style={{ maxHeight: '60vh', overflowY: 'auto', overflowX: 'auto', overscrollBehavior: 'contain' }}>
+      <div style={{ maxHeight: '60vh', overflowY: 'auto', overflowX: 'auto', overscrollBehaviorY: 'contain' }}>
         <Table verticalSpacing={2} highlightOnHover stickyHeader stickyHeaderOffset={0} miw={640}>
           <Table.Thead>
             <Table.Tr>
