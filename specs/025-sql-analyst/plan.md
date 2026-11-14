@@ -29,6 +29,7 @@
 - `config/env.py`: `analyst_db_password` (`VA_ANALYST_DB_PASSWORD`).
 - Миграция `0026_analyst`: схема `analyst`, представления §3, роль `va_analyst` (`NOLOGIN`, если её ещё нет), права `USAGE` + `SELECT`, таблица `analyst_runs`. Откат: таблица и схема удаляются, роль остаётся (общая для всех баз сервера: стенды, тестовые базы).
 - Миграция `0028_analyst_lookup` (правка спеки 2026-11-14): `analyst.vacancies` пересоздаётся (колонку в середину представления не добавить) с `updated_at`, `link_pending`, `link_score`, `hidden_at`, `priority`; `analyst.places` из `va.places`; `analyst_runs.lookups`. Откат возвращает представление 0026.
+- Миграция `0032_analyst_hide_reasons` (правка спеки 2026-11-14, после 029): `analyst.vacancies` пересоздаётся с `hide_reasons`, `returned_at` из `vacancy_groups` после `hidden_at`. Откат возвращает представление 0028.
 - `va db upgrade`: после миграций, если задан `VA_ANALYST_DB_PASSWORD`, — `ALTER ROLE va_analyst LOGIN PASSWORD …` (пароль через `format('%L')`). Без переменной роль не трогается: стенды на том же сервере не отключают аналитик рабочего приложения.
 - API `api/routes/analyst.py` (спека §7.3); `PUT /llm` принимает `analyst_presets` / `default_analyst_preset`, а если их нет в теле — оставляет как есть (иначе `merge_into` стёр бы их при сохранении из старых форм).
 - CLI `va ask` (спека §7.4).
@@ -37,7 +38,7 @@
 
 Все значения — из `effective_metadata` (`md`); приведение типов только при подходящем `jsonb_typeof`, иначе `NULL` (кривое значение одной вакансии не должно ронять запрос). Списки и строки разворачиваются одинаково: строка — как список из одного элемента.
 
-- `vacancies`: `vacancies` ⨝ `sources` ⨝ `vacancy_groups`; `company_id` — `company_names.norm = va_company_norm(md->>'company')`; `has_notes` — `vacancy_groups.notes <> ''`; `hidden_at`, `priority` — из `vacancy_groups`.
+- `vacancies`: `vacancies` ⨝ `sources` ⨝ `vacancy_groups`; `company_id` — `company_names.norm = va_company_norm(md->>'company')`; `has_notes` — `vacancy_groups.notes <> ''`; `hidden_at`, `hide_reasons`, `returned_at`, `priority` — из `vacancy_groups`.
 - `places`: `jsonb_array_elements(current_setting('va.places', true))` — пусто без переменной.
 - `vacancy_skills`: элементы `md->'skills'` (объект — `name`, `extracted`, `optional`, `min_years`; строка — только имя).
 - `vacancy_specializations`, `vacancy_work_formats`, `vacancy_places`, `vacancy_tags`, `vacancy_contacts`: `specialization`, `work_format`, `place`, `tags`, `contacts`.
