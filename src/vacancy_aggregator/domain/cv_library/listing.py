@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
+from vacancy_aggregator.cv.edits import summarize as summarize_edits
 from vacancy_aggregator.db.models import (
     Application,
     CvFile,
@@ -71,6 +72,8 @@ class LibraryItem(BaseModel):
     origin: str | None = None
     build_failed: bool = False  # a TeX document whose saved text does not build (spec 020 §7)
     build_pages: int | None = None
+    edits: int = 0  # a variant's own edits (spec 009 §4.5)
+    edits_summary: list[str] = []
 
 
 class LibraryQuery(BaseModel):
@@ -188,7 +191,8 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
     bases = await cv_domain.Bases(session).load()
     snapshot_names = {s.id: s.name for s in snapshots}
     for v in variants:
-        _, _, resolution = await cv_domain.resolve_variant(session, v, registry, bases=bases)
+        profile, _, resolution = await cv_domain.resolve_variant(session, v, registry, bases=bases)
+        edits = summarize_edits(v.overrides, profile)
         parent = by_id.get(v.parent_id) if v.parent_id else None
         parent_key, base_name = (f"v:{parent.id}", parent.name) if parent else (None, None)
         if v.parent_snapshot_id in snapshot_names:  # spec 017 §5.1
@@ -210,6 +214,8 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "warnings": len(resolution.issues) - len(resolution.errors),
             "file": None,
             "snapshots_count": snapshot_counts.get(f"v:{v.id}", 0),
+            "edits": edits.count,
+            "edits_summary": edits.summary,
         }
         out.append(LibraryItem(**_with_applications(item, of_variant.get(v.id, []))))
     docs_by_id = {d.id: d for d in documents}

@@ -409,3 +409,25 @@ async def test_manual_snapshot_in_archive(client, db) -> None:  # noqa: F811
     assert r.status_code == 204, r.text
     [item] = (await _library(client, view="list", kinds="snapshot"))["items"]
     assert (await _snapshot(client, item["id"]))["manual"]
+
+
+async def test_edits_badge(client) -> None:  # noqa: F811
+    """Spec 009 §4.5: own edits only, lang and level are not edits; the editor has the same."""
+    root = await _setup(client)
+    await client.patch(
+        f"/api/cv/variants/{root['id']}", json={"overrides": {"lang": "ru", "about": {"ru": "О"}}}
+    )
+    child = (
+        await client.post(
+            "/api/cv/variants",
+            json={
+                "name": "Под Go",
+                "parent_id": root["id"],
+                "overrides": {"level": "middle", "title": {"ru": "Заголовок", "en": "Title"}},
+            },
+        )
+    ).json()
+    assert (child["edits"], child["edits_summary"]) == (1, ["заголовок"])
+    rows = {i["name"]: i for i in (await _library(client, view="list"))["items"]}
+    assert (rows["Senior"]["edits"], rows["Senior"]["edits_summary"]) == (1, ["о себе"])
+    assert (rows["Под Go"]["edits"], rows["Под Go"]["edits_summary"]) == (1, ["заголовок"])
