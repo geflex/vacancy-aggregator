@@ -14,7 +14,6 @@ from vacancy_aggregator.config.models import DedupSettings
 from vacancy_aggregator.db.models import (
     Application,
     CompanyName,
-    CvSnapshot,
     CvVariant,
     FeedView,
     Source,
@@ -113,20 +112,35 @@ async def feed_rows(
     limit: int,
     *,
     ascending: bool,
-) -> tuple[list[Row[Any]], Sort]:
-    """A page of the feed (one row more, to tell if there is a next page) and the sort used.
-    Raises `QuerySyntaxError` / `ValueError` for a bad search query or cursor."""
+) -> tuple[list[Row[Any]], Sort, int | None]:
+    """A page of the feed (one row more, to tell if there is a next page), the sort used and,
+    on the first page, the number of filtered vacancies. Raises `QuerySyntaxError` /
+    `ValueError` for a bad search query or cursor."""
     stmt, sort = paged_select(filters, sort, cursor, limit, ascending=ascending)
-    return list((await session.execute(stmt)).all()), sort
+    # The match range scores every filtered vacancy anyway: count them in the same pass
+    # instead of scoring them all again (spec 011 §6.8).
+    counted = cursor is None and filters.filters_by_match
+    if counted:
+        stmt = stmt.add_columns(func.count().over().label("total"))
+    rows = list((await session.execute(stmt)).all())
+    total = None
+    if cursor is None:
+        total = (rows[0].total if rows else 0) if counted else await feed_total(session, filters)
+    return rows, sort, total
 
 
 async def feed_total(session: AsyncSession, filters: FeedFilters) -> int | None:
     return await session.scalar(base_select(filters, func.count(Vacancy.id)))
 
 
-async def match_rows(session: AsyncSession, filters: FeedFilters) -> list[Row[Any]]:
-    """Every filtered vacancy with its position's skills (spec 011 §6.2)."""
-    return list((await session.execute(match_select(filters))).all())
+async def match_page_ids(
+    session: AsyncSession, filters: FeedFilters, offset: int, limit: int, *, ascending: bool
+) -> tuple[list[int], int | None]:
+    """Ids of a page sorted by the score (spec 011 §6.8), one more to tell if there is a next
+    page, and the number of filtered vacancies (None past the end). Raises `QuerySyntaxError`
+    for a bad search query."""
+    rows = (await session.execute(match_select(filters, offset, limit, ascending))).all()
+    return [r.id for r in rows], rows[0].total if rows else None
 
 
 async def vacancies_by_id(session: AsyncSession, ids: Iterable[int]) -> dict[int, Vacancy]:
@@ -173,11 +187,6 @@ async def variants_for(session: AsyncSession, vacancy_id: int) -> list[CvVariant
             select(CvVariant).where(CvVariant.vacancy_id == vacancy_id).order_by(CvVariant.id)
         )
     )
-
-
-async def snapshot_experiences(session: AsyncSession) -> list[tuple[int, Any]]:
-    """Every resume snapshot's experience, to score it against a vacancy (spec 016)."""
-    return [(i, e) for i, e in await session.execute(select(CvSnapshot.id, CvSnapshot.experience))]
 
 
 async def matching_ids(

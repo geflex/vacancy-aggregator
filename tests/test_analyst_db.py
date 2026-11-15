@@ -17,9 +17,9 @@ from vacancy_aggregator.analyst.match import match_settings
 from vacancy_aggregator.analyst.places import places_settings
 from vacancy_aggregator.analyst.sandbox import ExecutionError, Sandbox
 from vacancy_aggregator.analyst.schema import describe
-from vacancy_aggregator.api.routes.vacancies import _matches
 from vacancy_aggregator.db.models import Source, Vacancy
 from vacancy_aggregator.domain import position_sync
+from vacancy_aggregator.domain.skill_match import page_matches
 from vacancy_aggregator.places.registry import City, Country, PlaceRegistry
 from vacancy_aggregator.skills.registry import Registry, SkillEntry
 from vacancy_aggregator.specializations.registry import SpecializationRegistry
@@ -175,7 +175,7 @@ async def test_match_views_equal_the_feed_badge(
     async with db() as s:
         settings = await match_settings(s, registry, views, mine=MINE)
         vacancies = list(await s.scalars(select(Vacancy)))
-        feed = await _matches(s, vacancies, MINE, registry)
+        feed = await page_matches(s, [v.id for v in vacancies], MINE)
         assert await match_settings(s, registry, frozenset({"vacancies"})) == {}
     box = sandbox()
     scores = await box.run("SELECT vacancy_id, score FROM vacancy_match ORDER BY 1", settings)

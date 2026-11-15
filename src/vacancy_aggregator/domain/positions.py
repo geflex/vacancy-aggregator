@@ -11,12 +11,14 @@ from vacancy_aggregator.db.models import Source, Vacancy, VacancyGroup
 from vacancy_aggregator.domain import groups
 from vacancy_aggregator.domain import merge as merging
 from vacancy_aggregator.domain.errors import Invalid, NotFound
+from vacancy_aggregator.domain.source_metadata import canonical_manual_skills
 from vacancy_aggregator.fields import (
     OVERRIDABLE_COLUMNS,
     InvalidFieldValue,
     is_valid_field_name,
     validate_value,
 )
+from vacancy_aggregator.skills.registry import Registry
 
 
 async def _load(session: AsyncSession, vacancy_id: int) -> Vacancy:
@@ -100,7 +102,12 @@ async def _check_member(session: AsyncSession, group_id: int, vacancy_id: int) -
 
 
 async def resolve(
-    session: AsyncSession, group_id: int, field: str, from_: int | None, value: Any
+    session: AsyncSession,
+    group_id: int,
+    field: str,
+    from_: int | None,
+    value: Any,
+    registry: Registry | None = None,
 ) -> None:
     """Resolve a field of the position: take a vacancy's value or set one (spec 006 §3.3)."""
     position = await _position(session, group_id)
@@ -116,6 +123,8 @@ async def resolve(
             resolution = {"value": _validated(field, value)}
         except InvalidFieldValue as exc:
             raise Invalid(str(exc)) from exc
+        if field == "skills":  # canonical names only (spec 007 §3.2, 011 §6.8)
+            resolution["value"] = canonical_manual_skills(resolution["value"], registry)
     position.resolutions = {**position.resolutions, field: resolution}
     await groups.refresh(session, group_id)
 

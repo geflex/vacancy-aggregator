@@ -30,7 +30,6 @@ from vacancy_aggregator.api.schemas import (
     VacancyDetail,
     VacancyRevisionOut,
 )
-from vacancy_aggregator.cv.match import match
 from vacancy_aggregator.db.models import (
     Vacancy,
 )
@@ -41,6 +40,7 @@ from vacancy_aggregator.domain import (
     vacancy_views,
 )
 from vacancy_aggregator.domain.cv import cv_matches, position_skills
+from vacancy_aggregator.domain.source_metadata import canonical_manual_skills
 from vacancy_aggregator.domain.vacancies import apply_place
 from vacancy_aggregator.domain.vacancies import find as find_vacancy
 from vacancy_aggregator.fields import (
@@ -157,23 +157,21 @@ async def get_cv_matches(
     registry = store.load()
     skills = await position_skills(session, vacancy)
     found = await cv_matches(session, registry, skills)
-    snapshots = await vacancy_views.snapshot_experiences(session)
     return CvMatchesOut(
         profile=found.profile,
         variants=[CvVariantMatch(variant_id=k, match=m) for k, m in found.variants.items()],
-        snapshots=[
-            CvSnapshotMatch(
-                snapshot_id=sid, match=match(skills, experience, registry) if experience else None
-            )
-            for sid, experience in snapshots
-        ],
+        snapshots=[CvSnapshotMatch(snapshot_id=k, match=m) for k, m in found.snapshots.items()],
         documents=[CvDocumentMatch(document_id=k, match=m) for k, m in found.documents.items()],
     )
 
 
 @router.patch("/vacancies/{vacancy_id}/metadata", response_model=VacancyDetail)
 async def patch_metadata(
-    session: SessionDep, settings: SettingsDep, vacancy_id: int, body: MetadataPatch
+    session: SessionDep,
+    settings: SettingsDep,
+    store: SkillStoreDep,
+    vacancy_id: int,
+    body: MetadataPatch,
 ) -> VacancyDetail:
     vacancy = await _get(session, vacancy_id)
     manual: dict[str, Any] = dict(vacancy.manual_metadata)
@@ -184,6 +182,8 @@ async def patch_metadata(
             if value is None and name in OVERRIDABLE_COLUMNS:
                 raise InvalidFieldValue(f"{name} cannot be cleared, reset it instead")
             manual[name] = validate_value(name, value)
+            if name == "skills":  # canonical names only (spec 007 §3.2, 011 §6.8)
+                manual[name] = canonical_manual_skills(manual[name], store.load())
     except InvalidFieldValue as exc:
         raise HTTPException(422, str(exc)) from exc
     for name in body.reset:
@@ -203,6 +203,6 @@ async def patch_metadata(
 
 @router.delete("/vacancies/{vacancy_id}/metadata/{field}", response_model=VacancyDetail)
 async def reset_field(
-    session: SessionDep, settings: SettingsDep, vacancy_id: int, field: str
+    session: SessionDep, settings: SettingsDep, store: SkillStoreDep, vacancy_id: int, field: str
 ) -> VacancyDetail:
-    return await patch_metadata(session, settings, vacancy_id, MetadataPatch(reset=[field]))
+    return await patch_metadata(session, settings, store, vacancy_id, MetadataPatch(reset=[field]))

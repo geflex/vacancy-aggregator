@@ -11,13 +11,14 @@ from sqlalchemy import ColumnElement, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.config.models import DedupSettings, HidingSettings
-from vacancy_aggregator.db.models import Exclusion, Vacancy
+from vacancy_aggregator.db.models import Exclusion, Vacancy, VacancyGroup
 from vacancy_aggregator.domain import hide_watch, position_sync, revisions
 from vacancy_aggregator.domain.autolink import auto_link
 from vacancy_aggregator.domain.same_page import link_same_page
 from vacancy_aggregator.domain.source_metadata import (
     apply_place,
     build_source_metadata,
+    canonical_manual_skills,
     platform_skill_names,
 )
 from vacancy_aggregator.extract import extract_metadata
@@ -188,6 +189,11 @@ async def is_known(session: AsyncSession, source_id: str, external_id: str) -> b
     return bool(await session.scalar(stmt))
 
 
+# Manual skills became canonical on re-extraction (spec 007 §3.3, 011 §6.8): bumps the version
+# once, so the edits made before are brought to the registry's names too.
+_MANUAL_SKILLS = ":manual-skills"
+
+
 def extraction_version(
     registry: Registry,
     specializations: SpecializationRegistry,
@@ -196,7 +202,7 @@ def extraction_version(
     """Of the dictionaries the metadata is extracted with: skills (spec 007 §3.3),
     specializations (spec 013 §3) and places (spec 022 §3.3); in `vacancies.skills_version`."""
     places = places if places is not None else current_places()
-    data = f"{registry.version}:{specializations.version}:{places.version}"
+    data = f"{registry.version}:{specializations.version}:{places.version}{_MANUAL_SKILLS}"
     return hashlib.sha256(data.encode()).hexdigest()[:16]
 
 
@@ -229,10 +235,45 @@ def reextract_one(
     metadata, origin = build_source_metadata(platform, extracted, registry)
     apply_place(metadata, origin, vacancy.manual_metadata, places)
     vacancy.skills_version = extraction_version(registry, specializations, places)
+    changed = _canonical_manual(vacancy, registry)
     if metadata != vacancy.source_metadata or origin != vacancy.metadata_origin:
         vacancy.source_metadata, vacancy.metadata_origin = metadata, origin
         return True
-    return False
+    return changed
+
+
+def _canonical_manual(vacancy: Vacancy, registry: Registry) -> bool:
+    """Manual skills by the registry's names (spec 007 §3.2); True if they changed."""
+    manual = vacancy.manual_metadata or {}
+    if "skills" not in manual:
+        return False
+    skills = canonical_manual_skills(manual["skills"], registry)
+    if skills == manual["skills"]:
+        return False
+    vacancy.manual_metadata = {**manual, "skills": skills}
+    return True
+
+
+async def canonical_position_skills(
+    session: AsyncSession, group_ids: Iterable[int | None], registry: Registry
+) -> None:
+    """The skills set on these positions (spec 006 §3.3) by the registry's names (007 §3.2)."""
+    ids = {g for g in group_ids if g is not None}
+    if not ids:
+        return
+    groups = await session.scalars(
+        select(VacancyGroup).where(
+            VacancyGroup.id.in_(ids), VacancyGroup.resolutions.has_key("skills")
+        )
+    )
+    for group in groups:
+        resolution = group.resolutions["skills"]
+        if "value" not in resolution:
+            continue
+        skills = canonical_manual_skills(resolution["value"], registry)
+        if skills != resolution["value"]:
+            group.resolutions = {**group.resolutions, "skills": {**resolution, "value": skills}}
+            position_sync.touch_groups(session, group.id)
 
 
 async def reextract(session: AsyncSession, source_id: str | None = None) -> int:
@@ -243,8 +284,10 @@ async def reextract(session: AsyncSession, source_id: str | None = None) -> int:
     if source_id is not None:
         stmt = stmt.where(Vacancy.source_id == source_id)
     rows = await session.scalars(stmt)
-    changed = [v for v in rows if reextract_one(v, registry, specializations, places)]
+    vacancies = list(rows)
+    changed = [v for v in vacancies if reextract_one(v, registry, specializations, places)]
     position_sync.touch(session, *changed)
+    await canonical_position_skills(session, (v.group_id for v in vacancies), registry)
     await position_sync.apply(session)
     return len(changed)
 
@@ -292,6 +335,8 @@ async def reextract_stale(
                         return processed, changed
                     done = [v for v in batch if reextract_one(v, current, specs, places_now)]
                     position_sync.touch(session, *done)
+                    groups = (v.group_id for v in batch)
+                    await canonical_position_skills(session, groups, current)
                     await position_sync.apply(session)
                     changed += len(done)
                     processed += len(batch)
