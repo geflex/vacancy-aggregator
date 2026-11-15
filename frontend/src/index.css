@@ -63,6 +63,11 @@ body {
   height: 85dvh;
 }
 
+/* Markdown / TXT: no frame, the box is as tall as the text (no inner scroll). */
+.vacancy-split-side.cv-preview.cv-preview-text {
+  height: auto;
+}
+
 @media (min-width: 75em) {
   .vacancy-split-side.cv-preview {
     flex: 6;
