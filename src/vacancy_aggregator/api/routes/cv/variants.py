@@ -159,11 +159,15 @@ async def pdf(
 
 
 @router.get("/variants/{variant_id}/source")
-async def source(session: SessionDep, store: SkillStoreDep, variant_id: int) -> Response:
-    """The `.tex` or `.html` the PDF is built from (spec 010 §4)."""
+async def source(
+    session: SessionDep, store: SkillStoreDep, variant_id: int, download: bool = True
+) -> Response:
+    """The `.tex` or `.html` the PDF is built from (spec 010 §4); `download=false` shows it in
+    the browser as text (spec 009 §10) — a `.tex` would be saved, an `.html` rendered."""
     variant = await _variant(session, variant_id)
     built = await _build(session, variant, store.load(), pdf=False)
-    return _file(built.source, built.source_type, built.source_name, download=True)
+    media_type = built.source_type if download else "text/plain; charset=utf-8"
+    return _file(built.source, media_type, built.source_name, download=download)
 
 
 async def _text(

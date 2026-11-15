@@ -281,6 +281,11 @@ async def test_templates(client) -> None:
     assert "МОЙ ШАБЛОН" in preview.text and "Иван Петров" in preview.text
     source = await client.get(f"/api/cv/variants/{v['id']}/source")
     assert "Ivan_Petrov_Senior_Python.html" in source.headers["content-disposition"]
+    # For viewing — inline, as text, not rendered (spec 009 §10).
+    shown = await client.get(f"/api/cv/variants/{v['id']}/source", params={"download": "false"})
+    assert shown.headers["content-disposition"].startswith("inline")
+    assert shown.headers["content-type"].startswith("text/plain")
+    assert "МОЙ ШАБЛОН" in shown.text
     # An unsaved text is checked against a variant; errors come with the line.
     check = f"/api/cv/templates/{own['id']}/check"
     r = await client.post(check, json={"body": "<b>{{ cv.name }}</b>", "variant_id": v["id"]})
