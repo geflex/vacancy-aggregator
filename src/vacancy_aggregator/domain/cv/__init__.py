@@ -16,6 +16,7 @@ from .errors import (
     clean_overrides,
     parse_profile,
 )
+from .levels import LevelsCheckFailed, drop_levels
 from .profile import (
     KEEP_VERSIONS,
     document_hash,
@@ -48,6 +49,7 @@ from .transfer import (
     upgrade_documents,
     version_out,
 )
+from .usage import ProfileUsage, profile_usage
 from .variants import (
     _UNSET,
     Base,
@@ -80,6 +82,8 @@ __all__ = [
     "CvError",
     "CvMatches",
     "Imported",
+    "LevelsCheckFailed",
+    "ProfileUsage",
     "_base_name",
     "_check_body",
     "_check_parent",
@@ -101,6 +105,7 @@ __all__ = [
     "delete_template",
     "delete_variant",
     "document_hash",
+    "drop_levels",
     "ensure_version",
     "export_all",
     "find_vacancy",
@@ -117,6 +122,7 @@ __all__ = [
     "new_version",
     "parse_profile",
     "position_skills",
+    "profile_usage",
     "ranking_experience",
     "rename_skill",
     "resolve_variant",

@@ -1,7 +1,7 @@
 """The summary of a variant's own edits (spec 009 §4.5): how many and of what kind, by section.
 
-An edit is one entry of the variant's own overrides — one setting of one element. Language and
-level are the variant's parameters, not edits.
+An edit is one entry of the variant's own overrides — one setting of one element. The language is
+the variant's parameter, not an edit.
 """
 
 from collections.abc import Callable
@@ -18,7 +18,7 @@ _SECTIONS: dict[str, list[str]] = {
     "о себе": [],
     "компании": ["скрыто", "показано", "порядок", "должность", "разрыв страницы"],
     "проекты": ["показ проектов", "скрыто", "показано"],
-    "достижения": ["скрыто", "показано", "текст", "порядок"],
+    "достижения": ["скрыто", "показано", "текст", "формулировка", "порядок"],
     "стеки компаний": ["скрыто", "показано", "добавлено", "порядок"],
     "настройки навыков": [
         "исключено",
@@ -101,7 +101,7 @@ def summarize(own: dict[str, Any], profile: Profile) -> Edits:
     stacks = {c.id: {s.casefold() for s in c.stack} for c in profile.companies}
     for company_id, c in (o.companies or {}).items():
         include("компании", c.include)
-        if c.position is not None:
+        if c.position is not None or c.position_text is not None:  # one choice (spec 031 §4.2)
             add("компании", "должность")
         if c.page_break is not None:
             add("компании", "разрыв страницы")
@@ -111,6 +111,8 @@ def summarize(own: dict[str, Any], profile: Profile) -> Edits:
             include("достижения", a.include)
             if a.text is not None:
                 add("достижения", "текст")
+            if a.wording is not None:
+                add("достижения", "формулировка")
         if c.achievement_order is not None:
             add("достижения", "порядок")
         for skill, on in (c.stack or {}).items():

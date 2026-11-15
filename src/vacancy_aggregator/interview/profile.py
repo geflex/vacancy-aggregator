@@ -74,9 +74,7 @@ def experience_text(
             ]
             if not in_stack and not achievements:
                 continue
-            positions = [
-                _text(p.title) or _text(profile.levels[p.level].position) for p in company.positions
-            ]
+            positions = [_text(p.title) for p in company.positions]
             period = f"{company.start} — {company.end or 'н. в.'}"
             head = f"- {company.name}, {period}"
             if titles := ", ".join(t for t in positions if t):

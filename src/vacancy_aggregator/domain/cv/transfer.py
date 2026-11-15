@@ -18,7 +18,7 @@ from vacancy_aggregator.cv.legacy import (
     registry_categories,
     upgrade_profile,
 )
-from vacancy_aggregator.cv.model import LEVELS, Profile, clean, merge
+from vacancy_aggregator.cv.model import Profile, clean, merge
 from vacancy_aggregator.cv.refs import rename_in_overrides, rename_in_profile
 from vacancy_aggregator.cv.render import (
     ENGINES,
@@ -180,7 +180,6 @@ async def export_all(session: AsyncSession) -> dict[str, Any]:
                 "body": d.body,
                 "initial_body": d.initial_body,
                 "lang": d.lang,
-                "level": d.level,
                 "note": d.note,
                 "vacancy_id": d.vacancy_id,
                 "source_variant_id": d.source_variant_id,
@@ -370,7 +369,6 @@ async def _import_documents(
             body=d["body"],
             initial_body=d["initial_body"] if isinstance(d.get("initial_body"), str) else d["body"],
             lang=d.get("lang") if d.get("lang") in ("ru", "en") else None,
-            level=d.get("level") if d.get("level") in LEVELS else None,
             note=d.get("note") if isinstance(d.get("note"), str) else None,
             vacancy_id=d.get("vacancy_id") if d.get("vacancy_id") in existing else None,
             source_variant_id=result.variants.get(d.get("source_variant_id")),

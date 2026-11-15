@@ -51,7 +51,7 @@ async def test_from_variant(client) -> None:  # noqa: F811
     doc = await _create(client, origin="variant", source_id=variant["id"], vacancy_id=1)
     assert doc["name"] == "Senior (TeX)" and doc["body"] == source
     assert doc["source_variant"]["id"] == variant["id"] and doc["vacancy"]["id"] == 1
-    assert (doc["lang"], doc["level"], doc["build_ok"]) == ("ru", "senior", True)
+    assert (doc["lang"], doc["build_ok"]) == ("ru", True)
     assert doc["skills"] == {"FastAPI": 2.0, "PostgreSQL": 2.0}
 
     # The profile changes, the document does not (§1 non-goals).

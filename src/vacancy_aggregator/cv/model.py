@@ -18,12 +18,15 @@ from pydantic import (
 )
 
 from vacancy_aggregator.cv.legacy import upgrade_overrides, upgrade_profile
+from vacancy_aggregator.cv.levels import (
+    overrides_without_level,
+    profile_for_level,
+    profile_has_levels,
+)
 
-type Level = Literal["junior", "middle", "senior", "lead"]
 type Lang = Literal["ru", "en"]
 type Severity = Literal["error", "warning"]
 
-LEVELS: tuple[Level, ...] = ("junior", "middle", "senior", "lead")
 LANGS: tuple[Lang, ...] = ("ru", "en")
 SECTIONS = ("experience", "education", "skills", "languages")
 CONTACT_KINDS = ("telegram", "email", "phone", "linkedin", "github", "site", "other")
@@ -83,33 +86,6 @@ DEFAULT_LABELS: dict[str, Text] = {
 }
 
 
-class LevelInfo(_Model):
-    position: Text  # the default job title at a company
-    title: Text  # the default resume title
-    grade: Text | None = None  # `{grade}`; None — the level's default (spec 010 §7.1)
-
-
-GRADES: dict[Level, str] = {
-    "junior": "Junior",
-    "middle": "Middle",
-    "senior": "Senior",
-    "lead": "Lead",
-}
-
-
-def _default_levels() -> dict[Level, LevelInfo]:
-    names = {
-        "junior": ("Junior-разработчик", "Junior Software Engineer"),
-        "middle": ("Разработчик", "Software Engineer"),
-        "senior": ("Senior-разработчик", "Senior Software Engineer"),
-        "lead": ("Ведущий разработчик", "Lead Software Engineer"),
-    }
-    return {
-        level: LevelInfo(position=_text(*names[level]), title=_text(*names[level]))
-        for level in LEVELS
-    }
-
-
 class Contact(_Model):
     id: str
     kind: Literal["telegram", "email", "phone", "linkedin", "github", "site", "other"]
@@ -124,8 +100,21 @@ class Location(_Model):
 
 
 class Position(_Model):
-    level: Level
-    title: Text | None = None  # None — the profile's default for the level
+    """A job title a company can show; the company's first one is its default (spec 031 §3.2)."""
+
+    id: str
+    title: Text
+
+
+MAIN_WORDING = "main"  # the achievement's own text in a variant's choice (spec 031 §4.3)
+
+
+class Wording(_Model):
+    """An additional wording of an achievement (spec 031 §3.3)."""
+
+    id: str
+    label: str = ""  # for the choice in a variant; none — the start of the text
+    text: Text
 
 
 class Project(_Item):
@@ -135,8 +124,8 @@ class Project(_Item):
 
 class Achievement(_Item):
     id: str
-    text: Text
-    levels: list[Level] = []  # empty — for every level
+    text: Text  # the main wording
+    wordings: list[Wording] = []
     skills: list[str] = []  # canonical names from the registry; must be in the company's stack
     project: str | None = None  # Project.id of the same company (spec 010 §5)
 
@@ -162,6 +151,17 @@ class Company(_Item):
     @classmethod
     def _months(cls, value: str | None) -> str | None:
         return _month(value)
+
+    @model_validator(mode="after")
+    def _unique_inner_ids(self) -> "Company":
+        positions = [p.id for p in self.positions]
+        if len(set(positions)) != len(positions):
+            raise ValueError(f"повторяется id должности ({self.name})")
+        for achievement in self.achievements:
+            wordings = [w.id for w in achievement.wordings]
+            if MAIN_WORDING in wordings or len(set(wordings)) != len(wordings):
+                raise ValueError(f"повторяется id формулировки ({self.name})")
+        return self
 
 
 class Education(_Item):
@@ -206,9 +206,9 @@ class Profile(_Model):
     location: str | None = None
     contacts: list[Contact] = []
     locations: list[Location] = []
-    levels: dict[Level, LevelInfo] = Field(default_factory=_default_levels)
+    # A new profile's: no personal data in git (spec 009 §9); was the level catalog's (031 §3.1).
+    title: Text = Field(default_factory=lambda: _text("Разработчик", "Software Engineer"))
     about: Text = Text()
-    about_by_level: dict[Level, Text] = {}
     labels: dict[str, Text] = Field(default_factory=lambda: dict(DEFAULT_LABELS))
     companies: list[Company] = []
     education: list[Education] = []
@@ -221,12 +221,11 @@ class Profile(_Model):
     @model_validator(mode="before")
     @classmethod
     def _legacy(cls, data: Any) -> Any:
-        return upgrade_profile(data, None) if isinstance(data, dict) else data
-
-    @field_validator("levels")
-    @classmethod
-    def _all_levels(cls, value: dict[Level, LevelInfo]) -> dict[Level, LevelInfo]:
-        return {**_default_levels(), **value}
+        if not isinstance(data, dict):
+            return data
+        data = upgrade_profile(data, None)
+        # Not brought by the start step (spec 031 §5.3): seen as a senior resume saw it.
+        return profile_for_level(data, "senior") if profile_has_levels(data) else data
 
     @field_validator("labels")
     @classmethod
@@ -263,18 +262,34 @@ class Include(_Model):
 
 class AchievementOverride(_Model):
     include: bool | None = None
+    # One choice (spec 031 §4.3): an own text or a wording (`main` — the main one), not both.
     text: Text | None = None
+    wording: str | None = None
+
+    @model_validator(mode="after")
+    def _one_choice(self) -> "AchievementOverride":
+        if self.text is not None and self.wording is not None:
+            raise ValueError("у достижения и свой текст, и формулировка")
+        return self
 
 
 class CompanyOverride(_Model):
     include: bool | None = None
-    position: Level | None = None
+    # One choice (spec 031 §4.2): a position's id or an own text, not both.
+    position: str | None = None
+    position_text: Text | None = None
     page_break: bool | None = None
     projects: dict[str, Include] | None = None
     achievements: dict[str, AchievementOverride] | None = None
     achievement_order: list[str] | None = None
     stack: dict[str, bool] | None = None  # True — added to the stack, False — removed
     stack_order: list[str] | None = None  # skills first (spec 018 §3.4)
+
+    @model_validator(mode="after")
+    def _one_choice(self) -> "CompanyOverride":
+        if self.position is not None and self.position_text is not None:
+            raise ValueError("у компании и должность, и свой текст должности")
+        return self
 
 
 class LanguageOverride(_Model):
@@ -307,7 +322,6 @@ class Layout(_Model):
 
 class Overrides(_Model):
     lang: Lang | None = None
-    level: Level | None = None
     title: Text | None = None
     about: Text | None = None
     show_projects: bool | None = None
@@ -326,7 +340,7 @@ class Overrides(_Model):
     @model_validator(mode="before")
     @classmethod
     def _legacy(cls, data: Any) -> Any:
-        return upgrade_overrides(data) if isinstance(data, dict) else data
+        return overrides_without_level(upgrade_overrides(data)) if isinstance(data, dict) else data
 
 
 def clean(overrides: dict[str, Any]) -> dict[str, Any]:
@@ -341,8 +355,19 @@ def _prune(value: Any) -> Any:
     return value
 
 
+# One choice stored under two keys (spec 031 §4.2–§4.3): a later document setting one takes the
+# other back, so the nearest choice wins.
+_EXCLUSIVE = {
+    "text": "wording",
+    "wording": "text",
+    "position": "position_text",
+    "position_text": "position",
+}
+
+
 def merge(*docs: dict[str, Any]) -> dict[str, Any]:
-    """Deep merge, later documents win; lists and scalars are replaced as a whole."""
+    """Deep merge, later documents win; lists and scalars are replaced as a whole. Of the keys
+    of one choice (`_EXCLUSIVE`) the later document's wins."""
     out: dict[str, Any] = {}
     for doc in docs:
         for k, v in doc.items():
@@ -350,4 +375,7 @@ def merge(*docs: dict[str, Any]) -> dict[str, Any]:
                 out[k] = merge(out[k], v)
             else:
                 out[k] = v
+            other = _EXCLUSIVE.get(k)
+            if other is not None and other not in doc:
+                out.pop(other, None)
     return out

@@ -52,7 +52,6 @@ class LibraryItem(BaseModel):
     id: int
     name: str
     lang: str | None
-    level: str | None
     # In the tree: a variant's parent, a snapshot's variant or document, a document's base.
     parent_key: str | None
     base: str | None  # the name of the parent variant / the snapshot's variant or document
@@ -80,7 +79,6 @@ class LibraryQuery(BaseModel):
     q: str = ""
     kinds: list[Kind] = []
     langs: list[str] = []
-    levels: list[str] = []
     base_id: int | None = None
     applied: bool | None = None
     stages: list[str] = []
@@ -204,7 +202,6 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "id": v.id,
             "name": v.name,
             "lang": resolution.cv.lang,
-            "level": resolution.cv.level,
             "parent_key": parent_key,
             "base": base_name,
             "vacancy": bound.get(v.vacancy_id) if v.vacancy_id else None,
@@ -232,7 +229,6 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "id": d.id,
             "name": d.name,
             "lang": d.lang,
-            "level": d.level,
             "parent_key": parent_key,
             "base": base_name,
             "vacancy": bound.get(d.vacancy_id) if d.vacancy_id else None,
@@ -256,7 +252,6 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "id": s.id,
             "name": s.name,
             "lang": s.lang,
-            "level": s.level,
             "parent_key": _snapshot_owner(s) if base else None,
             "base": base.name if base else None,
             "vacancy": None,
@@ -276,7 +271,6 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "id": f.id,
             "name": f.name,
             "lang": f.lang,
-            "level": f.level,
             "parent_key": None,
             "base": None,
             "vacancy": None,
@@ -323,8 +317,6 @@ def _matches(
     if q.kinds and item.kind not in q.kinds:
         return False
     if q.langs and item.lang not in q.langs:
-        return False
-    if q.levels and item.level not in q.levels:
         return False
     if subtree is not None and item.key not in subtree:
         return False

@@ -11,7 +11,7 @@ from vacancy_aggregator.db.models import CvFile
 from vacancy_aggregator.domain.applications import ResumeStore, StoredFile
 from vacancy_aggregator.domain.cv import CvError
 
-from .common import LEVELS, sha256_of
+from .common import sha256_of
 from .snapshots import rename, unreferenced
 
 # --- files (spec 016 §4) -------------------------------------------------------------------------
@@ -34,11 +34,10 @@ async def add_file(
     origin: str,
     title: str | None = None,
     lang: str | None = None,
-    level: str | None = None,
 ) -> tuple[CvFile, list[str]]:
     """Upload a file; one with the same content already in the library is reused (§4.2).
     Returns the item and the paths written for it."""
-    _check_props(lang, level)
+    _check_props(lang)
     stored = await resumes.save(name, content_type, chunks)
     digest = sha256_of(resumes.path(stored.path).read_bytes())
     existing = await session.scalar(
@@ -55,7 +54,6 @@ async def add_file(
         path=stored.path,
         sha256=digest,
         lang=lang,
-        level=level,
         origin=origin,
     )
     session.add(item)
@@ -63,11 +61,9 @@ async def add_file(
     return item, [stored.path]
 
 
-def _check_props(lang: str | None, level: str | None) -> None:
+def _check_props(lang: str | None) -> None:
     if lang is not None and lang not in ("ru", "en"):
         raise CvError(422, "язык: ru или en")
-    if level is not None and level not in LEVELS:
-        raise CvError(422, f"уровень: {', '.join(LEVELS)}")
 
 
 _UNSET: Any = object()
@@ -79,17 +75,14 @@ async def update_file(
     *,
     name: str | None = None,
     lang: str | None = _UNSET,
-    level: str | None = _UNSET,
     note: str | None = None,
 ) -> CvFile:
     item = await get_file(session, file_id)
-    _check_props(None if lang is _UNSET else lang, None if level is _UNSET else level)
+    _check_props(None if lang is _UNSET else lang)
     if name is not None:
         await rename(session, item, name)
     if lang is not _UNSET:
         item.lang = lang
-    if level is not _UNSET:
-        item.level = level
     if note is not None:
         item.note = note
     item.updated_at = func.now()

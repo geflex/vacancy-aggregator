@@ -53,6 +53,7 @@ PROFILE = Profile.model_validate(
             "contacts": [
                 {"id": "tg", "kind": "telegram", "label": "@ivan", "url": "https://t.me/ivan"}
             ],
+            "title": T("Senior-разработчик", "Senior Software Engineer"),
             "about": T("Разработчик с {years}-летним опытом, {{x}}", "Engineer, {years} years"),
             "companies": [
                 {
@@ -62,12 +63,12 @@ PROFILE = Profile.model_validate(
                     "start": "2024-04",
                     "end": None,
                     "positions": [
-                        {"level": "lead", "title": None},
                         {
-                            "level": "senior",
+                            "id": "senior",
                             "title": T("Senior Python-разработчик", "Senior Python Engineer"),
                         },
-                        {"level": "middle", "title": T("Python-разработчик", "Python Engineer")},
+                        {"id": "lead", "title": T("Ведущий разработчик", "Lead Engineer")},
+                        {"id": "middle", "title": T("Python-разработчик", "Python Engineer")},
                     ],
                     "stack": ["FastAPI", "React", "PostgreSQL", "Redis", "Jira"],
                     "projects": [{"id": "p1", "text": T("Платформа", "Platform")}],
@@ -75,12 +76,18 @@ PROFILE = Profile.model_validate(
                         {
                             "id": "lead",
                             "text": T("Возглавил переработку", "Led a rewrite"),
-                            "levels": ["lead"],
+                            "off_by_default": True,
                         },
                         {
                             "id": "mid",
                             "text": T("Переработал алгоритм", "Rewrote"),
-                            "levels": ["middle", "senior"],
+                            "wordings": [
+                                {
+                                    "id": "w-lead",
+                                    "label": "lead",
+                                    "text": T("Возглавил переработку алгоритма", None),
+                                }
+                            ],
                         },
                         {
                             "id": "ui",
@@ -97,7 +104,7 @@ PROFILE = Profile.model_validate(
                     "location": "msk",
                     "start": "2021-06",
                     "end": "2024-03",
-                    "positions": [{"level": "middle"}],
+                    "positions": [{"id": "middle", "title": T("Разработчик", "Software Engineer")}],
                     "stack": ["FastAPI", "Pytest", "Kafka", "PostgreSQL"],
                     "achievements": [{"id": "tests", "text": T("Покрыл тестами", "Tests")}],
                 },
@@ -164,22 +171,83 @@ def test_merge_chain_and_clean() -> None:
         clean({"unknown": 1})
 
 
-def test_level_selects_position_and_achievements() -> None:
-    middle = run({"level": "middle", "lang": "ru"})
-    acme = middle.cv.companies[0]
-    assert acme.position == "Python-разработчик"
-    assert "mid" in achievements(middle) and "lead" not in achievements(middle)
-    lead = run({"level": "lead", "lang": "ru"})
-    assert lead.cv.companies[0].position == "Ведущий разработчик"  # the level's default
-    assert "lead" in achievements(lead) and "mid" not in achievements(lead)
-    junior = run({"level": "junior"})
-    assert any("нет должности" in i.message for i in junior.errors)
-    assert (
-        run({"level": "lead", "companies": {"acme": {"position": "middle"}}})
-        .cv.companies[0]
-        .position
-        == "Python-разработчик"
+def test_position_choice() -> None:
+    """The company's first position, a chosen one or an own text (spec 031 §4.2)."""
+    res = run({"lang": "ru"})
+    assert res.cv.companies[0].position == "Senior Python-разработчик"
+    assert res.choices["companies.acme.position"] == "senior"
+    middle = run({"lang": "ru", "companies": {"acme": {"position": "middle"}}})
+    assert middle.cv.companies[0].position == "Python-разработчик"
+    own = run({"lang": "ru", "companies": {"acme": {"position_text": T("Тимлид")}}})
+    assert own.cv.companies[0].position == "Тимлид"
+    assert own.choices["companies.acme.position"] == "own"
+    gone = run({"companies": {"acme": {"position": "cto"}}})
+    assert gone.cv.companies[0].position == "Senior Python-разработчик"
+    assert [i.ref for i in gone.errors] == ["orphan:companies.acme.position"]
+    with pytest.raises(ValidationError):  # one choice in one layer
+        clean({"companies": {"acme": {"position": "lead", "position_text": T("x")}}})
+    profile = PROFILE.model_copy(deep=True)
+    profile.companies[1].positions = []
+    res = resolve(profile, {}, REGISTRY, TODAY)
+    assert any(i.message == "у компании нет должности" for i in res.errors)
+
+
+def test_wordings() -> None:
+    """The main wording, a chosen one, an own text; the nearest choice wins (spec 031 §4.3)."""
+    res = run({"lang": "ru"})
+    acme = res.cv.companies[0]
+    assert "lead" not in achievements(res)  # off by default
+    assert next(a.text for a in acme.achievements if a.id == "mid") == "Переработал алгоритм"
+    assert res.choices["companies.acme.achievements.mid"] == "main"
+    lead = {"companies": {"acme": {"achievements": {"mid": {"wording": "w-lead"}}}}}
+    res = run({"lang": "ru", **lead})
+    text = next(a.text for a in res.cv.companies[0].achievements if a.id == "mid")
+    assert text == "Возглавил переработку алгоритма"
+    assert res.choices["companies.acme.achievements.mid"] == "w-lead"
+    errors = run({"lang": "en", **lead}).errors
+    assert "companies.acme.achievements.mid" in [i.ref for i in errors]
+    # A child goes back to the main wording; an own text over a parent's wording and back.
+    main = {"companies": {"acme": {"achievements": {"mid": {"wording": "main"}}}}}
+    own = {"companies": {"acme": {"achievements": {"mid": {"text": T("Своё")}}}}}
+    assert merge(lead, main)["companies"]["acme"]["achievements"]["mid"] == {"wording": "main"}
+    assert merge(lead, own)["companies"]["acme"]["achievements"]["mid"] == {"text": T("Своё")}
+    assert merge(own, lead)["companies"]["acme"]["achievements"]["mid"] == {"wording": "w-lead"}
+    res = run(
+        {
+            "lang": "ru",
+            **merge(own, {"companies": {"acme": {"achievements": {"mid": {"include": True}}}}}),
+        }
     )
+    assert next(a.text for a in res.cv.companies[0].achievements if a.id == "mid") == "Своё"
+    gone = run({"companies": {"acme": {"achievements": {"mid": {"wording": "w-x"}}}}})
+    assert [i.ref for i in gone.errors] == ["orphan:companies.acme.achievements.mid.wording"]
+    with pytest.raises(ValidationError):
+        clean(
+            {
+                "companies": {
+                    "acme": {"achievements": {"mid": {"wording": "w-lead", "text": T("x")}}}
+                }
+            }
+        )
+    with pytest.raises(ValidationError):  # `main` is the main wording's
+        Profile.model_validate(
+            {
+                "companies": [
+                    {
+                        "id": "c",
+                        "name": "C",
+                        "start": "2020-01",
+                        "achievements": [
+                            {
+                                "id": "a",
+                                "text": T("x"),
+                                "wordings": [{"id": "main", "text": T("y")}],
+                            }
+                        ],
+                    }
+                ]
+            }
+        )
 
 
 def test_excluded_and_hidden_skills() -> None:
@@ -351,30 +419,21 @@ def test_rename_skill() -> None:
 
 def test_filename() -> None:
     assert filename(
-        "{name}_{title}",
-        name="Ivan Petrov",
-        title="Senior Python Engineer",
-        grade="Senior",
-        lang="en",
+        "{name}_{title}", name="Ivan Petrov", title="Senior Python Engineer", lang="en"
     ) == ("Ivan_Petrov_Senior_Python_Engineer.pdf")
     assert filename(
-        "{name} {title}", name="Иван", title="Senior Python-разработчик", grade="", lang="ru"
+        "{name} {title}", name="Иван", title="Senior Python-разработчик", lang="ru"
     ) == ("Ivan_Senior_Python-razrabotchik.pdf")
-    # The default: `{name}_{grade}_Python` (spec 010 §7.1).
-    assert run({}).cv.layout.filename == "Ivan_Petrov_Senior_Python.pdf"
-    assert run({"level": "middle"}).cv.layout.filename == "Ivan_Petrov_Middle_Python.pdf"
+    # The default: `{name}_{title}` (spec 031 §4.4).
+    assert run({"lang": "en"}).cv.layout.filename == "Ivan_Petrov_Senior_Software_Engineer.pdf"
 
 
-def test_grade() -> None:
-    res = run({"about": T("{grade} с {years} годами"), "level": "lead"})
-    assert res.cv.about == "Lead с 5 годами" and res.cv.grade == "Lead"
+def test_years() -> None:
+    res = run({"about": T("{grade} с {years} годами")})
+    assert res.cv.about == "{grade} с 5 годами"  # `{grade}` is gone (spec 031 §3.1)
     # A company taken out of the variant doesn't count (2021-06..2024-03 is left).
     res = run({"about": T("{years}"), "companies": {"acme": {"include": False}}})
     assert res.cv.about == "2"
-    profile = PROFILE.model_copy(deep=True)
-    profile.levels["lead"].grade = Text(ru="Тимлид", en="Team Lead")
-    res = resolve(profile, clean({"level": "lead"}), REGISTRY, TODAY)
-    assert res.cv.grade == "Тимлид" and res.cv.layout.filename == "Ivan_Petrov_Team_Lead_Python.pdf"
 
 
 def test_achievement_projects() -> None:

@@ -4,7 +4,6 @@ from pydantic import BaseModel
 
 from vacancy_aggregator.cv.model import (
     Lang,
-    Level,
     Severity,
 )
 
@@ -92,8 +91,6 @@ class RLayout(BaseModel):
 
 class ResolvedCv(BaseModel):
     lang: Lang
-    level: Level
-    grade: str
     name: str
     title: str
     location: str
@@ -115,6 +112,9 @@ class Resolution(BaseModel):
     cv: ResolvedCv
     issues: list[Issue]
     elements: dict[str, ElementState]
+    # The chosen position of a shown company (`companies.<c>.position` → its id or `own`) and the
+    # wording of a shown achievement (`companies.<c>.achievements.<a>` → `main`, an id or `own`).
+    choices: dict[str, str] = {}
 
     @property
     def errors(self) -> list[Issue]:

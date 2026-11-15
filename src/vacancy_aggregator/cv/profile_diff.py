@@ -1,6 +1,6 @@
 """What differs between two profile documents (spec 024 §4).
 
-The divergence report (spec 017 §7) compares resolved resumes: one language, one level. A profile
+The divergence report (spec 017 §7) compares resolved resumes: one language, one variant. A profile
 holds all of them, so here the documents themselves are walked, field by field.
 """
 
@@ -17,8 +17,8 @@ _TOP: dict[str, tuple[str, str]] = {
     "name": ("Шапка", "имя"),
     "location": ("Шапка", "локация"),
     "contacts": ("Шапка", "контакт"),
+    "title": ("Шапка", "заголовок"),
     "about": ("Шапка", "«О себе»"),
-    "about_by_level": ("Шапка", "«О себе»"),
     "companies": ("Опыт", ""),
     "education": ("Образование", ""),
     "languages": ("Языки", ""),
@@ -26,7 +26,6 @@ _TOP: dict[str, tuple[str, str]] = {
     "skill_options": ("Навыки", "настройки навыка"),
     "core_skills": ("Навыки", "основные навыки"),
     "locations": ("Справочники", "локация"),
-    "levels": ("Справочники", "уровень"),
     "labels": ("Справочники", "подпись"),
 }
 
@@ -42,9 +41,6 @@ _FIELDS: dict[tuple[str, str], str] = {
     ("Language", "off_by_default"): "выключен по умолчанию",
     ("SkillCategory", "off_by_default"): "выключен по умолчанию",
     ("Location", "name"): "",
-    ("LevelInfo", "position"): "должность",
-    ("LevelInfo", "title"): "заголовок",
-    ("LevelInfo", "grade"): "грейд",
     ("Company", "name"): "название",
     ("Company", "location"): "локация",
     ("Company", "start"): "начало",
@@ -56,7 +52,9 @@ _FIELDS: dict[tuple[str, str], str] = {
     ("Position", "title"): "название",
     ("Project", "text"): "",
     ("Achievement", "text"): "",
-    ("Achievement", "levels"): "уровни",
+    ("Achievement", "wordings"): "формулировка",
+    ("Wording", "label"): "подпись",
+    ("Wording", "text"): "",
     ("Achievement", "skills"): "навыки",
     ("Achievement", "project"): "проект",
     ("Education", "name"): "название",
@@ -86,7 +84,7 @@ def _short(text: str, limit: int = 60) -> str:
 
 
 def _title(item: Any) -> str:
-    for attr in ("text", "name", "label", "level", "id"):
+    for attr in ("text", "title", "name", "label", "id"):
         value = getattr(item, attr, None)
         shown = _plain(value) if isinstance(value, Text) else value
         if shown:
@@ -95,8 +93,8 @@ def _title(item: Any) -> str:
 
 
 def _key(item: Any) -> str:
-    """How an element is matched between the versions: by id; a position has only its level."""
-    return getattr(item, "id", None) or getattr(item, "level", None) or repr(item)
+    """How an element is matched between the versions: by id."""
+    return getattr(item, "id", None) or repr(item)
 
 
 class _Diff:
