@@ -31,13 +31,15 @@ export function Reset({ ctx, path }: { ctx: Ctx; path: string[] }) {
 }
 
 /** A text override: the base value as the placeholder, saved on leaving the field. */
-export function TextOverride({ ctx, path, base, label, multiline, description }: {
+export function TextOverride({ ctx, path, base, label, multiline, description, unsets = [] }: {
   ctx: Ctx
   path: string[]
   base: CvText | null | undefined
   label: ReactNode
   multiline?: boolean
   description?: ReactNode
+  /** Sibling keys of the same choice, taken back when a text is saved (spec 031 §4.2–§4.3). */
+  unsets?: string[]
 }) {
   const stored = (ctx.own(path) as CvText | undefined) ?? {}
   const [value, setValue] = useState<CvText>(stored)
@@ -62,7 +64,10 @@ export function TextOverride({ ctx, path, base, label, multiline, description }:
         onBlur={(e) => {
           if (e.currentTarget.contains(e.relatedTarget as Node)) return
           setFocused(false)
-          if (JSON.stringify(value) !== storedJson) ctx.set(path, isEmptyText(value) ? undefined : value)
+          if (JSON.stringify(value) === storedJson) return
+          const text = isEmptyText(value) ? undefined : value
+          const siblings = text === undefined ? [] : unsets.map((k): [string[], unknown] => [[...path.slice(0, -1), k], undefined])
+          ctx.setMany([[path, text], ...siblings])
         }}>
         <BiText value={value} onChange={setValue} multiline={multiline} description={description}
           placeholder={{ ru: textOf(placeholder, 'ru'), en: textOf(placeholder, 'en') }} />

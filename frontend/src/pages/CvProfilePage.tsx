@@ -1,11 +1,11 @@
-import { ActionIcon, Button, Card, Checkbox, Group, MultiSelect, SegmentedControl, Select, Stack, Tabs, Text, TextInput, Title } from '@mantine/core'
+import { ActionIcon, Badge, Button, Card, Checkbox, Divider, Group, MultiSelect, Select, Stack, Tabs, Text, TextInput, Title, Tooltip } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import { IconChevronDown, IconChevronRight, IconPlus } from '@tabler/icons-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useBlocker, useParams, useNavigate } from 'react-router'
 
-import { useCvProfile, useSaveCvProfile, useSkills } from '../api/hooks'
-import type { CvAchievement, CvCompany, CvContactKind, CvLevel, CvProfileDocument, CvSkillCategory, CvSkillOptions, CvText } from '../api/types'
+import { useCvProfile, useCvProfileUsage, useSaveCvProfile, useSkills } from '../api/hooks'
+import type { CvAchievement, CvCompany, CvContactKind, CvProfileDocument, CvProfileUsage, CvSkillCategory, CvSkillOptions, CvText, CvUsedIn, CvWording } from '../api/types'
 import { ContactIcon } from '../components/cv/ContactIcon'
 import { BiText, ItemActions, SubstitutionsHint } from '../components/cv/fields'
 import { ItemAccordion } from '../components/ItemAccordion'
@@ -16,7 +16,7 @@ import { SaveErrors, Sticky } from '../components/SettingsForm'
 import { ProfileHistory } from '../components/cv/ProfileHistory'
 import { SubmitButton } from '../components/SubmitButton'
 import { CONTACT_KINDS } from '../lib/contacts'
-import { LEVELS, isEmptyText, moved, newId, textOf } from '../lib/cv'
+import { moved, newId, textOf } from '../lib/cv'
 import { plural } from '../lib/format'
 import { optionKey, shownName, skillKey, skillOptions } from '../lib/skills'
 import { profileCompanies, skillMentions } from '../lib/skillMentions'
@@ -137,9 +137,6 @@ function GeneralTab({ doc, update }: { doc: Doc; update: Update }) {
 function HeaderSections({ doc, update }: { doc: Doc; update: Update }) {
   const locations = useLocationOptions(doc)
   const setContacts = (contacts: Doc['contacts']) => update((d) => ({ ...d, contacts }))
-  // Levels are a switch over one editor (spec 001 §8.0).
-  const [level, setLevel] = useState<CvLevel>('junior')
-  const levelLabel = LEVELS.find((l) => l.value === level)?.label ?? level
   return (
     <Stack>
       <Card withBorder>
@@ -177,23 +174,10 @@ function HeaderSections({ doc, update }: { doc: Doc; update: Update }) {
       <Card withBorder>
         <Title order={5} mb="sm">Заголовок и «О себе»</Title>
         <Stack gap="sm">
-          <BiText label="«О себе» — общий текст" multiline value={doc.about} description={<SubstitutionsHint />}
+          <BiText label="Заголовок резюме" value={doc.title} description="Базовое резюме может задать свой"
+            onChange={(title) => update((d) => ({ ...d, title }))} />
+          <BiText label="«О себе»" multiline value={doc.about} description={<SubstitutionsHint />}
             onChange={(about) => update((d) => ({ ...d, about }))} />
-          <div>
-            <Text size="sm" fw={500} mb={4}>Уровни</Text>
-            <SegmentedControl size="xs" data={LEVELS} value={level} onChange={(v) => setLevel(v as CvLevel)} mb="xs" />
-            <Stack gap={6}>
-              <BiText label={<Text size="xs">Заголовок резюме</Text>} value={doc.levels[level].title}
-                onChange={(title) => update((d) => ({ ...d, levels: { ...d.levels, [level]: { ...d.levels[level], title } } }))} />
-              <BiText label={<Text size="xs">Должность по умолчанию в компании</Text>} value={doc.levels[level].position}
-                onChange={(position) => update((d) => ({ ...d, levels: { ...d.levels, [level]: { ...d.levels[level], position } } }))} />
-              <BiText label={<Text size="xs">Грейд — «{'{grade}'}» в текстах и имени файла</Text>} value={doc.levels[level].grade}
-                placeholder={{ ru: levelLabel, en: levelLabel }}
-                onChange={(grade) => update((d) => ({ ...d, levels: { ...d.levels, [level]: { ...d.levels[level], grade: isEmptyText(grade) ? null : grade } } }))} />
-              <BiText label={<Text size="xs">«О себе» для уровня (пусто — общий текст)</Text>} multiline value={doc.about_by_level[level]}
-                onChange={(text) => update((d) => ({ ...d, about_by_level: { ...d.about_by_level, [level]: text } }))} />
-            </Stack>
-          </div>
         </Stack>
       </Card>
     </Stack>
@@ -205,6 +189,8 @@ function useSkillNames() {
 }
 
 function ExperienceTab({ doc, update }: { doc: Doc; update: Update }) {
+  // By the saved profile: a badge of an unsaved item shows after saving (spec 031 §8.1).
+  const usage = useCvProfileUsage().data
   const setCompanies = (companies: CvCompany[]) => update((d) => ({ ...d, companies }))
   // Companies are collapsed by default; a new one is open (spec 011 §4).
   const [open, setOpen] = useState<Set<string>>(new Set())
@@ -225,7 +211,7 @@ function ExperienceTab({ doc, update }: { doc: Doc; update: Update }) {
         <Button size="xs" variant="subtle" onClick={() => setOpen(new Set())}>Свернуть все</Button>
       </Group>
       {doc.companies.map((c, i) => (
-        <CompanyCard key={c.id} doc={doc} company={c} opened={open.has(c.id)} onToggle={() => toggle(c.id)}
+        <CompanyCard key={c.id} doc={doc} usage={usage} company={c} opened={open.has(c.id)} onToggle={() => toggle(c.id)}
           onChange={(company) => setCompanies(doc.companies.map((x, j) => (j === i ? company : x)))}
           actions={
             <ItemActions index={i} count={doc.companies.length} onMove={(a, b) => setCompanies(moved(doc.companies, a, b))}
@@ -245,8 +231,9 @@ function ExperienceTab({ doc, update }: { doc: Doc; update: Update }) {
   )
 }
 
-function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
+function CompanyCard({ doc, usage, company: c, opened, onToggle, onChange, actions }: {
   doc: Doc
+  usage: CvProfileUsage | undefined
   company: CvCompany
   opened: boolean
   onToggle: () => void
@@ -260,15 +247,10 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
   const setAchievements = (achievements: CvAchievement[]) => set({ achievements })
   // One achievement at a time is open; a new one is open at once (spec 001 §8.0).
   const [openAchievement, setOpenAchievement] = useState<string | null>(null)
-  const position = (level: CvLevel) => c.positions.find((p) => p.level === level)
-  const togglePosition = (level: CvLevel, on: boolean) =>
-    set({
-      positions: on
-        ? [...c.positions, { level }].sort((a, b) => LEVELS.findIndex((l) => l.value === b.level) - LEVELS.findIndex((l) => l.value === a.level))
-        : c.positions.filter((p) => p.level !== level),
-    })
+  const setWordings = (i: number, wordings: CvWording[]) =>
+    setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, wordings } : x)))
   const missing = c.achievements.flatMap((a) => a.skills).filter((s) => !c.stack.some((x) => skillKey(x) === skillKey(s)))
-  const invalid = !c.name.trim() || !MONTH.test(c.start) || (c.end != null && !MONTH.test(c.end)) || missing.length > 0
+  const invalid = !c.name.trim() || c.positions.length === 0 || !MONTH.test(c.start) || (c.end != null && !MONTH.test(c.end)) || missing.length > 0
   const chevron = (
     <ActionIcon variant="subtle" color="gray" onClick={(e) => { e.stopPropagation(); onToggle() }} mt={opened ? 22 : 0} title={opened ? 'Свернуть' : 'Развернуть'}>
       {opened ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
@@ -310,23 +292,26 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
           {actions}
         </Group>
         <div>
-          <Text size="sm" fw={500}>Должности по уровням</Text>
-          <Text size="xs" c="dimmed" mb={4}>Вариант показывает максимальную, не выше своего уровня. Пустое название — по умолчанию для уровня.</Text>
+          <Text size="sm" fw={500}>Должности</Text>
+          <Text size="xs" c="dimmed" mb={4}>Первая — по умолчанию; вариант выбирает другую или пишет свою.</Text>
           <Stack gap={4}>
-            {LEVELS.map(({ value: level, label }) => {
-              const p = position(level)
-              return (
-                <Group key={level} gap="xs" wrap="nowrap" align="flex-start">
-                  <Checkbox size="xs" label={label} w={80} mt={6} checked={!!p} onChange={(e) => togglePosition(level, e.currentTarget.checked)} />
-                  {p && (
-                    <div style={{ flex: 1 }}>
-                      <BiText value={p.title} placeholder={{ ru: textOf(doc.levels[level].position, 'ru'), en: textOf(doc.levels[level].position, 'en') }}
-                        onChange={(title: CvText) => set({ positions: c.positions.map((x) => (x.level === level ? { ...x, title } : x)) })} />
-                    </div>
-                  )}
+            {c.positions.map((p, i) => (
+              <Group key={p.id} gap="xs" wrap="nowrap" align="flex-start">
+                <div style={{ flex: 1 }}>
+                  <BiText value={p.title} onChange={(title: CvText) => set({ positions: c.positions.map((x, j) => (j === i ? { ...x, title } : x)) })} />
+                </div>
+                <Group gap={4} mt={6} w={190} wrap="nowrap">
+                  {i === 0 && <Badge size="xs" variant="light" color="gray">по умолчанию</Badge>}
+                  <UsedBadge used={usage?.positions[c.id]?.[p.id]} />
                 </Group>
-              )
-            })}
+                <ItemActions index={i} count={c.positions.length} onMove={(a, b) => set({ positions: moved(c.positions, a, b) })}
+                  onDelete={() => confirmUsed('должность', usage?.positions[c.id]?.[p.id],
+                    () => set({ positions: c.positions.filter((_, j) => j !== i) }))} />
+              </Group>
+            ))}
+            {c.positions.length === 0 && <Text size="xs" c="red">Нужна хотя бы одна должность</Text>}
+            <Button size="xs" variant="subtle" w="fit-content" leftSection={<IconPlus size={14} />}
+              onClick={() => set({ positions: [...c.positions, { id: newId(), title: {} }] })}>Должность</Button>
           </Stack>
         </div>
         <div>
@@ -371,9 +356,14 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
           <Text size="sm" fw={500} mb={4}>Достижения</Text>
           <Stack gap="xs">
             <ItemAccordion items={c.achievements} keyOf={(a) => a.id} value={openAchievement} onChange={setOpenAchievement}
-              title={(a) => <Text span inherit c={a.off_by_default ? 'dimmed' : undefined}>{anyText(a.text) || <Text span inherit c="dimmed">Новое достижение</Text>}</Text>}
+              title={(a) => (
+                <Group gap={6} wrap="nowrap" component="span">
+                  <Text span inherit truncate c={a.off_by_default ? 'dimmed' : undefined}>{anyText(a.text) || <Text span inherit c="dimmed">Новое достижение</Text>}</Text>
+                  <UsedBadge used={usage?.achievements[a.id]?.variants} zero />
+                </Group>
+              )}
               summary={(a) => [
-                a.levels.length ? LEVELS.filter((l) => a.levels.includes(l.value)).map((l) => l.label).join(', ') : 'все уровни',
+                a.wordings?.length ? `формулировок: ${a.wordings.length + 1}` : null,
                 a.skills.join(', '),
                 a.project && `проект: ${anyText(c.projects.find((p) => p.id === a.project)?.text) || 'без текста'}`,
               ].filter(Boolean).join(' · ')}
@@ -384,11 +374,13 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
               )}>
               {(a, i) => (
                 <Stack gap={6}>
+                  <Group gap="xs" justify="space-between">
+                    <Text size="xs" fw={500}>{a.wordings?.length ? 'Основная формулировка' : 'Текст'}</Text>
+                    {!!a.wordings?.length && <UsedBadge used={usage?.achievements[a.id]?.wordings.main} />}
+                  </Group>
                   <BiText value={a.text} multiline description={i === 0 ? <SubstitutionsHint /> : undefined}
                     onChange={(text) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, text } : x)))} />
                   <Group gap="xs" grow>
-                    <MultiSelect size="xs" placeholder="Уровни: все" data={LEVELS} value={a.levels}
-                      onChange={(levels) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, levels: levels as CvLevel[] } : x)))} />
                     <MultiSelect size="xs" placeholder="Технологии (из стека)" data={c.stack} value={a.skills} searchable filter={skillFilter}
                       onChange={(s) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, skills: s } : x)))} />
                     <Select size="xs" placeholder="Проект: нет" clearable value={a.project ?? null}
@@ -396,6 +388,25 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
                       title="Исключение проекта в варианте скрывает его достижения"
                       onChange={(project) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, project } : x)))} />
                   </Group>
+                  {/* Additional wordings, apart by dividers, not cards (spec 001 §8.0, 031 §8.1). */}
+                  {(a.wordings ?? []).map((w, k, all) => (
+                    <Stack key={w.id} gap={4}>
+                      <Divider />
+                      <Group gap="xs" wrap="nowrap">
+                        <TextInput size="xs" w={280} placeholder="Подпись для выбора в варианте" value={w.label ?? ''}
+                          onChange={(e) => setWordings(i, all.map((x, n) => (n === k ? { ...x, label: e.currentTarget.value } : x)))} />
+                        <UsedBadge used={usage?.achievements[a.id]?.wordings[w.id]} />
+                        <div style={{ flex: 1 }} />
+                        <ItemActions index={k} count={all.length} onMove={(x, y) => setWordings(i, moved(all, x, y))}
+                          onDelete={() => confirmUsed('формулировку', usage?.achievements[a.id]?.wordings[w.id],
+                            () => setWordings(i, all.filter((_, n) => n !== k)))} />
+                      </Group>
+                      <BiText value={w.text} multiline
+                        onChange={(text) => setWordings(i, all.map((x, n) => (n === k ? { ...x, text } : x)))} />
+                    </Stack>
+                  ))}
+                  <Button size="xs" variant="subtle" w="fit-content" leftSection={<IconPlus size={14} />}
+                    onClick={() => setWordings(i, [...(a.wordings ?? []), { id: newId(), label: '', text: {} }])}>Формулировка</Button>
                 </Stack>
               )}
             </ItemAccordion>
@@ -403,7 +414,7 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
             <Button size="xs" variant="subtle" w="fit-content" leftSection={<IconPlus size={14} />}
               onClick={() => {
                 const id = newId()
-                setAchievements([...c.achievements, { id, text: {}, levels: [], skills: [] }])
+                setAchievements([...c.achievements, { id, text: {}, skills: [] }])
                 setOpenAchievement(id)
               }}>Достижение</Button>
           </Stack>
@@ -634,4 +645,36 @@ function SkillOptionsTab({ doc, update }: { doc: Doc; update: Update }) {
         onRemove={(s) => setCore(doc.core_skills.filter((x) => skillKey(x) !== skillKey(s)))} />
     </Card>
   )
+}
+
+/** «в резюме: N» (spec 031 §8.1): the variants where it is shown, listed in the hint. None — no
+ * badge, or a dimmed «0» with `zero` (an achievement). */
+function UsedBadge({ used, zero }: { used: CvUsedIn[] | undefined; zero?: boolean }) {
+  const n = used?.length ?? 0
+  if (!n && !zero) return null
+  return (
+    <Tooltip disabled={!n} multiline maw={360} label={(used ?? []).map((v) => <div key={v.id}>{v.name}</div>)}>
+      <Badge size="xs" variant="light" color={n ? 'blue' : 'gray'} style={{ flexShrink: 0 }}>в резюме: {n}</Badge>
+    </Tooltip>
+  )
+}
+
+/** Deleting what variants have chosen: with their list; their choice becomes an orphan (spec 031 §3.2). */
+function confirmUsed(what: string, used: CvUsedIn[] | undefined, remove: () => void) {
+  if (!used?.length) {
+    remove()
+    return
+  }
+  modals.openConfirmModal({
+    title: `Удалить ${what}?`,
+    children: (
+      <Stack gap={4}>
+        <Text size="sm">Её выбрали резюме — там выбор станет «осиротевшим», его можно будет убрать в варианте:</Text>
+        {used.map((v) => <Text key={v.id} size="sm">· {v.name}</Text>)}
+      </Stack>
+    ),
+    labels: { confirm: 'Удалить', cancel: 'Отмена' },
+    confirmProps: { color: 'red' },
+    onConfirm: remove,
+  })
 }

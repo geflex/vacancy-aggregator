@@ -12,16 +12,16 @@ import {
 import { IconPencil } from '@tabler/icons-react'
 import { useState } from 'react'
 import { useSkills } from '../../../api/hooks'
-import type { CvCompany } from '../../../api/types'
+import type { CvAchievement, CvCompany, CvCompanyOverride, CvText } from '../../../api/types'
 import { ItemActions } from '../fields'
 import { SortableSkills } from '../SortableSkills'
 import { ItemAccordion } from '../../ItemAccordion'
-import { LEVELS, isEmptyText, moved, textOf } from '../../../lib/cv'
+import { isEmptyText, moved, textOf } from '../../../lib/cv'
 import { shownName, skillKey, skillOptions } from '../../../lib/skills'
 import { Include, IncludeCheckbox, Reset, TextOverride } from './common'
 import { companiesInOrder, companyState } from './context'
 import type { Ctx } from './context'
-import { companyOverrideLines } from './overrides'
+import { companyOverrideLines, wordingName } from './overrides'
 
 /** «Показывать проекты» and «Группировать по проектам» — in «Опыт» and in «Вёрстка», the same
  * values (spec 010 §5). Grouping is off while projects are hidden. */
@@ -103,6 +103,7 @@ function CompanyEditor({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
   const override = ctx.effective.companies?.[c.id] ?? {}
   const skillNames = (useSkills().data?.skills ?? []).filter((s) => !s.not_skill).map((s) => s.name)
   const [editing, setEditing] = useState<string | null>(null)
+  const [editingPosition, setEditingPosition] = useState(false)
   const changes = override.stack ?? {}
   const removed = c.stack.filter((s) => Object.entries(changes).some(([k, on]) => !on && skillKey(k) === skillKey(s)))
   const added = Object.entries(changes).filter(([, on]) => on).map(([k]) => k)
@@ -127,21 +128,23 @@ function CompanyEditor({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
   if (!resolved) return null
   return (
     <Stack gap={6}>
-      {(shows('position') || shows('page_break')) && <Group gap="xs">
-        {shows('position') && <Select size="xs" w={200} placeholder="Должность: авто" clearable value={override.position ?? null}
-          data={c.positions.map((p) => ({ value: p.level, label: LEVELS.find((l) => l.value === p.level)?.label ?? p.level }))}
-          onChange={(v) => ctx.set([...base, 'position'], v ?? undefined)} />}
+      {(shows('position') || shows('position_text') || shows('page_break')) && <Group gap="xs" align="flex-end">
+        {(shows('position') || shows('position_text')) && <PositionChoice ctx={ctx} company={c} lang={lang} onOwn={() => setEditingPosition(true)} />}
         {shows('page_break') && <Checkbox size="xs" label="Разрыв страницы перед компанией" checked={override.page_break === true}
           onChange={(e) => ctx.set([...base, 'page_break'],
             e.currentTarget.checked ? true : ctx.inheritedAt([...base, 'page_break']) === true ? false : undefined)} />}
       </Group>}
+      {(positionOwn(override) || editingPosition) && (
+        <TextOverride ctx={ctx} path={[...base, 'position_text']} base={positionTitle(c, override)} label="Своя должность" unsets={['position']} />
+      )}
       {ctx.effective.show_projects !== false && c.projects.filter((p) => ctx.shows([...base, 'projects', p.id])).map((p) => (
         <Include key={p.id} ctx={ctx} path={[...base, 'projects', p.id]} element={`${ref}.projects.${p.id}`}
           label={<Text size="sm" c="dimmed">Проект: {textOf(p.text, lang) || textOf(p.text, lang === 'ru' ? 'en' : 'ru')}</Text>} />
       ))}
       {achievements.map((a, i) => {
         const own = override.achievements?.[a.id]?.text
-        const text = (own && !isEmptyText(own) ? own : a.text)
+        const text = shownText(a, override.achievements?.[a.id])
+        const wording = override.achievements?.[a.id]?.wording
         const aPath = [...base, 'achievements', a.id]
         return (
           <Stack key={a.id} gap={2} pl="xs">
@@ -149,7 +152,9 @@ function CompanyEditor({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
               <Include ctx={ctx} path={aPath} element={`${ref}.achievements.${a.id}`} label={
                 <Text size="sm">
                   {textOf(text, lang) || <Text span c="red">нет перевода ({lang})</Text>}
-                  {a.levels.length > 0 && <Badge size="xs" ml={4} variant="light" color="grape">{a.levels.join(', ')}</Badge>}
+                  {wording && wording !== 'main' && !(own && !isEmptyText(own)) && (
+                    <Badge size="xs" ml={4} variant="light" color="grape">{wordingName(ctx, c.id, a.id, wording)}</Badge>
+                  )}
                   {a.skills.map((s) => <Badge key={s} size="xs" ml={4} variant="outline">{s}</Badge>)}
                   {own && !isEmptyText(own) && <Badge size="xs" ml={4} color="orange" variant="light">свой текст</Badge>}
                 </Text>
@@ -161,7 +166,10 @@ function CompanyEditor({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
                 onMove={(x, y) => ctx.set([...base, 'achievement_order'],
                   moved(allAchievements, allAchievements.indexOf(achievements[x]), allAchievements.indexOf(achievements[y])).map((z) => z.id))} />
             </Group>
-            {editing === a.id && <TextOverride ctx={ctx} path={[...aPath, 'text']} base={a.text} label="Текст достижения" multiline />}
+            {(a.wordings?.length ?? 0) > 0 && (
+              <WordingChoice ctx={ctx} company={c} achievement={a} onOwn={() => setEditing(a.id)} />
+            )}
+            {editing === a.id && <TextOverride ctx={ctx} path={[...aPath, 'text']} base={text} label="Текст достижения" multiline unsets={['wording']} />}
           </Stack>
         )
       })}
@@ -187,5 +195,84 @@ function CompanyEditor({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
         <Reset ctx={ctx} path={[...base, 'stack_order']} />
       </Group>}
     </Stack>
+  )
+}
+
+const OWN = '__own'
+
+/** The text an achievement shows with a variant's choice: an own text, a wording or the main one. */
+function shownText(a: CvAchievement, own: { text?: CvText; wording?: string } | undefined): CvText {
+  if (own?.text && !isEmptyText(own.text)) return own.text
+  const w = own?.wording && own.wording !== 'main' ? a.wordings?.find((x) => x.id === own.wording) : undefined
+  return w?.text ?? a.text
+}
+
+const positionOwn = (o: CvCompanyOverride) => !!o.position_text && !isEmptyText(o.position_text)
+
+/** The chosen position's text (not an own one): the chosen id, else the company's first. */
+function positionTitle(c: CvCompany, o: CvCompanyOverride): CvText | undefined {
+  return (c.positions.find((p) => p.id === o.position) ?? c.positions[0])?.title
+}
+
+/** The position: one of the company's or an own text; the nearest choice wins (spec 031 §4.2). */
+function PositionChoice({ ctx, company: c, lang, onOwn }: { ctx: Ctx; company: CvCompany; lang: 'ru' | 'en'; onOwn: () => void }) {
+  const base = ['companies', c.id]
+  const o = ctx.effective.companies?.[c.id] ?? {}
+  const value = positionOwn(o) ? OWN : (o.position && c.positions.some((p) => p.id === o.position) ? o.position : c.positions[0]?.id ?? null)
+  const name = (t: CvText) => textOf(t, lang) || textOf(t, lang === 'ru' ? 'en' : 'ru') || 'без названия'
+  const data = [
+    ...c.positions.map((p, i) => ({ value: p.id, label: `${name(p.title)}${i === 0 ? ' (по умолчанию)' : ''}` })),
+    { value: OWN, label: 'Свой текст' },
+  ]
+  const choose = (v: string | null) => {
+    if (v === OWN) {
+      onOwn()
+      return
+    }
+    // The parent's choice again — no own override.
+    const inherited = ctx.variant.inherited.companies?.[c.id] ?? {}
+    const parent = positionOwn(inherited) ? OWN : (inherited.position ?? c.positions[0]?.id)
+    ctx.setMany([[[...base, 'position'], v === parent ? undefined : v ?? undefined], [[...base, 'position_text'], undefined]])
+  }
+  return (
+    <Group gap={4} wrap="nowrap" align="flex-end">
+      <Select size="xs" w={260} label="Должность" data={data} value={value} allowDeselect={false} onChange={choose}
+        renderOption={({ option }) => <Tooltip label={option.label} openDelay={400}><Text size="xs" truncate>{option.label}</Text></Tooltip>} />
+      <Reset ctx={ctx} path={[...base, 'position']} />
+      <Reset ctx={ctx} path={[...base, 'position_text']} />
+    </Group>
+  )
+}
+
+/** An achievement's wording: the main one, an additional one or an own text (spec 031 §4.3). */
+function WordingChoice({ ctx, company: c, achievement: a, onOwn }: { ctx: Ctx; company: CvCompany; achievement: CvAchievement; onOwn: () => void }) {
+  const path = ['companies', c.id, 'achievements', a.id]
+  const own = ctx.effective.companies?.[c.id]?.achievements?.[a.id]
+  const value = own?.text && !isEmptyText(own.text) ? OWN : (own?.wording && a.wordings?.some((w) => w.id === own.wording) ? own.wording : 'main')
+  const full = (t: CvText) => textOf(t, 'ru') || textOf(t, 'en')
+  const data = [
+    { value: 'main', label: 'Основная', full: full(a.text) },
+    ...(a.wordings ?? []).map((w) => ({ value: w.id, label: wordingName(ctx, c.id, a.id, w.id), full: full(w.text) })),
+    { value: OWN, label: 'Свой текст', full: '' },
+  ]
+  const choose = (v: string | null) => {
+    if (v === OWN) {
+      onOwn()
+      return
+    }
+    const inherited = ctx.variant.inherited.companies?.[c.id]?.achievements?.[a.id]
+    const parent = inherited?.text && !isEmptyText(inherited.text) ? OWN : (inherited?.wording ?? 'main')
+    ctx.setMany([[[...path, 'wording'], v === parent ? undefined : v ?? undefined], [[...path, 'text'], undefined]])
+  }
+  return (
+    <Group gap={4} wrap="nowrap" pl={28}>
+      <Select size="xs" w={260} placeholder="Формулировка" data={data.map(({ value: v, label }) => ({ value: v, label }))} value={value}
+        allowDeselect={false} onChange={choose} aria-label="Формулировка"
+        renderOption={({ option }) => {
+          const text = data.find((d) => d.value === option.value)?.full
+          return <Tooltip label={text} disabled={!text} multiline maw={420} openDelay={300}><Text size="xs">{option.label}</Text></Tooltip>
+        }} />
+      <Reset ctx={ctx} path={[...path, 'wording']} />
+    </Group>
   )
 }

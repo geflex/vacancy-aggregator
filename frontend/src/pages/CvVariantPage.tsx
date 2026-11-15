@@ -43,7 +43,7 @@ import { RebaseModal } from '../components/cv/Divergence'
 import { TakeSnapshotModal } from '../components/cv/TakeSnapshotModal'
 import { PageHeader } from '../components/PageHeader'
 import { SplitView } from '../components/SplitView'
-import { LANGS, LEVELS, getPath, merge, setPath } from '../lib/cv'
+import { LANGS, getPath, merge, setPath } from '../lib/cv'
 import { formatDate } from '../lib/format'
 import { ExperienceSection } from '../components/cv/variant/ExperienceSection'
 import { HeadSection, LayoutSection, OtherSection } from '../components/cv/variant/OtherSections'
@@ -271,10 +271,6 @@ function VariantHeader({ ctx, onOnlyEdits }: { ctx: Ctx; onOnlyEdits: (on: boole
           <Group gap={4}>
             <SegmentedControl size="xs" data={LANGS} value={ctx.effective.lang ?? 'ru'} onChange={(lang) => ctx.set(['lang'], lang)} />
             <Reset ctx={ctx} path={['lang']} />
-          </Group>
-          <Group gap={4}>
-            <SegmentedControl size="xs" data={LEVELS} value={ctx.effective.level ?? 'senior'} onChange={(level) => ctx.set(['level'], level)} />
-            <Reset ctx={ctx} path={['level']} />
           </Group>
           <Group gap={6}>
             <EditsBadge count={v.edits} summary={v.edits_summary} />

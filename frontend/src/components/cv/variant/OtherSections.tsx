@@ -16,20 +16,18 @@ import type { CvEngine } from '../../../api/types'
 import { FilenameHint, SubstitutionsHint } from '../fields'
 import { ContactIcon } from '../ContactIcon'
 import { contactKindLabel } from '../../../lib/contacts'
-import { isEmptyText, textOf } from '../../../lib/cv'
+import { textOf } from '../../../lib/cv'
 import { ProjectSwitches } from './ExperienceSection'
 import { Include, Reset, TextOverride } from './common'
 import { companiesInOrder } from './context'
 import type { Ctx } from './context'
 
 export function HeadSection({ ctx }: { ctx: Ctx }) {
-  const level = ctx.effective.level ?? 'senior'
   const p = ctx.profile
-  const about = isEmptyText(p.about_by_level[level]) ? p.about : p.about_by_level[level]
   return (
     <Stack gap="sm">
-      {ctx.shows(['title']) && <TextOverride ctx={ctx} path={['title']} base={p.levels[level].title} label="Заголовок" description={<SubstitutionsHint />} />}
-      {ctx.shows(['about']) && <TextOverride ctx={ctx} path={['about']} base={about} label="«О себе»" multiline description={<SubstitutionsHint />} />}
+      {ctx.shows(['title']) && <TextOverride ctx={ctx} path={['title']} base={p.title} label="Заголовок" description={<SubstitutionsHint />} />}
+      {ctx.shows(['about']) && <TextOverride ctx={ctx} path={['about']} base={p.about} label="«О себе»" multiline description={<SubstitutionsHint />} />}
     </Stack>
   )
 }
@@ -155,7 +153,7 @@ export function LayoutSection({ ctx }: { ctx: Ctx }) {
         <Reset ctx={ctx} path={['layout', 'date_format']} />
       </Group>}
       {at('filename') && <Group gap={4} align="flex-end">
-        <TextInput size="xs" label="Имя файла" w={360} placeholder="{name}_{grade}_Python" value={filename}
+        <TextInput size="xs" label="Имя файла" w={360} placeholder="{name}_{title}" value={filename}
           description={<FilenameHint />}
           onChange={(e) => setFilename(e.currentTarget.value)}
           onFocus={() => setEditingFilename(true)}

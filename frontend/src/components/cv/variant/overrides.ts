@@ -1,5 +1,5 @@
 import type { CvCompany, CvText } from '../../../api/types'
-import { isEmptyText, levelLabel, textOf } from '../../../lib/cv'
+import { isEmptyText, textOf } from '../../../lib/cv'
 import type { Ctx } from './context'
 
 /** What an override is and its value, in words — the hint on «Переопределено» (spec 011 §4). */
@@ -35,12 +35,13 @@ export function overrideLabel(path: string[]): string {
     if (last === 'stack') return 'Стек компании'
     if (last === 'stack_order') return 'Порядок стека'
     if (last === 'position') return 'Должность'
+    if (last === 'position_text') return 'Свой текст должности'
+    if (last === 'wording') return 'Формулировка достижения'
     if (last === 'page_break') return 'Разрыв страницы перед компанией'
     if (last === 'achievement_order') return 'Порядок достижений'
   }
   const labels: Record<string, string> = {
     lang: 'Язык',
-    level: 'Уровень',
     title: 'Заголовок',
     about: '«О себе»',
     show_projects: 'Показывать проекты',
@@ -78,7 +79,8 @@ export function overrideValue(ctx: Ctx, path: string[], value: unknown): string 
   }
   if (typeof value === 'number') return String(value)
   if (typeof value === 'string') {
-    if (last === 'level' || last === 'position') return levelLabel(value)
+    if (last === 'position' && path[0] === 'companies') return positionName(ctx, path[1], value)
+    if (last === 'wording' && path[0] === 'companies') return wordingName(ctx, path[1], path[3], value)
     if (last === 'lang') return value.toUpperCase()
     if (last === 'date_format') return DATE_FORMATS[value] ?? value
     if (value.startsWith('builtin:')) return `встроенный ${value.slice('builtin:'.length)}`
@@ -102,6 +104,21 @@ export function overrideValue(ctx: Ctx, path: string[], value: unknown): string 
   return cut(JSON.stringify(value))
 }
 
+/** A company's position by its id, as in the variant's choice (spec 031 §4.2). */
+export function positionName(ctx: Ctx, companyId: string, id: string): string {
+  const p = ctx.profile.companies.find((c) => c.id === companyId)?.positions.find((x) => x.id === id)
+  return p ? cut(textOf(p.title, 'ru') || textOf(p.title, 'en') || id, 60) : `удалённая (${id})`
+}
+
+/** An achievement's wording by its id: its label, else the start of its text (spec 031 §8.2). */
+export function wordingName(ctx: Ctx, companyId: string, achievementId: string, id: string): string {
+  if (id === 'main') return 'основная'
+  const a = ctx.profile.companies.find((c) => c.id === companyId)?.achievements.find((x) => x.id === achievementId)
+  const w = a?.wordings?.find((x) => x.id === id)
+  if (!w) return `удалённая (${id})`
+  return w.label?.trim() || cut(textOf(w.text, 'ru') || textOf(w.text, 'en') || id, 40)
+}
+
 /** «Переопределено» on a reset button: the setting, its value here and the inherited one. */
 export function overrideHint(ctx: Ctx, path: string[]): string[] {
   const inherited = ctx.inheritedAt(path)
@@ -119,7 +136,8 @@ export function companyOverrideLines(ctx: Ctx, c: CvCompany): string[] {
   const lang = ctx.effective.lang ?? 'ru'
   const nameOf = (t: CvText) => cut(textOf(t, lang) || textOf(t, lang === 'ru' ? 'en' : 'ru'), 50)
   const lines: string[] = []
-  if (o.position) lines.push(`Должность: ${levelLabel(o.position)}`)
+  if (o.position) lines.push(`Должность: ${positionName(ctx, c.id, o.position)}`)
+  if (o.position_text && !isEmptyText(o.position_text)) lines.push(`Должность: свой текст «${nameOf(o.position_text)}»`)
   for (const [id, p] of Object.entries(o.projects ?? {})) {
     if (p.include === undefined) continue
     const project = c.projects.find((x) => x.id === id)
@@ -130,6 +148,7 @@ export function companyOverrideLines(ctx: Ctx, c: CvCompany): string[] {
     const name = `Достижение «${achievement ? nameOf(achievement.text) : id}»`
     if (a.include !== undefined) lines.push(`${name}: ${a.include ? 'включено' : 'исключено'} вручную`)
     if (a.text && !isEmptyText(a.text)) lines.push(`${name}: свой текст`)
+    if (a.wording) lines.push(`${name}: формулировка «${wordingName(ctx, c.id, id, a.wording)}»`)
   }
   if (o.achievement_order?.length) lines.push('Свой порядок достижений')
   if (o.stack && Object.keys(o.stack).length) lines.push(`Стек: ${cut(plusMinus(o.stack), 160)}`)

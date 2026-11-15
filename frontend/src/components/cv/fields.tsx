@@ -109,17 +109,16 @@ export function DefaultOn({ off, onChange }: { off: boolean | undefined; onChang
 }
 
 const YEARS = '«{years}» — общий стаж в полных годах по датам компаний резюме, округление вниз: 5 лет 11 мес. → 5'
-const GRADE = '«{grade}» — грейд уровня варианта (Junior, Middle, Senior, Lead; задаётся в «Справочниках»)'
 
-/** Substitutions in texts (spec 009 §3.1, spec 010 §7.1). */
+/** Substitutions in texts (spec 009 §3.1, spec 010 §7.1; no `{grade}` since 031). */
 export function SubstitutionsHint() {
-  return <>{YEARS}; {GRADE}; «{'{{'}» и «{'}}'}» — фигурные скобки.</>
+  return <>{YEARS}; «{'{{'}» и «{'}}'}» — фигурные скобки.</>
 }
 
 export function FilenameHint() {
   return (
     <>
-      «{'{name}'}» — имя (EN), «{'{grade}'}» — грейд, «{'{title}'}» — заголовок, «{'{lang}'}» — язык;
+      «{'{name}'}» — имя (EN), «{'{title}'}» — заголовок, «{'{lang}'}» — язык;
       кириллица транслитерируется. Исходник — то же имя с .tex / .html
     </>
   )

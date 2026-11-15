@@ -19,7 +19,6 @@ export interface CvLibraryItem {
   id: number
   name: string
   lang: string | null
-  level: string | null
   parent_key: string | null
   base: string | null
   vacancy: { id: number; title: string; company: string | null } | null
@@ -46,7 +45,6 @@ export interface CvLibraryQuery {
   q?: string
   kinds?: CvLibraryKind[]
   langs?: string[]
-  levels?: string[]
   base_id?: number | null
   applied?: boolean | null
   stages?: string[]
@@ -75,7 +73,6 @@ export interface CvSnapshotOut {
   name: string
   variant: CvVariantRef | null
   lang: string | null
-  level: string | null
   pdf_name: string
   pdf_size: number
   source_name: string | null
@@ -103,7 +100,6 @@ export interface CvDocumentOut {
   id: number
   name: string
   lang: string | null
-  level: string | null
   note: string | null
   vacancy: { id: number; title: string; company: string | null } | null
   source_variant: CvVariantRef | null
@@ -125,7 +121,6 @@ export type CvDocumentOrigin = 'empty' | 'variant' | 'snapshot' | 'document'
 export type CvDocumentPatch = {
   name?: string
   lang?: string | null
-  level?: string | null
   note?: string | null
   vacancy_id?: number | null
   skills?: Record<string, number | null>
@@ -198,7 +193,6 @@ export interface CvFileOut {
   content_type: string
   size: number
   lang: string | null
-  level: string | null
   note: string
   origin: 'application' | 'upload'
   created_at: string
