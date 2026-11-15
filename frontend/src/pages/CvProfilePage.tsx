@@ -23,13 +23,14 @@ import { profileCompanies, skillMentions } from '../lib/skillMentions'
 import { useSkillFilter } from '../lib/synonyms'
 import { QueryStatus } from '../components/QueryStatus'
 
+// «История» stands apart, at the right end of the tab row (spec 009 §10).
 const TABS = [
-  { value: 'header', label: 'Шапка' },
+  { value: 'general', label: 'Общее' },
   { value: 'experience', label: 'Опыт' },
-  { value: 'education', label: 'Образование и языки' },
-  { value: 'catalogs', label: 'Справочники' },
-  { value: 'history', label: 'История' },
+  { value: 'skill-groups', label: 'Группы навыков' },
+  { value: 'skill-options', label: 'Настройки навыков' },
 ]
+const TAB_VALUES = new Set([...TABS.map((t) => t.value), 'history'])
 
 const LABEL_NAMES: Record<string, string> = {
   experience: 'Раздел «Опыт»',
@@ -53,7 +54,9 @@ type Update = (change: (doc: Doc) => Doc) => void
 
 /** The profile: everything the variants pick from (spec 009 §3, §10). */
 export function CvProfilePage() {
-  const { tab = 'header' } = useParams()
+  const { tab: param } = useParams()
+  // Old tab addresses (education, catalogs, …) open «Общее».
+  const tab = param && TAB_VALUES.has(param) ? param : 'general'
   const navigate = useNavigate()
   const profile = useCvProfile()
   const save = useSaveCvProfile()
@@ -88,17 +91,18 @@ export function CvProfilePage() {
     <Stack maw={1400} pb={80} className="cv-profile">
       <PageHeader>Профиль резюме</PageHeader>
       <SaveErrors error={save.error} onReload={reload} />
-      <Tabs value={tab} onChange={(t) => navigate(t === 'header' ? '/cv/profile' : `/cv/profile/${t}`)} keepMounted={false}>
+      <Tabs value={tab} onChange={(t) => navigate(t === 'general' ? '/cv/profile' : `/cv/profile/${t}`)} keepMounted={false}>
         {/* The tabs stay in view while a long tab scrolls (spec 009 §6). */}
         <Sticky mb="md">
           <Tabs.List>
             {TABS.map((t) => <Tabs.Tab key={t.value} value={t.value}>{t.label}</Tabs.Tab>)}
+            <Tabs.Tab value="history" ml="auto">История</Tabs.Tab>
           </Tabs.List>
         </Sticky>
-        <Tabs.Panel value="header"><HeaderTab doc={draft} update={update} /></Tabs.Panel>
+        <Tabs.Panel value="general"><GeneralTab doc={draft} update={update} /></Tabs.Panel>
         <Tabs.Panel value="experience"><ExperienceTab doc={draft} update={update} /></Tabs.Panel>
-        <Tabs.Panel value="education"><EducationTab doc={draft} update={update} /></Tabs.Panel>
-        <Tabs.Panel value="catalogs"><CatalogsTab doc={draft} update={update} /></Tabs.Panel>
+        <Tabs.Panel value="skill-groups"><SkillGroupsTab doc={draft} update={update} /></Tabs.Panel>
+        <Tabs.Panel value="skill-options"><SkillOptionsTab doc={draft} update={update} /></Tabs.Panel>
         <Tabs.Panel value="history"><ProfileHistory dirty={dirty} profileVersion={profile.data?.version ?? null} /></Tabs.Panel>
       </Tabs>
       {tab !== 'history' && (
@@ -118,7 +122,19 @@ function useLocationOptions(doc: Doc) {
   return doc.locations.map((l) => ({ value: l.id, label: textOf(l.name) || textOf(l.name, 'en') || l.id }))
 }
 
-function HeaderTab({ doc, update }: { doc: Doc; update: Update }) {
+/** «Общее»: the header, education and languages, locations, template labels (spec 009 §10). */
+function GeneralTab({ doc, update }: { doc: Doc; update: Update }) {
+  return (
+    <Stack>
+      <HeaderSections doc={doc} update={update} />
+      <EducationSections doc={doc} update={update} />
+      <LocationsCard doc={doc} update={update} />
+      <LabelsCard doc={doc} update={update} />
+    </Stack>
+  )
+}
+
+function HeaderSections({ doc, update }: { doc: Doc; update: Update }) {
   const locations = useLocationOptions(doc)
   const setContacts = (contacts: Doc['contacts']) => update((d) => ({ ...d, contacts }))
   // Levels are a switch over one editor (spec 001 §8.0).
@@ -131,7 +147,7 @@ function HeaderTab({ doc, update }: { doc: Doc; update: Update }) {
           <BiText label="Имя" value={doc.name} onChange={(name) => update((d) => ({ ...d, name }))} />
           {/* Same size as the bilingual fields around it (spec 001 §8.0). */}
           <Select size="xs" label={<Text span size="sm" fw={500}>Локация</Text>} data={locations} value={doc.location ?? null} clearable maw={360}
-            onChange={(location) => update((d) => ({ ...d, location }))} description="Список локаций — во вкладке «Справочники»" />
+            onChange={(location) => update((d) => ({ ...d, location }))} description="Список локаций — ниже, в «Локациях»" />
         </Stack>
       </Card>
       <Card withBorder>
@@ -397,7 +413,7 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
   )
 }
 
-function EducationTab({ doc, update }: { doc: Doc; update: Update }) {
+function EducationSections({ doc, update }: { doc: Doc; update: Update }) {
   const locations = useLocationOptions(doc)
   const setEducation = (education: Doc['education']) => update((d) => ({ ...d, education }))
   const setLanguages = (languages: Doc['languages']) => update((d) => ({ ...d, languages }))
@@ -469,9 +485,9 @@ function EducationTab({ doc, update }: { doc: Doc; update: Update }) {
   )
 }
 
-function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
+/** What «Группы навыков» and «Настройки навыков» both need (spec 018). */
+function useSkillCatalog(doc: Doc, update: Update) {
   const registry = useSkills().data
-  const setLocations = (locations: Doc['locations']) => update((d) => ({ ...d, locations }))
   // Skills of every stack, in the order of the companies.
   const stackSkills = useMemo(() => {
     const seen = new Map<string, string>()
@@ -510,92 +526,112 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
   const mentionCompanies = useMemo(() => profileCompanies(doc.companies), [doc.companies])
   // Skills without a mention (the former core skills, spec 018 §3.6).
   const setCore = (core_skills: string[]) => update((d) => ({ ...d, core_skills }))
+  return { stackSkills, inStacks, registryNames, categories, setCategories, setCategory, has, inCategory, optionsOf, unmentioned, setOption, optionRows, mentionCompanies, setCore }
+}
+
+function LocationsCard({ doc, update }: { doc: Doc; update: Update }) {
+  const setLocations = (locations: Doc['locations']) => update((d) => ({ ...d, locations }))
   return (
-    <Stack>
-      <Card withBorder>
-        <Title order={5} mb="sm">Локации</Title>
-        <Stack gap="xs">
-          {doc.locations.map((l, i) => (
-            <Group key={l.id} gap="xs" wrap="nowrap">
-              <div style={{ flex: 1 }}>
-                <BiText value={l.name} placeholder={{ ru: 'Удалённо', en: 'Remote' }}
-                  onChange={(name) => setLocations(doc.locations.map((x, j) => (j === i ? { ...x, name } : x)))} />
-              </div>
-              <ItemActions index={i} count={doc.locations.length} onMove={(a, b) => setLocations(moved(doc.locations, a, b))}
-                onDelete={() => setLocations(doc.locations.filter((_, j) => j !== i))} />
-            </Group>
-          ))}
-          <Button size="xs" variant="subtle" w="fit-content" leftSection={<IconPlus size={14} />}
-            onClick={() => setLocations([...doc.locations, { id: newId(), name: {} }])}>Локация</Button>
-        </Stack>
-      </Card>
-      <Card withBorder>
-        <Title order={5}>Навыки в резюме</Title>
-        <Text size="sm" c="dimmed" mb="sm">
-          Группы раздела «Навыки» и порядок навыков в них — для всех вариантов (вариант может переименовать, скрыть,
-          поменять состав и порядок, добавить свои). Навык не из группы в «Навыках» не показывается. Серым — скрытые в «Навыках»; навык не из стеков
-          показывается, если это навык без упоминания со снятой «Скрыть в «Навыках»» (ниже, в настройках).
-        </Text>
-        <Text size="xs" c="dimmed" mb="xs">Перетащите навык, чтобы поменять порядок.</Text>
-        <Stack gap="md">
-          {categories.map((cat, i) => {
-            const others = stackSkills.filter((s) => !has(cat.skills, s))
-            return (
-              <div key={cat.id}>
-                <Group gap="xs" wrap="nowrap" mb={4} style={{ opacity: cat.off_by_default ? 0.55 : undefined }}>
-                  <TextInput size="xs" placeholder="Группа" value={cat.name.ru ?? ''} style={{ flex: 1 }}
-                    error={!cat.name.ru?.trim()} onChange={(e) => setCategory(i, { name: { ...cat.name, ru: e.currentTarget.value } })} />
-                  <TextInput size="xs" placeholder="English" value={cat.name.en ?? ''} style={{ flex: 1 }}
-                    onChange={(e) => setCategory(i, { name: { ...cat.name, en: e.currentTarget.value } })} />
-                  <ItemActions index={i} count={categories.length} onMove={(a, b) => setCategories(moved(categories, a, b))}
-                    defaultOn={{ off: cat.off_by_default, onChange: (off) => setCategory(i, { off_by_default: off }) }}
-                    onDelete={() => setCategories(categories.filter((_, j) => j !== i))} />
-                </Group>
-                <SortableSkills skills={cat.skills} onReorder={(skills) => setCategory(i, { skills })}
-                  label={(s) => (optionsOf(s).alias?.trim() ? `${s} → ${optionsOf(s).alias!.trim()}` : s)}
-                  color={(s) => {
-                    const o = optionsOf(s)
-                    const shown = inStacks.has(skillKey(s)) ? !o.hide_in_skills : unmentioned(s) && o.hide_in_skills === false
-                    return shown && !o.exclude ? undefined : 'dimmed'
-                  }}
-                  removeLabel={`Убрать из группы «${cat.name.ru ?? ''}»`}
-                  onRemove={(s) => setCategory(i, { skills: cat.skills.filter((x) => x !== s) })}
-                  addOptions={[
-                    { group: 'Без группы', items: others.filter((s) => !inCategory(s)) },
-                    { group: 'Из других групп', items: others.filter(inCategory) },
-                    { group: 'Не из стеков (для навыков без упоминания)', items: registryNames.filter((s) => !inStacks.has(skillKey(s)) && !has(cat.skills, s)) },
-                  ]}
-                  onAdd={(s) => setCategory(i, { skills: [...cat.skills, s] })} />
-              </div>
-            )
-          })}
-        </Stack>
-        <Button size="xs" variant="subtle" w="fit-content" mt="xs" leftSection={<IconPlus size={14} />}
-          onClick={() => setCategories([...categories, { id: newId(), name: { ru: '', en: '' }, skills: [] }])}>Группа</Button>
-        {(() => {
-          const none = stackSkills.filter((s) => !inCategory(s))
-          return none.length ? <Text size="sm" c="dimmed" mt="sm">Без группы (не показываются): {none.join(', ')}</Text> : null
-        })()}
-      </Card>
-      <Card withBorder>
-        <Title order={5}>Настройки навыков</Title>
-        <Text size="sm" c="dimmed" mb="sm">По умолчанию для всех вариантов; вариант может переопределить каждую настройку.</Text>
-        <SkillOptionsTable skills={optionRows} value={optionsOf} onChange={setOption}
-          mentions={(s) => skillMentions(s, mentionCompanies, categories)}
-          unmentioned={unmentioned}
-          addOptions={registryNames.filter((s) => !inStacks.has(skillKey(s)) && !has(doc.core_skills, s))}
-          onAdd={(s) => setCore([...doc.core_skills, s])}
-          onRemove={(s) => setCore(doc.core_skills.filter((x) => skillKey(x) !== skillKey(s)))} />
-      </Card>
-      <Card withBorder>
-        <Title order={5} mb="sm">Подписи шаблона</Title>
-        <Stack gap="xs">
-          {Object.keys(LABEL_NAMES).map((k) => (
-            <BiText key={k} label={<Text size="xs">{LABEL_NAMES[k]}</Text>} value={doc.labels[k]}
-              onChange={(text) => update((d) => ({ ...d, labels: { ...d.labels, [k]: text } }))} />
-          ))}
-        </Stack>
-      </Card>
-    </Stack>
+    <Card withBorder>
+      <Title order={5} mb="sm">Локации</Title>
+      <Stack gap="xs">
+        {doc.locations.map((l, i) => (
+          <Group key={l.id} gap="xs" wrap="nowrap">
+            <div style={{ flex: 1 }}>
+              <BiText value={l.name} placeholder={{ ru: 'Удалённо', en: 'Remote' }}
+                onChange={(name) => setLocations(doc.locations.map((x, j) => (j === i ? { ...x, name } : x)))} />
+            </div>
+            <ItemActions index={i} count={doc.locations.length} onMove={(a, b) => setLocations(moved(doc.locations, a, b))}
+              onDelete={() => setLocations(doc.locations.filter((_, j) => j !== i))} />
+          </Group>
+        ))}
+        <Button size="xs" variant="subtle" w="fit-content" leftSection={<IconPlus size={14} />}
+          onClick={() => setLocations([...doc.locations, { id: newId(), name: {} }])}>Локация</Button>
+      </Stack>
+    </Card>
+  )
+}
+
+function LabelsCard({ doc, update }: { doc: Doc; update: Update }) {
+  return (
+    <Card withBorder>
+      <Title order={5} mb="sm">Подписи шаблона</Title>
+      <Stack gap="xs">
+        {Object.keys(LABEL_NAMES).map((k) => (
+          <BiText key={k} label={<Text size="xs">{LABEL_NAMES[k]}</Text>} value={doc.labels[k]}
+            onChange={(text) => update((d) => ({ ...d, labels: { ...d.labels, [k]: text } }))} />
+        ))}
+      </Stack>
+    </Card>
+  )
+}
+
+function SkillGroupsTab({ doc, update }: { doc: Doc; update: Update }) {
+  const { stackSkills, inStacks, registryNames, categories, setCategories, setCategory, has, inCategory, optionsOf, unmentioned } = useSkillCatalog(doc, update)
+  return (
+    <Card withBorder>
+      <Title order={5}>Навыки в резюме</Title>
+      <Text size="sm" c="dimmed" mb="sm">
+        Группы раздела «Навыки» и порядок навыков в них — для всех вариантов (вариант может переименовать, скрыть,
+        поменять состав и порядок, добавить свои). Навык не из группы в «Навыках» не показывается. Серым — скрытые в «Навыках»; навык не из стеков
+        показывается, если это навык без упоминания со снятой «Скрыть в «Навыках»» (вкладка «Настройки навыков»).
+      </Text>
+      <Text size="xs" c="dimmed" mb="xs">Перетащите навык, чтобы поменять порядок.</Text>
+      <Stack gap="md">
+        {categories.map((cat, i) => {
+          const others = stackSkills.filter((s) => !has(cat.skills, s))
+          return (
+            <div key={cat.id}>
+              <Group gap="xs" wrap="nowrap" mb={4} style={{ opacity: cat.off_by_default ? 0.55 : undefined }}>
+                <TextInput size="xs" placeholder="Группа" value={cat.name.ru ?? ''} style={{ flex: 1 }}
+                  error={!cat.name.ru?.trim()} onChange={(e) => setCategory(i, { name: { ...cat.name, ru: e.currentTarget.value } })} />
+                <TextInput size="xs" placeholder="English" value={cat.name.en ?? ''} style={{ flex: 1 }}
+                  onChange={(e) => setCategory(i, { name: { ...cat.name, en: e.currentTarget.value } })} />
+                <ItemActions index={i} count={categories.length} onMove={(a, b) => setCategories(moved(categories, a, b))}
+                  defaultOn={{ off: cat.off_by_default, onChange: (off) => setCategory(i, { off_by_default: off }) }}
+                  onDelete={() => setCategories(categories.filter((_, j) => j !== i))} />
+              </Group>
+              <SortableSkills skills={cat.skills} onReorder={(skills) => setCategory(i, { skills })}
+                label={(s) => (optionsOf(s).alias?.trim() ? `${s} → ${optionsOf(s).alias!.trim()}` : s)}
+                color={(s) => {
+                  const o = optionsOf(s)
+                  const shown = inStacks.has(skillKey(s)) ? !o.hide_in_skills : unmentioned(s) && o.hide_in_skills === false
+                  return shown && !o.exclude ? undefined : 'dimmed'
+                }}
+                removeLabel={`Убрать из группы «${cat.name.ru ?? ''}»`}
+                onRemove={(s) => setCategory(i, { skills: cat.skills.filter((x) => x !== s) })}
+                addOptions={[
+                  { group: 'Без группы', items: others.filter((s) => !inCategory(s)) },
+                  { group: 'Из других групп', items: others.filter(inCategory) },
+                  { group: 'Не из стеков (для навыков без упоминания)', items: registryNames.filter((s) => !inStacks.has(skillKey(s)) && !has(cat.skills, s)) },
+                ]}
+                onAdd={(s) => setCategory(i, { skills: [...cat.skills, s] })} />
+            </div>
+          )
+        })}
+      </Stack>
+      <Button size="xs" variant="subtle" w="fit-content" mt="xs" leftSection={<IconPlus size={14} />}
+        onClick={() => setCategories([...categories, { id: newId(), name: { ru: '', en: '' }, skills: [] }])}>Группа</Button>
+      {(() => {
+        const none = stackSkills.filter((s) => !inCategory(s))
+        return none.length ? <Text size="sm" c="dimmed" mt="sm">Без группы (не показываются): {none.join(', ')}</Text> : null
+      })()}
+    </Card>
+  )
+}
+
+function SkillOptionsTab({ doc, update }: { doc: Doc; update: Update }) {
+  const { inStacks, registryNames, categories, has, optionsOf, unmentioned, setOption, optionRows, mentionCompanies, setCore } = useSkillCatalog(doc, update)
+  return (
+    <Card withBorder>
+      <Title order={5}>Настройки навыков</Title>
+      <Text size="sm" c="dimmed" mb="sm">По умолчанию для всех вариантов; вариант может переопределить каждую настройку.</Text>
+      <SkillOptionsTable skills={optionRows} value={optionsOf} onChange={setOption}
+        mentions={(s) => skillMentions(s, mentionCompanies, categories)}
+        unmentioned={unmentioned}
+        addOptions={registryNames.filter((s) => !inStacks.has(skillKey(s)) && !has(doc.core_skills, s))}
+        onAdd={(s) => setCore([...doc.core_skills, s])}
+        onRemove={(s) => setCore(doc.core_skills.filter((x) => skillKey(x) !== skillKey(s)))} />
+    </Card>
   )
 }
