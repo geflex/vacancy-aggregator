@@ -183,27 +183,32 @@ class _Resolver:
         self.choices[key] = chosen.id
         return self.t(chosen.title, ref, "должность")
 
-    def wording(self, achievement: Achievement, own: AchievementOverride | None, ref: str) -> Text:
-        """The variant's own text, else its chosen wording, else the main one (spec 031 §4.3)."""
+    @staticmethod
+    def wording(
+        achievement: Achievement, own: AchievementOverride | None
+    ) -> tuple[str, Text, list[str], bool]:
+        """The variant's own text (with the main skills), else its chosen wording, else the main
+        one (spec 031 §3.3, §4.3): the choice, the text, the skills, whether the chosen is gone."""
         if own is not None and own.text is not None and not own.text.empty:
-            self.choices[ref] = "own"
-            return own.text
+            return "own", own.text, achievement.skills, False
         chosen = own.wording if own is not None else None
         if chosen is not None and chosen != MAIN_WORDING:
             found = next((w for w in achievement.wordings if w.id == chosen), None)
             if found is not None:
-                self.choices[ref] = found.id
-                return found.text
-            self.issue("error", f"orphan:{ref}.wording", "выбрана удалённая формулировка")
-        self.choices[ref] = MAIN_WORDING
-        return achievement.text
+                return found.id, found.text, found.skills, False
+            return MAIN_WORDING, achievement.text, achievement.skills, True
+        return MAIN_WORDING, achievement.text, achievement.skills, False
 
+    @staticmethod
     def achievement_auto(
-        self, achievement: Achievement, hidden_by: set[str], excluded_projects: set[str]
+        achievement: Achievement,
+        skills: list[str],
+        hidden_by: set[str],
+        excluded_projects: set[str],
     ) -> bool:
         if achievement.project in excluded_projects:
             return False
-        return not (achievement.skills and all(key(s) in hidden_by for s in achievement.skills))
+        return not (skills and all(key(s) in hidden_by for s in skills))
 
     def company(self, company: Company, stack: list[str]) -> RCompany:
         ref = f"companies.{company.id}"
@@ -241,14 +246,17 @@ class _Resolver:
         for achievement in order:
             aref = f"{ref}.achievements.{achievement.id}"
             own = (override.achievements or {}).get(achievement.id)
+            choice, text, skills, gone = self.wording(achievement, own)
             auto = not achievement.off_by_default and self.achievement_auto(
-                achievement, hidden_by, excluded_projects
+                achievement, skills, hidden_by, excluded_projects
             )
             included = own.include if own and own.include is not None else auto
             self.elements[aref] = ElementState(included=included, auto=auto)
             if not included:
                 continue
-            text = self.wording(achievement, own, aref)
+            self.choices[aref] = choice
+            if gone:
+                self.issue("error", f"orphan:{aref}.wording", "выбрана удалённая формулировка")
             achievements.append(
                 RItem(
                     id=achievement.id,
@@ -256,7 +264,7 @@ class _Resolver:
                     project=achievement.project,
                 )
             )
-            for skill in achievement.skills:
+            for skill in skills:
                 if key(skill) not in stack_keys:
                     self.issue("error", aref, f"технология «{skill}» не в стеке компании")
         if not achievements:

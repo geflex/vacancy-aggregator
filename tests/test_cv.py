@@ -417,6 +417,27 @@ def test_rename_skill() -> None:
     }
 
 
+def test_wording_skills() -> None:
+    """The shown wording's skills hide the achievement and are checked (spec 031 §3.3)."""
+    profile = PROFILE.model_copy(deep=True)
+    mid = profile.companies[0].achievements[1]
+    mid.wordings[0].skills = ["React"]
+    lead = {"companies": {"acme": {"achievements": {"mid": {"wording": "w-lead"}}}}}
+    react_off = {"skills": {"React": {"exclude": True}}}
+    res = resolve(profile, clean(react_off), REGISTRY, TODAY)
+    assert "mid" in achievements(res)  # the main wording has no skills
+    res = resolve(profile, clean(merge(react_off, lead)), REGISTRY, TODAY)
+    assert (
+        "mid" not in achievements(res)
+        and res.elements["companies.acme.achievements.mid"].auto is False
+    )
+    mid.wordings[0].skills = ["Go"]  # not in the stack
+    res = resolve(profile, clean({**lead, "lang": "ru"}), REGISTRY, TODAY)
+    assert any("«Go» не в стеке" in i.message for i in res.errors)
+    assert not any("«Go»" in i.message for i in resolve(profile, {}, REGISTRY, TODAY).errors)
+    assert mid.all_skills() == ["Go"]
+
+
 def test_filename() -> None:
     assert filename(
         "{name}_{title}", name="Ivan Petrov", title="Senior Python Engineer", lang="en"

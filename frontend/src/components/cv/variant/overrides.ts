@@ -112,8 +112,8 @@ export function positionName(ctx: Ctx, companyId: string, id: string): string {
 
 /** An achievement's wording by its id: its label, else the start of its text (spec 031 §8.2). */
 export function wordingName(ctx: Ctx, companyId: string, achievementId: string, id: string): string {
-  if (id === 'main') return 'основная'
   const a = ctx.profile.companies.find((c) => c.id === companyId)?.achievements.find((x) => x.id === achievementId)
+  if (id === 'main') return a?.label?.trim() || 'Основная'
   const w = a?.wordings?.find((x) => x.id === id)
   if (!w) return `удалённая (${id})`
   return w.label?.trim() || cut(textOf(w.text, 'ru') || textOf(w.text, 'en') || id, 40)

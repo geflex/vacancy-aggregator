@@ -115,6 +115,7 @@ class Wording(_Model):
     id: str
     label: str = ""  # for the choice in a variant; none — the start of the text
     text: Text
+    skills: list[str] = []  # its own (spec 031 §3.3); must be in the company's stack
 
 
 class Project(_Item):
@@ -125,9 +126,18 @@ class Project(_Item):
 class Achievement(_Item):
     id: str
     text: Text  # the main wording
+    label: str = ""  # the main wording's, for the choice in a variant (spec 031 §3.3)
     wordings: list[Wording] = []
-    skills: list[str] = []  # canonical names from the registry; must be in the company's stack
+    # The main wording's: canonical names from the registry; must be in the company's stack.
+    skills: list[str] = []
     project: str | None = None  # Project.id of the same company (spec 010 §5)
+
+    def all_skills(self) -> list[str]:
+        """Of every wording, without repeats: where an achievement mentions a skill (031 §3.3)."""
+        out: dict[str, str] = {}
+        for skill in [*self.skills, *(s for w in self.wordings for s in w.skills)]:
+            out.setdefault(skill.casefold(), skill)
+        return list(out.values())
 
 
 def _month(value: str | None) -> str | None:

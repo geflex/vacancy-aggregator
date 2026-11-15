@@ -1,4 +1,5 @@
 import type { CvCompany, CvLang, CvSkillCategory, CvText } from '../api/types'
+import { allSkills } from './cv'
 import { skillKey } from './skills'
 
 /** A company as the resume sees it: its stack, what is removed from it, its achievements. */
@@ -41,7 +42,8 @@ export function profileCompanies(companies: CvCompany[], lang: CvLang = 'ru'): M
     name: c.name,
     stack: c.stack,
     removed: [],
-    achievements: c.achievements,
+    // Any wording's skills: a mention is not about what is shown (spec 031 §3.3).
+    achievements: c.achievements.map((a) => ({ skills: allSkills(a), project: a.project })),
     projects: new Map(c.projects.map((p) => [p.id, projectName(p.text, lang)])),
   }))
 }

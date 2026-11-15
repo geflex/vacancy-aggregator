@@ -16,7 +16,7 @@ import { SaveErrors, Sticky } from '../components/SettingsForm'
 import { ProfileHistory } from '../components/cv/ProfileHistory'
 import { SubmitButton } from '../components/SubmitButton'
 import { CONTACT_KINDS } from '../lib/contacts'
-import { moved, newId, textOf } from '../lib/cv'
+import { allSkills, moved, newId, textOf } from '../lib/cv'
 import { plural } from '../lib/format'
 import { optionKey, shownName, skillKey, skillOptions } from '../lib/skills'
 import { profileCompanies, skillMentions } from '../lib/skillMentions'
@@ -249,7 +249,7 @@ function CompanyCard({ doc, usage, company: c, opened, onToggle, onChange, actio
   const [openAchievement, setOpenAchievement] = useState<string | null>(null)
   const setWordings = (i: number, wordings: CvWording[]) =>
     setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, wordings } : x)))
-  const missing = c.achievements.flatMap((a) => a.skills).filter((s) => !c.stack.some((x) => skillKey(x) === skillKey(s)))
+  const missing = c.achievements.flatMap(allSkills).filter((s) => !c.stack.some((x) => skillKey(x) === skillKey(s)))
   const invalid = !c.name.trim() || c.positions.length === 0 || !MONTH.test(c.start) || (c.end != null && !MONTH.test(c.end)) || missing.length > 0
   const chevron = (
     <ActionIcon variant="subtle" color="gray" onClick={(e) => { e.stopPropagation(); onToggle() }} mt={opened ? 22 : 0} title={opened ? 'Свернуть' : 'Развернуть'}>
@@ -374,8 +374,13 @@ function CompanyCard({ doc, usage, company: c, opened, onToggle, onChange, actio
               )}>
               {(a, i) => (
                 <Stack gap={6}>
-                  <Group gap="xs" justify="space-between">
+                  <Group gap="xs" wrap="nowrap">
                     <Text size="xs" fw={500}>{a.wordings?.length ? 'Основная формулировка' : 'Текст'}</Text>
+                    {!!a.wordings?.length && (
+                      <TextInput size="xs" w={280} placeholder="Подпись для выбора в варианте («Основная»)" value={a.label ?? ''}
+                        onChange={(e) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, label: e.currentTarget.value || undefined } : x)))} />
+                    )}
+                    <div style={{ flex: 1 }} />
                     {!!a.wordings?.length && <UsedBadge used={usage?.achievements[a.id]?.wordings.main} />}
                   </Group>
                   <BiText value={a.text} multiline description={i === 0 ? <SubstitutionsHint /> : undefined}
@@ -403,10 +408,12 @@ function CompanyCard({ doc, usage, company: c, opened, onToggle, onChange, actio
                       </Group>
                       <BiText value={w.text} multiline
                         onChange={(text) => setWordings(i, all.map((x, n) => (n === k ? { ...x, text } : x)))} />
+                      <MultiSelect size="xs" placeholder="Технологии формулировки (из стека)" data={c.stack} value={w.skills ?? []} searchable filter={skillFilter}
+                        onChange={(skills) => setWordings(i, all.map((x, n) => (n === k ? { ...x, skills } : x)))} />
                     </Stack>
                   ))}
                   <Button size="xs" variant="subtle" w="fit-content" leftSection={<IconPlus size={14} />}
-                    onClick={() => setWordings(i, [...(a.wordings ?? []), { id: newId(), label: '', text: {} }])}>Формулировка</Button>
+                    onClick={() => setWordings(i, [...(a.wordings ?? []), { id: newId(), label: '', text: {}, skills: [...a.skills] }])}>Формулировка</Button>
                 </Stack>
               )}
             </ItemAccordion>
@@ -647,13 +654,18 @@ function SkillOptionsTab({ doc, update }: { doc: Doc; update: Update }) {
   )
 }
 
+const USED_SHOWN = 15 // names in the hint; the badge has the whole count (spec 031 §8.1)
+
 /** «в резюме: N» (spec 031 §8.1): the variants where it is shown, listed in the hint. None — no
  * badge, or a dimmed «0» with `zero` (an achievement). */
 function UsedBadge({ used, zero }: { used: CvUsedIn[] | undefined; zero?: boolean }) {
   const n = used?.length ?? 0
   if (!n && !zero) return null
   return (
-    <Tooltip disabled={!n} multiline maw={360} label={(used ?? []).map((v) => <div key={v.id}>{v.name}</div>)}>
+    <Tooltip disabled={!n} multiline maw={360} label={<>
+      {(used ?? []).slice(0, USED_SHOWN).map((v) => <div key={v.id}>{v.name}</div>)}
+      {n > USED_SHOWN && <div>и ещё {n - USED_SHOWN}</div>}
+    </>}>
       <Badge size="xs" variant="light" color={n ? 'blue' : 'gray'} style={{ flexShrink: 0 }}>в резюме: {n}</Badge>
     </Tooltip>
   )

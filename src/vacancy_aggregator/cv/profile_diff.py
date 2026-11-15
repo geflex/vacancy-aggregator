@@ -54,6 +54,8 @@ _FIELDS: dict[tuple[str, str], str] = {
     ("Achievement", "text"): "",
     ("Achievement", "wordings"): "формулировка",
     ("Wording", "label"): "подпись",
+    ("Wording", "skills"): "навыки",
+    ("Achievement", "label"): "подпись",
     ("Wording", "text"): "",
     ("Achievement", "skills"): "навыки",
     ("Achievement", "project"): "проект",

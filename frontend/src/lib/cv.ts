@@ -1,9 +1,20 @@
-import type { CvOverrides, CvText } from '../api/types'
+import type { CvAchievement, CvOverrides, CvText } from '../api/types'
 
 export const LANGS = [
   { value: 'ru', label: 'RU' },
   { value: 'en', label: 'EN' },
 ]
+
+/** The skills of the wording a variant shows: an own text has the main one's (spec 031 §3.3). */
+export function shownSkills(a: CvAchievement, own: { text?: CvText; wording?: string } | undefined): string[] {
+  if (own?.text && !isEmptyText(own.text)) return a.skills
+  const w = own?.wording && own.wording !== 'main' ? a.wordings?.find((x) => x.id === own.wording) : undefined
+  return w ? (w.skills ?? []) : a.skills
+}
+
+/** The skills of every wording, without repeats: where an achievement mentions a skill. */
+export const allSkills = (a: CvAchievement) =>
+  [...new Map([...a.skills, ...(a.wordings ?? []).flatMap((w) => w.skills ?? [])].map((s) => [s.toLowerCase(), s])).values()]
 
 /** A stable id for a new profile element: variants refer to it. */
 export const newId = () => Math.random().toString(36).slice(2, 10)

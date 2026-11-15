@@ -18,7 +18,7 @@ export interface CvLocation { id: string; name: CvText }
 export interface CvPosition { id: string; title: CvText }
 
 /** An additional wording of an achievement (spec 031 §3.3). */
-export interface CvWording { id: string; label?: string; text: CvText }
+export interface CvWording { id: string; label?: string; text: CvText; skills?: string[] }
 
 /** A variant's choice of the main wording (spec 031 §4.3). */
 export const MAIN_WORDING = 'main'
@@ -29,8 +29,9 @@ export interface CvAchievement {
   id: string
   /** Not in a variant until it includes it (spec 009 §3.1). */
   off_by_default?: boolean
-  /** The main wording. */
+  /** The main wording, its label and skills. */
   text: CvText
+  label?: string
   wordings?: CvWording[]
   skills: string[]
   /** A project of the same company (spec 010 §5). */

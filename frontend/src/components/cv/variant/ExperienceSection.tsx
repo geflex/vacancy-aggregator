@@ -16,7 +16,7 @@ import type { CvAchievement, CvCompany, CvCompanyOverride, CvText } from '../../
 import { ItemActions } from '../fields'
 import { SortableSkills } from '../SortableSkills'
 import { ItemAccordion } from '../../ItemAccordion'
-import { isEmptyText, moved, textOf } from '../../../lib/cv'
+import { isEmptyText, moved, shownSkills, textOf } from '../../../lib/cv'
 import { shownName, skillKey, skillOptions } from '../../../lib/skills'
 import { Include, IncludeCheckbox, Reset, TextOverride } from './common'
 import { companiesInOrder, companyState } from './context'
@@ -155,7 +155,7 @@ function CompanyEditor({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
                   {wording && wording !== 'main' && !(own && !isEmptyText(own)) && (
                     <Badge size="xs" ml={4} variant="light" color="grape">{wordingName(ctx, c.id, a.id, wording)}</Badge>
                   )}
-                  {a.skills.map((s) => <Badge key={s} size="xs" ml={4} variant="outline">{s}</Badge>)}
+                  {shownSkills(a, override.achievements?.[a.id]).map((s) => <Badge key={s} size="xs" ml={4} variant="outline">{s}</Badge>)}
                   {own && !isEmptyText(own) && <Badge size="xs" ml={4} color="orange" variant="light">свой текст</Badge>}
                 </Text>
               } />
@@ -251,7 +251,7 @@ function WordingChoice({ ctx, company: c, achievement: a, onOwn }: { ctx: Ctx; c
   const value = own?.text && !isEmptyText(own.text) ? OWN : (own?.wording && a.wordings?.some((w) => w.id === own.wording) ? own.wording : 'main')
   const full = (t: CvText) => textOf(t, 'ru') || textOf(t, 'en')
   const data = [
-    { value: 'main', label: 'Основная', full: full(a.text) },
+    { value: 'main', label: wordingName(ctx, c.id, a.id, 'main'), full: full(a.text) },
     ...(a.wordings ?? []).map((w) => ({ value: w.id, label: wordingName(ctx, c.id, a.id, w.id), full: full(w.text) })),
     { value: OWN, label: 'Свой текст', full: '' },
   ]

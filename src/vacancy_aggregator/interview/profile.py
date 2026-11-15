@@ -70,7 +70,7 @@ def experience_text(
             achievements = [
                 _text(a.text)
                 for a in company.achievements
-                if any(_canonical(s, registry) == k for s in a.skills) and _text(a.text)
+                if any(_canonical(s, registry) == k for s in a.all_skills()) and _text(a.text)
             ]
             if not in_stack and not achievements:
                 continue
