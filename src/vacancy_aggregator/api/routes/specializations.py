@@ -14,6 +14,7 @@ from vacancy_aggregator.api.schemas import (
 )
 from vacancy_aggregator.config.store import StaleConfigError
 from vacancy_aggregator.domain import specializations as domain
+from vacancy_aggregator.domain.cv.directions import rename_specialization
 from vacancy_aggregator.domain.skills import vacancy_counts
 from vacancy_aggregator.domain.vacancies import extraction_version
 from vacancy_aggregator.skills import RegistryError, SkillStore
@@ -116,7 +117,10 @@ async def update_specialization(
     body: SpecializationWrite,
 ) -> SpecializationsOut:
     entry = _entry(body.specialization)
-    return await _edit(session, store, skills, body.version, lambda: store.update(name, entry))
+    out = await _edit(session, store, skills, body.version, lambda: store.update(name, entry))
+    if entry.name != name:
+        await rename_specialization(session, name, entry.name)  # resume directions (spec 031)
+    return out
 
 
 @router.delete("/specializations/{name:path}", response_model=SpecializationsOut)

@@ -44,6 +44,7 @@ async def export_archive(session: AsyncSession, resumes: ResumeStore) -> bytes:
             "document_id": s.document_id,
             "lang": s.lang,
             "level": s.level,
+            "direction": s.direction,
             "content_hash": s.content_hash,
             "pdf_name": s.pdf_name,
             "pdf": _archived(s.pdf_path),
@@ -79,6 +80,7 @@ async def export_archive(session: AsyncSession, resumes: ResumeStore) -> bytes:
             "sha256": f.sha256,
             "lang": f.lang,
             "level": f.level,
+            "direction": f.direction,
             "note": f.note,
             "origin": f.origin,
             "file": _archived(f.path),
@@ -167,6 +169,7 @@ async def import_archive(session: AsyncSession, resumes: ResumeStore, content: b
             document_id=imported.documents.get(s.get("document_id")),
             lang=s.get("lang"),
             level=s.get("level"),
+            direction=s.get("direction") or None,
             content_hash=s.get("content_hash"),
             pdf_name=stored_pdf.name,
             pdf_path=stored_pdf.path,
@@ -222,6 +225,7 @@ async def import_archive(session: AsyncSession, resumes: ResumeStore, content: b
                 sha256=digest,
                 lang=f.get("lang") if f.get("lang") in ("ru", "en") else None,
                 level=f.get("level") if f.get("level") in LEVELS else None,
+                direction=str(f.get("direction") or "").strip() or None,
                 note=str(f.get("note") or ""),
                 origin=f.get("origin")
                 if f.get("origin") in ("application", "upload")

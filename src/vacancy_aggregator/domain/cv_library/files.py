@@ -35,6 +35,7 @@ async def add_file(
     title: str | None = None,
     lang: str | None = None,
     level: str | None = None,
+    direction: str | None = None,
 ) -> tuple[CvFile, list[str]]:
     """Upload a file; one with the same content already in the library is reused (§4.2).
     Returns the item and the paths written for it."""
@@ -56,6 +57,7 @@ async def add_file(
         sha256=digest,
         lang=lang,
         level=level,
+        direction=_direction(direction),
         origin=origin,
     )
     session.add(item)
@@ -70,6 +72,11 @@ def _check_props(lang: str | None, level: str | None) -> None:
         raise CvError(422, f"уровень: {', '.join(LEVELS)}")
 
 
+def _direction(value: str | None) -> str | None:
+    """A specialization's name (spec 031 §6.3); empty — none."""
+    return (value or "").strip() or None
+
+
 _UNSET: Any = object()
 
 
@@ -80,6 +87,7 @@ async def update_file(
     name: str | None = None,
     lang: str | None = _UNSET,
     level: str | None = _UNSET,
+    direction: str | None = _UNSET,
     note: str | None = None,
 ) -> CvFile:
     item = await get_file(session, file_id)
@@ -90,6 +98,8 @@ async def update_file(
         item.lang = lang
     if level is not _UNSET:
         item.level = level
+    if direction is not _UNSET:
+        item.direction = _direction(direction)
     if note is not None:
         item.note = note
     item.updated_at = func.now()

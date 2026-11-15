@@ -92,6 +92,7 @@ async def _legacy_snapshot(
             profile, _, resolution = await cv_domain.resolve_variant(session, variant, registry)
             snapshot.lang = resolution.cv.lang
             snapshot.level = resolution.cv.level
+            snapshot.direction = resolution.cv.direction
             snapshot.resolved = resolution.model_dump(mode="json", exclude={"elements"})
             snapshot.experience = variant_experience(profile, resolution, registry, date.today())
             snapshot.errors = len(resolution.errors)

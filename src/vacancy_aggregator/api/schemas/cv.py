@@ -24,6 +24,15 @@ class CvProfileIn(BaseModel):
     version: int | None = None
 
 
+class CvDirectionChange(BaseModel):
+    """«Сделать основным» / deleting a direction (spec 031 §3.4, §3.6): the variants it rewrites,
+    those whose resume still changes, and the saved profile (none on a dry run)."""
+
+    rewritten: list[str]
+    changed: list[str]
+    profile: CvProfileOut | None = None
+
+
 class CvProfileVersionRestore(BaseModel):
     version: int | None = None
 
@@ -101,6 +110,7 @@ class CvSnapshotOut(BaseModel):
     variant: CvVariantRef | None
     lang: str | None
     level: str | None
+    direction: str | None = None  # a specialization (spec 031 §6.3)
     pdf_name: str
     pdf_size: int
     source_name: str | None
@@ -147,6 +157,7 @@ class CvFileOut(BaseModel):
     size: int
     lang: str | None
     level: str | None
+    direction: str | None = None  # a specialization (spec 031 §6.3)
     note: str
     origin: str
     created_at: datetime
@@ -210,6 +221,7 @@ class CvFilePatch(BaseModel):
     name: str | None = None
     lang: str | None = None
     level: str | None = None
+    direction: str | None = None
     note: str | None = None
 
 

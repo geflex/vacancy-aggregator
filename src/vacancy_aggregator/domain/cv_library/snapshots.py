@@ -74,6 +74,7 @@ async def snapshot_of(
         cv_variant_id=variant.id,
         lang=resolution.cv.lang,
         level=resolution.cv.level,
+        direction=resolution.cv.direction,  # spec 031 §6.3
         content_hash=content_hash,
         pdf_name=pdf.name,
         pdf_path=pdf.path,

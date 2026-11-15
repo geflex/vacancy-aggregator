@@ -53,6 +53,7 @@ class LibraryItem(BaseModel):
     name: str
     lang: str | None
     level: str | None
+    direction: str | None = None  # a specialization (spec 031 §6.3)
     # In the tree: a variant's parent, a snapshot's variant or document, a document's base.
     parent_key: str | None
     base: str | None  # the name of the parent variant / the snapshot's variant or document
@@ -81,6 +82,7 @@ class LibraryQuery(BaseModel):
     kinds: list[Kind] = []
     langs: list[str] = []
     levels: list[str] = []
+    directions: list[str] = []  # specializations (spec 031 §6.3)
     base_id: int | None = None
     applied: bool | None = None
     stages: list[str] = []
@@ -205,6 +207,7 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "name": v.name,
             "lang": resolution.cv.lang,
             "level": resolution.cv.level,
+            "direction": resolution.cv.direction,
             "parent_key": parent_key,
             "base": base_name,
             "vacancy": bound.get(v.vacancy_id) if v.vacancy_id else None,
@@ -257,6 +260,7 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "name": s.name,
             "lang": s.lang,
             "level": s.level,
+            "direction": s.direction,
             "parent_key": _snapshot_owner(s) if base else None,
             "base": base.name if base else None,
             "vacancy": None,
@@ -277,6 +281,7 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "name": f.name,
             "lang": f.lang,
             "level": f.level,
+            "direction": f.direction,
             "parent_key": None,
             "base": None,
             "vacancy": None,
@@ -325,6 +330,10 @@ def _matches(
     if q.langs and item.lang not in q.langs:
         return False
     if q.levels and item.level not in q.levels:
+        return False
+    if q.directions and (item.direction or "").casefold() not in {
+        d.casefold() for d in q.directions
+    }:
         return False
     if subtree is not None and item.key not in subtree:
         return False

@@ -21,6 +21,7 @@ from vacancy_aggregator.api.schemas.applications import (
 )
 from vacancy_aggregator.api.schemas.cv import (
     CvCopyIn,
+    CvDirectionChange,
     CvDocumentCreate,
     CvDocumentMatch,
     CvDocumentOut,
@@ -211,6 +212,7 @@ __all__ = [
     "CompareValue",
     "CountResult",
     "CvCopyIn",
+    "CvDirectionChange",
     "CvDocumentCreate",
     "CvDocumentMatch",
     "CvDocumentOut",
