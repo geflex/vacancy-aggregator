@@ -20,14 +20,13 @@ import {
   IconCameraPlus,
   IconCode,
   IconCopy,
-  IconDownload,
   IconExternalLink,
   IconFileTypography,
   IconHistory,
   IconLinkOff,
 } from '@tabler/icons-react'
 import { type ReactNode, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import {
   useCvProfile,
   useCvVariant,
@@ -215,7 +214,6 @@ function VariantHeader({ ctx, onOnlyEdits }: { ctx: Ctx; onOnlyEdits: (on: boole
   const v = ctx.variant
   const patch = usePatchCvVariant(v.id)
   const variants = useCvVariants().data ?? []
-  const navigate = useNavigate()
   const [copying, setCopying] = useState(false)
   const [taking, setTaking] = useState(false)
   const [tex, setTex] = useState(false)
@@ -285,26 +283,23 @@ function VariantHeader({ ctx, onOnlyEdits }: { ctx: Ctx; onOnlyEdits: (on: boole
                 onChange={(e) => onOnlyEdits(e.currentTarget.checked)} />
             </Tooltip>
           </Group>
-          <Button size="xs" component="a" href={`/api/cv/variants/${v.id}/pdf`} leftSection={<IconDownload size={14} />}
-            disabled={v.errors > 0}>PDF</Button>
-          <Button size="xs" variant="subtle" component="a" target="_blank" href={`/api/cv/variants/${v.id}/pdf?download=false`}
-            leftSection={<IconExternalLink size={14} />} disabled={v.errors > 0}>Открыть PDF</Button>
-          <Button size="xs" variant="subtle" component="a" href={`/api/cv/variants/${v.id}/source`}
+          {/* Both open the file to look at, not to save it (spec 009 §10). */}
+          <Button size="xs" component="a" target="_blank" href={`/api/cv/variants/${v.id}/pdf?download=false`}
+            leftSection={<IconExternalLink size={14} />} disabled={v.errors > 0}>PDF</Button>
+          <Button size="xs" variant="default" component="a" target="_blank" href={`/api/cv/variants/${v.id}/source?download=false`}
             leftSection={<IconCode size={14} />} disabled={v.errors > 0}>Исходник</Button>
         </Group>
         <Group gap="xs">
-          <Text size="sm" c="dimmed">Вакансия:</Text>
-          {v.vacancy ? (
+          {/* Nothing about a vacancy when none is linked (spec 009 §10). */}
+          {v.vacancy && (
             <>
+              <Text size="sm" c="dimmed">Вакансия:</Text>
               <Anchor component={Link} to={`/vacancies/${v.vacancy.id}`} size="sm">
                 {v.vacancy.company ? `${v.vacancy.company} — ` : ''}{v.vacancy.title}
               </Anchor>
               <Button size="compact-xs" variant="subtle" color="gray" onClick={() => patch.mutate({ vacancy_id: null })}>отвязать</Button>
             </>
-          ) : (
-            <Text size="sm" c="dimmed">не привязана (привязать — «Резюме под вакансию» в карточке вакансии)</Text>
           )}
-          <Text size="sm" c="dimmed" ml="auto">Файл: {v.resolution.cv.layout.filename}</Text>
           <Button size="compact-xs" variant="subtle" leftSection={<IconCopy size={12} />} onClick={() => setCopying(true)}>Копировать</Button>
           <Button size="compact-xs" variant="subtle" color="violet" leftSection={<IconFileTypography size={12} />}
             disabled={v.errors > 0} onClick={() => setTex(true)}>Править как TeX</Button>
@@ -314,7 +309,7 @@ function VariantHeader({ ctx, onOnlyEdits }: { ctx: Ctx; onOnlyEdits: (on: boole
             <Button size="compact-xs" variant="subtle" leftSection={<IconCameraPlus size={12} />}
               disabled={v.errors > 0} onClick={() => setTaking(true)}>Сделать снимок</Button>
           </Tooltip>
-          <Button size="compact-xs" variant="subtle" onClick={() => navigate('/cv')}>Все резюме</Button>
+          <Button size="compact-xs" variant="subtle" component={Link} to="/cv/profile">Профиль</Button>
           <CopyVariantModal source={{ id: v.id, name: v.name }} opened={copying} onClose={() => setCopying(false)} />
           <TakeSnapshotModal source={taking ? { kind: 'variant', id: v.id, name: v.name } : null} onClose={() => setTaking(false)} />
           <CreateDocumentModal source={{ origin: 'variant', id: v.id, name: v.name }} opened={tex} onClose={() => setTex(false)}
