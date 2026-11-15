@@ -1,4 +1,5 @@
 import { Alert, Button, Chip, Group, Loader, Modal, NumberInput, SegmentedControl, Select, Stack, Text, Tooltip } from '@mantine/core'
+import { AddSelect } from '../AddSelect'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -114,8 +115,8 @@ export function StartSessionModal({ vacancyId, opened, onClose }: { vacancyId: n
                 <Chip key={topic} size="xs" checked onChange={() => setAdded(added.filter((x) => x !== topic))}>{topic}</Chip>
               ))}
             </Group>
-            <Select size="xs" w={260} placeholder="Добавить тему из реестра" searchable data={options} value={null}
-              onChange={(v) => v && setAdded([...added, v])} nothingFoundMessage="Нет такого навыка" />
+            <AddSelect size="xs" w={260} placeholder="Добавить тему из реестра" data={options}
+              onAdd={(v) => setAdded([...added, v])} nothingFoundMessage="Нет такого навыка" />
           </Stack>
         )}
         <Group grow align="flex-start">

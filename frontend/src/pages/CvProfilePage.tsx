@@ -18,7 +18,7 @@ import { SubmitButton } from '../components/SubmitButton'
 import { CONTACT_KINDS } from '../lib/contacts'
 import { LEVELS, isEmptyText, moved, newId, textOf } from '../lib/cv'
 import { plural } from '../lib/format'
-import { optionKey, skillKey, skillOptions } from '../lib/skills'
+import { optionKey, shownName, skillKey, skillOptions } from '../lib/skills'
 import { profileCompanies, skillMentions } from '../lib/skillMentions'
 import { useSkillFilter } from '../lib/synonyms'
 import { QueryStatus } from '../components/QueryStatus'
@@ -138,7 +138,7 @@ function HeaderTab({ doc, update }: { doc: Doc; update: Update }) {
         <Title order={5} mb="sm">Контакты</Title>
         <Stack gap="xs">
           {doc.contacts.map((c, i) => (
-            <Group key={c.id} gap="xs" wrap="nowrap">
+            <Group key={c.id} gap="xs" wrap="nowrap" style={{ opacity: c.off_by_default ? 0.55 : undefined }}>
               <Select size="xs" w={140} data={CONTACT_KINDS} value={c.kind} allowDeselect={false}
                 leftSection={<ContactIcon kind={c.kind} />}
                 renderOption={({ option }) => (
@@ -149,13 +149,8 @@ function HeaderTab({ doc, update }: { doc: Doc; update: Update }) {
                 onChange={(e) => setContacts(doc.contacts.map((x, j) => (j === i ? { ...x, label: e.currentTarget.value } : x)))} />
               <TextInput size="xs" placeholder="Ссылка: https://t.me/…, mailto:…, tel:…" value={c.url} style={{ flex: 1 }}
                 onChange={(e) => setContacts(doc.contacts.map((x, j) => (j === i ? { ...x, url: e.currentTarget.value } : x)))} />
-              <Checkbox size="xs" label="по умолчанию" checked={!c.off_by_default}
-                title="Включён в резюме по умолчанию; без отметки — только где вариант включит его сам"
-                onChange={(e) => {
-                  const on = e.currentTarget.checked
-                  setContacts(doc.contacts.map((x, j) => (j === i ? { ...x, off_by_default: on ? undefined : true } : x)))
-                }} />
               <ItemActions index={i} count={doc.contacts.length} onMove={(a, b) => setContacts(moved(doc.contacts, a, b))}
+                defaultOn={{ off: c.off_by_default, onChange: (off) => setContacts(doc.contacts.map((x, j) => (j === i ? { ...x, off_by_default: off } : x))) }}
                 onDelete={() => setContacts(doc.contacts.filter((_, j) => j !== i))} />
             </Group>
           ))}
@@ -218,6 +213,7 @@ function ExperienceTab({ doc, update }: { doc: Doc; update: Update }) {
           onChange={(company) => setCompanies(doc.companies.map((x, j) => (j === i ? company : x)))}
           actions={
             <ItemActions index={i} count={doc.companies.length} onMove={(a, b) => setCompanies(moved(doc.companies, a, b))}
+              defaultOn={{ off: c.off_by_default, onChange: (off) => setCompanies(doc.companies.map((x, j) => (j === i ? { ...x, off_by_default: off } : x))) }}
               onDelete={() =>
                 modals.openConfirmModal({
                   title: `Удалить компанию «${c.name || 'без названия'}»?`,
@@ -269,7 +265,7 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
         <Group justify="space-between" wrap="nowrap">
           <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={onToggle}>
             {chevron}
-            <Text fw={600} c={invalid ? 'red' : undefined}>{c.name || 'Без названия'}</Text>
+            <Text fw={600} c={invalid ? 'red' : c.off_by_default ? 'dimmed' : undefined}>{c.name || 'Без названия'}</Text>
             <Text size="sm" c="dimmed" truncate>
               {[`${c.start} — ${c.end ?? 'по н.в.'}`, location, plural(c.projects.length, 'проект', 'проекта', 'проектов'),
                 plural(c.achievements.length, 'достижение', 'достижения', 'достижений')].filter(Boolean).join(' · ')}
@@ -321,6 +317,15 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
           <Text size="sm" fw={500}>Стек</Text>
           <Text size="xs" c="dimmed" mb={4}>Навыки реестра; порядок — как в строке «Стек» резюме, перетащите навык, чтобы поменять</Text>
           <SortableSkills skills={c.stack} onReorder={(stack) => set({ stack })} removeLabel="Убрать из стека"
+            label={(s) => {
+              // As in the variant, by the profile's skill options (spec 018 §6.3).
+              const o = skillOptions(s, doc.skill_options)
+              return `${shownName(s, o)}${o.exclude ? ' (исключён)' : o.hide_in_stacks ? ' (скрыт в стеках)' : ''}`
+            }}
+            color={(s) => {
+              const o = skillOptions(s, doc.skill_options)
+              return o.exclude || o.hide_in_stacks ? 'dimmed' : undefined
+            }}
             onRemove={(s) => set({ stack: c.stack.filter((x) => x !== s) })}
             addOptions={[{ group: 'Навыки реестра', items: skills.filter((s) => !c.stack.some((x) => skillKey(x) === skillKey(s))) }]}
             onAdd={(s) => set({ stack: [...c.stack, s] })} />
@@ -329,11 +334,12 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
           <Text size="sm" fw={500} mb={4}>Проекты</Text>
           <Stack gap={6}>
             {c.projects.map((p, i) => (
-              <Group key={p.id} gap="xs" wrap="nowrap" align="flex-start">
+              <Group key={p.id} gap="xs" wrap="nowrap" align="flex-start" style={{ opacity: p.off_by_default ? 0.55 : undefined }}>
                 <div style={{ flex: 1 }}>
                   <BiText value={p.text} multiline onChange={(text) => set({ projects: c.projects.map((x, j) => (j === i ? { ...x, text } : x)) })} />
                 </div>
                 <ItemActions index={i} count={c.projects.length} onMove={(a, b) => set({ projects: moved(c.projects, a, b) })}
+                  defaultOn={{ off: p.off_by_default, onChange: (off) => set({ projects: c.projects.map((x, j) => (j === i ? { ...x, off_by_default: off } : x)) }) }}
                   onDelete={() => set({
                     projects: c.projects.filter((_, j) => j !== i),
                     // Its achievements stay, without a project (spec 010 §5).
@@ -349,14 +355,15 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
           <Text size="sm" fw={500} mb={4}>Достижения</Text>
           <Stack gap="xs">
             <ItemAccordion items={c.achievements} keyOf={(a) => a.id} value={openAchievement} onChange={setOpenAchievement}
-              title={(a) => anyText(a.text) || <Text span inherit c="dimmed">Новое достижение</Text>}
+              title={(a) => <Text span inherit c={a.off_by_default ? 'dimmed' : undefined}>{anyText(a.text) || <Text span inherit c="dimmed">Новое достижение</Text>}</Text>}
               summary={(a) => [
                 a.levels.length ? LEVELS.filter((l) => a.levels.includes(l.value)).map((l) => l.label).join(', ') : 'все уровни',
                 a.skills.join(', '),
                 a.project && `проект: ${anyText(c.projects.find((p) => p.id === a.project)?.text) || 'без текста'}`,
               ].filter(Boolean).join(' · ')}
-              actions={(_, i) => (
+              actions={(a, i) => (
                 <ItemActions index={i} count={c.achievements.length} onMove={(x, y) => setAchievements(moved(c.achievements, x, y))}
+                  defaultOn={{ off: a.off_by_default, onChange: (off) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, off_by_default: off } : x))) }}
                   onDelete={() => setAchievements(c.achievements.filter((_, j) => j !== i))} />
               )}>
               {(a, i) => (
@@ -402,10 +409,11 @@ function EducationTab({ doc, update }: { doc: Doc; update: Update }) {
         <Title order={5} mb="sm">Образование</Title>
         <Stack gap="xs">
           <ItemAccordion items={doc.education} keyOf={(e) => e.id} value={openEducation} onChange={setOpenEducation}
-            title={(e) => anyText(e.name) || <Text span inherit c="dimmed">Новое образование</Text>}
+            title={(e) => <Text span inherit c={e.off_by_default ? 'dimmed' : undefined}>{anyText(e.name) || <Text span inherit c="dimmed">Новое образование</Text>}</Text>}
             summary={(e) => [anyText(e.qualification), [e.start, e.end].filter((y) => y != null).join(' — ')].filter(Boolean).join(' · ')}
-            actions={(_, i) => (
+            actions={(e, i) => (
               <ItemActions index={i} count={doc.education.length} onMove={(a, b) => setEducation(moved(doc.education, a, b))}
+                defaultOn={{ off: e.off_by_default, onChange: (off) => setEducation(doc.education.map((x, j) => (j === i ? { ...x, off_by_default: off } : x))) }}
                 onDelete={() => setEducation(doc.education.filter((_, j) => j !== i))} />
             )}>
             {(e, i) => (
@@ -439,7 +447,7 @@ function EducationTab({ doc, update }: { doc: Doc; update: Update }) {
         <Title order={5} mb="sm">Языки</Title>
         <Stack gap="xs">
           {doc.languages.map((l, i) => (
-            <Group key={l.id} gap="xs" wrap="nowrap" align="flex-start">
+            <Group key={l.id} gap="xs" wrap="nowrap" align="flex-start" style={{ opacity: l.off_by_default ? 0.55 : undefined }}>
               <div style={{ flex: 1 }}>
                 <BiText value={l.name} placeholder={{ ru: 'Английский', en: 'English' }}
                   onChange={(name) => setLanguages(doc.languages.map((x, j) => (j === i ? { ...x, name } : x)))} />
@@ -449,6 +457,7 @@ function EducationTab({ doc, update }: { doc: Doc; update: Update }) {
                   onChange={(level) => setLanguages(doc.languages.map((x, j) => (j === i ? { ...x, level } : x)))} />
               </div>
               <ItemActions index={i} count={doc.languages.length} onMove={(a, b) => setLanguages(moved(doc.languages, a, b))}
+                defaultOn={{ off: l.off_by_default, onChange: (off) => setLanguages(doc.languages.map((x, j) => (j === i ? { ...x, off_by_default: off } : x))) }}
                 onDelete={() => setLanguages(doc.languages.filter((_, j) => j !== i))} />
             </Group>
           ))}
@@ -523,8 +532,8 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
       <Card withBorder>
         <Title order={5}>Навыки в резюме</Title>
         <Text size="sm" c="dimmed" mb="sm">
-          Группы раздела «Навыки» и порядок навыков в них — для всех вариантов (вариант может поменять порядок внутри
-          группы). Навык не из группы в «Навыках» не показывается. Серым — скрытые в «Навыках»; навык не из стеков
+          Группы раздела «Навыки» и порядок навыков в них — для всех вариантов (вариант может переименовать, скрыть,
+          поменять состав и порядок, добавить свои). Навык не из группы в «Навыках» не показывается. Серым — скрытые в «Навыках»; навык не из стеков
           показывается, если это навык без упоминания со снятой «Скрыть в «Навыках»» (ниже, в настройках).
         </Text>
         <Text size="xs" c="dimmed" mb="xs">Перетащите навык, чтобы поменять порядок.</Text>
@@ -533,12 +542,13 @@ function CatalogsTab({ doc, update }: { doc: Doc; update: Update }) {
             const others = stackSkills.filter((s) => !has(cat.skills, s))
             return (
               <div key={cat.id}>
-                <Group gap="xs" wrap="nowrap" mb={4}>
+                <Group gap="xs" wrap="nowrap" mb={4} style={{ opacity: cat.off_by_default ? 0.55 : undefined }}>
                   <TextInput size="xs" placeholder="Группа" value={cat.name.ru ?? ''} style={{ flex: 1 }}
                     error={!cat.name.ru?.trim()} onChange={(e) => setCategory(i, { name: { ...cat.name, ru: e.currentTarget.value } })} />
                   <TextInput size="xs" placeholder="English" value={cat.name.en ?? ''} style={{ flex: 1 }}
                     onChange={(e) => setCategory(i, { name: { ...cat.name, en: e.currentTarget.value } })} />
                   <ItemActions index={i} count={categories.length} onMove={(a, b) => setCategories(moved(categories, a, b))}
+                    defaultOn={{ off: cat.off_by_default, onChange: (off) => setCategory(i, { off_by_default: off }) }}
                     onDelete={() => setCategories(categories.filter((_, j) => j !== i))} />
                 </Group>
                 <SortableSkills skills={cat.skills} onReorder={(skills) => setCategory(i, { skills })}

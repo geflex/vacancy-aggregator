@@ -15,8 +15,8 @@ import {
   IconUpload,
   IconUser,
 } from '@tabler/icons-react'
-import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useState } from 'react'
+import { Link, Navigate, useSearchParams } from 'react-router'
 import { useCvLibrary } from '../api/hooks'
 import type { CvLibraryQuery } from '../api/types'
 import { CopyVariantModal } from '../components/cv/CopyVariantModal'
@@ -32,13 +32,16 @@ import { QueryStatus } from '../components/QueryStatus'
 
 /** «Резюме»: the library of variants, snapshots and files (spec 016 §5, §6; 009 §10). */
 export function CvListPage() {
+  const [searchParams] = useSearchParams()
+  // Without parameters — the filters used last time (spec 016 §5.1), before the first render of
+  // the list: otherwise it shows and loads the unfiltered one first.
+  const saved = searchParams.toString() ? null : storage(() => localStorage.getItem(SAVED_QUERY), null)
+  if (saved) return <Navigate to={{ search: saved }} replace />
+  return <CvLibrary />
+}
+
+function CvLibrary() {
   const [searchParams, setSearchParams] = useSearchParams()
-  // Without parameters — the filters used last time (spec 016 §5.1).
-  useEffect(() => {
-    if (searchParams.toString()) return
-    const saved = storage(() => localStorage.getItem(SAVED_QUERY), null)
-    if (saved) setSearchParams(new URLSearchParams(saved), { replace: true })
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const query = parseQuery(searchParams)
   const setQuery = (patch: Partial<CvLibraryQuery>, keepPage = false) => {
     const next = toSearch({ ...query, ...patch, ...(keepPage ? {} : { page: undefined }) })

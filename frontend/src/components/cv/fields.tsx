@@ -1,4 +1,4 @@
-import { ActionIcon, Group, Text, TextInput, Textarea, Tooltip } from '@mantine/core'
+import { ActionIcon, Checkbox, Group, Text, TextInput, Textarea, Tooltip } from '@mantine/core'
 import { IconArrowDown, IconArrowUp, IconLanguage, IconTrash } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 
@@ -73,14 +73,17 @@ export function BiText({ label, value, onChange, multiline, description, placeho
 }
 
 /** Up, down, delete for an item of a list. */
-export function ItemActions({ index, count, onMove, onDelete }: {
+export function ItemActions({ index, count, onMove, onDelete, defaultOn }: {
   index: number
   count: number
   onMove: (from: number, to: number) => void
   onDelete?: () => void
+  /** «Включён по умолчанию» of a profile item a variant includes (spec 009 §3.1). */
+  defaultOn?: { off: boolean | undefined; onChange: (off: boolean | undefined) => void }
 }) {
   return (
     <Group gap={2} wrap="nowrap">
+      {defaultOn && <DefaultOn {...defaultOn} />}
       <ActionIcon size="sm" variant="subtle" disabled={index === 0} onClick={() => onMove(index, index - 1)}>
         <IconArrowUp size={14} />
       </ActionIcon>
@@ -93,6 +96,15 @@ export function ItemActions({ index, count, onMove, onDelete }: {
         </Tooltip>
       )}
     </Group>
+  )
+}
+
+/** A bare checkbox (spec 009 §3.1): off — the item is in a variant only where it includes it. */
+export function DefaultOn({ off, onChange }: { off: boolean | undefined; onChange: (off: boolean | undefined) => void }) {
+  return (
+    <Tooltip label="Включён в резюме по умолчанию; без отметки — только где вариант включит его сам">
+      <Checkbox size="xs" mr={4} checked={!off} onChange={(e) => onChange(e.currentTarget.checked ? undefined : true)} />
+    </Tooltip>
   )
 }
 

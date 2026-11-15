@@ -656,3 +656,105 @@ def test_contact_off_by_default() -> None:
     assert contacts({}) == (["tg"], False, False)
     assert contacts({"contacts": {"in": {"include": True}}}) == (["tg", "in"], True, False)
     assert contacts({"contacts": {"tg": {"include": False}}}) == ([], False, False)
+
+
+def test_variant_categories() -> None:
+    """Spec 018 §3.8: the variant's groups — differences over the profile's."""
+    overrides = {
+        "skill_categories": {
+            "СУБД": {"name": T("Базы данных"), "skills": {"Kafka": True, "Redis": False}},
+            "Брокеры": {"include": False},
+            "ai": {"name": T("AI", "AI tools"), "skills": {"FastAPI": True}},
+        },
+        "category_order": ["ai", "СУБД"],
+        "skill_order": {"СУБД": ["Kafka"]},
+    }
+    res = run(overrides)
+    assert [(g.category, g.name, g.skills) for g in res.cv.skills] == [
+        ("ai", "AI", ["FastAPI"]),
+        ("СУБД", "Базы данных", ["Kafka", "PostgreSQL"]),
+        ("Фреймворки", "Фреймворки", ["FastAPI", "React"]),
+    ]
+    assert not res.errors
+    # The English name stays the profile's where the variant sets only ru.
+    en = run({**overrides, "lang": "en"})
+    assert [g.name for g in en.cv.skills] == ["AI tools", "Databases", "Frameworks"]
+    # A child brings the hidden group back; the parent's own group can be hidden by it.
+    child = {"skill_categories": {"Брокеры": {"include": True}, "ai": {"include": False}}}
+    res = run(merge(overrides, child))
+    assert [g.category for g in res.cv.skills] == ["СУБД", "Фреймворки", "Брокеры"]
+    # Profile edits reach the variant where it did not override them.
+    profile = PROFILE.model_copy(deep=True)
+    db = next(c for c in profile.skill_categories if c.id == "СУБД")
+    db.skills.append("Pytest")
+    db.name = Text(ru="СУБД", en="DBMS")
+    shown = {**overrides, "lang": "en", "skills": {"Pytest": {"hide_in_skills": False}}}
+    res = resolve(profile, clean(shown), REGISTRY, TODAY)
+    group = next(g for g in res.cv.skills if g.category == "СУБД")
+    assert group.name == "DBMS" and group.skills == ["Kafka", "PostgreSQL", "Pytest"]
+    # An override of a group gone from the profile, without a name — an orphan.
+    res = run({"skill_categories": {"gone": {"skills": {"Kafka": True}}}})
+    assert any(i.ref == "orphan:skill_categories.gone" for i in res.issues)
+    assert all(g.category != "gone" for g in res.cv.skills)
+    # «Нет категории» — by the variant's groups.
+    go = {"core_skills": {"Go": True}, "skills": {"Go": {"hide_in_skills": False}}}
+    res = run({**go, "skill_categories": {"ai": {"name": T("AI"), "skills": {"Go": True}}}})
+    assert _skills(res)["ai"] == ["Go"]
+    assert not any("нет категории" in i.message for i in res.issues)
+
+
+def test_rename_skill_in_variant_categories() -> None:
+    overrides = {"skill_categories": {"a": {"skills": {"redis": False}}, "b": {"include": False}}}
+    assert rename_in_overrides(overrides, "Redis", "KeyDB") == {
+        "skill_categories": {"a": {"skills": {"KeyDB": False}}, "b": {"include": False}}
+    }
+
+
+def test_off_by_default_items() -> None:
+    """Spec 009 §3.1: any item a variant includes can be off by default in the profile."""
+    profile = PROFILE.model_copy(deep=True)
+    acme, old = profile.companies
+    old.off_by_default = True
+    acme.projects[0].off_by_default = True
+    next(a for a in acme.achievements if a.id == "cache").off_by_default = True
+    profile.education[0].off_by_default = True
+    profile.languages[0].off_by_default = True
+    next(c for c in profile.skill_categories if c.id == "Брокеры").off_by_default = True
+
+    # Stored only when set: older documents stay as they were.
+    assert "off_by_default" not in PROFILE.model_dump()["companies"][1]
+    assert profile.model_dump()["companies"][1]["off_by_default"] is True
+
+    def go(overrides: dict):
+        return resolve(profile, clean(overrides), REGISTRY, TODAY)
+
+    res = go({})
+    assert [c.id for c in res.cv.companies] == ["acme"]
+    assert res.cv.about.startswith("Разработчик с 2-летним")  # OldCo is not counted
+    assert res.elements["companies.old"].model_dump() == {"included": False, "auto": False}
+    # The project is out with its achievements (as excluded by hand, spec 010 §5).
+    assert res.cv.companies[0].projects == [] and "ui" not in achievements(res)
+    assert "cache" not in achievements(res)
+    assert not res.cv.education and not res.cv.languages
+    assert all(g.category != "Брокеры" for g in res.cv.skills)
+
+    res = go(
+        {
+            "companies": {
+                "old": {"include": True},
+                "acme": {
+                    "projects": {"p1": {"include": True}},
+                    "achievements": {"cache": {"include": True}},
+                },
+            },
+            "education": {"uni": {"include": True}},
+            "languages": {"en": {"include": True}},
+            "skill_categories": {"Брокеры": {"include": True}},
+        }
+    )
+    assert [c.id for c in res.cv.companies] == ["acme", "old"]
+    assert res.cv.about.startswith("Разработчик с 5-летним")
+    assert {"ui", "cache"} <= set(achievements(res))
+    assert res.cv.companies[0].projects and res.cv.education and res.cv.languages
+    assert any(g.category == "Брокеры" for g in res.cv.skills)
+    assert res.elements["companies.old"].model_dump() == {"included": True, "auto": False}

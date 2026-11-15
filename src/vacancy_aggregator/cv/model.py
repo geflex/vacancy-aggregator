@@ -36,6 +36,20 @@ class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class _Item(_Model):
+    """A profile item a variant includes; `off_by_default` is stored only when set, so documents
+    from before it (spec 009 §3.1, 2026-11-15) stay as they were."""
+
+    off_by_default: bool = False  # not in a variant until it includes it (spec 009 §3.1)
+
+    @model_serializer(mode="wrap")
+    def _without_default(self, handler: Any) -> dict[str, Any]:
+        out: dict[str, Any] = handler(self)
+        if not out.get("off_by_default"):
+            out.pop("off_by_default", None)
+        return out
+
+
 class Text(_Model):
     """A bilingual text; a missing translation is an error where it is shown (spec §3)."""
 
@@ -114,12 +128,12 @@ class Position(_Model):
     title: Text | None = None  # None — the profile's default for the level
 
 
-class Project(_Model):
+class Project(_Item):
     id: str
     text: Text
 
 
-class Achievement(_Model):
+class Achievement(_Item):
     id: str
     text: Text
     levels: list[Level] = []  # empty — for every level
@@ -133,7 +147,7 @@ def _month(value: str | None) -> str | None:
     return value
 
 
-class Company(_Model):
+class Company(_Item):
     id: str
     name: str
     location: str | None = None  # Location.id
@@ -150,7 +164,7 @@ class Company(_Model):
         return _month(value)
 
 
-class Education(_Model):
+class Education(_Item):
     id: str
     name: Text
     qualification: Text = Text()
@@ -159,7 +173,7 @@ class Education(_Model):
     end: int
 
 
-class Language(_Model):
+class Language(_Item):
     id: str
     name: Text
     level: Text
@@ -179,7 +193,7 @@ class SkillOptions(_Model):
         return {k: v for k, v in handler(self).items() if v is not None}
 
 
-class SkillCategory(_Model):
+class SkillCategory(_Item):
     """A group of «Навыки» (spec 018 §3.5); `skills` in the resume's order."""
 
     id: str
@@ -268,6 +282,15 @@ class LanguageOverride(_Model):
     level: Text | None = None
 
 
+class CategoryOverride(_Model):
+    """A «Навыки» group in a variant (spec 018 §3.8): only what differs; an id not in the
+    profile is the variant's own group."""
+
+    include: bool | None = None
+    name: Text | None = None  # over the profile's, each language on its own
+    skills: dict[str, bool] | None = None  # True — added (at the end), False — removed
+
+
 class Layout(_Model):
     justify: bool | None = None
     date_format: Literal["YYYY.MM", "MM.YYYY", "month"] | None = None
@@ -293,6 +316,8 @@ class Overrides(_Model):
     skills: dict[str, SkillOptions] | None = None  # over the profile's (spec 018 §3)
     core_skills: dict[str, bool] | None = None  # over the profile's (spec 010 §6)
     skill_order: dict[str, list[str]] | None = None  # {category id: skills first}
+    skill_categories: dict[str, CategoryOverride] | None = None  # spec 018 §3.8
+    category_order: list[str] | None = None  # group ids first
     education: dict[str, Include] | None = None
     languages: dict[str, LanguageOverride] | None = None
     contacts: dict[str, Include] | None = None

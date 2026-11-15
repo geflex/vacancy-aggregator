@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from vacancy_aggregator.cv.categories import variant_categories
 from vacancy_aggregator.cv.model import Overrides, Profile
 from vacancy_aggregator.cv.resolve import Resolution, _interval, union_months
 from vacancy_aggregator.skills.registry import NOT_SKILL, Registry, key
@@ -94,7 +95,8 @@ def vacancy_skills(
         for skill, skill_options in values.items():
             options.setdefault(key(skill), {}).update(skill_options.model_dump(exclude_none=True))
     in_stacks = {key(s) for c in cv.companies for s in c.skills}  # before hiding
-    in_category = {key(s) for c in profile.skill_categories for s in c.skills}
+    groups = variant_categories(profile.skill_categories, o)  # 018 §3.8
+    in_category = {key(s) for c in groups for s in c.skills}
     core = {key(s) for s in cv.core_skills}
 
     out: list[VacancySkill] = []
