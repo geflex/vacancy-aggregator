@@ -11,10 +11,11 @@ from itertools import accumulate
 from vacancy_aggregator.extract.rules import (
     _CEFR_RE,
     _EMPLOYMENT,
-    _ENGLISH_MENTION,
     _ENGLISH_WORDS,
-    _SENIORITY,
     _WORK_FORMATS,
+    cefr,
+    english_mentioned,
+    seniority_matches,
 )
 from vacancy_aggregator.extract.salary import _BY_CODE
 from vacancy_aggregator.places import PlaceRegistry, current_places
@@ -46,7 +47,6 @@ def _finditer(field: str, patterns: dict[str, re.Pattern[str]], text: str) -> li
 _COMPILED = {
     "work_format": {v: re.compile(rx, re.I) for v, rx in _WORK_FORMATS.items()},
     "employment": {v: re.compile(rx, re.I) for v, rx in _EMPLOYMENT.items()},
-    "seniority": {v: re.compile(rx, re.I) for v, rx in _SENIORITY},
     "salary_currency": {
         code: re.compile(rf"(?<![a-zа-яё])(?:{rx})(?![a-zа-яё])", re.I)
         for code, rx in _BY_CODE.items()
@@ -58,12 +58,12 @@ def _english(text: str) -> list[Mention]:
     found = []
     line_start = 0
     for line in text.splitlines(keepends=True):
-        mentioned = bool(_ENGLISH_MENTION.search(line))
+        mentioned = english_mentioned(line)
         if mentioned:
             found += [
                 Mention(
                     "english_level",
-                    m.group(1).upper(),
+                    cefr(m.group(1)),
                     line_start + m.start(),
                     line_start + m.end(),
                 )
@@ -91,6 +91,9 @@ def find_mentions(
         found += [Mention("location", name, start, end), Mention("place", name, start, end)]
     for field, patterns in _COMPILED.items():
         found += _finditer(field, patterns, text)
+    found += [
+        Mention("seniority", name, start, end) for name, start, end in seniority_matches(text)
+    ]
     found += _english(text)
     utf16 = utf16_offsets(text)
     return sorted(

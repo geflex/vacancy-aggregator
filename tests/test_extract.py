@@ -117,3 +117,55 @@ async def test_extract_api() -> None:
     assert body["metadata"]["salary_from"] == 250000
     assert body["metadata"]["contacts"] == ["@hr_anna"]
     assert {"field": "salary_currency", "value": "RUB", "start": 22, "end": 23} in body["mentions"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # B63: "proficiency" is a caption, not a level
+        (
+            "English proficiency: Good communication in English, with the ability to explain "
+            "technical topics",
+            None,
+        ),
+        ("Proficient English", "C1"),
+        ("Native or bilingual proficiency in English", "native"),
+        # B63: "родн" inside "международной"
+        (
+            "Английский на уровне чтения отраслевых исследований и международной статистики",
+            None,
+        ),
+        ("Родной английский", "native"),
+        ("Английский — свободный", "C1"),
+        # a line that is only a level: a picked fragment (spec 008 §3), a value under a caption
+        ("B1+", "B1"),
+        ("уровень B2", "B2"),
+        ("Английский:\nC1", "C1"),
+        ("English proficiency at В2-С2 level", "B2"),  # Cyrillic В, С
+        ("Python 3.12", None),
+    ],
+)
+def test_english_level(text: str, expected: str | None) -> None:
+    assert extract_metadata(text).get("english_level") == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # B64: whom the vacancy mentors is not its grade
+        ("Python-разработчик\nМенторство младших разработчиков", None),
+        ("Python-разработчик\nНаставничество над младшими коллегами", None),
+        ("Backend Engineer\nMentoring junior engineers and code review", None),
+        ("Backend Engineer\nMentoring junior engineers, senior level", "senior"),
+        ("Младший аналитик\nОбучение новых сотрудников", "junior"),
+        ("Аналитик\nМы ищем младшего аналитика", "junior"),
+    ],
+)
+def test_seniority(text: str, expected: str | None) -> None:
+    assert extract_metadata(text).get("seniority") == expected
+
+
+def test_no_mentored_grade_mention() -> None:
+    registry = parse_registry({"skills": []})
+    found = find_mentions("Менторство младших разработчиков", registry)
+    assert not [m for m in found if m.field == "seniority"]

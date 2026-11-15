@@ -60,18 +60,34 @@ _SENIORITY = [
     ("junior", r"\b(?:junior|jr\.?|джун\w*|младш\w+)\b"),
     ("intern", r"\b(?:intern|trainee|стаж[её]р\w*)\b"),
 ]
+# "менторство младших разработчиков", "mentoring junior engineers": whom the vacancy mentors, not
+# its grade (backlog B64) — a lower grade up to three words after a mentoring word is not a grade.
+_MENTORED = {"junior", "intern"}
+_MENTORING_BEFORE = re.compile(
+    r"\b(?:ментор\w*|наставни\w*|обуч\w*|помо[гщч]\w*|курир\w*|развив\w*|развити\w*|"
+    r"mentor\w*|coach\w*|guid\w*|train\w*|help\w*|support\w*|onboard\w*)"
+    r"(?:\W+\w+){0,3}\W+$",
+    re.I,
+)
 _ENGLISH_MENTION = re.compile(r"\b(?:english|eng|англ\w*|английск\w*)\b", re.I)
-_CEFR_RE = re.compile(r"\b([ABC][12])\b\+?")
+# Cyrillic А/В/С look the same and get typed instead ("В2-С2").
+_CEFR_RE = re.compile(r"\b([ABCАВС][12])\b\+?")
+_LATIN = str.maketrans("АВС", "ABC")
+# A line that is only a level ("B1+", "уровень B2"): a separate line under «Английский:» or a
+# fragment picked in the text (spec 008 §3) — the level of English without the word "English".
+_LEVEL_LINE = re.compile(r"^\W*(?:(?:уровень|level)\W+)?[ABCАВС][12]\b[+-]?\W*$", re.I)
+# "Proficiency" is a caption ("English proficiency: …"), not a level (backlog B63); Russian
+# stems start at a word boundary — "родн" is inside "междуНАРОДНой".
 _ENGLISH_WORDS = [
     (r"upper[\s-]?intermediate|upper[\s-]?int\b", "B2"),
     (r"pre[\s-]?intermediate", "A2"),
     (r"\bintermediate\b", "B1"),
     (r"\badvanced\b", "C1"),
-    (r"\bproficien\w*", "C2"),
-    (r"\bfluent\b|свободн\w*", "C1"),
-    (r"\bnative\b|родно\w*", "native"),
-    (r"\belementary\b|\bbeginner\b|базов\w*", "A1"),
-    (r"разговорн\w*|conversational", "B1"),
+    (r"\bproficient\b", "C1"),
+    (r"\bfluent\b|\bсвободн\w*", "C1"),
+    (r"\bnative\b|\bродн\w*", "native"),
+    (r"\belementary\b|\bbeginner\b|\bбазов\w*", "A1"),
+    (r"\bразговорн\w*|\bconversational\b", "B1"),
 ]
 
 
@@ -88,24 +104,41 @@ def extract_employment(text: str) -> str | None:
     return found[0] if found else None
 
 
+def seniority_matches(text: str) -> list[tuple[str, int, int]]:
+    """`(grade, start, end)` of every grade mention, except mentored ones (B64)."""
+    found = []
+    for name, rx in _SENIORITY:
+        for m in re.finditer(rx, text, re.I):
+            line_start = text.rfind("\n", 0, m.start()) + 1
+            if name in _MENTORED and _MENTORING_BEFORE.search(text, line_start, m.start()):
+                continue
+            found.append((name, m.start(), m.end()))
+    return found
+
+
 def extract_seniority(title: str, text: str) -> str | None:
     """The title is authoritative ("Senior Python Developer"); the body is a fallback."""
     for part in (title, text):
-        best = None
-        for name, rx in _SENIORITY:
-            m = re.search(rx, part, re.I)
-            if m and (best is None or m.start() < best[1]):
-                best = (name, m.start())
-        if best:
-            return best[0]
+        if found := seniority_matches(part):
+            return min(found, key=lambda f: f[1])[0]
     return None
+
+
+def cefr(level: str) -> str:
+    """A matched level of `_CEFR_RE` in Latin letters."""
+    return level.upper().translate(_LATIN)
+
+
+def english_mentioned(line: str) -> bool:
+    """English is named in the line, or the line is only a level (`_LEVEL_LINE`)."""
+    return bool(_ENGLISH_MENTION.search(line) or _LEVEL_LINE.match(line.strip()))
 
 
 def extract_english(text: str) -> str | None:
     for line in text.splitlines():
-        mentioned = bool(_ENGLISH_MENTION.search(line))
+        mentioned = english_mentioned(line)
         if mentioned and (m := _CEFR_RE.search(line)):
-            return m.group(1).upper()
+            return cefr(m.group(1))
         for rx, level in _ENGLISH_WORDS:
             # "upper-intermediate" is unambiguous; other words need an English mention nearby.
             if re.search(rx, line, re.I) and (mentioned or level == "B2"):
