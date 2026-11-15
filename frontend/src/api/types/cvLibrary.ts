@@ -20,6 +20,7 @@ export interface CvLibraryItem {
   name: string
   lang: string | null
   level: string | null
+  direction: string | null // a specialization (spec 031 §6.3)
   parent_key: string | null
   base: string | null
   vacancy: { id: number; title: string; company: string | null } | null
@@ -47,6 +48,7 @@ export interface CvLibraryQuery {
   kinds?: CvLibraryKind[]
   langs?: string[]
   levels?: string[]
+  directions?: string[] // specializations (spec 031 §6.3)
   base_id?: number | null
   applied?: boolean | null
   stages?: string[]
@@ -76,6 +78,7 @@ export interface CvSnapshotOut {
   variant: CvVariantRef | null
   lang: string | null
   level: string | null
+  direction: string | null
   pdf_name: string
   pdf_size: number
   source_name: string | null
@@ -199,6 +202,7 @@ export interface CvFileOut {
   size: number
   lang: string | null
   level: string | null
+  direction: string | null
   note: string
   origin: 'application' | 'upload'
   created_at: string

@@ -72,7 +72,7 @@ export function useUploadCvFile() {
   })
 }
 
-export type CvFilePatch = { name?: string; lang?: string | null; level?: string | null; note?: string }
+export type CvFilePatch = { name?: string; lang?: string | null; level?: string | null; direction?: string | null; note?: string }
 
 export function usePatchCvFile(id: number) {
   const qc = useQueryClient()

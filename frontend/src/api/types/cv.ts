@@ -16,7 +16,12 @@ export interface CvContact { id: string; kind: CvContactKind; label: string; url
 
 export interface CvLocation { id: string; name: CvText }
 
-export interface CvPosition { level: CvLevel; title?: CvText | null }
+export interface CvPosition {
+  level: CvLevel
+  title?: CvText | null
+  /** Direction id → the title in it; only additional directions (spec 031 §3.3). */
+  by_direction?: Record<string, CvText>
+}
 
 export interface CvProject { id: string; text: CvText; off_by_default?: boolean }
 
@@ -29,6 +34,8 @@ export interface CvAchievement {
   skills: string[]
   /** A project of the same company (spec 010 §5). */
   project?: string | null
+  /** Direction ids; empty — for every direction (spec 031 §3.3). */
+  directions?: string[]
 }
 
 export interface CvCompany {
@@ -78,6 +85,31 @@ export interface CvProfileDocument {
   skill_options: Record<string, CvSkillOptions>
   /** Out of the stacks: in the match without years; hidden in «Навыки» unless turned off (spec 018 §3.6). */
   core_skills: string[]
+  /** Resume directions, the first is the base one (spec 031 §3.1). */
+  directions?: CvDirection[]
+}
+
+/** A resume direction (spec 031): a registry specialization, its spelling for `{direction}` and,
+ * unless it is the base one, what differs from the profile. */
+export interface CvDirection {
+  id: string
+  /** A canonical name of the specializations registry (spec 013). */
+  specialization: string
+  /** The spelling; empty — the specialization's name. */
+  title: CvText
+  levels?: Partial<Record<CvLevel, { title?: CvText | null }>>
+  about?: CvText | null
+  about_by_level?: Partial<Record<CvLevel, CvText>>
+  skill_options?: Record<string, CvSkillOptions>
+  skill_categories?: Record<string, CvCategoryOverride>
+  category_order?: string[] | null
+}
+
+/** «Сделать основным» / deleting a direction (spec 031 §3.4, §3.6). */
+export interface CvDirectionChange {
+  rewritten: string[]
+  changed: string[]
+  profile: CvProfileOut | null
 }
 
 export interface CvSkillCategory { id: string; name: CvText; skills: string[]; off_by_default?: boolean }
@@ -107,6 +139,8 @@ export interface CvProfileOut {
 export interface CvCompanyOverride {
   include?: boolean
   position?: CvLevel
+  /** The position's text over the found one (spec 031 §4.2). */
+  position_title?: CvText
   page_break?: boolean
   projects?: Record<string, { include?: boolean }>
   achievements?: Record<string, { include?: boolean; text?: CvText }>
@@ -122,6 +156,8 @@ export type CvSection = 'experience' | 'education' | 'skills' | 'languages'
 export interface CvOverrides {
   lang?: CvLang
   level?: CvLevel
+  /** A direction id (spec 031 §4.1). */
+  direction?: string
   title?: CvText
   about?: CvText
   show_projects?: boolean
@@ -170,6 +206,9 @@ export interface CvResolved {
   lang: CvLang
   level: CvLevel
   grade: string
+  /** The direction's specialization and spelling (spec 031); null — the profile has none. */
+  direction?: string | null
+  direction_title?: string
   name: string
   title: string
   /** `stack` — shown names; `skills` — canonical, shown somewhere (spec 018). */
@@ -194,6 +233,8 @@ export interface CvVariantOut {
   vacancy: { id: number; title: string; company: string | null } | null
   lang: CvLang
   level: CvLevel
+  /** The direction's specialization (spec 031); null — the profile has no directions. */
+  direction?: string | null
   updated_at: string
   errors: number
   warnings: number

@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../client'
 import type {
+  CvDirectionChange,
   CvMatches,
   CvOverrides,
   CvProfileDocument,
@@ -19,6 +20,25 @@ import { cvKeys, cvTemplateKeys, keys } from './keys'
 
 export function useCvProfile() {
   return useQuery({ queryKey: cvKeys.profile, queryFn: () => api<CvProfileOut>('/cv/profile') })
+}
+
+/** «Сделать основным» / deleting a direction (spec 031 §3.4, §3.6): a dry run tells which variants
+ * get rewritten and whose resume would still change; the real one saves the profile and variants. */
+export function useDirectionChange() {
+  const qc = useQueryClient()
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: ({ action, id, version, dryRun }: { action: 'base' | 'delete'; id: string; version: number; dryRun: boolean }) => {
+      const query = `dry_run=${dryRun}&version=${version}`
+      const path = action === 'base' ? `/cv/profile/directions/${encodeURIComponent(id)}/base` : `/cv/profile/directions/${encodeURIComponent(id)}`
+      return api<CvDirectionChange>(`${path}?${query}`, { method: action === 'base' ? 'POST' : 'DELETE' })
+    },
+    onSuccess: (data) => {
+      if (!data.profile) return
+      qc.setQueryData(cvKeys.profile, data.profile)
+      qc.invalidateQueries({ queryKey: ['cv'], predicate: (q) => q.queryKey[1] !== 'profile' })
+    },
+  })
 }
 
 /** Variants resolve against the profile: they are refetched after a save. */

@@ -10,6 +10,8 @@ import { ContactIcon } from '../components/cv/ContactIcon'
 import { BiText, ItemActions, SubstitutionsHint } from '../components/cv/fields'
 import { ItemAccordion } from '../components/ItemAccordion'
 import { SkillOptionsTable } from '../components/cv/SkillOptionsTable'
+import { DirectionGroups, DirectionPicker, DirectionsCard } from '../components/cv/ProfileDirections'
+import { directionsOf } from '../lib/cvDirections'
 import { SortableSkills } from '../components/cv/SortableSkills'
 import { PageHeader } from '../components/PageHeader'
 import { SaveErrors, Sticky } from '../components/SettingsForm'
@@ -99,7 +101,9 @@ export function CvProfilePage() {
             <Tabs.Tab value="history" ml="auto">История</Tabs.Tab>
           </Tabs.List>
         </Sticky>
-        <Tabs.Panel value="general"><GeneralTab doc={draft} update={update} /></Tabs.Panel>
+        <Tabs.Panel value="general">
+          <GeneralTab doc={draft} update={update} saved={saved!} version={profile.data.version} dirty={dirty} />
+        </Tabs.Panel>
         <Tabs.Panel value="experience"><ExperienceTab doc={draft} update={update} /></Tabs.Panel>
         <Tabs.Panel value="skill-groups"><SkillGroupsTab doc={draft} update={update} /></Tabs.Panel>
         <Tabs.Panel value="skill-options"><SkillOptionsTab doc={draft} update={update} /></Tabs.Panel>
@@ -122,11 +126,13 @@ function useLocationOptions(doc: Doc) {
   return doc.locations.map((l) => ({ value: l.id, label: textOf(l.name) || textOf(l.name, 'en') || l.id }))
 }
 
-/** «Общее»: the header, education and languages, locations, template labels (spec 009 §10). */
-function GeneralTab({ doc, update }: { doc: Doc; update: Update }) {
+/** «Общее»: the header, directions, education and languages, locations, template labels
+ * (spec 009 §10, 031 §6.1). */
+function GeneralTab({ doc, update, saved, version, dirty }: { doc: Doc; update: Update; saved: Doc; version: number; dirty: boolean }) {
   return (
     <Stack>
       <HeaderSections doc={doc} update={update} />
+      <DirectionsCard doc={doc} update={update} saved={saved} version={version} dirty={dirty} />
       <EducationSections doc={doc} update={update} />
       <LocationsCard doc={doc} update={update} />
       <LabelsCard doc={doc} update={update} />
@@ -319,10 +325,28 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
                 <Group key={level} gap="xs" wrap="nowrap" align="flex-start">
                   <Checkbox size="xs" label={label} w={80} mt={6} checked={!!p} onChange={(e) => togglePosition(level, e.currentTarget.checked)} />
                   {p && (
-                    <div style={{ flex: 1 }}>
+                    <Stack gap={4} style={{ flex: 1 }}>
                       <BiText value={p.title} placeholder={{ ru: textOf(doc.levels[level].position, 'ru'), en: textOf(doc.levels[level].position, 'en') }}
                         onChange={(title: CvText) => set({ positions: c.positions.map((x) => (x.level === level ? { ...x, title } : x)) })} />
-                    </div>
+                      {/* Its text in additional directions (spec 031 §3.3); empty — the level's. */}
+                      {directionsOf(doc).slice(1).map((d) => {
+                        const fallback = p.title && !isEmptyText(p.title) ? p.title : doc.levels[level].position
+                        return (
+                          <BiText key={d.id} label={<Text size="xs" c="dimmed">В направлении {d.specialization}</Text>}
+                            value={p.by_direction?.[d.id] ?? {}}
+                            placeholder={{ ru: textOf(fallback, 'ru'), en: textOf(fallback, 'en') }}
+                            onChange={(title: CvText) => set({
+                              positions: c.positions.map((x) => {
+                                if (x.level !== level) return x
+                                const byDirection = { ...(x.by_direction ?? {}) }
+                                if (isEmptyText(title)) delete byDirection[d.id]
+                                else byDirection[d.id] = title
+                                return { ...x, by_direction: byDirection }
+                              }),
+                            })} />
+                        )
+                      })}
+                    </Stack>
                   )}
                 </Group>
               )
@@ -374,6 +398,7 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
               title={(a) => <Text span inherit c={a.off_by_default ? 'dimmed' : undefined}>{anyText(a.text) || <Text span inherit c="dimmed">Новое достижение</Text>}</Text>}
               summary={(a) => [
                 a.levels.length ? LEVELS.filter((l) => a.levels.includes(l.value)).map((l) => l.label).join(', ') : 'все уровни',
+                (a.directions ?? []).length > 0 && directionsOf(doc).filter((d) => a.directions!.includes(d.id)).map((d) => d.specialization).join(', '),
                 a.skills.join(', '),
                 a.project && `проект: ${anyText(c.projects.find((p) => p.id === a.project)?.text) || 'без текста'}`,
               ].filter(Boolean).join(' · ')}
@@ -389,6 +414,12 @@ function CompanyCard({ doc, company: c, opened, onToggle, onChange, actions }: {
                   <Group gap="xs" grow>
                     <MultiSelect size="xs" placeholder="Уровни: все" data={LEVELS} value={a.levels}
                       onChange={(levels) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, levels: levels as CvLevel[] } : x)))} />
+                    {directionsOf(doc).length > 1 && (
+                      <MultiSelect size="xs" placeholder="Направления: все" value={a.directions ?? []}
+                        data={directionsOf(doc).map((d) => ({ value: d.id, label: d.specialization }))}
+                        title="Для каких направлений показывать (пусто — для всех)"
+                        onChange={(directions) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, directions } : x)))} />
+                    )}
                     <MultiSelect size="xs" placeholder="Технологии (из стека)" data={c.stack} value={a.skills} searchable filter={skillFilter}
                       onChange={(s) => setAchievements(c.achievements.map((x, j) => (j === i ? { ...x, skills: s } : x)))} />
                     <Select size="xs" placeholder="Проект: нет" clearable value={a.project ?? null}
@@ -566,11 +597,40 @@ function LabelsCard({ doc, update }: { doc: Doc; update: Update }) {
   )
 }
 
+/** The additional direction a tab edits; undefined — the base one, the profile itself (spec 031 §6.1). */
+function useEditedDirection(doc: Doc) {
+  const [id, setId] = useState<string | null>(null)
+  const directions = directionsOf(doc)
+  const index = directions.findIndex((d) => d.id === id)
+  const direction = index > 0 ? directions[index] : undefined
+  return { id, setId, direction, index }
+}
+
 function SkillGroupsTab({ doc, update }: { doc: Doc; update: Update }) {
   const { stackSkills, inStacks, registryNames, categories, setCategories, setCategory, has, inCategory, optionsOf, unmentioned } = useSkillCatalog(doc, update)
+  const edited = useEditedDirection(doc)
+  if (edited.direction) {
+    const d = edited.direction
+    const dOptions = (s: string) => skillOptions(s, doc.skill_options, d.skill_options)
+    return (
+      <Card withBorder>
+        <Title order={5}>Навыки в резюме</Title>
+        <DirectionPicker doc={doc} value={edited.id} onChange={edited.setId} />
+        <DirectionGroups doc={doc} direction={d} stackSkills={stackSkills} registryNames={registryNames}
+          onChange={(patch) => update((x) => ({ ...x, directions: directionsOf(x).map((y) => (y.id === d.id ? { ...y, ...patch } : y)) }))}
+          label={(s) => (dOptions(s).alias?.trim() ? `${s} → ${dOptions(s).alias!.trim()}` : s)}
+          color={(s) => {
+            const o = dOptions(s)
+            const shown = inStacks.has(skillKey(s)) ? !o.hide_in_skills : unmentioned(s) && o.hide_in_skills === false
+            return shown && !o.exclude ? undefined : 'dimmed'
+          }} />
+      </Card>
+    )
+  }
   return (
     <Card withBorder>
       <Title order={5}>Навыки в резюме</Title>
+      <DirectionPicker doc={doc} value={edited.id} onChange={edited.setId} />
       <Text size="sm" c="dimmed" mb="sm">
         Группы раздела «Навыки» и порядок навыков в них — для всех вариантов (вариант может переименовать, скрыть,
         поменять состав и порядок, добавить свои). Навык не из группы в «Навыках» не показывается. Серым — скрытые в «Навыках»; навык не из стеков
@@ -622,9 +682,46 @@ function SkillGroupsTab({ doc, update }: { doc: Doc; update: Update }) {
 
 function SkillOptionsTab({ doc, update }: { doc: Doc; update: Update }) {
   const { inStacks, registryNames, categories, has, optionsOf, unmentioned, setOption, optionRows, mentionCompanies, setCore } = useSkillCatalog(doc, update)
+  const edited = useEditedDirection(doc)
+  if (edited.direction) {
+    // An additional direction's options over the profile's, as a variant's (spec 031 §3.2, 009 §1).
+    const d = edited.direction
+    const setOwn = (skill: string, value: CvSkillOptions | undefined) =>
+      update((x) => ({
+        ...x,
+        directions: directionsOf(x).map((y) => {
+          if (y.id !== d.id) return y
+          const map = { ...(y.skill_options ?? {}) }
+          const k = optionKey(map, skill) ?? skill
+          if (value && Object.keys(value).length) map[k] = value
+          else delete map[k]
+          return { ...y, skill_options: map }
+        }),
+      }))
+    const ownOf = (s: string) => d.skill_options?.[optionKey(d.skill_options, s) ?? '']
+    const setDirectionOption = (skill: string, field: keyof CvSkillOptions, value: boolean | string) => {
+      const was = optionsOf(skill)[field] ?? (field === 'hide_in_skills' && unmentioned(skill))
+      const same = field === 'alias' ? ((was as string | undefined) ?? '').trim() === value : !!was === value
+      const own: CvSkillOptions = { ...(ownOf(skill) ?? {}) }
+      if (same) delete own[field]
+      else Object.assign(own, { [field]: value })
+      setOwn(skill, own)
+    }
+    return (
+      <Card withBorder>
+        <Title order={5}>Настройки навыков</Title>
+        <DirectionPicker doc={doc} value={edited.id} onChange={edited.setId} />
+        <SkillOptionsTable skills={optionRows} value={(s) => skillOptions(s, doc.skill_options, d.skill_options)}
+          own={ownOf} onChange={setDirectionOption} onReset={(s) => setOwn(s, undefined)}
+          mentions={(s) => skillMentions(s, mentionCompanies, categories)}
+          unmentioned={unmentioned} />
+      </Card>
+    )
+  }
   return (
     <Card withBorder>
       <Title order={5}>Настройки навыков</Title>
+      <DirectionPicker doc={doc} value={edited.id} onChange={edited.setId} />
       <Text size="sm" c="dimmed" mb="sm">По умолчанию для всех вариантов; вариант может переопределить каждую настройку.</Text>
       <SkillOptionsTable skills={optionRows} value={optionsOf} onChange={setOption}
         mentions={(s) => skillMentions(s, mentionCompanies, categories)}
