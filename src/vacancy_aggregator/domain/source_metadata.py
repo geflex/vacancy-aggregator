@@ -13,6 +13,7 @@ __all__ = [
     "PLATFORM_COUNTRY_KEYS",
     "apply_place",
     "build_source_metadata",
+    "canonical_manual_skills",
     "platform_skill_names",
 ]
 
@@ -86,3 +87,13 @@ def platform_skill_names(metadata: dict[str, Any]) -> list[str] | None:
     """The platform's own skill names, kept to normalize again later (spec 007 §3.3)."""
     names = [s["name"] for s in metadata.get("skills") or [] if s.get("name")]
     return names or None
+
+
+def canonical_manual_skills(value: Any, registry: Registry | None = None) -> Any:
+    """Manual skills by the registry's names (spec 007 §3.2): only the spelling changes, «not a
+    skill» is dropped, repeats are one (the first keeps its details). The score compares names
+    in the database without the registry (011 §6.8). Not a list (a cleared value) — as is."""
+    if not isinstance(value, list):
+        return value
+    registry = registry if registry is not None else current_registry()
+    return registry.normalize_skills(s for s in value if isinstance(s, dict))

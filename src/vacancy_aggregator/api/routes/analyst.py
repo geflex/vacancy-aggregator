@@ -28,6 +28,7 @@ from vacancy_aggregator.api.schemas import (
 )
 from vacancy_aggregator.config.env import get_env
 from vacancy_aggregator.db.models import AnalystRun
+from vacancy_aggregator.domain.skill_match import match_floor
 from vacancy_aggregator.skills.registry import Registry
 
 router = APIRouter(tags=["analyst"])
@@ -79,7 +80,12 @@ async def ask(
         raise HTTPException(422, "пустой вопрос")
     try:
         prepared = service.prepare(
-            store.load(), secrets, get_env(), settings.analyst, body.preset_id
+            store.load(),
+            secrets,
+            get_env(),
+            settings.analyst,
+            body.preset_id,
+            match_floor(settings),
         )
     except service.AnalystUnavailable as exc:
         raise HTTPException(409, str(exc)) from exc

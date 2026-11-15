@@ -64,6 +64,7 @@ class Prepared:
     limits: AnalystSettings
     database_url: str
     db_password: str
+    match_floor: float = 0.0  # the skill match's floor, as in the feed (spec 011 §6.2)
 
     def prompts(self) -> dict[str, str]:
         """The system prompt of each step as sent: the preset's or the built-in one."""
@@ -79,6 +80,7 @@ def prepare(
     env: EnvSettings,
     limits: AnalystSettings,
     preset_id: str | None,
+    match_floor: float = 0.0,
 ) -> Prepared:
     if env.analyst_db_password is None:
         raise AnalystUnavailable(
@@ -106,6 +108,7 @@ def prepare(
         limits=limits,
         database_url=env.database_url,
         db_password=env.analyst_db_password.get_secret_value(),
+        match_floor=match_floor,
     )
 
 
@@ -202,7 +205,9 @@ async def run_stream(
         settings = places_settings(registries.places, views)
         if views - {"places"}:
             async with factory() as s:
-                settings |= await match_settings(s, registry, views, await experience())
+                settings |= await match_settings(
+                    s, registry, views, await experience(), prepared.match_floor
+                )
         return await box.run(sql, settings)
 
     async def find(dictionary: str, query: str) -> Found:

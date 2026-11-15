@@ -7,8 +7,8 @@ from sqlalchemy import select
 
 from vacancy_aggregator.config import parse_config
 from vacancy_aggregator.connectors.base import NormalizedVacancy
-from vacancy_aggregator.db.models import Vacancy
-from vacancy_aggregator.domain import vacancies
+from vacancy_aggregator.db.models import Vacancy, VacancyGroup
+from vacancy_aggregator.domain import position_sync, vacancies
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.skills.registry import parse_registry
 from vacancy_aggregator.specializations import current_specializations
@@ -43,7 +43,7 @@ async def test_reextract_follows_the_registry(db, monkeypatch) -> None:
         await sync_sources(s, SETTINGS)
         extracted = vacancies.extract_metadata("Kafka, Redis", registry=OLD)
         result = await vacancies.upsert_vacancy(s, "hh", item, extracted)
-        await s.execute(  # a manual edit is never renamed
+        await s.execute(  # a manual edit made before spec 011 §6.8: by the registry of then
             Vacancy.__table__.update().values(manual_metadata={"skills": [{"name": "postgres"}]})
         )
     async with db() as s:
@@ -66,9 +66,40 @@ async def test_reextract_follows_the_registry(db, monkeypatch) -> None:
             {"name": "Kafka", "extracted": True},
             {"name": "Redis", "extracted": True},
         ]
+        # unknown to the new registry: the name stays as written (007 §3.2)
         assert v.manual_metadata == {"skills": [{"name": "postgres"}]}
         assert v.skills_version == vacancies.extraction_version(NEW, current_specializations())
     assert await vacancies.reextract_stale(db, lambda: NEW) == (0, 0)
+
+
+async def test_reextract_makes_manual_skills_canonical(db, monkeypatch) -> None:
+    """Spec 007 §3.2, 011 §6.8 (criterion 17): only the spelling changes; a non-skill goes."""
+    monkeypatch.setattr(vacancies, "current_registry", lambda: NEW)
+    item = NormalizedVacancy(external_id="1", title="Python", metadata={})
+    manual = [
+        {"name": "postgres", "optional": True},
+        {"name": "POSTGRESQL", "min_years": 3},
+        {"name": "Английский язык"},
+        {"name": "kafka", "min_years": 2},
+    ]
+    async with db.begin() as s:
+        await sync_sources(s, SETTINGS)
+        result = await vacancies.upsert_vacancy(s, "hh", item, {})
+        v = await s.get_one(Vacancy, result.vacancy_id)
+        v.manual_metadata = {"skills": manual}  # saved before spec 011 §6.8, as is
+        group = await s.get_one(VacancyGroup, v.group_id)
+        group.resolutions = {"skills": {"value": [{"name": "Postgres"}, {"name": "kafka"}]}}
+        position_sync.touch(s, v)
+        await position_sync.apply(s)
+    assert await vacancies.reextract_stale(db, lambda: OLD) == (1, 1)
+    async with db() as s:
+        v = await s.get_one(Vacancy, result.vacancy_id)
+        assert v.manual_metadata == {
+            "skills": [{"name": "PostgreSQL", "optional": True}, {"name": "Kafka", "min_years": 2}]
+        }
+        group = await s.get_one(VacancyGroup, v.group_id)
+        assert group.resolutions["skills"]["value"] == [{"name": "PostgreSQL"}, {"name": "Kafka"}]
+        assert group.merged["skills"] == [{"name": "PostgreSQL"}, {"name": "Kafka"}]
 
 
 @pytest.fixture
@@ -175,3 +206,26 @@ async def test_skills_api(client, db) -> None:
         "/api/skill-categories", json={"categories": [{"name": "СУБД"}], "version": None}
     )
     assert r.status_code in (404, 405)
+
+
+async def test_manual_skills_saved_canonical(client, db) -> None:
+    """A manual edit of a vacancy or a position is saved by the registry's names (007 §3.2)."""
+    async with db() as s:
+        v = await s.scalar(select(Vacancy).order_by(Vacancy.id))
+        vacancy_id, group_id = v.id, v.group_id
+    skills = [{"name": "postgres", "min_years": 2}, {"name": "POSTGRESQL"}, {"name": "rust"}]
+    r = await client.patch(
+        f"/api/vacancies/{vacancy_id}/metadata", json={"set": {"skills": skills}}
+    )
+    assert r.status_code == 200, r.text
+    async with db() as s:
+        v = await s.get_one(Vacancy, vacancy_id)
+        assert v.manual_metadata["skills"] == [
+            {"name": "PostgreSQL", "min_years": 2},
+            {"name": "rust"},  # unknown to the registry: as written
+        ]
+    r = await client.put(f"/api/groups/{group_id}/resolutions/skills", json={"value": skills})
+    assert r.status_code == 204, r.text
+    async with db() as s:
+        group = await s.get_one(VacancyGroup, group_id)
+        assert group.resolutions["skills"]["value"][0] == {"name": "PostgreSQL", "min_years": 2}

@@ -25,6 +25,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import aliased
+from sqlalchemy.sql.selectable import LateralFromClause
 from sqlalchemy.types import Numeric, Text
 
 from vacancy_aggregator.companies.registry import (
@@ -42,6 +43,7 @@ from vacancy_aggregator.db.models import (
     VacancyGroup,
     VacancyRevision,
 )
+from vacancy_aggregator.domain.skill_match import position_match
 from vacancy_aggregator.fields import ENGLISH_LEVELS
 from vacancy_aggregator.matching.query import Node, compile_query, parse_query, rank_expression
 from vacancy_aggregator.places import current_places
@@ -155,8 +157,19 @@ class FeedFilters:
     extra: dict[str, str] = field(default_factory=dict)  # extra.<key> contains value
     # Only these positions; set by the API from `expired_on` (spec 014 §5.2).
     group_ids: list[int] | None = None
-    # Only these vacancies; set by the API from the skill match range (spec 011 §6.7).
-    vacancy_ids: list[int] | None = None
+    # The skill match range (spec 011 §6.7): bounds included; `match_none` — only without a
+    # score. Applied by the database (§6.8) against `mine`, set by the API: «my skills» to score
+    # by; empty — no scores, so the range is not applied.
+    match_min: int | None = None
+    match_max: int | None = None
+    match_none: bool = False
+    mine: dict[str, float | None] = field(default_factory=dict)
+    match_floor: float = 0.0  # `floor` of the score (spec 011 §6.2, «few skills»)
+
+    @property
+    def filters_by_match(self) -> bool:
+        ranged = self.match_none or self.match_min is not None or self.match_max is not None
+        return ranged and bool(self.mine)
 
     @property
     def deduplicated(self) -> bool:
@@ -419,21 +432,43 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
         c.append(MD[key].astext.ilike(f"%{value}%"))
     if f.group_ids is not None:
         c.append(Vacancy.group_id.in_(f.group_ids) if f.group_ids else false())
-    if f.vacancy_ids is not None:
-        c.append(Vacancy.id.in_(f.vacancy_ids) if f.vacancy_ids else false())
     if f.deduplicated:
         c.append(is_group_representative())
     return c
 
 
-def base_select(f: FeedFilters, *columns: Any) -> Select[Any]:
-    return (
+def base_select(
+    f: FeedFilters, *columns: Any, match: LateralFromClause | None = None
+) -> Select[Any]:
+    """The filtered vacancies. The score (spec 011 §6.8) is joined when the match range is set
+    or the caller passes `match` (`skill_match.match_of`) to read its columns."""
+    stmt = (
         select(*columns)
         .select_from(Vacancy)
         .join(Source, Source.id == Vacancy.source_id)
         .join(VacancyGroup, VacancyGroup.id == Vacancy.group_id)
         .where(and_(true(), *conditions(f)))
     )
+    if match is None and f.filters_by_match:
+        match = position_match(f.mine, f.match_floor)
+    if match is not None:
+        stmt = stmt.join(match, true(), isouter=True)
+        if f.filters_by_match:
+            stmt = stmt.where(_in_match_range(f, match.c.score))
+    return stmt
+
+
+def _in_match_range(f: FeedFilters, score: Any) -> ColumnElement[bool]:
+    """Spec 011 §6.7: «не задано» — only without a score, a range — only scored, bounds
+    included."""
+    if f.match_none:
+        return score.is_(None)
+    c = [score.is_not(None)]
+    if f.match_min is not None:
+        c.append(score >= f.match_min)
+    if f.match_max is not None:
+        c.append(score <= f.match_max)
+    return and_(*c)
 
 
 # --- cursor paging ----------------------------------------------------------------------------
@@ -499,28 +534,23 @@ def paged_select(
     return stmt.order_by(order(key), order(Vacancy.id)).limit(limit + 1), sort
 
 
-def match_select(f: FeedFilters) -> Select[Any]:
-    """Every filtered vacancy with the position's skills: the score is computed in Python
-    (spec 011 §6.4), so sorting by it reads them all."""
-    return base_select(
-        f, Vacancy.id, MD["skills"].label("skills"), _sort_column("published").label("sort_key")
+def match_select(f: FeedFilters, offset: int, limit: int, ascending: bool = False) -> Select[Any]:
+    """A page sorted by the score (spec 011 §6.3, §6.8), one row more: by score, equal ones —
+    newest published first (oldest when `ascending`); the ones without a score last either way.
+    The database sorts and cuts it; `total` — of all the filtered ones, counted in the same pass
+    (a separate count would score them all again). `f.mine` must not be empty."""
+    match = position_match(f.mine, f.match_floor)
+    key, score = _sort_column("published"), match.c.score
+
+    def order(col: Any) -> Any:
+        return col.asc() if ascending else col.desc()
+
+    return (
+        base_select(f, Vacancy.id, func.count().over().label("total"), match=match)
+        .order_by(score.is_(None), order(score), order(key), order(Vacancy.id))
+        .offset(offset)
+        .limit(limit + 1)
     )
-
-
-def ranked_ids(
-    rows: list[Any], scores: dict[int, int | None], ascending: bool = False
-) -> list[int]:
-    """By score, equal scores — newest published first (oldest when `ascending`);
-    the ones without a score last either way."""
-
-    def by(r: Any) -> tuple[Any, ...]:
-        return (scores.get(r.id) or 0, r.sort_key, r.id)
-
-    scored = sorted(
-        (r for r in rows if scores.get(r.id) is not None), key=by, reverse=not ascending
-    )
-    rest = sorted((r for r in rows if scores.get(r.id) is None), key=by, reverse=not ascending)
-    return [r.id for r in scored + rest]
 
 
 def next_cursor(rows: list[Any], sort: Sort, cursor: str | None, limit: int) -> str | None:

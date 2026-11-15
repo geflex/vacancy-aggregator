@@ -15,7 +15,7 @@ from vacancy_aggregator.domain.feed import (
     StrictField,
 )
 
-_ROUTE_RESOLVED = {"extra", "expired_on", "match_min", "match_max", "rank_by", "rank_document"}
+_ROUTE_RESOLVED = {"extra", "expired_on", "rank_by", "rank_document"}
 
 
 class FeedQuery(BaseModel):
@@ -69,17 +69,14 @@ class FeedQuery(BaseModel):
     rank_by: int | None = None  # a resume variant; none — the profile (spec 011 §6.3)
     rank_document: int | None = None  # a TeX document, instead of a variant (spec 020 §5.1)
 
-    @property
-    def filters_by_match(self) -> bool:
-        return "match" in self.missing or self.match_min is not None or self.match_max is not None
-
     def to_filters(self) -> FeedFilters:
-        """Without what the route resolves: `expired_on` (it needs the settings) and the skill
-        match (it is computed in Python, spec 011 §6.4)."""
+        """Without what the route resolves: `expired_on` (it needs the settings) and «my
+        skills» the match range is scored by (spec 011 §6.8)."""
         data = self.model_dump(include=set(FeedQuery.model_fields) - _ROUTE_RESOLVED)
         if data.pop("show_hidden") and self.visibility == "visible":
             data["visibility"] = "all"
         data["missing"] = [m for m in self.missing if m != "match"]
+        data["match_none"] = "match" in self.missing
         extra = dict(item.split(":", 1) for item in self.extra if ":" in item)
         return FeedFilters(**data, extra=extra)
 

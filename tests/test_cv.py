@@ -452,45 +452,11 @@ async def test_pdf() -> None:
     assert pdf.startswith(b"%PDF") and page_count(pdf) == 2
 
 
-# --- ranking by skills (spec 011 §6) --------------------------------------------------------------
-
-
-def test_match_score() -> None:
-    from vacancy_aggregator.cv.match import match
-
-    mine = {"python": 6.0, "docker": 4.0}
-    skills = [
-        {"name": "Python", "min_years": 3},
-        {"name": "Kafka"},
-        {"name": "Docker", "optional": True},
-    ]
-    # The example of §6.2: (1·1 + 1·0 + 0.5·1) / 2.5.
-    result = match(skills, mine, REGISTRY)
-    assert result is not None and result.score == 60
-    assert result.missing == ["Kafka"] and result.short == []
-    # Optional weighs half: the same skill missing costs less.
-    assert (
-        match([{"name": "Python"}, {"name": "Kafka", "optional": True}], mine, REGISTRY).score == 67
-    )
-    # Less experience than asked: the share; without years (or 0) — all, or half when years are
-    # asked, and not «short» (spec 018 §3.6).
-    short = match([{"name": "Docker", "min_years": 8}], mine, REGISTRY)
-    assert short.score == 50 and short.short[0].min_years == 8
-    for years in (None, 0.0):
-        assert match([{"name": "Go"}], {"go": years}, REGISTRY).score == 100
-        asked = match([{"name": "Go", "min_years": 3}], {"go": years}, REGISTRY)
-        assert asked.score == 50 and asked.short == [] and asked.missing == []
-    # Synonyms, case, repeats, non-skills; no skills — no score.
-    assert (
-        match([{"name": "postgres"}, {"name": "POSTGRESQL"}], {"postgresql": 1}, REGISTRY).score
-        == 100
-    )
-    assert match([{"name": "Английский язык"}], mine, REGISTRY) is None
-    assert match([], mine, REGISTRY) is None and match(None, mine, REGISTRY) is None
+# --- ranking by skills (spec 011 §6; the score itself — test_skill_match_db) -------------------
 
 
 def test_profile_and_variant_experience() -> None:
-    from vacancy_aggregator.cv.match import match, profile_experience, variant_experience
+    from vacancy_aggregator.cv.match import profile_experience, variant_experience
 
     profile = PROFILE.model_copy(deep=True)
     profile.core_skills = ["Python"]
@@ -498,15 +464,11 @@ def test_profile_and_variant_experience() -> None:
     # A core skill outside the stacks is claimed without years (spec 018 §3.6).
     assert mine["python"] is None
     assert mine["kafka"] == pytest.approx(34 / 12)
-    vacancy = [{"name": "Python"}, {"name": "Kafka"}]
-    assert match(vacancy, mine, REGISTRY).score == 100
-    assert match([{"name": "Python", "min_years": 3}], mine, REGISTRY).score == 50
     # A variant without OldCo does not claim Kafka; its core skills — without years.
     overrides = clean({"companies": {"old": {"include": False}}, "core_skills": {"Go": True}})
     res = resolve(profile, overrides, REGISTRY, TODAY)
     claimed = variant_experience(profile, res, REGISTRY, TODAY)
     assert "kafka" not in claimed and claimed["python"] is None and claimed["go"] is None
-    assert match(vacancy, claimed, REGISTRY).score == 50
     # A core skill in a stack keeps the stack's years.
     profile.core_skills = ["FastAPI"]
     assert profile_experience(profile, REGISTRY, TODAY)["fastapi"] == pytest.approx(65 / 12)

@@ -12,8 +12,11 @@ from vacancy_aggregator.domain.sources import sync_sources
 
 pytestmark = pytest.mark.db
 
+# The scores here are of the plain formula: «few skills» (spec 011 §6.2) is off.
 SETTINGS = parse_config(
-    "keywords: [python]\nsources:\n  - {id: hh, platform: hh}\n", Path("settings.yaml")
+    "keywords: [python]\nranking: {soften_few_skills: false}\n"
+    "sources:\n  - {id: hh, platform: hh}\n",
+    Path("settings.yaml"),
 ).settings
 SKILLS = """
 skills:
@@ -50,7 +53,12 @@ PROFILE = {
 @pytest.fixture
 async def client(db, tmp_path, monkeypatch):
     from vacancy_aggregator.api.app import create_app
-    from vacancy_aggregator.api.deps import get_resumes, get_session, get_skill_store
+    from vacancy_aggregator.api.deps import (
+        get_resumes,
+        get_session,
+        get_settings,
+        get_skill_store,
+    )
     from vacancy_aggregator.domain.applications import ResumeStore
     from vacancy_aggregator.skills import SkillStore
 
@@ -67,6 +75,7 @@ async def client(db, tmp_path, monkeypatch):
     app.dependency_overrides[get_session] = session
     app.dependency_overrides[get_skill_store] = lambda: store
     app.dependency_overrides[get_resumes] = lambda: ResumeStore(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: c.settings
     async with db.begin() as s:
         await sync_sources(s, SETTINGS)
         item = NormalizedVacancy(
@@ -77,6 +86,7 @@ async def client(db, tmp_path, monkeypatch):
         await vacancies.upsert_vacancy(s, "hh", item, {})
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        c.settings = SETTINGS  # type: ignore[attr-defined]
         yield c
 
 
@@ -451,6 +461,24 @@ async def test_feed_filtered_by_match(client, db) -> None:
     hidden = {"filters": {"match_min": 34}, "dry_run": False}
     assert (await client.post("/api/vacancies/hide", json=hidden)).json()["count"] == 1
     assert await ids() == [1, 3, 4]
+
+
+async def test_few_skills_flag(client) -> None:
+    """Spec 011 §6.2, criterion 18: the flag softens a vacancy with few skills everywhere."""
+    await client.put("/api/cv/profile", json={"document": PROFILE})
+
+    async def scores() -> tuple[int, int]:
+        badge = (await client.get("/api/vacancies")).json()["items"][0]["match"]["score"]
+        found = (await client.get("/api/vacancies/1/cv-matches")).json()
+        return badge, found["profile"]["score"]
+
+    assert await scores() == (33, 33)  # PostgreSQL of PostgreSQL, Kafka, Go
+    client.settings = SETTINGS.model_copy(  # type: ignore[attr-defined]
+        update={"ranking": SETTINGS.ranking.model_copy(update={"soften_few_skills": True})}
+    )
+    assert await scores() == (50, 50)  # 1 − 2 / 4
+    r = await client.get("/api/vacancies", params={"match_min": 50})
+    assert r.json()["total"] == 1
 
 
 async def test_text_templates(client) -> None:

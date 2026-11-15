@@ -216,6 +216,44 @@ function HidingSettingsCard({ hiding, set }: { hiding: HidingSettings; set: (pat
   )
 }
 
+// «Few skills» (spec 011 §6.2): have / total required skills → score without and with the flag.
+const FEW_SKILLS_EXAMPLES: [string, number, number][] = [
+  ['0 из 1', 0, 75], ['1 из 2', 50, 75], ['0 из 2', 0, 50], ['1 из 3', 33, 50], ['2 из 3', 67, 75], ['3 из 6', 50, 50],
+]
+
+/** How the skill match is scored (spec 001 §8.5, 011 §6.2). */
+function RankingTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
+  const on: boolean = doc.ranking?.soften_few_skills ?? true
+  const toggle = (checked: boolean) => {
+    const next = setPath(doc, ['ranking', 'soften_few_skills'], checked ? undefined : false)
+    if (next.ranking && Object.keys(next.ranking).length === 0) delete next.ranking  // back to the default
+    setDoc(next)
+  }
+  return (
+    <Card withBorder>
+      <Title order={5} mb="xs">Оценка совпадения навыков</Title>
+      <Switch label="Мягче к коротким вакансиям" checked={on}
+        onChange={(e) => toggle(e.currentTarget.checked)} />
+      <Text size="sm" c="dimmed" mt="xs" maw={720}>
+        У вакансий с парой навыков — обычно укороченные описания из LinkedIn или агрегаторов — один недостающий
+        навык обваливает оценку. С флагом недостающее делится не на число навыков вакансии, а минимум на 4:
+        один недостающий обязательный навык стоит не больше 25 пунктов. «Будет плюсом» весит половину. От 4 навыков
+        оценка не меняется. Действует везде: бейдж и сортировка ленты, фильтр по совпадению, отклики, аналитик.
+      </Text>
+      <Table mt="sm" maw={420} withRowBorders={false} verticalSpacing={2}>
+        <Table.Thead>
+          <Table.Tr><Table.Th>Есть навыков</Table.Th><Table.Th>Без флага</Table.Th><Table.Th>С флагом</Table.Th></Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {FEW_SKILLS_EXAMPLES.map(([label, plain, soft]) => (
+            <Table.Tr key={label}><Table.Td>{label}</Table.Td><Table.Td>{plain}%</Table.Td><Table.Td>{soft}%</Table.Td></Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+    </Card>
+  )
+}
+
 /** The YAML tab's files (spec 001 §8.5): settings.yaml and the registries; secrets — never. */
 const YAML_FILES: { value: 'settings' | YamlFile['name']; label: string }[] = [
   { value: 'settings', label: 'settings.yaml' },
@@ -328,7 +366,7 @@ function ExclusionsTab() {
   )
 }
 
-const TABS = ['general', 'skills', 'specializations', 'places', 'companies', 'llm', 'exclusions', 'yaml']
+const TABS = ['general', 'skills', 'specializations', 'places', 'companies', 'llm', 'ranking', 'exclusions', 'yaml']
 
 export function SettingsPage() {
   const { tab: tabParam } = useParams()
@@ -379,7 +417,7 @@ export function SettingsPage() {
     saveFile.reset()
     setSearchParams(value === 'settings' ? {} : { file: value }, { replace: true })
   }
-  const editable = tab === 'general' || (tab === 'yaml' && (!otherFile || !!file))
+  const editable = tab === 'general' || tab === 'ranking' || (tab === 'yaml' && (!otherFile || !!file))
   const dirty = otherFile
     ? !!file && fileText !== file.raw
     : tab === 'yaml' ? text !== data.raw : JSON.stringify(doc) !== JSON.stringify(data.document)
@@ -425,6 +463,7 @@ export function SettingsPage() {
             <Tabs.Tab value="places">Локации</Tabs.Tab>
             <Tabs.Tab value="companies">Компании</Tabs.Tab>
             <Tabs.Tab value="llm">LLM</Tabs.Tab>
+            <Tabs.Tab value="ranking">Ранжирование</Tabs.Tab>
             <Tabs.Tab value="exclusions">Исключённые вакансии</Tabs.Tab>
             <Tabs.Tab value="yaml">YAML</Tabs.Tab>
             {editable && (
@@ -457,6 +496,7 @@ export function SettingsPage() {
         <Tabs.Panel value="places">{tab === 'places' && <PlacesTab />}</Tabs.Panel>
         <Tabs.Panel value="companies">{tab === 'companies' && <CompaniesTab />}</Tabs.Panel>
         <Tabs.Panel value="llm">{tab === 'llm' && <LlmTab />}</Tabs.Panel>
+        <Tabs.Panel value="ranking"><RankingTab doc={doc} setDoc={setDoc} /></Tabs.Panel>
         <Tabs.Panel value="exclusions"><ExclusionsTab /></Tabs.Panel>
         <Tabs.Panel value="yaml">
           <Stack>

@@ -89,7 +89,7 @@ async def bulk_delete(
     body: BulkDeleteRequest,
 ) -> CountResult:
     """Delete everything matching the filters; `dry_run` only counts (for the confirmation)."""
-    filters, _, _ = await _ranked_filters(session, settings, store, body.filters)
+    filters, _ = await _ranked_filters(session, settings, store, body.filters)
     try:
         ids = await vacancy_views.matching_ids(session, filters, body.whole_groups)
     except QuerySyntaxError as exc:
@@ -110,7 +110,7 @@ async def bulk_hide(
 
     Hiding belongs to the position, so a whole group is hidden; hidden ones are left as they are.
     """
-    filters, _, _ = await _ranked_filters(session, settings, store, body.filters)
+    filters, _ = await _ranked_filters(session, settings, store, body.filters)
     try:
         count = await vacancy_views.hide_matching(
             session, filters, dry_run=body.dry_run, reasons=body.hide_reasons

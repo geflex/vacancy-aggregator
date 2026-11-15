@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
-from vacancy_aggregator.cv.match import Match, match, variant_experience
+from vacancy_aggregator.cv.match import variant_experience
 from vacancy_aggregator.cv.model import merge
 from vacancy_aggregator.cv.resolve import resolve
 from vacancy_aggregator.db.models import (
@@ -275,11 +275,6 @@ async def delete_snapshot(session: AsyncSession, snapshot_id: int) -> list[str]:
     await session.delete(snapshot)
     await session.flush()
     return await unreferenced(session, paths)
-
-
-def snapshot_match(snapshot: CvSnapshot, skills: Any, registry: Registry) -> Match | None:
-    """Against the experience frozen in the snapshot (spec 016 §8)."""
-    return match(skills, snapshot.experience, registry) if snapshot.experience else None
 
 
 # --- what is still needed (spec 016 §10) ---------------------------------------------------------

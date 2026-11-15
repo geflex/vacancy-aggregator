@@ -5,7 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from vacancy_aggregator.api.deps import SessionDep
+from vacancy_aggregator.api.deps import SessionDep, SkillStoreDep
 from vacancy_aggregator.api.schemas import (
     CompareField,
     CompareOut,
@@ -102,9 +102,11 @@ async def compare(session: SessionDep, ids: Annotated[list[int], Query()]) -> Co
 
 
 @router.put("/groups/{group_id}/resolutions/{field}", status_code=204)
-async def resolve(session: SessionDep, group_id: int, field: str, body: ResolutionIn) -> None:
+async def resolve(
+    session: SessionDep, store: SkillStoreDep, group_id: int, field: str, body: ResolutionIn
+) -> None:
     """Resolve a field of the position: take a vacancy's value or set one (spec 006 §3.3)."""
-    await domain.resolve(session, group_id, field, body.from_, body.value)
+    await domain.resolve(session, group_id, field, body.from_, body.value, store.load())
 
 
 @router.delete("/groups/{group_id}/resolutions/{field}", status_code=204)

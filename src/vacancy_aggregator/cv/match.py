@@ -1,27 +1,25 @@
-"""How well a vacancy's skills match mine (spec 011 §6, backlog B39). Pure.
+"""«My skills» a vacancy's skills are matched with (spec 011 §6.1). Pure.
 
 «Mine» — years of experience by skill key: from the profile (009 §8) or from what a variant
-claims (§6.1). A vacancy's skill weighs 1 (required) or 0.5 (optional) and is covered 0…1 by
-the experience against its `min_years`; the score is the weighted coverage, 0…100. A skill
-without years (a core skill out of the stacks, 018 §3.6) covers 1 when no years are asked and
-0.5 when they are.
+claims (§6.1); a core skill out of the stacks is claimed without years (018 §3.6). The score
+itself — weighted coverage, 0…100 — is computed by the database (§6.2, §6.8:
+`domain.skill_match`, function `va_skill_match`); `Match` is its result.
 """
 
 from datetime import date
-from typing import Any
 
 from pydantic import BaseModel
 
 from vacancy_aggregator.cv.model import Profile
 from vacancy_aggregator.cv.resolve import Resolution, _interval, union_months
 from vacancy_aggregator.cv.skills import my_skills
-from vacancy_aggregator.skills.registry import NOT_SKILL, Registry, key
+from vacancy_aggregator.skills.registry import Registry, key
 
+# The weights of a required and an optional skill (§6.2), as in `va_skill_match`.
 REQUIRED, OPTIONAL = 1.0, 0.5
-# A skill without years against a vacancy that asks for some (018 §3.6).
-WITHOUT_YEARS = 0.5
 
-type Experience = dict[str, float | None]  # skill key → years; None (or 0) — without years
+# Skill key (`skills.registry.key` of the canonical name) → years; None (or 0) — without years.
+type Experience = dict[str, float | None]
 
 
 class Short(BaseModel):
@@ -80,50 +78,3 @@ def variant_experience(
     for skill in cv.excluded_from_match:  # spec 018 §3.2
         out.pop(_canonical_key(skill, registry), None)
     return out
-
-
-def _coverage(years: float | None, min_years: float | None) -> float:
-    if not min_years:
-        return 1.0
-    if not years:
-        return WITHOUT_YEARS
-    return min(1.0, years / min_years)
-
-
-def match(skills: Any, mine: Experience, registry: Registry) -> Match | None:
-    """The vacancy's `skills` metadata against mine; None — the vacancy has no skills."""
-    if not isinstance(skills, list):
-        return None
-    total = covered = 0.0
-    missing: list[str] = []
-    short: list[Short] = []
-    seen: set[str] = set()
-    for item in skills:
-        raw = item.get("name") if isinstance(item, dict) else item
-        if not isinstance(raw, str) or not raw.strip():
-            continue
-        canonical = registry.canonical(raw)
-        if canonical == NOT_SKILL:
-            continue
-        name = canonical or " ".join(raw.split())
-        k = key(name)
-        if k in seen:
-            continue
-        seen.add(k)
-        optional = isinstance(item, dict) and bool(item.get("optional"))
-        min_years = item.get("min_years") if isinstance(item, dict) else None
-        min_years = float(min_years) if isinstance(min_years, int | float) else None
-        weight = OPTIONAL if optional else REQUIRED
-        total += weight
-        if k not in mine:
-            if not optional:
-                missing.append(name)
-            continue
-        years = mine[k]
-        coverage = _coverage(years, min_years)
-        covered += weight * coverage
-        if years and min_years and coverage < 1:
-            short.append(Short(name=name, years=round(years, 1), min_years=min_years))
-    if not total:
-        return None
-    return Match(score=round(100 * covered / total), missing=missing, short=short)

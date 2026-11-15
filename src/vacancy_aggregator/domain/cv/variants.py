@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from vacancy_aggregator.cv.match import (
     Experience,
     Match,
-    match,
     profile_experience,
     variant_experience,
 )
@@ -281,31 +280,42 @@ class CvMatches:
     profile: Match | None
     variants: dict[int, Match | None]  # variant id → its match
     documents: dict[int, Match | None] = field(default_factory=dict)  # spec 020 §5.1
+    snapshots: dict[int, Match | None] = field(default_factory=dict)  # spec 016 §8
 
 
-async def cv_matches(session: AsyncSession, registry: Registry, skills: Any) -> CvMatches:
-    """The profile and every variant against a vacancy's skills (spec 011 §6.6): the same
-    score the feed shows when ranked by each of them. No experience — no score, as in the feed."""
+async def cv_matches(
+    session: AsyncSession, registry: Registry, skills: Any, floor: float
+) -> CvMatches:
+    """The profile, every variant, document and snapshot against a vacancy's skills (spec 011
+    §6.6): the same score the feed shows when ranked by each of them, scored by the database in
+    one query (§6.8). No experience — no score, as in the feed."""
     today = date.today()
     profile = Profile.model_validate((await get_profile(session)).document)
-
-    def score(mine: Experience) -> Match | None:
-        return match(skills, mine, registry) if mine else None
-
     bases = await Bases(session).load()
-    out: dict[int, Match | None] = {}
+    variants: dict[int, Experience] = {}
     for variant in bases.by_id.values():
         base = await bases.of(variant)
         resolution = resolve(base.profile, base.merged, registry, today)
-        out[variant.id] = score(variant_experience(base.profile, resolution, registry, today))
-    from vacancy_aggregator.domain import cv_documents
+        variants[variant.id] = variant_experience(base.profile, resolution, registry, today)
+    from vacancy_aggregator.domain import cv_documents, skill_match
 
     documents = {
-        d.id: score(cv_documents.experience(d, registry))
+        d.id: cv_documents.experience(d, registry)
         for d in await cv_documents.all_documents(session)
     }
+    snapshots = {
+        i: e or {} for i, e in await session.execute(select(CvSnapshot.id, CvSnapshot.experience))
+    }
+    mines = [
+        profile_experience(profile, registry, today),
+        *variants.values(),
+        *documents.values(),
+        *snapshots.values(),
+    ]
+    found = iter(await skill_match.score_against(session, skills, mines, floor))
     return CvMatches(
-        profile=score(profile_experience(profile, registry, today)),
-        variants=out,
-        documents=documents,
+        profile=next(found),
+        variants={k: next(found) for k in variants},
+        documents={k: next(found) for k in documents},
+        snapshots={k: next(found) for k in snapshots},
     )

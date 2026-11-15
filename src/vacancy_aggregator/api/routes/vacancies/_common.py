@@ -3,7 +3,6 @@
 from typing import Any
 
 import nh3
-from fastapi import HTTPException
 
 from vacancy_aggregator.api.deps import (
     Session,
@@ -17,11 +16,12 @@ from vacancy_aggregator.companies import registry
 from vacancy_aggregator.config.models import Settings
 from vacancy_aggregator.connectors.htmltext import absolute_href
 from vacancy_aggregator.connectors.registry import platform_of
-from vacancy_aggregator.cv.match import Experience, Match, match
+from vacancy_aggregator.cv.match import Experience, Match
 from vacancy_aggregator.db.models import (
     Vacancy,
 )
 from vacancy_aggregator.domain import (
+    skill_match,
     stats,
     vacancy_views,
 )
@@ -30,9 +30,7 @@ from vacancy_aggregator.domain.cv import ranking_experience
 from vacancy_aggregator.domain.feed import (
     FeedFilters,
 )
-from vacancy_aggregator.matching.query import QuerySyntaxError
 from vacancy_aggregator.skills import SkillStore
-from vacancy_aggregator.skills.registry import Registry
 
 SNIPPET_LEN = 300
 
@@ -175,34 +173,16 @@ async def _filters(session: Session, settings: Settings, query: FeedQuery) -> Fe
     return filters
 
 
-def _in_match_range(score: int | None, query: FeedQuery) -> bool:
-    """Spec 011 §6.7: «не задано» — only without a score, a range — only scored, bounds included."""
-    if "match" in query.missing:
-        return score is None
-    if score is None:
-        return False
-    low, high = query.match_min, query.match_max
-    return (low is None or score >= low) and (high is None or score <= high)
-
-
 async def _ranked_filters(
     session: Session, settings: Settings, store: SkillStore, query: FeedQuery
-) -> tuple[FeedFilters, Registry, Experience]:
-    """The filters with the skill match resolved to vacancies, shared by everything the feed's
-    filters drive. An empty profile has no scores, so the range is not applied (spec 011 §6.7)."""
+) -> tuple[FeedFilters, Experience]:
+    """The filters with «my skills» to score by, shared by everything the feed's filters drive:
+    the database applies the match range (spec 011 §6.8). An empty profile has no scores, so the
+    range is not applied (§6.7)."""
     filters = await _filters(session, settings, query)
-    registry = store.load()
-    mine = await ranking_experience(session, registry, query.rank_by, query.rank_document)
-    if query.filters_by_match and mine:
-        try:
-            rows = await vacancy_views.match_rows(session, filters)
-        except QuerySyntaxError as exc:
-            raise HTTPException(422, f"Ошибка в поисковом запросе: {exc}") from exc
-        scored = ((r.id, match(r.skills, mine, registry)) for r in rows)
-        filters.vacancy_ids = [
-            i for i, m in scored if _in_match_range(m.score if m else None, query)
-        ]
-    return filters, registry, mine
+    mine = await ranking_experience(session, store.load(), query.rank_by, query.rank_document)
+    filters.mine, filters.match_floor = mine, skill_match.match_floor(settings)
+    return filters, mine
 
 
 def _feed_key(source_id: str | None) -> str:
