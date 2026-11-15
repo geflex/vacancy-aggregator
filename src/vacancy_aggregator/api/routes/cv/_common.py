@@ -12,6 +12,7 @@ from vacancy_aggregator.api.schemas import (
     CvVariantRef,
     CvVersionRef,
 )
+from vacancy_aggregator.cv.edits import summarize as summarize_edits
 from vacancy_aggregator.cv.model import Profile
 from vacancy_aggregator.cv.resolve import Resolution
 from vacancy_aggregator.db.models import CvVariant
@@ -72,6 +73,7 @@ async def _detail(session: SessionDep, variant: CvVariant, registry: Registry) -
     _, _, resolution = await domain.resolve_variant(session, variant, registry, bases=bases)
     vacancies = await _vacancy_refs(session, {variant.vacancy_id} if variant.vacancy_id else set())
     snapshot = base.snapshot
+    edits = summarize_edits(variant.overrides, base.profile)
     return CvVariantDetail(
         **_summary(variant, resolution, vacancies),
         own=variant.overrides,
@@ -81,6 +83,8 @@ async def _detail(session: SessionDep, variant: CvVariant, registry: Registry) -
         root_id=base.root.id,
         profile_version=_version_ref(base.version),
         profile=base.profile.model_dump(mode="json") if base.version else None,
+        edits=edits.count,
+        edits_summary=edits.summary,
     )
 
 

@@ -38,6 +38,8 @@ export interface CvLibraryItem {
   origin: string | null
   build_failed: boolean // a TeX document that does not build (spec 020 §7)
   build_pages: number | null
+  edits: number // a variant's own edits and their summary (spec 009 §4.5)
+  edits_summary: string[]
 }
 
 export interface CvLibraryQuery {

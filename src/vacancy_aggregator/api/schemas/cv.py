@@ -221,6 +221,8 @@ class CvVariantDetail(CvVariantOut):
     root_id: int = 0  # the chain's root: pinning and «Перенести» are its (spec 017 §5.3)
     profile_version: CvVersionRef | None = None  # pinned
     profile: dict[str, Any] | None = None  # the pinned version's document, for the editor
+    edits: int = 0  # own edits and their summary (spec 009 §4.5)
+    edits_summary: list[str] = []
 
 
 class CvVariantCreate(BaseModel):

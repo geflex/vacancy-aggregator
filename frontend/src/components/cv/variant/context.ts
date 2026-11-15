@@ -12,7 +12,15 @@ export type Ctx = {
   setMany: (entries: [string[], unknown][]) => void
   /** Any change of the own overrides, on top of the latest (even unsaved) ones. */
   change: (fn: (own: CvOverrides) => CvOverrides) => void
+  /** «Только правки» is on (spec 009 §10). */
+  onlyEdits: boolean
+  /** Whether to show what is at the path: always, or with «Только правки» — if the variant has own
+   * overrides there (or had them when the switch was turned on: a reset one stays in place). */
+  shows: (path: string[]) => boolean
 }
+
+/** Shown if any of the paths is. */
+export const showsAny = (ctx: Ctx, ...paths: string[][]) => paths.some((p) => ctx.shows(p))
 
 /** In / out of the resume over the automatic choice: a click flips it; back to auto — no override. */
 /** Including an element in the variant: orange when set by hand, «auto» otherwise. */

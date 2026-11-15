@@ -7,6 +7,7 @@ import { skillKey } from '../../../lib/skills'
 import { ItemActions } from '../fields'
 import { SortableSkills } from '../SortableSkills'
 import { Reset, TextOverride } from './common'
+import { showsAny } from './context'
 import type { Ctx } from './context'
 
 /**
@@ -24,7 +25,13 @@ export function SkillGroups({ ctx, members, registryNames, label, color }: {
 }) {
   const v = ctx.variant
   const lang = ctx.effective.lang ?? 'ru'
-  const groups = variantGroups(ctx.profile.skill_categories, ctx.effective)
+  const allGroups = variantGroups(ctx.profile.skill_categories, ctx.effective)
+  // «Только правки» (spec 009 §10): with an own order of groups — all of them, else the edited ones.
+  const groups = ctx.shows(['category_order'])
+    ? allGroups
+    : allGroups.filter((g) => showsAny(ctx, ['skill_categories', g.id], ['skill_order', g.id]))
+  const move = (a: number, b: number) =>
+    ctx.set(['category_order'], moved(allGroups, allGroups.indexOf(groups[a]), allGroups.indexOf(groups[b])).map((x) => x.id))
   const inherited = new Map(variantGroups(ctx.profile.skill_categories, v.inherited).map((g) => [g.id, g]))
   const has = (list: string[], s: string) => list.some((x) => skillKey(x) === skillKey(s))
   const shownGroups = groups.filter((g) => !g.hidden)
@@ -96,7 +103,7 @@ export function SkillGroups({ ctx, members, registryNames, label, color }: {
                   </Tooltip>
                 )}
                 <ItemActions index={i} count={groups.length}
-                  onMove={(a, b) => ctx.set(['category_order'], moved(groups, a, b).map((x) => x.id))}
+                  onMove={move}
                   onDelete={created(g) ? () => remove(g) : undefined} />
               </Group>
             </Group>

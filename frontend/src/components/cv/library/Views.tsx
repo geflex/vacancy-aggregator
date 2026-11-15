@@ -9,6 +9,7 @@ import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { CvLibraryItem, CvLibraryQuery } from '../../../api/types'
 import { levelLabel } from '../../../lib/cv'
+import { EditsBadge } from '../EditsBadge'
 import { formatDate } from '../../../lib/format'
 import { Actions, Applications, KindIcon, Row } from './Rows'
 import { COLLAPSED, itemPath, storage } from './query'
@@ -111,6 +112,7 @@ export function ListView({ items, query, setQuery, actions }: {
                 <Group gap="xs" wrap="nowrap">
                   <KindIcon kind={item.kind} />
                   <Text component={Link} to={itemPath(item)} size="sm" fw={item.kind === 'variant' ? 500 : 400} truncate>{item.name}</Text>
+                  {item.kind === 'variant' && <EditsBadge size="xs" count={item.edits} summary={item.edits_summary} />}
                   {item.errors > 0 && <Badge size="xs" color="red">ошибок: {item.errors}</Badge>}
                   {item.build_failed && <Badge size="xs" color="red">не собирается</Badge>}
                 </Group>

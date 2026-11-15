@@ -4,9 +4,10 @@ import type { ReactNode } from 'react'
 /**
  * A list of items inside a card (spec 001 §8.0): a collapsed row is a title and a summary, with the
  * item's buttons on the right; rows are divided by lines; one item at a time is open, its fields
- * below the row. The open item is the caller's, so a new item can be opened at once.
+ * below the row. The open item is the caller's, so a new item can be opened at once. With `many`
+ * several are open at once instead (the variant's «Только правки», spec 009 §10).
  */
-export function ItemAccordion<T>({ items, keyOf, leading, title, summary, actions, children, value, onChange }: {
+export function ItemAccordion<T>({ items, keyOf, leading, title, summary, actions, children, value, onChange, many }: {
   items: T[]
   /** Before the chevron, outside the row's button (e.g. a checkbox). */
   leading?: (item: T, index: number) => ReactNode
@@ -18,11 +19,10 @@ export function ItemAccordion<T>({ items, keyOf, leading, title, summary, action
   children: (item: T, index: number) => ReactNode
   value: string | null
   onChange: (value: string | null) => void
+  many?: { value: string[]; onChange: (value: string[]) => void }
 }) {
   if (!items.length) return null
-  return (
-    <Accordion value={value} onChange={onChange} chevronPosition="left" className="va-item-accordion">
-      {items.map((item, i) => {
+  const rows = items.map((item, i) => {
         const key = keyOf(item, i)
         return (
           <Accordion.Item key={key} value={key}>
@@ -37,7 +37,14 @@ export function ItemAccordion<T>({ items, keyOf, leading, title, summary, action
             <Accordion.Panel>{children(item, i)}</Accordion.Panel>
           </Accordion.Item>
         )
-      })}
+      })
+  return many ? (
+    <Accordion multiple value={many.value} onChange={many.onChange} chevronPosition="left" className="va-item-accordion">
+      {rows}
+    </Accordion>
+  ) : (
+    <Accordion value={value} onChange={onChange} chevronPosition="left" className="va-item-accordion">
+      {rows}
     </Accordion>
   )
 }

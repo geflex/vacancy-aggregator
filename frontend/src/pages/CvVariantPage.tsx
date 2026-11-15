@@ -9,6 +9,7 @@ import {
   SegmentedControl,
   Select,
   Stack,
+  Switch,
   Text,
   TextInput,
   Tooltip,
@@ -25,7 +26,7 @@ import {
   IconHistory,
   IconLinkOff,
 } from '@tabler/icons-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
   useCvProfile,
@@ -35,7 +36,7 @@ import {
   useSetCvOverrides,
   useVariantDivergence,
 } from '../api/hooks'
-import type { CvVariantDetail } from '../api/types'
+import type { CvOverrides, CvVariantDetail } from '../api/types'
 import { CvPreview } from '../components/cv/Preview'
 import { CopyVariantModal } from '../components/cv/CopyVariantModal'
 import { CreateDocumentModal } from '../components/cv/CreateDocumentModal'
@@ -50,7 +51,9 @@ import { HeadSection, LayoutSection, OtherSection } from '../components/cv/varia
 import { SkillsSection } from '../components/cv/variant/SkillsSection'
 import { VacancySkills } from '../components/cv/variant/VacancySkills'
 import { Reset, Section } from '../components/cv/variant/common'
+import { showsAny } from '../components/cv/variant/context'
 import type { Ctx } from '../components/cv/variant/context'
+import { EditsBadge } from '../components/cv/EditsBadge'
 import { QueryStatus } from '../components/QueryStatus'
 
 /** A variant: its choices over the profile, with the preview (spec 009 §4, §10). */
@@ -59,10 +62,24 @@ export function CvVariantPage() {
   const variant = useCvVariant(id)
   const profile = useCvProfile()
   const change = useSetCvOverrides(id)
+  const [onlyEdits, setOnlyEdits] = useState(() => {
+    try {
+      return localStorage.getItem(ONLY_EDITS) === '1'
+    } catch {
+      return false
+    }
+  })
+  const [seen, setSeen] = useState<{ id: number; own: CvOverrides } | null>(null)
   if (variant.data === undefined) return <QueryStatus query={variant} />
   if (profile.data === undefined) return <QueryStatus query={profile} />
   if (!variant.data || !profile.data) return <Alert color="red">Вариант не найден</Alert>
   const v = variant.data
+  // «Только правки» (spec 009 §10): what had own overrides when it was turned on stays in sight
+  // until it is turned off, so a reset element does not vanish under the cursor. Taken when it is
+  // turned on or the variant is opened with it on.
+  if (onlyEdits && seen?.id !== v.id) setSeen({ id: v.id, own: v.own })
+  const kept = onlyEdits ? (seen?.id === v.id ? seen.own : v.own) : null
+  const shows = (path: string[]) => !kept || getPath(v.own, path) !== undefined || getPath(kept, path) !== undefined
   const ctx: Ctx = {
     variant: v,
     profile: v.profile ?? profile.data.document, // a pinned variant — its version (spec 017 §5.3)
@@ -72,24 +89,37 @@ export function CvVariantPage() {
     set: (path, value) => change((own) => setPath(own, path, value)),
     setMany: (entries) => change((own) => entries.reduce((o, [path, value]) => setPath(o, path, value), own)),
     change,
+    onlyEdits,
+    shows,
   }
+  const toggleOnlyEdits = (on: boolean) => {
+    setOnlyEdits(on)
+    setSeen(on ? { id: v.id, own: v.own } : null)
+    try {
+      localStorage.setItem(ONLY_EDITS, on ? '1' : '')
+    } catch {
+      /* storage blocked: the choice lasts until reload */
+    }
+  }
+  const sections = SECTIONS.filter((section) => !onlyEdits || section.edited(ctx))
   return (
     <>
       <PageHeader>{`Резюме: ${v.name}`}</PageHeader>
       <SplitView className="vacancy-split">
         <div className="vacancy-split-main" style={{ flex: 5 }}>
         <Stack gap="sm">
-          <VariantHeader ctx={ctx} />
+          <VariantHeader ctx={ctx} onOnlyEdits={toggleOnlyEdits} />
           {v.profile_version && <PinnedBanner variant={v} />}
           <Issues ctx={ctx} />
           {v.vacancy && <VacancySkills ctx={ctx} />}
-          <Accordion multiple variant="separated" defaultValue={['experience', 'skills']}>
-            <Section value="head" title="Заголовок и «О себе»"><HeadSection ctx={ctx} /></Section>
-            <Section value="experience" title="Опыт"><ExperienceSection ctx={ctx} /></Section>
-            <Section value="skills" title="Навыки"><SkillsSection ctx={ctx} /></Section>
-            <Section value="other" title="Образование, языки, контакты"><OtherSection ctx={ctx} /></Section>
-            <Section value="layout" title="Вёрстка"><LayoutSection ctx={ctx} /></Section>
+          {/* With «Только правки» — only the sections with edits, all of them open. */}
+          <Accordion key={onlyEdits ? 'edits' : 'all'} multiple variant="separated"
+            defaultValue={onlyEdits ? sections.map((x) => x.value) : ['experience', 'skills']}>
+            {sections.map(({ value, title, Body }) => <Section key={value} value={value} title={title}><Body ctx={ctx} /></Section>)}
           </Accordion>
+          {sections.length === 0 && (
+            <Text size="sm" c="dimmed" ta="center" py="md">Своих правок нет — всё унаследовано. Выключите «Только правки».</Text>
+          )}
         </Stack>
         </div>
         <VariantPreview id={id} version={`${variant.dataUpdatedAt}-${profile.dataUpdatedAt}`} />
@@ -97,6 +127,30 @@ export function CvVariantPage() {
     </>
   )
 }
+
+const ONLY_EDITS = 'cv-only-edits'
+
+/** The editor's sections; `edited` — whether one has the variant's own overrides (for «Только
+ * правки», spec 009 §10). */
+const SECTIONS: { value: string; title: string; Body: (p: { ctx: Ctx }) => ReactNode; edited: (ctx: Ctx) => boolean }[] = [
+  { value: 'head', title: 'Заголовок и «О себе»', Body: HeadSection, edited: (ctx) => showsAny(ctx, ['title'], ['about']) },
+  {
+    value: 'experience', title: 'Опыт', Body: ExperienceSection,
+    edited: (ctx) => showsAny(ctx, ['show_projects'], ['layout', 'group_by_project'], ['company_order'], ['companies']),
+  },
+  {
+    value: 'skills', title: 'Навыки', Body: SkillsSection,
+    edited: (ctx) => showsAny(ctx, ['skills'], ['core_skills'], ['skill_order'], ['skill_categories'], ['category_order']),
+  },
+  {
+    value: 'other', title: 'Образование, языки, контакты', Body: OtherSection,
+    edited: (ctx) => showsAny(ctx, ['education'], ['languages'], ['contacts']),
+  },
+  {
+    value: 'layout', title: 'Вёрстка', Body: LayoutSection,
+    edited: (ctx) => showsAny(ctx, ['layout'], ['show_projects'], ...ctx.profile.companies.map((c) => ['companies', c.id, 'page_break'])),
+  },
+]
 
 const PREVIEW_MODES = [
   { value: 'pdf', label: 'PDF', path: 'preview' },
@@ -157,7 +211,7 @@ function PinnedBanner({ variant }: { variant: CvVariantDetail }) {
   )
 }
 
-function VariantHeader({ ctx }: { ctx: Ctx }) {
+function VariantHeader({ ctx, onOnlyEdits }: { ctx: Ctx; onOnlyEdits: (on: boolean) => void }) {
   const v = ctx.variant
   const patch = usePatchCvVariant(v.id)
   const variants = useCvVariants().data ?? []
@@ -223,6 +277,13 @@ function VariantHeader({ ctx }: { ctx: Ctx }) {
           <Group gap={4}>
             <SegmentedControl size="xs" data={LEVELS} value={ctx.effective.level ?? 'senior'} onChange={(level) => ctx.set(['level'], level)} />
             <Reset ctx={ctx} path={['level']} />
+          </Group>
+          <Group gap={6}>
+            <EditsBadge count={v.edits} summary={v.edits_summary} />
+            <Tooltip label="Нет своих правок — всё унаследовано" disabled={v.edits > 0 || ctx.onlyEdits}>
+              <Switch size="xs" label="Только правки" checked={ctx.onlyEdits} disabled={!v.edits && !ctx.onlyEdits}
+                onChange={(e) => onOnlyEdits(e.currentTarget.checked)} />
+            </Tooltip>
           </Group>
           <Button size="xs" component="a" href={`/api/cv/variants/${v.id}/pdf`} leftSection={<IconDownload size={14} />}
             disabled={v.errors > 0}>PDF</Button>
