@@ -60,3 +60,4 @@ specs/
 | 027 | [Чистка архитектуры backend: позиции без flush-хуков, границы слоёв, крупные модули](027-architecture-cleanup/spec.md) | Implemented |
 | 028 | [История вакансии на площадке](028-vacancy-revisions/spec.md) | Implemented |
 | 029 | [Причины скрытия и возврат при изменении условий](029-hide-reasons/spec.md) | Implemented |
+| 030 | [Язык вакансии: определение и автоскрытие](030-vacancy-language/spec.md) | Approved |
