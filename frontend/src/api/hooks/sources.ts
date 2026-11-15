@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, toQuery } from '../client'
+import { LANGUAGE_DEFAULTS, type VacancyLanguageSettings } from '../../lib/languages'
 import type {
   Area,
   EnqueueResult,
@@ -38,6 +39,13 @@ export function useSettings() {
   return useQuery({ queryKey: keys.settings, queryFn: () => api<SettingsOut>('/settings'), staleTime: 0, refetchOnMount: 'always' })
 }
 
+/** `vacancy_language` of the settings for the cards (spec 030 §6.1): the cached settings, not
+ * fetched again by every card. */
+export function useLanguageSettings(): Required<VacancyLanguageSettings> {
+  const settings = useQuery({ queryKey: keys.settings, queryFn: () => api<SettingsOut>('/settings'), staleTime: 60_000 })
+  return { ...LANGUAGE_DEFAULTS, ...(settings.data?.effective.vacancy_language as VacancyLanguageSettings | undefined) }
+}
+
 export function useFields() {
   return useQuery({ queryKey: keys.fields, queryFn: () => api<FieldOut[]>('/metadata/fields'), staleTime: Infinity })
 }
@@ -50,7 +58,7 @@ export function useFacets(sourceId?: string) {
   })
 }
 
-export function useExclusions(params: { q?: string; source_id?: string; offset: number; limit: number }) {
+export function useExclusions(params: { q?: string; source_id?: string; reason?: string; offset: number; limit: number }) {
   return useQuery({
     queryKey: keys.exclusions(params),
     queryFn: () => api<ExclusionPage>(`/exclusions${toQuery(params)}`),

@@ -3,7 +3,7 @@
 
 import time
 from pathlib import Path
-from typing import Annotated, Any, Protocol
+from typing import Annotated, Any, Literal, Protocol
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query
@@ -183,8 +183,9 @@ async def list_exclusions(
     source_id: str | None = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    reason: Literal["manual", "language"] | None = None,  # spec 030 §8
 ) -> ExclusionPage:
-    rows, total = await exclusions(session, q, source_id, offset, limit)
+    rows, total = await exclusions(session, q, source_id, offset, limit, reason)
     return ExclusionPage(items=[ExclusionOut.model_validate(r) for r in rows], total=total)
 
 

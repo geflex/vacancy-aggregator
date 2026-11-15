@@ -20,6 +20,7 @@ FACET_FIELDS = (
     "employment",
     "seniority",
     "english_level",
+    "language",
     "specialization",
     "skills",
     "tags",

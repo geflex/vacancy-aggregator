@@ -1,10 +1,10 @@
 import { ActionIcon, Anchor, Badge, Card, Group, Stack, Text, Tooltip } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
-import { IconArrowForwardUp, IconCopy, IconEdit, IconLinkPlus, IconExternalLink, IconEye, IconEyeOff, IconTrash } from '@tabler/icons-react'
+import { IconArrowForwardUp, IconCopy, IconEdit, IconLinkPlus, IconExternalLink, IconEye, IconEyeOff, IconLanguage, IconTrash } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
-import { useDeleteVacancy, useSetHidden, useToday } from '../api/hooks'
+import { useDeleteVacancy, useLanguageSettings, useSetHidden, useToday } from '../api/hooks'
 import { confirmDeleteVacancy } from './DeleteVacancy'
 import { ApplicationBadges, NotesPopover } from './Application'
 import { CompanyApplicationsBadge } from './Company'
@@ -14,10 +14,12 @@ import { MatchBadge } from './MatchBadge'
 import type { VacancyItem } from '../api/types'
 import { DEADLINE_COLORS, deadlineBadge, deadlineOf, deadlineText } from '../lib/deadline'
 import { PLATFORM_LABELS, asList, experienceLabel, formatSalary, fromNow, valueLabel } from '../lib/format'
+import { languageBadges, languageName } from '../lib/languages'
 import { formatPlaces, usePlaceIndex } from '../lib/places'
 import { vacancyLink } from '../lib/match'
 
 export function MetaBadges({ md }: { md: VacancyItem['metadata'] }) {
+  const language = useLanguageSettings()
   // Spec 013 §4.1: specializations first; no employment, the minimal experience instead.
   const badges: ReactNode[] = []
   for (const s of asList(md.specialization)) badges.push(<Badge key={`sp-${s}`} variant="light" color="indigo" tt="none">{s}</Badge>)
@@ -26,6 +28,14 @@ export function MetaBadges({ md }: { md: VacancyItem['metadata'] }) {
   const experience = experienceLabel(md.experience_min)
   if (experience) badges.push(<Badge key="exp" variant="light" color="gray" tt="none">{experience}</Badge>)
   if (md.english_level) badges.push(<Badge key="en" variant="light" color="blue">EN {String(md.english_level)}</Badge>)
+  // The language of the text (spec 030 §6.1): all but the norm; not allowed ones in orange.
+  for (const l of languageBadges(md.language, language.allowed)) {
+    badges.push(
+      <Tooltip key={`lang-${l.code}`} label={`Язык вакансии: ${languageName(l.code)}${l.allowed ? '' : ' — не из разрешённых'}`}>
+        <Badge variant="light" color={l.allowed ? 'gray' : 'orange'} leftSection={<IconLanguage size={10} />}>{l.code}</Badge>
+      </Tooltip>,
+    )
+  }
   return <>{badges}</>
 }
 

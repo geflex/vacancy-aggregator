@@ -3,6 +3,7 @@ import 'dayjs/locale/ru'
 import relativeTime from 'dayjs/plugin/relativeTime'
 
 import type { Metadata, Skill } from '../api/types'
+import { LANGUAGE_NAMES } from './languages'
 
 dayjs.extend(relativeTime)
 dayjs.locale('ru')
@@ -25,6 +26,7 @@ export const VALUE_LABELS: Record<string, Record<string, string>> = {
   employment: { full: 'Полная', part: 'Частичная', project: 'Проект', internship: 'Стажировка' },
   seniority: { intern: 'Intern', junior: 'Junior', middle: 'Middle', senior: 'Senior', lead: 'Lead' },
   salary_period: { month: 'в месяц', year: 'в год', hour: 'в час', unit: 'за единицу работы' },
+  language: LANGUAGE_NAMES, // of the text (spec 030)
 }
 
 export const RUN_STATUS: Record<string, { label: string; color: string }> = {

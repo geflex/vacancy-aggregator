@@ -9,6 +9,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from vacancy_aggregator.language_names import LANGUAGE_CODES
+
 FieldType = Literal["string", "number", "bool", "enum", "string_list", "enum_list", "skill_list"]
 
 
@@ -46,6 +48,8 @@ FIELDS: dict[str, FieldSpec] = {
         FieldSpec("salary_gross", "bool", "До вычета налогов"),
         FieldSpec("seniority", "enum", "Грейд", SENIORITY),
         FieldSpec("english_level", "enum", "Английский", ENGLISH_LEVELS),
+        # The language of the text, detected (spec 030 §3), not a requirement.
+        FieldSpec("language", "enum_list", "Язык вакансии", LANGUAGE_CODES),
         # Suggestions — the specializations registry (spec 013), see `/metadata/fields`.
         FieldSpec("specialization", "string_list", "Специализация"),
         FieldSpec("skills", "skill_list", "Навыки"),

@@ -1,6 +1,12 @@
 """Spec 029 §3.1: reasons, the fields they watch and «only better»."""
 
+import importlib.util
+from pathlib import Path
+
+import pytest
+
 from vacancy_aggregator.config.models import HidingSettings
+from vacancy_aggregator.domain import hide_reasons
 from vacancy_aggregator.domain.hide_reasons import (
     REASONS,
     SALARY,
@@ -67,3 +73,50 @@ def test_watched_fields_follow_the_settings() -> None:
     assert "requirements" not in watched_reasons(hiding)
     assert "company" not in watched_reasons(hiding) and "other" not in watched_reasons(hiding)
     assert list(REASONS)[:2] == ["salary", "experience"]
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        (["pl"], ["pl", "ru"], True),  # a Russian version added
+        (["pl"], ["en"], True),  # translated
+        (["pl"], ["de"], False),  # another language, not an allowed one
+        (["ru"], ["ru", "en"], False),  # was allowed already
+        (["pl"], None, False),  # not determined is no better
+    ],
+)
+def test_better_language_is_an_allowed_one_appearing(old, new, expected) -> None:
+    assert hide_reasons.improved("language", old, new, ["ru", "en"]) is expected
+
+
+def test_english_and_language_are_two_reasons() -> None:
+    """Spec 030 §3: the English level required and the language of the text."""
+    assert hide_reasons.REASONS["english"].fields == ("english_level",)
+    assert hide_reasons.REASONS["language"].fields == ("language",)
+
+
+def _migration_0035():
+    path = (
+        Path(hide_reasons.__file__).parents[1]
+        / "db"
+        / "migrations"
+        / "versions"
+        / "0035_vacancy_language.py"
+    )
+    spec = importlib.util.spec_from_file_location("m0035", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("hide_reasons=salary,language&notes=has", "hide_reasons=salary,english&notes=has"),
+        ("hide_reasons=language%2Cother", "hide_reasons=english%2Cother"),
+        ("q=language&hide_reasons=stack", "q=language&hide_reasons=stack"),
+    ],
+)
+def test_migration_renames_the_reason_in_saved_filters(query: str, expected: str) -> None:
+    assert _migration_0035()._rename_reason(query, "language", "english") == expected

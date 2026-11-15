@@ -8,14 +8,17 @@ happen after the merged document validates.
 import contextlib
 import hashlib
 import io
+import logging
 import os
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
+from vacancy_aggregator.config.env import get_env
 from vacancy_aggregator.config.loader import (
     ConfigError,
     LoadedConfig,
@@ -25,7 +28,9 @@ from vacancy_aggregator.config.loader import (
     parse_config,
     validate_settings,
 )
-from vacancy_aggregator.config.models import Settings
+from vacancy_aggregator.config.models import Settings, VacancyLanguageSettings
+
+log = logging.getLogger(__name__)
 
 
 def to_plain(node: Any) -> Any:
@@ -172,3 +177,18 @@ class ConfigStore:
         write_atomic(self.path, text)
         self._cache = None
         return loaded
+
+
+@lru_cache
+def _current_store() -> ConfigStore:
+    return ConfigStore(get_env().config_path)
+
+
+def current_language_settings() -> VacancyLanguageSettings:
+    """`vacancy_language` of settings.yaml for the extractor (spec 030 §4.1), as the registries
+    are taken; defaults when the file is missing or broken — extraction must not fail on it."""
+    try:
+        return _current_store().settings.vacancy_language
+    except (OSError, ConfigError):
+        log.warning("settings.yaml unreadable: vacancy_language defaults are used")
+        return VacancyLanguageSettings()

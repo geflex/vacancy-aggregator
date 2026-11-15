@@ -22,16 +22,24 @@ export function HideReasonsField({ value, onChange }: { value: HideReason[]; onC
   )
 }
 
-type HideState = Pick<VacancyItem, 'id' | 'hidden' | 'hide_reasons' | 'returned_at' | 'returned_changes'>
+type HideState = Pick<VacancyItem, 'id' | 'hidden' | 'hide_reasons' | 'returned_at' | 'returned_changes'> & { hidden_auto?: boolean }
 
 /** A hidden position — its reasons; a returned one — «Условия изменились» with the changes in a
  * tooltip and «Оставить» (spec 029 §3.2, §4.3). */
 export function HideStateBadges({ v, returned = true }: { v: HideState; returned?: boolean }) {
   const keep = useKeepReturned()
   if (v.hidden) {
-    return v.hide_reasons.map((r) => (
+    const reasons = v.hide_reasons.map((r) => (
       <Badge key={r} variant="light" color="gray" size="sm" tt="none">скрыта: {reasonLabel(r).toLowerCase()}</Badge>
     ))
+    // Hidden by the collector, not by the user (spec 030 §7).
+    if (!v.hidden_auto) return reasons
+    return [
+      ...reasons,
+      <Tooltip key="auto" label="Скрыта при сборе: вакансия не на разрешённом языке (настройки → «Язык вакансии»)" multiline maw={320}>
+        <Badge variant="light" color="gray" size="sm" tt="none">скрыта автоматически</Badge>
+      </Tooltip>,
+    ]
   }
   if (!returned || !v.returned_at) return null
   const changes = (

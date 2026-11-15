@@ -6,7 +6,8 @@ import { formatSalary, formatValue } from './format'
 export const HIDE_REASONS: { key: HideReason; label: string; watches: string | null }[] = [
   { key: 'salary', label: 'Зарплата', watches: 'зарплату' },
   { key: 'experience', label: 'Опыт и грейд', watches: 'опыт или грейд' },
-  { key: 'language', label: 'Язык', watches: 'английский' },
+  { key: 'english', label: 'Английский', watches: 'английский' },
+  { key: 'language', label: 'Язык вакансии', watches: 'язык вакансии' },
   { key: 'location', label: 'Локация и формат', watches: 'локацию или формат' },
   { key: 'employment', label: 'Занятость', watches: 'занятость' },
   { key: 'stack', label: 'Стек', watches: 'стек' },
@@ -39,6 +40,7 @@ const FIELD_LABELS: Record<string, string> = {
   experience_min: 'Мин. опыт, лет',
   seniority: 'Грейд',
   english_level: 'Английский',
+  language: 'Язык вакансии',
   place: 'Локация',
   work_format: 'Формат работы',
   employment: 'Занятость',

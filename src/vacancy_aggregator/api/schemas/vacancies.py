@@ -35,6 +35,7 @@ class FeedQuery(BaseModel):
     employment: list[str] = []
     seniority: list[str] = []
     english_min: str | None = None
+    language: list[str] = []  # of the text (spec 030 §6.2)
     experience_min: float | None = None
     experience_max: float | None = None
     specialization: list[str] = []
@@ -59,6 +60,7 @@ class FeedQuery(BaseModel):
     visibility: Literal["visible", "hidden", "all"] = "visible"
     show_hidden: bool | None = None
     returned: bool = False
+    hidden_auto: bool = False  # spec 030 §7
     notes: Literal["has", "none"] | None = None
     hide_reasons: list[HideReason] = []
     show_archived: bool = True
@@ -129,6 +131,7 @@ class VacancyItem(BaseModel):
     # Spec 029: why the position is hidden; the mark «returned» and what changed.
     hide_reasons: list[str] = []
     returned_at: datetime | None = None
+    hidden_auto: bool = False  # hidden by the collector for the language (spec 030 §7)
     returned_changes: list[ReturnedChange] = []
     is_archived: bool
     has_overrides: bool

@@ -24,10 +24,12 @@ from vacancy_aggregator.connectors.base import (
 )
 from vacancy_aggregator.db.models import Run, Source
 from vacancy_aggregator.db.session import get_sessionmaker
+from vacancy_aggregator.domain.deletion import exclude_new
 from vacancy_aggregator.domain.revisions import RevisionOrigin, visit
 from vacancy_aggregator.domain.sources import sync_sources
-from vacancy_aggregator.domain.vacancies import excluded_ids, is_known, upsert_vacancy
+from vacancy_aggregator.domain.vacancies import excluded_ids, is_known, is_stored, upsert_vacancy
 from vacancy_aggregator.extract import extract_metadata
+from vacancy_aggregator.language import allowed as language_allowed
 from vacancy_aggregator.matching.keywords import match_keywords
 from vacancy_aggregator.runs.follow import Follower, keyword_text
 from vacancy_aggregator.runs.recheck import recheck_hidden
@@ -65,6 +67,9 @@ class RunResult:
     item_errors: int = 0
     auto_linked: int = 0  # spec 004 §4a
     returned: int = 0  # hidden positions returned (spec 029 §4.3)
+    # New ones not in an allowed language: hidden / excluded instead of stored (spec 030 §7, §8).
+    hidden_language: int = 0
+    deleted_language: int = 0
     error: str | None = None
     new: list[NewVacancy] = field(default_factory=list)
 
@@ -98,6 +103,33 @@ def _text_of(item: NormalizedVacancy) -> str:
     return f"{item.title}\n{item.description_text or ''}"
 
 
+async def _exclude_for_language(
+    session: AsyncSession,
+    settings: Settings,
+    source_id: str,
+    item: NormalizedVacancy,
+    extracted: dict[str, Any],
+) -> bool:
+    """Mode `delete` (spec 030 §8): a new vacancy not in an allowed language goes to the
+    exclusion list instead of the database; one stored already is never deleted. True if so."""
+    language = settings.vacancy_language
+    if language.mode != "delete" or language_allowed(extracted.get("language"), language.allowed):
+        return False
+    if await is_stored(session, source_id, item.external_id):
+        return False
+    company = {**extracted, **item.metadata}.get("company")
+    await exclude_new(
+        session,
+        source_id,
+        item.external_id,
+        item.title,
+        company if isinstance(company, str) else None,
+        item.url,
+        reason="language",
+    )
+    return True
+
+
 async def _process_batch(
     session: AsyncSession,
     settings: Settings,
@@ -127,7 +159,12 @@ async def _process_batch(
             async with session.begin_nested():
                 # The channel's own @username is not a recruiter contact.
                 own = [u for u in [item.metadata.get("tg.channel")] if u]
-                extracted = extract_metadata(_text_of(item), ignore_usernames=own)
+                extracted = extract_metadata(
+                    _text_of(item), ignore_usernames=own, language=settings.vacancy_language
+                )
+                if await _exclude_for_language(session, settings, source_id, item, extracted):
+                    result.deleted_language += 1
+                    continue
                 upserted = await upsert_vacancy(
                     session,
                     source_id,
@@ -136,6 +173,7 @@ async def _process_batch(
                     dedup=settings.dedup,
                     revision=RevisionOrigin(result.run_id, "collect"),
                     hiding=settings.hiding,
+                    language=settings.vacancy_language,
                 )
         except Exception:
             result.item_errors += 1
@@ -143,7 +181,10 @@ async def _process_batch(
             continue
         result.auto_linked += upserted.auto_linked
         result.returned += upserted.returned
-        if upserted.status == "created":
+        if upserted.auto_hidden:
+            # Not a new vacancy for the user: the number only (spec 030 §7).
+            result.hidden_language += 1
+        elif upserted.status == "created":
             result.created += 1
             metadata = {**extracted, **item.metadata}
             company = metadata.get("company")
@@ -381,6 +422,7 @@ async def _run_locked(
         run.status, run.finished_at, run.error = result.status, finished, result.error
         run.fetched, run.matched, run.created = result.fetched, result.matched, result.created
         run.updated, run.skipped = result.updated, result.skipped
+        run.hidden_language, run.deleted_language = result.hidden_language, result.deleted_language
         db_source = await session.get_one(Source, source_id)
         db_source.last_run_at, db_source.last_run_status = finished, result.status
         # A failed run may have stopped half-way: keep the old cursor so nothing is skipped.

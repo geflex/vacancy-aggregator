@@ -109,6 +109,8 @@ class VacancyGroup(Base):
     hide_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     returned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     returned_changes: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    # Hidden by the collector for its language (spec 030 §7), not by the user.
+    hidden_auto: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # Spec 006 §3: {field: {"from": vacancy_id} | {"value": ...}} and the merged metadata.
     resolutions: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     # `metadata` is reserved by the declarative base: the attribute is `merged`.
@@ -369,6 +371,7 @@ class Exclusion(Base):
     __tablename__ = "exclusions"
     __table_args__ = (
         UniqueConstraint("source_id", "external_id", name="uq_exclusions_source_external"),
+        CheckConstraint("reason IN ('manual', 'language')", name="ck_exclusions_reason"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -378,6 +381,8 @@ class Exclusion(Base):
     company: Mapped[str | None] = mapped_column(Text)
     url: Mapped[str | None] = mapped_column(Text)
     deleted_at: Mapped[datetime] = _now()
+    # manual: deleted by the user; language: a new one not in an allowed language (spec 030 §8).
+    reason: Mapped[str] = mapped_column(Text, server_default=text("'manual'"))
 
 
 class Run(Base):
@@ -400,6 +405,9 @@ class Run(Base):
     created: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     updated: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     skipped: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    # New vacancies hidden / excluded for their language (spec 030 §7, §8).
+    hidden_language: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    deleted_language: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     error: Mapped[str | None] = mapped_column(Text)
     notify: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     # A refresh of one vacancy (spec §8.3): not a run of the source's schedule.

@@ -138,6 +138,7 @@ async def _items(
                 hidden=position.hidden,
                 hide_reasons=position.hide_reasons,
                 returned_at=position.returned_at,
+                hidden_auto=position.hidden_auto,
                 returned_changes=position.returned_changes or [],
                 is_archived=v.is_archived,
                 has_overrides=bool(v.manual_metadata),

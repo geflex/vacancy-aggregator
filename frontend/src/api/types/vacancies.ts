@@ -8,7 +8,7 @@ import type { RunOut } from './sources'
 export type Metadata = Record<string, unknown>
 
 /** Reasons to hide a position (spec 029 §3.1). */
-export type HideReason = 'salary' | 'experience' | 'language' | 'location' | 'employment' | 'stack' | 'requirements' | 'company' | 'other'
+export type HideReason = 'salary' | 'experience' | 'english' | 'language' | 'location' | 'employment' | 'stack' | 'requirements' | 'company' | 'other'
 
 /** A watched field the employer changed, which returned the position (spec 029 §4.3). */
 export interface ReturnedChange {
@@ -40,6 +40,7 @@ export interface VacancyItem {
   // Spec 029: why the position is hidden; the mark «returned» and what changed.
   hide_reasons: HideReason[]
   returned_at: string | null
+  hidden_auto: boolean // hidden by the collector for the language (spec 030 §7)
   returned_changes: ReturnedChange[]
   is_archived: boolean
   has_overrides: boolean
@@ -190,6 +191,7 @@ export interface FeedFilters {
   employment?: string[]
   seniority?: string[]
   english_min?: string
+  language?: string[] // of the text (spec 030 §6.2)
   experience_min?: number
   experience_max?: number
   match_min?: number // the skill match range, 0…100 (spec 011 §6.7)
@@ -218,6 +220,7 @@ export interface FeedFilters {
   /** Spec 029 §6: visible (default) / hidden / all positions. */
   visibility?: 'hidden' | 'all'
   returned?: boolean // only positions returned after hiding
+  hidden_auto?: boolean // hidden by the collector for the language (spec 030 §7)
   notes?: 'has' | 'none'
   hide_reasons?: HideReason[]
   show_archived?: boolean

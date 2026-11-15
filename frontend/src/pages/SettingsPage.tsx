@@ -7,7 +7,9 @@ import {
   Center,
   Checkbox,
   Group,
+  Input,
   Loader,
+  MultiSelect,
   NumberInput,
   Pagination,
   SegmentedControl,
@@ -35,11 +37,12 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-r
 
 import { api, toQuery } from '../api/client'
 import {
-  useDedupStatus, useExclusions, useInvalidateVacancies, useSaveSettings, useSaveYamlFile, useSettings, useSources, useYamlFiles,
+  useDedupStatus, useExclusions, useFacets, useInvalidateVacancies, useSaveSettings, useSaveYamlFile, useSettings, useSources, useYamlFiles,
 } from '../api/hooks'
 import type { SettingsDocument, YamlFile } from '../api/types'
 import { HelpLabel } from '../components/HelpLabel'
 import { HIDE_REASONS, type HidingSettings } from '../lib/hideReasons'
+import { LANGUAGE_DEFAULTS, LANGUAGE_NAMES, languageName, type LanguageMode, type VacancyLanguageSettings } from '../lib/languages'
 import { PageHeader } from '../components/PageHeader'
 import { DelayInput, SaveButtons, SaveErrors, Sticky, SwitchField } from '../components/SettingsForm'
 import { SkillsTab } from '../components/SkillsTab'
@@ -108,6 +111,7 @@ function GeneralTab({ doc, setDoc, deadlineChanged, recalculate, setRecalculate 
             value={doc.exclude_keywords ?? []} onChange={(v) => set('exclude_keywords', v)} />
         </SimpleGrid>
       </Card>
+      <LanguageSettingsCard language={(doc.vacancy_language ?? {}) as VacancyLanguageSettings} set={set} />
       <Card withBorder>
         <Title order={5} mb="sm">Сбор</Title>
         <SimpleGrid cols={{ base: 1, md: 4 }}>
@@ -195,8 +199,51 @@ const RETURN_MODES = [
   { value: 'off', label: 'не возвращать' },
 ]
 const RETURN_HELP = 'Скрытая позиция с причиной возвращается в ленту, когда работодатель меняет то, из-за чего она скрыта. '
-  + '«Лучше» — выросла зарплата, снизились требования к опыту или английскому, появилась удалёнка; '
+  + '«Лучше» — выросла зарплата, снизились требования к опыту или английскому, появилась удалёнка, '
+  + 'появился разрешённый язык вакансии; '
   + 'для грейда, стека, локации, занятости и текста — любое изменение.'
+
+const LANGUAGE_MODES: { value: LanguageMode; label: string; help: string }[] = [
+  { value: 'off', label: 'Выкл', help: 'Язык вакансии не определяется.' },
+  { value: 'detect', label: 'Определять', help: 'Язык определяется и виден в карточке и фильтрах; вакансии не скрываются.' },
+  { value: 'hide', label: 'Скрывать', help: 'Новая вакансия не на разрешённом языке сохраняется скрытой с причиной «Язык вакансии». Вернётся, если работодатель добавит разрешённый язык.' },
+  { value: 'delete', label: 'Удалять', help: 'Новая вакансия не на разрешённом языке не сохраняется: она попадает в «Исключённые вакансии» с причиной «Язык», вернуть её можно оттуда.' },
+]
+const LANGUAGE_HELP = 'Язык, на котором написан текст вакансии, — не требование к языку (требуемый английский — поле «Английский»). '
+  + 'Если язык не определён (слишком короткий текст), вакансия по языку не скрывается и не удаляется. '
+  + 'Скрываются и удаляются только новые вакансии; уже собранные — фильтром ленты «Язык вакансии» и «Скрыть отфильтрованные».'
+const SHARE_HELP = 'Язык считается языком вакансии, если на нём написано не меньше этой доли текста: при 20 % двуязычный '
+  + 'пост — на обоих языках, при 50 % решает основной язык. Язык уже собранных вакансий пересчитается в фоне.'
+
+/** The language of a vacancy's text (spec 030 §5): the mode, the allowed languages, the share. */
+function LanguageSettingsCard({ language, set }: { language: VacancyLanguageSettings; set: (path: string, value: unknown) => void }) {
+  const mode = language.mode ?? LANGUAGE_DEFAULTS.mode
+  const allowed = language.allowed ?? LANGUAGE_DEFAULTS.allowed
+  const facets = useFacets()
+  // Languages met in the database first, then the rest the detector names (spec 030 §5).
+  const met = (facets.data?.values.language ?? []).map(([code]) => code)
+  const codes = [...new Set([...allowed, ...met, ...Object.keys(LANGUAGE_NAMES)])]
+  const data = codes.map((code) => ({ value: code, label: `${languageName(code)} — ${code}` }))
+  return (
+    <Card withBorder>
+      <Title order={5} mb="sm"><HelpLabel label="Язык вакансии" help={LANGUAGE_HELP} /></Title>
+      <SimpleGrid cols={{ base: 1, md: 3 }}>
+        <Input.Wrapper label="Определение языка" description={LANGUAGE_MODES.find((m) => m.value === mode)?.help}>
+          <SegmentedControl fullWidth mt={4} value={mode} data={LANGUAGE_MODES.map(({ value, label }) => ({ value, label }))}
+            onChange={(v) => set('vacancy_language.mode', v === LANGUAGE_DEFAULTS.mode ? undefined : v)} />
+        </Input.Wrapper>
+        <MultiSelect label="Разрешённые языки" description="остальные скрываются или удаляются по режиму" searchable
+          disabled={mode === 'off'} data={data} value={allowed}
+          error={(mode === 'hide' || mode === 'delete') && !allowed.length ? 'Пустой список скрыл бы все вакансии' : undefined}
+          onChange={(v) => set('vacancy_language.allowed', v)} />
+        <NumberInput label={<HelpLabel label="Порог доли языка, %" help={SHARE_HELP} />} description="5–50; 50 — решает основной язык"
+          disabled={mode === 'off'} min={5} max={50} placeholder={String(LANGUAGE_DEFAULTS.min_share * 100)}
+          value={language.min_share === undefined ? '' : Math.round(language.min_share * 100)}
+          onChange={(v) => set('vacancy_language.min_share', v === '' ? undefined : Number(v) / 100)} />
+      </SimpleGrid>
+    </Card>
+  )
+}
 
 /** Returning hidden positions (spec 029 §5): the default and per-reason overrides. */
 function HidingSettingsCard({ hiding, set }: { hiding: HidingSettings; set: (path: string, value: unknown) => void }) {
@@ -280,15 +327,19 @@ function YamlTab({ text, setText, path, errors }: { text: string; setText: (t: s
   )
 }
 
+// Why a vacancy is excluded (spec 030 §8).
+const EXCLUSION_REASONS: Record<string, string> = { manual: 'Удалена вручную', language: 'Язык' }
+
 function ExclusionsTab() {
   const [q, setQ] = useState('')
   const [debouncedQ] = useDebouncedValue(q, 300)
   const [sourceId, setSourceId] = useState<string | null>(null)
+  const [reason, setReason] = useState<string | null>(null)
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<number[]>([])
   const limit = 50
   const sources = useSources()
-  const list = useExclusions({ q: debouncedQ || undefined, source_id: sourceId ?? undefined, offset: (page - 1) * limit, limit })
+  const list = useExclusions({ q: debouncedQ || undefined, source_id: sourceId ?? undefined, reason: reason ?? undefined, offset: (page - 1) * limit, limit })
   const invalidate = useInvalidateVacancies()
   const remove = useMutation({
     mutationFn: (ids: number[]) => api<{ count: number }>('/exclusions/delete', { method: 'POST', json: { ids } }),
@@ -310,11 +361,16 @@ function ExclusionsTab() {
 
   return (
     <Stack>
-      <Text size="sm" c="dimmed">Удалённые вакансии. Сборщик их пропускает, пока они в этом списке.</Text>
+      <Text size="sm" c="dimmed">
+        Удалённые вакансии и новые не на разрешённом языке (режим «Удалять», спека 030). Сборщик их
+        пропускает, пока они в этом списке.
+      </Text>
       <Group>
         <TextInput placeholder="Поиск по названию или компании" value={q} onChange={(e) => (setQ(e.currentTarget.value), setPage(1))} w={320} />
         <Select placeholder="Все источники" clearable value={sourceId} onChange={(v) => (setSourceId(v), setPage(1))}
           data={(sources.data ?? []).map((s) => ({ value: s.id, label: s.name }))} />
+        <Select placeholder="Все причины" clearable value={reason} onChange={(v) => (setReason(v), setPage(1))}
+          data={Object.entries(EXCLUSION_REASONS).map(([value, label]) => ({ value, label }))} w={180} />
         <Button variant="light" disabled={!selected.length} onClick={() => confirm(selected)} loading={remove.isPending}>
           Убрать выбранные ({selected.length})
         </Button>
@@ -331,6 +387,7 @@ function ExclusionsTab() {
                   </Table.Th>
                   <Table.Th>Вакансия</Table.Th>
                   <Table.Th>Источник</Table.Th>
+                  <Table.Th>Причина</Table.Th>
                   <Table.Th>Удалена</Table.Th>
                   <Table.Th />
                 </Table.Tr>
@@ -347,12 +404,13 @@ function ExclusionsTab() {
                       {e.company && <Text size="xs" c="dimmed">{e.company}</Text>}
                     </Table.Td>
                     <Table.Td><Text size="sm">{e.source_id}</Text></Table.Td>
+                    <Table.Td><Text size="sm">{EXCLUSION_REASONS[e.reason] ?? e.reason}</Text></Table.Td>
                     <Table.Td><Text size="sm">{formatDate(e.deleted_at)}</Text></Table.Td>
                     <Table.Td><Button size="xs" variant="subtle" onClick={() => confirm([e.id])}>Убрать</Button></Table.Td>
                   </Table.Tr>
                 ))}
                 {!items.length && (
-                  <Table.Tr><Table.Td colSpan={5}><Text size="sm" c="dimmed" ta="center" py="md">Список пуст</Text></Table.Td></Table.Tr>
+                  <Table.Tr><Table.Td colSpan={6}><Text size="sm" c="dimmed" ta="center" py="md">Список пуст</Text></Table.Td></Table.Tr>
                 )}
               </Table.Tbody>
             </Table>

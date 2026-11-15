@@ -203,3 +203,28 @@ sources:
     ]
     assert search_urls(talanto) == [("выдача", "https://talanto.work/")]
     assert search_urls(tg) == []
+
+
+def test_vacancy_language_defaults_hide_ru_en() -> None:
+    """Spec 030 §5: without the block — hide, [ru, en], 20 %."""
+    language = parse_config("keywords: [python]", Path("s.yaml")).settings.vacancy_language
+    assert (language.mode, language.allowed, language.min_share) == ("hide", ["ru", "en"], 0.2)
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "{mode: hide, allowed: []}",  # would hide everything
+        "{mode: delete, allowed: []}",
+        "{allowed: [ru, xx]}",  # not a code of the detector
+        "{min_share: 0.7}",
+    ],
+)
+def test_vacancy_language_is_validated(block: str) -> None:
+    with pytest.raises(ConfigError, match="vacancy_language"):
+        parse_config(f"keywords: [python]\nvacancy_language: {block}", Path("s.yaml"))
+
+
+def test_vacancy_language_codes_are_normalized() -> None:
+    text = "keywords: [python]\nvacancy_language: {mode: detect, allowed: [RU, ru]}"
+    assert parse_config(text, Path("s.yaml")).settings.vacancy_language.allowed == ["ru"]

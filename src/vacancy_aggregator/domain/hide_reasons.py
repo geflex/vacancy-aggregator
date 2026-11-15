@@ -5,7 +5,7 @@ value extracted from the text. Comparing them before and after a revision, both 
 today's code, keeps our registries and parsing out of it (§4.2).
 """
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -63,7 +63,8 @@ REASONS: dict[str, Reason] = {
     for r in [
         Reason("salary", "Зарплата", (SALARY,)),
         Reason("experience", "Опыт и грейд", ("experience_min", "seniority")),
-        Reason("language", "Язык", ("english_level",)),
+        Reason("english", "Английский", ("english_level",)),
+        Reason("language", "Язык вакансии", ("language",)),
         Reason("location", "Локация и формат", ("place", "work_format")),
         Reason("employment", "Занятость", ("employment",)),
         Reason("stack", "Стек", ("skills",)),
@@ -86,6 +87,7 @@ LABELS = {
     "experience_min": "Мин. опыт, лет",
     "seniority": "Грейд",
     "english_level": "Английский",
+    "language": "Язык вакансии",
     "place": "Локация",
     "work_format": "Формат работы",
     "employment": "Занятость",
@@ -109,7 +111,14 @@ def watched_reasons(hiding: HidingSettings) -> list[str]:
     return [k for k, r in REASONS.items() if r.fields and hiding.mode_for(k) != "off"]
 
 
-def improved(field: str, old: Any, new: Any) -> bool:
+def _allowed_appeared(old: Any, new: Any, allowed: Sequence[str]) -> bool:
+    """An allowed language appeared: translated, or a Russian version added (spec 030 §7)."""
+    return any(c in allowed for c in new or []) and not any(c in allowed for c in old or [])
+
+
+def improved(field: str, old: Any, new: Any, allowed_languages: Sequence[str] = ()) -> bool:
+    if field == "language":
+        return _allowed_appeared(old, new, allowed_languages)
     better = _BETTER.get(field)
     return better(old, new) if better is not None else True
 

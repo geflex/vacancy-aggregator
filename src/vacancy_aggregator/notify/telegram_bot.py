@@ -56,6 +56,11 @@ def format_message(results: Sequence[RunResult], cfg: NotificationSettings) -> s
         lines += ["", f"🔗 Автоматически слинковано: {linked} (требуют подтверждения)"]
     if returned := sum(r.returned for r in results):  # spec 029 §4.3: the number only
         lines += ["", f"↩️ Вернулись после скрытия: {returned}"]
+    # Spec 030 §7, §8: the number only; not a reason to send the summary by itself.
+    if hidden := sum(r.hidden_language for r in results):
+        lines += ["", f"🈳 Скрыто по языку: {hidden}"]
+    if deleted := sum(r.deleted_language for r in results):
+        lines += ["", f"🈳 Удалено по языку: {deleted}"]
 
     new = [(r, v) for r in results for v in r.new]
     shown: list[str] = []

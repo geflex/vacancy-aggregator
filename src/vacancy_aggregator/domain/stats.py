@@ -177,14 +177,20 @@ class DayStats:
 
 
 async def _count_by_day(
-    session: AsyncSession, settings: Settings, column: Any, start: date, end: date, source: Any
+    session: AsyncSession,
+    settings: Settings,
+    column: Any,
+    start: date,
+    end: date,
+    source: Any,
+    *where: Any,
 ) -> dict[date, int]:
     since, until = _bounds(settings, start, end)
     day = _local_day(settings, column)
     rows = await session.execute(
         select(day, func.count())
         .select_from(source)
-        .where(and_(column >= since, column < until))
+        .where(and_(column >= since, column < until), *where)
         .group_by(day)
     )
     return dict(rows.all())
@@ -225,9 +231,16 @@ async def daily_stats(
     applications = await _count_by_day(
         session, settings, Application.applied_at, start, end, Application
     )
-    # Still hidden positions by the day they were hidden; unhiding drops them (§5).
+    # Still hidden positions by the day they were hidden; unhiding drops them (§5). Hidden by the
+    # collector for the language are not the user's doing (spec 030 §7).
     hidden = await _count_by_day(
-        session, settings, VacancyGroup.hidden_at, start, end, VacancyGroup
+        session,
+        settings,
+        VacancyGroup.hidden_at,
+        start,
+        end,
+        VacancyGroup,
+        VacancyGroup.hidden_auto.is_(False),
     )
     expired = await expired_positions(session, settings, start, end, history[DEADLINE])
     edited = await _edited_by_day(session, settings, start, end)

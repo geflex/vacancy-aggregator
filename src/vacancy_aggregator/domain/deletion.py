@@ -121,14 +121,22 @@ async def remove_exclusions(session: AsyncSession, ids: Sequence[int]) -> int:
 
 
 async def exclusions(
-    session: AsyncSession, q: str | None, source_id: str | None, offset: int, limit: int
+    session: AsyncSession,
+    q: str | None,
+    source_id: str | None,
+    offset: int,
+    limit: int,
+    reason: str | None = None,
 ) -> tuple[list[Exclusion], int]:
-    """A page of the exclusion list, newest first, and the total (spec §5.4)."""
+    """A page of the exclusion list, newest first, and the total (spec §5.4); `reason` —
+    deleted by the user or for the language (spec 030 §8)."""
     conditions: list[ColumnElement[bool]] = []
     if q:
         conditions.append(Exclusion.title.ilike(f"%{q}%") | Exclusion.company.ilike(f"%{q}%"))
     if source_id:
         conditions.append(Exclusion.source_id == source_id)
+    if reason:
+        conditions.append(Exclusion.reason == reason)
     total = await session.scalar(select(func.count(Exclusion.id)).where(*conditions)) or 0
     rows = await session.scalars(
         select(Exclusion)
@@ -138,3 +146,29 @@ async def exclusions(
         .limit(limit)
     )
     return list(rows), total
+
+
+async def exclude_new(
+    session: AsyncSession,
+    source_id: str,
+    external_id: str,
+    title: str,
+    company: str | None,
+    url: str | None,
+    reason: str,
+) -> bool:
+    """Exclude a vacancy that is not stored (spec 030 §8): the next runs skip it like a deleted
+    one. False if it was excluded already."""
+    result = await session.execute(
+        insert(Exclusion)
+        .values(
+            source_id=source_id,
+            external_id=external_id,
+            title=title,
+            company=company,
+            url=url,
+            reason=reason,
+        )
+        .on_conflict_do_nothing(index_elements=[Exclusion.source_id, Exclusion.external_id])
+    )
+    return rowcount(result) > 0

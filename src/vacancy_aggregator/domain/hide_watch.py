@@ -5,6 +5,7 @@ revisions, so they never return anything. The employer's values before and after
 computed by today's code from the old and the new input data (§4.2).
 """
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -12,6 +13,7 @@ from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.config.models import HidingSettings
+from vacancy_aggregator.config.store import current_language_settings
 from vacancy_aggregator.db.models import Exclusion, Vacancy, VacancyGroup, VacancyInput
 from vacancy_aggregator.domain import groups
 from vacancy_aggregator.domain.hide_reasons import (
@@ -41,12 +43,16 @@ def changed_fields(
     recorded: Recorded,
     item: NormalizedVacancy,
     hiding: HidingSettings,
+    allowed_languages: Sequence[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """The watched fields the employer changed in this revision, as `returned_changes` items."""
+    """The watched fields the employer changed in this revision, as `returned_changes` items.
+    `allowed_languages` — for «better» of the language (spec 030 §7); default: settings.yaml."""
     revision = recorded.revision
     fields = watched(group.hide_reasons, hiding)
     if not revision.edited or not fields:
         return []
+    if allowed_languages is None:
+        allowed_languages = current_language_settings().allowed
     old_metadata, new_metadata = employer_metadata(recorded.old), employer_metadata(item)
     snapshot = (group.hide_snapshot or {}).get(str(vacancy.id), {})
     changes = []
@@ -60,7 +66,9 @@ def changed_fields(
             # An edit back to the value the position was hidden with is no change (§4.2 p.2).
             if old == new or (field in snapshot and snapshot[field] == new):
                 continue
-            if hiding.mode_for(reason) == "better" and not improved(field, old, new):
+            if hiding.mode_for(reason) == "better" and not improved(
+                field, old, new, allowed_languages
+            ):
                 continue
         changes.append(
             {
