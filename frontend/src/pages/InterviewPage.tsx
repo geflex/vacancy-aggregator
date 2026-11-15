@@ -12,7 +12,7 @@ import { TopicBadgesCell } from '../components/interview/TopicBadges'
 import { TopicQuestionsDrawer } from '../components/interview/TopicQuestionsDrawer'
 import { PageHeader } from '../components/PageHeader'
 import { formatDate, formatDay } from '../lib/format'
-import { dots, formatScore, MODE_LABELS, scoreColor, sortRows, STATUS } from '../lib/interview'
+import { dots, formatMs, formatScore, formatTokens, MODE_LABELS, scoreColor, sortRows, STATUS, usageTotal } from '../lib/interview'
 import type { ColumnSort } from '../lib/tableSort'
 import { QueryStatus } from '../components/QueryStatus'
 
@@ -124,7 +124,7 @@ function ReviewPlan({ due, canStart, onReview }: { due: number; canStart: boolea
   )
 }
 
-type SessionSort = 'date' | 'vacancy' | 'topics' | 'mode' | 'answered' | 'score' | 'status'
+type SessionSort = 'date' | 'vacancy' | 'topics' | 'mode' | 'answered' | 'score' | 'tokens' | 'time' | 'status'
 const SESSION_KEYS: Record<SessionSort, (s: InterviewSessionSummary) => string | number | null> = {
   date: (s) => Date.parse(s.created_at),
   vacancy: (s) => (s.kind === 'review' ? 'Повторение' : s.vacancy_title),
@@ -132,6 +132,8 @@ const SESSION_KEYS: Record<SessionSort, (s: InterviewSessionSummary) => string |
   mode: (s) => MODE_LABELS[s.mode],
   answered: (s) => s.answered,
   score: (s) => s.avg_score,
+  tokens: (s) => (Object.keys(s.tokens).length ? usageTotal(s.tokens).input + usageTotal(s.tokens).output : null),
+  time: (s) => usageTotal(s.tokens).ms,
   status: (s) => STATUS[s.status].label,
 }
 
@@ -157,7 +159,7 @@ function Sessions() {
       ) : rows.length === 0 ? (
         <Text size="sm" c="dimmed">Сессий пока нет.</Text>
       ) : (
-        <Table.ScrollContainer minWidth={900}>
+        <Table.ScrollContainer minWidth={1080}>
           <Table verticalSpacing={4} highlightOnHover>
             <Table.Thead>
               <Table.Tr>
@@ -167,6 +169,8 @@ function Sessions() {
                 {h('mode', 'Режим', 'text')}
                 {h('answered', 'Ответов', 'number')}
                 {h('score', 'Средний балл', 'number')}
+                {h('tokens', 'Токены', 'number')}
+                {h('time', 'Время LLM', 'number')}
                 {h('status', 'Статус', 'text')}
                 <Table.Th w={40} />
               </Table.Tr>
@@ -200,6 +204,8 @@ function Sessions() {
                         <Badge size="sm" variant="light" color={scoreColor(s.avg_score)}>{formatScore(s.avg_score)}</Badge>
                       )}
                     </Table.Td>
+                    <Table.Td ta="right"><TokensCell session={s} /></Table.Td>
+                    <Table.Td ta="right"><Text size="sm">{formatTime(s)}</Text></Table.Td>
                     <Table.Td><Badge size="sm" variant="light" color={STATUS[s.status].color}>{STATUS[s.status].label}</Badge></Table.Td>
                     <Table.Td>
                       <ActionIcon variant="subtle" color="red" aria-label="Удалить сессию"
@@ -219,4 +225,20 @@ function Sessions() {
       )}
     </Card>
   )
+}
+
+/** The session's tokens, in + out (spec 026 §8.2); in / out — on hover. */
+function TokensCell({ session }: { session: InterviewSessionSummary }) {
+  if (Object.keys(session.tokens).length === 0) return <Text size="sm" c="dimmed">—</Text>
+  const total = usageTotal(session.tokens)
+  return (
+    <Tooltip label={`вход / выход: ${formatTokens(total.input)} / ${formatTokens(total.output)}`}>
+      <Text size="sm">{formatTokens(total.input + total.output)}</Text>
+    </Tooltip>
+  )
+}
+
+function formatTime(session: InterviewSessionSummary): string {
+  const ms = usageTotal(session.tokens).ms
+  return ms === null ? '—' : formatMs(ms)
 }

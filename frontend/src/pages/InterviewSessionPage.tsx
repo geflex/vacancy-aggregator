@@ -11,6 +11,7 @@ import { AnswerDetail } from '../components/interview/AnswerDetail'
 import { Header } from '../components/interview/SortTable'
 import { SessionTopics } from '../components/interview/TopicBadges'
 import { TopicQuestionsDrawer } from '../components/interview/TopicQuestionsDrawer'
+import { QuestionUsage, SessionUsage } from '../components/interview/Usage'
 import { ItemAccordion } from '../components/ItemAccordion'
 import { PageHeader } from '../components/PageHeader'
 import { formatDay } from '../lib/format'
@@ -99,6 +100,7 @@ export function InterviewSessionPage() {
               {MODE_LABELS[s.mode]} · {s.model} · ответов {answered.length} из {s.questions}
               {s.avg_score !== null && !hideGrades ? ` · средний балл ${formatScore(s.avg_score)}` : ''}
             </Text>
+            <SessionUsage tokens={s.tokens} />
           </Stack>
           <Group gap="xs" wrap="nowrap">
             <Badge variant="light" color={STATUS[s.status].color}>{STATUS[s.status].label}</Badge>
@@ -223,6 +225,7 @@ function QuestionCard({ question, total, busy, onAnswer, onDontKnow }: {
             <Button size="xs" leftSection={<IconSend size={14} />} disabled={busy || !text.trim()} onClick={send}>Ответить</Button>
           </Group>
         </Group>
+        <QuestionUsage usage={question.usage} />
       </Stack>
     </Card>
   )

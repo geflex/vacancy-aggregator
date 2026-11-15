@@ -3,9 +3,11 @@ import { Badge, Box, Checkbox, Divider, Group, List, Stack, Text } from '@mantin
 import { useMarkGrade } from '../../api/interview'
 import type { InterviewAnswer } from '../../api/types'
 import { dots, SCORE_LABELS, scoreColor } from '../../lib/interview'
+import { QuestionUsage } from './Usage'
 
 /** A question with the answer and, unless hidden, its grade: what was right, what was missing, the
- * reference; a mark that the grade is wrong (a candidate for the eval set). */
+ * reference; a mark that the grade is wrong (a candidate for the eval set); the tokens and the
+ * time of its steps (spec 026 §7.1) — shown in an exam too, they don't give the grade away. */
 export function AnswerDetail({ answer, hideGrade }: { answer: InterviewAnswer; hideGrade: boolean }) {
   const mark = useMarkGrade()
   const wrong = mark.isPending && mark.variables?.id === answer.id ? mark.variables.wrong : answer.wrong_grade
@@ -57,6 +59,7 @@ export function AnswerDetail({ answer, hideGrade }: { answer: InterviewAnswer; h
           )}
         </>
       )}
+      <QuestionUsage usage={answer.usage} />
     </Stack>
   )
 }
