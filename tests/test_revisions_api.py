@@ -1,6 +1,7 @@
 """Spec 028 §4–5: revisions in the API — the list, the card's summary, the feed filter, stats."""
 
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select
@@ -23,12 +24,17 @@ async def test_revisions_in_the_card_feed_and_stats(client, db) -> None:  # noqa
     edited_id = await vid(client, "Senior Python Developer", "hh")
     closed_id = await vid(client, "Java разработчик", "hh")
     now = datetime.now(UTC).replace(microsecond=0)
+    # Both edits fall on today of the stats' time zone (spec 014 §2), also just after midnight:
+    # an hour apart unless today is younger than that.
+    tz = ZoneInfo((await client.get("/api/settings")).json()["effective"]["timezone"])
+    midnight = now.astimezone(tz).replace(hour=0, minute=0, second=0).astimezone(UTC)
+    step = min(timedelta(hours=1), timedelta(seconds=max(1, (now - midnight).seconds // 3)))
     async with db.begin() as s:
         s.add_all(
             [
-                revision(edited_id, now - timedelta(hours=2), **{"meta.salary_from": (3000, 3500)}),
-                revision(edited_id, now - timedelta(hours=1), title=("Python Dev", "Senior")),
-                revision(closed_id, now - timedelta(hours=1), is_archived=(False, True)),
+                revision(edited_id, now - 2 * step, **{"meta.salary_from": (3000, 3500)}),
+                revision(edited_id, now - step, title=("Python Dev", "Senior")),
+                revision(closed_id, now - step, is_archived=(False, True)),
             ]
         )
 
@@ -41,7 +47,7 @@ async def test_revisions_in_the_card_feed_and_stats(client, db) -> None:  # noqa
 
     card = (await client.get(f"/api/vacancies/{edited_id}")).json()
     assert card["revisions_count"] == 2
-    assert datetime.fromisoformat(card["edited_at"]) == now - timedelta(hours=1)
+    assert datetime.fromisoformat(card["edited_at"]) == now - step
     closed = (await client.get(f"/api/vacancies/{closed_id}")).json()
     assert (closed["revisions_count"], closed["edited_at"]) == (1, None)  # closing: no edit
 
