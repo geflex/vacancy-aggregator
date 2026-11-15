@@ -537,6 +537,7 @@ class CvSnapshot(Base):
     )
     lang: Mapped[str | None] = mapped_column(Text)
     level: Mapped[str | None] = mapped_column(Text)
+    direction: Mapped[str | None] = mapped_column(Text)  # a specialization (spec 031 §6.3)
     content_hash: Mapped[str | None] = mapped_column(Text)
     # Files in VA_DATA_DIR/uploads/, shared with the applications that use the snapshot.
     pdf_name: Mapped[str] = mapped_column(Text)
@@ -620,6 +621,7 @@ class CvFile(Base):
     sha256: Mapped[str] = mapped_column(Text, index=True)
     lang: Mapped[str | None] = mapped_column(Text)
     level: Mapped[str | None] = mapped_column(Text)
+    direction: Mapped[str | None] = mapped_column(Text)  # a specialization (spec 031 §6.3)
     note: Mapped[str] = mapped_column(Text, server_default=text("''"))
     origin: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = _now()

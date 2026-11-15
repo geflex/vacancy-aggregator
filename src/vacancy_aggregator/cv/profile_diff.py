@@ -28,6 +28,7 @@ _TOP: dict[str, tuple[str, str]] = {
     "locations": ("Справочники", "локация"),
     "levels": ("Справочники", "уровень"),
     "labels": ("Справочники", "подпись"),
+    "directions": ("Направления", "направление"),
 }
 
 _FIELDS: dict[tuple[str, str], str] = {
@@ -72,6 +73,17 @@ _FIELDS: dict[tuple[str, str], str] = {
     ("SkillOptions", "hide_in_stacks"): "скрыт в стеках",
     ("SkillOptions", "exclude"): "исключён",
     ("SkillOptions", "alias"): "псевдоним",
+    ("Position", "by_direction"): "название по направлению",
+    ("Achievement", "directions"): "направления",
+    ("Direction", "specialization"): "специализация",
+    ("Direction", "title"): "написание",
+    ("Direction", "levels"): "заголовок по уровню",
+    ("Direction", "about"): "«О себе»",
+    ("Direction", "about_by_level"): "«О себе» по уровню",
+    ("Direction", "skill_options"): "настройки навыков",
+    ("Direction", "skill_categories"): "группы навыков",
+    ("Direction", "category_order"): "порядок групп",
+    ("DirectionLevel", "title"): "заголовок",
 }
 
 _ORDER = "порядок изменён"
@@ -86,7 +98,7 @@ def _short(text: str, limit: int = 60) -> str:
 
 
 def _title(item: Any) -> str:
-    for attr in ("text", "name", "label", "level", "id"):
+    for attr in ("text", "name", "label", "level", "specialization", "id"):
         value = getattr(item, attr, None)
         shown = _plain(value) if isinstance(value, Text) else value
         if shown:

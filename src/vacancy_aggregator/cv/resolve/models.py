@@ -94,6 +94,10 @@ class ResolvedCv(BaseModel):
     lang: Lang
     level: Level
     grade: str
+    # The direction's specialization (spec 031) and its spelling in the resume's language;
+    # None / "" — the profile has no directions.
+    direction: str | None = None
+    direction_title: str = ""
     name: str
     title: str
     location: str

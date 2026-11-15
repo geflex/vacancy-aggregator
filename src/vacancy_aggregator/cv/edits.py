@@ -1,7 +1,7 @@
 """The summary of a variant's own edits (spec 009 §4.5): how many and of what kind, by section.
 
-An edit is one entry of the variant's own overrides — one setting of one element. Language and
-level are the variant's parameters, not edits.
+An edit is one entry of the variant's own overrides — one setting of one element. Language,
+level and direction are the variant's parameters, not edits.
 """
 
 from collections.abc import Callable
@@ -102,6 +102,8 @@ def summarize(own: dict[str, Any], profile: Profile) -> Edits:
     for company_id, c in (o.companies or {}).items():
         include("компании", c.include)
         if c.position is not None:
+            add("компании", "должность")
+        if c.position_title is not None:  # spec 031 §4.2
             add("компании", "должность")
         if c.page_break is not None:
             add("компании", "разрыв страницы")

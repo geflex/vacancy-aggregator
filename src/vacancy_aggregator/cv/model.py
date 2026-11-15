@@ -6,7 +6,7 @@ add and take back. The chain is resolved by a deep merge of the overrides, root 
 """
 
 import re
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import (
     BaseModel,
@@ -36,18 +36,24 @@ class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+def _drop_empty(out: dict[str, Any], *fields: str) -> dict[str, Any]:
+    """Fields added later are stored only when set, so older documents stay as they were."""
+    for field in fields:
+        if not out.get(field):
+            out.pop(field, None)
+    return out
+
+
 class _Item(_Model):
     """A profile item a variant includes; `off_by_default` is stored only when set, so documents
     from before it (spec 009 §3.1, 2026-11-15) stay as they were."""
 
     off_by_default: bool = False  # not in a variant until it includes it (spec 009 §3.1)
+    _sparse: ClassVar[tuple[str, ...]] = ()  # later fields, also stored only when set
 
     @model_serializer(mode="wrap")
     def _without_default(self, handler: Any) -> dict[str, Any]:
-        out: dict[str, Any] = handler(self)
-        if not out.get("off_by_default"):
-            out.pop("off_by_default", None)
-        return out
+        return _drop_empty(handler(self), "off_by_default", *self._sparse)
 
 
 class Text(_Model):
@@ -126,6 +132,12 @@ class Location(_Model):
 class Position(_Model):
     level: Level
     title: Text | None = None  # None — the profile's default for the level
+    # Direction id → the title in it (spec 031 §3.3); only additional directions.
+    by_direction: dict[str, Text] = {}
+
+    @model_serializer(mode="wrap")
+    def _without_empty(self, handler: Any) -> dict[str, Any]:
+        return _drop_empty(handler(self), "by_direction")
 
 
 class Project(_Item):
@@ -139,6 +151,8 @@ class Achievement(_Item):
     levels: list[Level] = []  # empty — for every level
     skills: list[str] = []  # canonical names from the registry; must be in the company's stack
     project: str | None = None  # Project.id of the same company (spec 010 §5)
+    directions: list[str] = []  # Direction ids; empty — for every direction (spec 031 §3.3)
+    _sparse = ("directions",)
 
 
 def _month(value: str | None) -> str | None:
@@ -201,6 +215,45 @@ class SkillCategory(_Item):
     skills: list[str] = []
 
 
+class DirectionLevel(_Model):
+    title: Text | None = None  # the resume title for the level, over the profile's
+
+
+class Direction(_Model):
+    """A resume direction (spec 031): a registry specialization, its spelling for
+    `{direction}` and, unless it is the base one, what differs from the profile."""
+
+    id: str
+    specialization: str  # a canonical name of the specializations registry (spec 013)
+    title: Text = Text()  # the spelling; empty — the specialization's name
+    levels: dict[Level, DirectionLevel] = {}
+    about: Text | None = None
+    about_by_level: dict[Level, Text] = {}
+    skill_options: dict[str, SkillOptions] = {}  # over the profile's, field by field
+    skill_categories: dict[str, "CategoryOverride"] = {}  # as a variant's (spec 018 §3.8)
+    category_order: list[str] | None = None
+
+    _DIFFS: ClassVar[tuple[str, ...]] = (
+        "levels",
+        "about",
+        "about_by_level",
+        "skill_options",
+        "skill_categories",
+        "category_order",
+    )
+
+    @property
+    def has_diffs(self) -> bool:
+        return any(getattr(self, f) for f in self._DIFFS)
+
+    def spelling(self, lang: Lang) -> str:
+        return self.title.get(lang) or self.specialization
+
+    @model_serializer(mode="wrap")
+    def _without_empty(self, handler: Any) -> dict[str, Any]:
+        return _drop_empty(handler(self), *self._DIFFS)
+
+
 class Profile(_Model):
     name: Text = Text()
     location: str | None = None
@@ -217,11 +270,23 @@ class Profile(_Model):
     skill_options: dict[str, SkillOptions] = {}  # spec 018 §3
     # Out of the stacks; in the match without years, hidden in «Навыки» by default (018 §3.6).
     core_skills: list[str] = []
+    directions: list[Direction] = []  # the first is the base one (spec 031 §3.1)
 
     @model_validator(mode="before")
     @classmethod
     def _legacy(cls, data: Any) -> Any:
         return upgrade_profile(data, None) if isinstance(data, dict) else data
+
+    @model_serializer(mode="wrap")
+    def _without_empty(self, handler: Any) -> dict[str, Any]:
+        return _drop_empty(handler(self), "directions")
+
+    @property
+    def base_direction(self) -> Direction | None:
+        return self.directions[0] if self.directions else None
+
+    def direction(self, direction_id: str | None) -> Direction | None:
+        return next((d for d in self.directions if d.id == direction_id), None)
 
     @field_validator("levels")
     @classmethod
@@ -251,6 +316,25 @@ class Profile(_Model):
         categories = [c.id for c in self.skill_categories]
         if len(set(categories)) != len(categories):
             raise ValueError("повторяется id категории")
+        directions = [d.id for d in self.directions]
+        if len(set(directions)) != len(directions):
+            raise ValueError("повторяется id направления")
+        names = [d.specialization.strip().casefold() for d in self.directions]
+        if len(set(names)) != len(names):
+            raise ValueError("повторяется специализация направления")
+        if any(not d.specialization.strip() for d in self.directions):
+            raise ValueError("у направления нет специализации")
+        base = self.base_direction
+        if base is not None and base.has_diffs:
+            raise ValueError("у основного направления не бывает отличий от профиля")
+        others = set(directions[1:])
+        for company in self.companies:
+            for position in company.positions:
+                if set(position.by_direction) - others:
+                    raise ValueError(
+                        f"должность «{company.name}»: текст для неизвестного или основного "
+                        "направления"
+                    )
         return self
 
 
@@ -270,6 +354,7 @@ class CompanyOverride(_Model):
     include: bool | None = None
     position: Level | None = None
     page_break: bool | None = None
+    position_title: Text | None = None  # the position's text, over the found one (spec 031 §4.2)
     projects: dict[str, Include] | None = None
     achievements: dict[str, AchievementOverride] | None = None
     achievement_order: list[str] | None = None
@@ -290,6 +375,10 @@ class CategoryOverride(_Model):
     name: Text | None = None  # over the profile's, each language on its own
     skills: dict[str, bool] | None = None  # True — added (at the end), False — removed
 
+    @model_serializer(mode="wrap")
+    def _set_only(self, handler: Any) -> dict[str, Any]:
+        return {k: v for k, v in handler(self).items() if v is not None}
+
 
 class Layout(_Model):
     justify: bool | None = None
@@ -308,6 +397,7 @@ class Layout(_Model):
 class Overrides(_Model):
     lang: Lang | None = None
     level: Level | None = None
+    direction: str | None = None  # a Direction id (spec 031 §4.1)
     title: Text | None = None
     about: Text | None = None
     show_projects: bool | None = None
@@ -351,3 +441,7 @@ def merge(*docs: dict[str, Any]) -> dict[str, Any]:
             else:
                 out[k] = v
     return out
+
+
+Direction.model_rebuild()
+Profile.model_rebuild()

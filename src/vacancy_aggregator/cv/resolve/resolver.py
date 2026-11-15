@@ -6,6 +6,7 @@ from datetime import date
 from typing import Any
 
 from vacancy_aggregator.cv.categories import orphan_groups, variant_categories
+from vacancy_aggregator.cv.directions import apply_direction, direction_id
 from vacancy_aggregator.cv.model import (
     GRADES,
     LEVELS,
@@ -55,7 +56,7 @@ DEFAULT_MARKDOWN_TEMPLATE = "builtin:markdown"  # spec 010 §4.1
 DEFAULT_TEXT_TEMPLATE = "builtin:text"
 
 
-_PLACEHOLDER = re.compile(r"\{\{|\}\}|\{years\}|\{grade\}")
+_PLACEHOLDER = re.compile(r"\{\{|\}\}|\{years\}|\{grade\}|\{direction\}")
 
 
 def _included(include: bool | None, off_by_default: bool) -> bool:
@@ -65,35 +66,44 @@ def _included(include: bool | None, off_by_default: bool) -> bool:
 
 class _Resolver:
     def __init__(self, profile: Profile, raw: dict[str, Any], registry: Registry, today: date):
-        self.p = profile
         self.o = Overrides.model_validate(raw)
+        # The variant's direction applied to the profile (spec 031 §4.1).
+        self.direction_id = direction_id(profile, self.o)
+        self.direction = profile.direction(self.direction_id)
+        self.direction_ids = {d.id for d in profile.directions}
+        self.p = apply_direction(profile, self.direction_id)
         self.registry = registry
         self.lang: Lang = self.o.lang or DEFAULT_LANG
         self.level: Level = self.o.level or DEFAULT_LEVEL
-        included = [c for c in profile.companies if self.company_included(c)]
+        included = [c for c in self.p.companies if self.company_included(c)]
         self.years = str(years_of_experience(included, today))
-        own_grade = profile.levels[self.level].grade
+        own_grade = self.p.levels[self.level].grade
         self.grade = (own_grade and own_grade.get(self.lang)) or GRADES[self.level]
         self.today = today
         self.issues: list[Issue] = []
         self.elements: dict[str, ElementState] = {}
-        self.locations = {loc.id: loc.name for loc in profile.locations}
-        self.categories = variant_categories(profile.skill_categories, self.o)  # 018 §3.8
+        self.direction_title = self.direction.spelling(self.lang) if self.direction else ""
+        self.locations = {loc.id: loc.name for loc in self.p.locations}
+        self.categories = variant_categories(self.p.skill_categories, self.o)  # 018 §3.8
 
     def issue(self, severity: Severity, ref: str, message: str) -> None:
         self.issues.append(Issue(severity=severity, ref=ref, message=message))
 
     def t(self, text: Text | None, ref: str, what: str, *, required: bool = True) -> str:
-        """The text in the resume's language, `{years}` and `{grade}` filled in."""
+        """The text in the resume's language, `{years}`, `{grade}` and `{direction}` filled in."""
         value = text.get(self.lang) if text else None
         if value is None:
             if required or (text is not None and not text.empty):
                 self.issue("error", ref, f"{what}: нет перевода ({self.lang})")
             return ""
-        return _PLACEHOLDER.sub(
-            lambda m: {"{{": "{", "}}": "}", "{grade}": self.grade}.get(m.group(), self.years),
-            value,
-        ).strip()
+        return _PLACEHOLDER.sub(lambda m: self.placeholder(m.group(), ref, what), value).strip()
+
+    def placeholder(self, found: str, ref: str, what: str) -> str:
+        if found == "{direction}":
+            if self.direction is None:
+                self.issue("error", ref, f"{what}: {{direction}}, а направлений в профиле нет")
+            return self.direction_title
+        return {"{{": "{", "}}": "}", "{grade}": self.grade}.get(found, self.years)
 
     def location(self, location_id: str | None, ref: str) -> str:
         if location_id is None:
@@ -172,6 +182,9 @@ class _Resolver:
         return out
 
     def position(self, company: Company, ref: str) -> str:
+        own_title = self.company_override(company).position_title  # spec 031 §4.2
+        if own_title is not None and not own_title.empty:
+            return self.t(own_title, ref, "должность")
         manual = self.company_override(company).position
         if manual is not None:
             level = manual
@@ -190,6 +203,8 @@ class _Resolver:
     ) -> bool:
         if achievement.levels and self.level not in achievement.levels:
             return False
+        if achievement.directions and self.direction_id not in achievement.directions:
+            return False  # spec 031 §3.3
         if achievement.project in excluded_projects:
             return False
         return not (achievement.skills and all(key(s) in hidden_by for s in achievement.skills))
@@ -342,6 +357,16 @@ class _Resolver:
                             f"orphan:companies.{cid}.{kind}.{item_id}",
                             f"переопределение удалённого элемента ({company.name})",
                         )
+        if self.o.direction is not None and self.o.direction not in self.direction_ids:
+            self.issue("error", "orphan:direction", "направление варианта удалено из профиля")
+        for company in self.p.companies:
+            for achievement in company.achievements:
+                if any(d not in self.direction_ids for d in achievement.directions):
+                    self.issue(
+                        "error",
+                        f"companies.{company.id}.achievements.{achievement.id}",
+                        "у достижения метка удалённого направления",
+                    )
         for cid in orphan_groups(self.p.skill_categories, self.o):
             self.issue(
                 "error", f"orphan:skill_categories.{cid}", "переопределение удалённой группы"
@@ -428,6 +453,8 @@ class _Resolver:
             lang=self.lang,
             level=self.level,
             grade=self.grade,
+            direction=self.direction.specialization if self.direction else None,
+            direction_title=self.direction_title,
             name=name,
             title=title_text,
             location=self.location(self.p.location, "location"),
@@ -449,6 +476,7 @@ class _Resolver:
                     title=title_text,
                     grade=file_grade,
                     lang=self.lang,
+                    direction=self.direction.spelling("en") if self.direction else "",
                 ),
                 max_pages=layout.max_pages if layout else None,
                 section_breaks={k: v for k, v in breaks.items() if v},

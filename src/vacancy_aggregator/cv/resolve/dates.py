@@ -77,10 +77,19 @@ def _translit(text: str) -> str:
     return "".join(out)
 
 
-def filename(template: str, *, name: str, title: str, grade: str, lang: Lang) -> str:
-    """`{name}_{grade}_Python` → `Dmitry_Geflikh_Senior_Python.pdf` (spec 010 §7.1)."""
-    values = {"{name}": name, "{title}": title, "{grade}": grade, "{lang}": lang}
-    text = re.sub(r"\{(name|title|grade|lang)\}", lambda m: values[m.group()], template)
+def filename(
+    template: str, *, name: str, title: str, grade: str, lang: Lang, direction: str = ""
+) -> str:
+    """`{name}_{grade}_Python` → `Dmitry_Geflikh_Senior_Python.pdf` (spec 010 §7.1);
+    `{direction}` — the direction's spelling (spec 031 §3.5)."""
+    values = {
+        "{name}": name,
+        "{title}": title,
+        "{grade}": grade,
+        "{lang}": lang,
+        "{direction}": direction,
+    }
+    text = re.sub(r"\{(name|title|grade|lang|direction)\}", lambda m: values[m.group()], template)
     text = _translit(text)
     text = re.sub(r"[^\w.-]+", "_", text, flags=re.ASCII).strip("_.")
     return f"{text or 'cv'}.pdf"

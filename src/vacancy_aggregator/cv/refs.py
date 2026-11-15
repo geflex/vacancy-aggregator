@@ -46,7 +46,26 @@ def rename_in_profile(doc: dict[str, Any], old: str, new: str) -> dict[str, Any]
         ]
     if "skill_options" in doc:
         doc["skill_options"] = _rename_keys(doc["skill_options"] or {}, old, new)
+    if doc.get("directions"):  # spec 031: a direction's differences are like a variant's
+        doc["directions"] = [_rename_direction(d, old, new) for d in doc["directions"]]
     return doc
+
+
+def _rename_direction(direction: dict[str, Any], old: str, new: str) -> dict[str, Any]:
+    renamed = rename_in_overrides(
+        {
+            "skills": direction.get("skill_options") or {},
+            "skill_categories": direction.get("skill_categories") or {},
+        },
+        old,
+        new,
+    )
+    out = dict(direction)
+    if "skill_options" in out:
+        out["skill_options"] = renamed["skills"]
+    if "skill_categories" in out:
+        out["skill_categories"] = renamed["skill_categories"]
+    return out
 
 
 def rename_in_overrides(doc: dict[str, Any], old: str, new: str) -> dict[str, Any]:
