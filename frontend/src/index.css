@@ -56,7 +56,19 @@ body {
   max-width: 1700px;
 }
 
+/* The resume preview (CvPreview): its frame follows the box's measured height, so stacked under
+   the editor the box gets a fixed height — sized by its content it would grow without end. */
+.vacancy-split-side.cv-preview {
+  flex: none;
+  height: 85dvh;
+}
+
 @media (min-width: 75em) {
+  .vacancy-split-side.cv-preview {
+    flex: 6;
+    height: auto;
+  }
+
   .vacancy-split {
     flex-direction: row;
     height: var(--split-height);
