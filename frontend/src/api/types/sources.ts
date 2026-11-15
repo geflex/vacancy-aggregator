@@ -14,6 +14,8 @@ export interface RunOut {
   created: number
   updated: number
   skipped: number
+  hidden_language: number // new ones hidden / excluded for the language (spec 030 §7, §8)
+  deleted_language: number
   error: string | null
   vacancy_id: number | null // a one-vacancy refresh; the vacancy added by a link (spec 023)
 }
@@ -47,6 +49,7 @@ export interface ExclusionOut {
   company: string | null
   url: string | null
   deleted_at: string
+  reason: 'manual' | 'language' // spec 030 §8
 }
 
 export interface ExclusionPage {

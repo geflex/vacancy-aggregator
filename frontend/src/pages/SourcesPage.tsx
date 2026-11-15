@@ -48,7 +48,10 @@ function StatusBadge({ run, running }: { run: RunOut | null; running?: boolean }
 
 function counters(r: RunOut) {
   return `получено ${r.fetched} · подошло ${r.matched} · новых ${r.created} · обновлено ${r.updated}` +
-    (r.skipped ? ` · исключено ${r.skipped}` : '')
+    (r.skipped ? ` · исключено ${r.skipped}` : '') +
+    // Spec 030 §7, §8: new ones not in an allowed language.
+    (r.hidden_language ? ` · скрыто по языку ${r.hidden_language}` : '') +
+    (r.deleted_language ? ` · удалено по языку ${r.deleted_language}` : '')
 }
 
 const TRIGGERS: Record<string, string> = { schedule: 'по расписанию', manual: 'вручную', cli: 'CLI', refresh: 'обновление вакансии' }

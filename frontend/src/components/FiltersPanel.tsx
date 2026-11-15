@@ -1,5 +1,6 @@
 import {
   ActionIcon,
+  Anchor,
   Button,
   Checkbox,
   Drawer,
@@ -26,13 +27,14 @@ import { IconAdjustments, IconBan, IconCalendar, IconSortAscending, IconSortDesc
 import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import { memo, useEffect, useState } from 'react'
 
-import { useCvDocuments, useCvProfile, useCvVariants, useFacets } from '../api/hooks'
+import { useCvDocuments, useCvProfile, useCvVariants, useFacets, useLanguageSettings } from '../api/hooks'
 import type { FeedFilters, HideReason } from '../api/types'
 import { useLabels } from '../lib/applications'
 import { useBadgeLabels } from '../lib/badgeLabels'
 import { filterBadges } from '../lib/filterBadges'
 import { HIDE_REASONS } from '../lib/hideReasons'
 import { VALUE_LABELS } from '../lib/format'
+import { LANGUAGE_NAMES, languageName } from '../lib/languages'
 import { placeKey, usePlaceIndex } from '../lib/places'
 import { type ChangeFilters, FilterChip } from './FilterChip'
 import { HelpLabel } from './HelpLabel'
@@ -55,6 +57,19 @@ const DATES_HELP = <Text size="sm">Точные даты вместо «дней
 
 function options(values: [string, number][] | undefined, field?: string) {
   return (values ?? []).map(([v, n]) => ({ value: v, label: `${(field && VALUE_LABELS[field]?.[v]) ?? v} (${n})` }))
+}
+
+/** Languages met in the feed first, by their counts, then the rest the detector names (spec 030 §6.2). */
+function languageOptions(facetValues: [string, number][] | undefined) {
+  const counts = new Map(facetValues ?? [])
+  const codes = [...new Set([...counts.keys(), ...Object.keys(LANGUAGE_NAMES)])]
+  return codes.map((code) => ({ value: code, label: counts.has(code) ? `${languageName(code)} (${counts.get(code)})` : languageName(code) }))
+}
+
+/** «Не на разрешённых» (spec 030 §6.2): none of the allowed languages, the language determined. */
+function outsideAllowed(f: FeedFilters, allowed: string[]): Partial<FeedFilters> {
+  const add = (list: string[] | undefined) => [...(list ?? []).filter((x) => x !== 'language'), 'language']
+  return { language: allowed, exclude: add(f.exclude), missing: add(f.missing), strict: f.strict?.filter((x) => x !== 'language') }
 }
 
 function enumOptions(field: string, facetValues: [string, number][] | undefined) {
@@ -403,6 +418,7 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, def
   const places = usePlaceIndex()
   const placeCounts = new Map((fv.place ?? []).map(([v, n]) => [placeKey(v), n]))
   const catalog = useLabels().catalog
+  const language = useLanguageSettings()
   // The fields set in the draft are lit (spec §8.2, B59).
   const badgeLabels = useBadgeLabels(sourceId)
   const lit = new Set(filterBadges(draft, defaultDays, badgeLabels).map((b) => b.field))
@@ -490,6 +506,12 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, def
         <NumberInput placeholder="от" disabled={matchOff} min={0} max={100} allowDecimal={false} allowNegative={false} clampBehavior="strict" value={draft.match_min ?? ''} onChange={(v) => set({ match_min: v === '' ? undefined : Number(v) })} />
         <NumberInput placeholder="до" disabled={matchOff} min={0} max={100} allowDecimal={false} allowNegative={false} clampBehavior="strict" value={draft.match_max ?? ''} onChange={(v) => set({ match_max: v === '' ? undefined : Number(v) })} />
       </RangeWrapper>
+      <MultiSelect {...listLabel('Язык вакансии', 'language')} searchable {...listProps('language', languageOptions(fv.language))}
+        description={
+          <Anchor component="button" type="button" size="xs" onClick={() => set(outsideAllowed(draft, language.allowed))}>
+            Не на разрешённых ({language.allowed.join(', ')})
+          </Anchor>
+        } />
       <Select {...missingProps('Английский', 'english_level')} disabled={missing.includes('english_level')} clearable data={ENGLISH} value={draft.english_min ?? null} onChange={(v) => set({ english_min: v ?? undefined })} />
       {/* The currency shares the salary row (B76): its «не задано» is an item of the list,
           «только подтверждённые» of the salary covers it too. */}
@@ -607,6 +629,7 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, def
         <Switch label="Только с ручными правками" checked={!!draft.only_overrides} onChange={(e) => set({ only_overrides: e.currentTarget.checked || undefined })} />
         <Switch label="Редактировалась работодателем" checked={!!draft.edited} onChange={(e) => set({ edited: e.currentTarget.checked || undefined })} />
         <Switch label="Вернулась после скрытия" checked={!!draft.returned} onChange={(e) => set({ returned: e.currentTarget.checked || undefined })} />
+        <Switch label="Скрыта автоматически" checked={!!draft.hidden_auto} onChange={(e) => set({ hidden_auto: e.currentTarget.checked || undefined })} />
         <Switch label="Скрыть архивные" checked={draft.show_archived === false} onChange={(e) => set({ show_archived: e.currentTarget.checked ? false : undefined })} />
         {!sourceId && (
           <Switch label="Без дедупликации" checked={draft.dedup === false} onChange={(e) => set({ dedup: e.currentTarget.checked ? false : undefined })} />

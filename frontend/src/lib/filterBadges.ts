@@ -32,6 +32,7 @@ const LISTS: [keyof FeedFilters, string, string][] = [
   ['specialization', 'Специализация', 'specialization'],
   ['skills', 'Навыки', 'skills'],
   ['tags', 'Теги', 'tags'],
+  ['language', 'Язык вакансии', 'language'], // spec 030 §6.2
   ['priority', 'Приоритет', 'priority'],
 ]
 
@@ -154,6 +155,7 @@ export function filterBadges(f: FeedFilters, defaultDays?: number, labels: Badge
   // Spec 029 §6.
   if (f.visibility) flag('visibility', true, f.visibility === 'hidden' ? 'Скрытые' : 'Видимые и скрытые')
   flag('returned', !!f.returned, 'Вернулись')
+  flag('hidden_auto', !!f.hidden_auto, 'Скрыты автоматически') // spec 030 §7
   if (f.notes) flag('notes', true, f.notes === 'has' ? 'С заметками' : 'Без заметок')
   if (f.hide_reasons?.length) {
     badges.push({ field: 'hide_reasons', label: `Причины скрытия: ${f.hide_reasons.map(reasonLabel).join(', ')}`, clear: (x) => ({ ...x, hide_reasons: undefined }) })
