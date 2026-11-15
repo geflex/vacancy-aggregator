@@ -12,7 +12,7 @@
   (по умолчанию `hide`, `[ru, en]`, `0.2`; пустой `allowed` при `hide`/`delete` — ошибка);
   `HideReason`: `english` вместо старого `language`, новый `language`; чтение
   `hiding.reasons.language` → `english` (валидатор).
-- `config/store.py` — `current_settings()` (кэш по mtime), чтобы экстрактор брал режим и порог,
+- `config/store.py` — `current_language_settings()` (кэш по mtime), чтобы экстрактор брал режим и порог,
   как реестры; при ошибке файла — умолчания.
 - `extract/__init__.py` — `language` в `extract_metadata` (параметр `language:
   VacancyLanguageSettings | None`, по умолчанию — текущие настройки; при `off` — не заполняется).
