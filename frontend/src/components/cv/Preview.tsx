@@ -67,8 +67,13 @@ export function CvPreview({ url, body, version, text = false }: { url: string; b
   }, [key])
 
   const scale = width ? Math.min(1, width / PAGE_WIDTH) : 1
+  // The frame takes the box's measured height, so the box's height must not follow the frame:
+  // stacked (narrow screen) it is fixed in the CSS (`.cv-preview`), or it would grow a little on
+  // every measurement, without end. A text has no frame: its box is as tall as the text.
+  const isText = shown !== null && 'text' in shown
   return (
-    <div ref={ref} className="vacancy-split-side" style={{ flex: 6, overflow: shown && 'text' in shown ? 'auto' : 'hidden', minHeight: 600, position: 'relative' }}>
+    <div ref={ref} className={`vacancy-split-side cv-preview${isText ? ' cv-preview-text' : ''}`}
+      style={{ overflow: isText ? 'auto' : 'hidden', minHeight: 600, position: 'relative' }}>
       {loading && (
         <Group gap={6} style={{ position: 'absolute', top: 8, right: 12, zIndex: 1 }}>
           <Loader size="xs" /><Text size="xs" c="dimmed">собирается…</Text>
@@ -82,10 +87,10 @@ export function CvPreview({ url, body, version, text = false }: { url: string; b
       {shown && 'text' in shown && <TextOutput text={shown.text} />}
       {shown && 'url' in shown && (shown.pdf ? (
         <iframe title="Предпросмотр" src={`${shown.url}#navpanes=0&view=FitH`}
-          style={{ width: '100%', height: Math.max(height, 600), border: 0, borderRadius: 8 }} />
+          style={{ display: 'block', width: '100%', height: Math.max(height, 600), border: 0, borderRadius: 8 }} />
       ) : (
         <iframe title="Предпросмотр" src={shown.url}
-          style={{ width: PAGE_WIDTH, height: Math.max(height, 600) / scale, border: 0, borderRadius: 8, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
+          style={{ display: 'block', width: PAGE_WIDTH, height: Math.max(height, 600) / scale, border: 0, borderRadius: 8, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
       ))}
     </div>
   )
