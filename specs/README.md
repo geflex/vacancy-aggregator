@@ -61,4 +61,4 @@ specs/
 | 028 | [История вакансии на площадке](028-vacancy-revisions/spec.md) | Implemented |
 | 029 | [Причины скрытия и возврат при изменении условий](029-hide-reasons/spec.md) | Implemented |
 | 030 | [Язык вакансии: определение и автоскрытие](030-vacancy-language/spec.md) | Implemented |
-| 031 | [Направления резюме: вторая ось рядом с уровнем](031-cv-directions/spec.md) | Approved |
+| 031 | [Направления резюме: вторая ось рядом с уровнем](031-cv-directions/spec.md) | Implemented |
