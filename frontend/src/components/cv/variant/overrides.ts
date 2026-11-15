@@ -35,12 +35,14 @@ export function overrideLabel(path: string[]): string {
     if (last === 'stack') return 'Стек компании'
     if (last === 'stack_order') return 'Порядок стека'
     if (last === 'position') return 'Должность'
+    if (last === 'position_title') return 'Текст должности'
     if (last === 'page_break') return 'Разрыв страницы перед компанией'
     if (last === 'achievement_order') return 'Порядок достижений'
   }
   const labels: Record<string, string> = {
     lang: 'Язык',
     level: 'Уровень',
+    direction: 'Направление',
     title: 'Заголовок',
     about: '«О себе»',
     show_projects: 'Показывать проекты',
@@ -79,6 +81,9 @@ export function overrideValue(ctx: Ctx, path: string[], value: unknown): string 
   if (typeof value === 'number') return String(value)
   if (typeof value === 'string') {
     if (last === 'level' || last === 'position') return levelLabel(value)
+    if (path.length === 1 && last === 'direction') {
+      return ctx.baseProfile.directions?.find((d) => d.id === value)?.specialization ?? `удалённое (${value})`
+    }
     if (last === 'lang') return value.toUpperCase()
     if (last === 'date_format') return DATE_FORMATS[value] ?? value
     if (value.startsWith('builtin:')) return `встроенный ${value.slice('builtin:'.length)}`
@@ -105,7 +110,11 @@ export function overrideValue(ctx: Ctx, path: string[], value: unknown): string 
 /** «Переопределено» on a reset button: the setting, its value here and the inherited one. */
 export function overrideHint(ctx: Ctx, path: string[]): string[] {
   const inherited = ctx.inheritedAt(path)
-  const target = ctx.variant.parent_id ? 'к родителю' : 'к профилю'
+  const base = ctx.baseProfile.directions?.[0]
+  // Not the base direction: the profile's values here are the direction's (spec 031 §4.1).
+  const ofDirection = ctx.direction && base && ctx.direction.id !== base.id && path[0] !== 'direction'
+  const target = ctx.variant.parent_id ? 'к родителю'
+    : ofDirection ? `к профилю (направление ${ctx.direction!.specialization})` : 'к профилю'
   return [
     `Переопределено — ${overrideLabel(path)}: ${overrideValue(ctx, path, ctx.own(path))}`,
     ...(inherited !== undefined ? [`У родителя: ${overrideValue(ctx, path, inherited)}`] : []),
@@ -120,6 +129,7 @@ export function companyOverrideLines(ctx: Ctx, c: CvCompany): string[] {
   const nameOf = (t: CvText) => cut(textOf(t, lang) || textOf(t, lang === 'ru' ? 'en' : 'ru'), 50)
   const lines: string[] = []
   if (o.position) lines.push(`Должность: ${levelLabel(o.position)}`)
+  if (o.position_title && !isEmptyText(o.position_title)) lines.push(`Текст должности: ${nameOf(o.position_title)}`)
   for (const [id, p] of Object.entries(o.projects ?? {})) {
     if (p.include === undefined) continue
     const project = c.projects.find((x) => x.id === id)

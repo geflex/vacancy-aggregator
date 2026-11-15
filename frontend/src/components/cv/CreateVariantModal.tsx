@@ -2,9 +2,11 @@ import { Button, Group, Modal, SegmentedControl, Select, Stack, TextInput } from
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 
-import { useCreateCvVariant, useCvVariants } from '../../api/hooks'
+import { useCreateCvVariant, useCvProfile, useCvVariants } from '../../api/hooks'
 import type { CvLang, CvLevel } from '../../api/types'
 import { LANGS, LEVELS } from '../../lib/cv'
+import { directionsOf } from '../../lib/cvDirections'
+import { skillKey } from '../../lib/skills'
 import { SubmitButton } from '../SubmitButton'
 import { CopyVariantForm } from './CopyVariantModal'
 import { CreateDocumentForm } from './CreateDocumentModal'
@@ -15,8 +17,9 @@ const PROFILE = 'profile'
 type Props = {
   opened: boolean
   onClose: () => void
-  /** «Резюме под вакансию» (spec 009 §4.3): linked to it, named after it. */
-  vacancy?: { id: number; name: string }
+  /** «Резюме под вакансию» (spec 009 §4.3): linked to it, named after it; `specializations` —
+   * its position's, in order: the direction is picked by them (spec 031 §4.3). */
+  vacancy?: { id: number; name: string; specializations?: string[] }
 }
 
 /** A new variant: a child of another variant or of the profile; for a vacancy — also a copy
@@ -54,6 +57,16 @@ function CreateVariantForm({ onClose, vacancy }: Omit<Props, 'opened'>) {
   const [lang, setLang] = useState<CvLang>('ru')
   const [level, setLevel] = useState<CvLevel>('senior')
   const parentId = parent === PROFILE ? null : Number(parent)
+  // The direction (spec 031 §4.3): by the vacancy's specializations, else the parent's.
+  const profileDoc = useCvProfile().data?.document
+  const directions = profileDoc ? directionsOf(profileDoc) : []
+  const bySpecialization = (name: string | null | undefined) =>
+    directions.find((d) => !!name && skillKey(d.specialization) === skillKey(name))
+  const parentDirection = parentId === null ? directions[0] : bySpecialization(variants.find((v) => v.id === parentId)?.direction)
+  const fromVacancy = (vacancy?.specializations ?? []).map(bySpecialization).find((d) => !!d)
+  const suggested = fromVacancy ?? parentDirection
+  const [picked, setPicked] = useState<string | null>(null)
+  const direction = picked ?? suggested?.id ?? null
   const submit = () => {
     try {
       localStorage.setItem(LAST_PARENT, parent)
@@ -65,8 +78,12 @@ function CreateVariantForm({ onClose, vacancy }: Omit<Props, 'opened'>) {
         name: name.trim(),
         parent_id: parentId,
         vacancy_id: vacancy?.id ?? null,
-        // A child inherits language and level; a root variant sets them.
-        overrides: parentId === null ? { lang, level } : {},
+        // A child inherits language and level; a root variant sets them. The direction — only if
+        // it differs from the parent's (spec 031 §4.3).
+        overrides: {
+          ...(parentId === null ? { lang, level } : {}),
+          ...(direction && direction !== parentDirection?.id ? { direction } : {}),
+        },
       },
       { onSuccess: (v) => { onClose(); navigate(`/cv/${v.id}`) } },
     )
@@ -82,6 +99,14 @@ function CreateVariantForm({ onClose, vacancy }: Omit<Props, 'opened'>) {
           <SegmentedControl data={LANGS} value={lang} onChange={(v) => setLang(v as CvLang)} />
           <SegmentedControl data={LEVELS} value={level} onChange={(v) => setLevel(v as CvLevel)} />
         </Group>
+      )}
+      {directions.length > 1 && (
+        <Select label="Направление" allowDeselect={false} value={direction}
+          data={directions.map((d, i) => ({ value: d.id, label: i === 0 ? `${d.specialization} (основное)` : d.specialization }))}
+          onChange={(v) => setPicked(v)}
+          description={picked ? undefined : fromVacancy
+            ? `По специализации вакансии: ${fromVacancy.specialization}`
+            : vacancy ? 'У вакансии нет специализации с направлением — как у основы' : 'Как у основы'} />
       )}
       <Group justify="flex-end">
         <Button variant="subtle" onClick={onClose}>Отмена</Button>

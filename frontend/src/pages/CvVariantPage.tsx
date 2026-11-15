@@ -44,6 +44,7 @@ import { TakeSnapshotModal } from '../components/cv/TakeSnapshotModal'
 import { PageHeader } from '../components/PageHeader'
 import { SplitView } from '../components/SplitView'
 import { LANGS, LEVELS, getPath, merge, setPath } from '../lib/cv'
+import { applyDirection, directionId, directionsOf, findDirection } from '../lib/cvDirections'
 import { formatDate } from '../lib/format'
 import { ExperienceSection } from '../components/cv/variant/ExperienceSection'
 import { HeadSection, LayoutSection, OtherSection } from '../components/cv/variant/OtherSections'
@@ -79,10 +80,16 @@ export function CvVariantPage() {
   if (onlyEdits && seen?.id !== v.id) setSeen({ id: v.id, own: v.own })
   const kept = onlyEdits ? (seen?.id === v.id ? seen.own : v.own) : null
   const shows = (path: string[]) => !kept || getPath(v.own, path) !== undefined || getPath(kept, path) !== undefined
+  const effective = merge(v.inherited, v.own)
+  const base = v.profile ?? profile.data.document // a pinned variant — its version (spec 017 §5.3)
+  const direction = directionId(base, effective)
   const ctx: Ctx = {
     variant: v,
-    profile: v.profile ?? profile.data.document, // a pinned variant — its version (spec 017 §5.3)
-    effective: merge(v.inherited, v.own),
+    // The profile of the variant's direction (spec 031 §4.1): its values are the base ones here.
+    profile: applyDirection(base, direction),
+    baseProfile: base,
+    direction: findDirection(base, direction),
+    effective,
     own: (path) => getPath(v.own, path),
     inheritedAt: (path) => getPath(v.inherited, path),
     set: (path, value) => change((own) => setPath(own, path, value)),
@@ -276,6 +283,7 @@ function VariantHeader({ ctx, onOnlyEdits }: { ctx: Ctx; onOnlyEdits: (on: boole
             <SegmentedControl size="xs" data={LEVELS} value={ctx.effective.level ?? 'senior'} onChange={(level) => ctx.set(['level'], level)} />
             <Reset ctx={ctx} path={['level']} />
           </Group>
+          <DirectionSelect ctx={ctx} />
           <Group gap={6}>
             <EditsBadge count={v.edits} summary={v.edits_summary} />
             <Tooltip label="Нет своих правок — всё унаследовано" disabled={v.edits > 0 || ctx.onlyEdits}>
@@ -317,6 +325,24 @@ function VariantHeader({ ctx, onOnlyEdits }: { ctx: Ctx; onOnlyEdits: (on: boole
         </Group>
       </Stack>
     </Card>
+  )
+}
+
+/** The variant's direction (spec 031 §4.1); only when the profile has directions. */
+function DirectionSelect({ ctx }: { ctx: Ctx }) {
+  const directions = directionsOf(ctx.baseProfile)
+  if (!directions.length) return null
+  const base = directions[0]
+  return (
+    <Group gap={4}>
+      <Tooltip label="Направление резюме: заголовок, «О себе», навыки, должности и достижения направления">
+        <Select size="xs" w={170} allowDeselect={false} aria-label="Направление"
+          value={ctx.direction?.id ?? ctx.effective.direction ?? base.id}
+          data={directions.map((d, i) => ({ value: d.id, label: i === 0 ? `${d.specialization} (основное)` : d.specialization }))}
+          onChange={(id) => id && ctx.set(['direction'], id === ctx.inheritedAt(['direction']) || (id === base.id && ctx.inheritedAt(['direction']) === undefined) ? undefined : id)} />
+      </Tooltip>
+      <Reset ctx={ctx} path={['direction']} />
+    </Group>
   )
 }
 

@@ -99,6 +99,7 @@ function Badges({ item }: { item: CvLibraryItem }) {
     <>
       {item.lang && <Badge size="sm" variant="light">{item.lang.toUpperCase()}</Badge>}
       {item.level && <Badge size="sm" variant="light" color="grape">{levelLabel(item.level)}</Badge>}
+      {item.direction && <Badge size="sm" variant="light" color="teal">{item.direction}</Badge>}
       {item.kind === 'variant' && <EditsBadge count={item.edits} summary={item.edits_summary} />}
       {item.errors > 0 && <Badge size="sm" color="red">ошибок: {item.errors}</Badge>}
       {item.build_failed && <Badge size="sm" color="red">не собирается</Badge>}

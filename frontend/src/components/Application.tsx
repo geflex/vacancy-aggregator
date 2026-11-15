@@ -479,11 +479,19 @@ export function ApplicationBlock({ vacancy }: { vacancy: VacancyDetail }) {
       )}
       <ApplyModal vacancyId={vacancy.id} opened={applying} onClose={() => setApplying(false)} variantId={vacancy.cv_variants[0]?.id} />
       <CreateVariantModal opened={creatingCv} onClose={() => setCreatingCv(false)}
-        vacancy={{ id: vacancy.id, name: company ? `${company} — ${vacancy.title}` : vacancy.title }} />
+        vacancy={{
+          id: vacancy.id,
+          name: company ? `${company} — ${vacancy.title}` : vacancy.title,
+          // The position's, in order (spec 031 §4.3).
+          specializations: specializationsOf(vacancy.position_metadata?.specialization ?? vacancy.metadata.specialization),
+        }} />
       {app && <ChangeModal vacancyId={vacancy.id} current={app} request={change} onClose={() => setChange(null)} />}
     </Card>
   )
 }
+
+/** A metadata value of specializations as a list. */
+const specializationsOf = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : typeof value === 'string' ? [value] : [])
 
 /** Render with `key={vacancy.notes}`: the draft restarts from the saved text after a save. */
 export function NotesEditor({ vacancy }: { vacancy: VacancyDetail }) {

@@ -55,6 +55,7 @@ def _summary(
         "vacancy": vacancies.get(variant.vacancy_id) if variant.vacancy_id else None,
         "lang": resolution.cv.lang,
         "level": resolution.cv.level,
+        "direction": resolution.cv.direction,
         "updated_at": variant.updated_at,
         "errors": len(resolution.errors),
         "warnings": len(resolution.issues) - len(resolution.errors),

@@ -13,6 +13,7 @@ import { PageHeader } from '../components/PageHeader'
 import { SplitView } from '../components/SplitView'
 import { OUTCOME_COLORS, STAGE_COLORS, useLabels } from '../lib/applications'
 import { LANGS, LEVELS, levelLabel } from '../lib/cv'
+import { useDirectionNames } from '../lib/cvDirections'
 import { formatDate, plural } from '../lib/format'
 import { QueryStatus } from '../components/QueryStatus'
 
@@ -110,6 +111,7 @@ export function CvSnapshotPage() {
                 <Group gap="xs">
                   {s.lang && <Badge variant="light">{s.lang.toUpperCase()}</Badge>}
                   {s.level && <Badge variant="light" color="grape">{levelLabel(s.level)}</Badge>}
+                  {s.direction && <Badge variant="light" color="teal">{s.direction}</Badge>}
                   {s.errors > 0 && <Badge color="red">ошибок: {s.errors}</Badge>}
                   {s.document ? (
                     <>
@@ -227,6 +229,7 @@ export function CvFilePage() {
                     onChange={(lang) => patch.mutate({ lang })} />
                   <Select label="Уровень" placeholder="не указан" clearable data={LEVELS} value={f.level}
                     onChange={(level) => patch.mutate({ level })} />
+                  <FileDirection value={f.direction} onChange={(direction) => patch.mutate({ direction })} />
                 </Group>
                 <NoteInput value={f.note} onSave={(note) => patch.mutate({ note })} />
                 <Group gap="xs">
@@ -274,4 +277,11 @@ export function NoteInput({ value, onSave }: { value: string; onSave: (note: str
     <Textarea label="Заметка" autosize minRows={1} value={note} onChange={(e) => setNote(e.currentTarget.value)}
       onBlur={() => note !== value && onSave(note)} />
   )
+}
+
+/** A file's direction (spec 031 §6.3): a specialization of the profile's directions. */
+function FileDirection({ value, onChange }: { value: string | null; onChange: (direction: string | null) => void }) {
+  const names = useDirectionNames(value)
+  if (!names.length) return null
+  return <Select label="Направление" placeholder="не указано" clearable data={names} value={value} onChange={onChange} />
 }

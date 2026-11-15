@@ -12,7 +12,7 @@ import {
 import { IconPencil } from '@tabler/icons-react'
 import { useState } from 'react'
 import { useSkills } from '../../../api/hooks'
-import type { CvCompany } from '../../../api/types'
+import type { CvCompany, CvLevel, CvText } from '../../../api/types'
 import { ItemActions } from '../fields'
 import { SortableSkills } from '../SortableSkills'
 import { ItemAccordion } from '../../ItemAccordion'
@@ -95,6 +95,19 @@ function CompanyTitle({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
   )
 }
 
+/** The position text the variant would show without its own text (spec 031 §4.2): the chosen
+ * level's, else the highest not above the variant's; the company's title or the level's default. */
+function foundPosition(ctx: Ctx, c: CvCompany): CvText | undefined {
+  const order = LEVELS.map((l) => l.value)
+  const top = order.indexOf(ctx.effective.level ?? 'senior')
+  const fitting = c.positions.filter((p) => order.indexOf(p.level) <= top).map((p) => p.level)
+  const level: CvLevel | undefined = ctx.effective.companies?.[c.id]?.position
+    ?? fitting.sort((a, b) => order.indexOf(b) - order.indexOf(a))[0]
+  if (!level) return undefined
+  const own = c.positions.find((p) => p.level === level)?.title
+  return own && !isEmptyText(own) ? own : ctx.profile.levels[level].position
+}
+
 /** The open company: position, projects, achievements, stack (its row — ExperienceSection). */
 function CompanyEditor({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
   const base = ['companies', c.id]
@@ -103,6 +116,8 @@ function CompanyEditor({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
   const override = ctx.effective.companies?.[c.id] ?? {}
   const skillNames = (useSkills().data?.skills ?? []).filter((s) => !s.not_skill).map((s) => s.name)
   const [editing, setEditing] = useState<string | null>(null)
+  const [positionText, setPositionText] = useState(false)
+  const directionName = (id: string) => ctx.baseProfile.directions?.find((d) => d.id === id)?.specialization ?? id
   const changes = override.stack ?? {}
   const removed = c.stack.filter((s) => Object.entries(changes).some(([k, on]) => !on && skillKey(k) === skillKey(s)))
   const added = Object.entries(changes).filter(([, on]) => on).map(([k]) => k)
@@ -127,14 +142,23 @@ function CompanyEditor({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
   if (!resolved) return null
   return (
     <Stack gap={6}>
-      {(shows('position') || shows('page_break')) && <Group gap="xs">
+      {(shows('position') || shows('position_title') || shows('page_break')) && <Group gap="xs">
         {shows('position') && <Select size="xs" w={200} placeholder="Должность: авто" clearable value={override.position ?? null}
           data={c.positions.map((p) => ({ value: p.level, label: LEVELS.find((l) => l.value === p.level)?.label ?? p.level }))}
           onChange={(v) => ctx.set([...base, 'position'], v ?? undefined)} />}
+        {(shows('position') || shows('position_title')) && (
+          <Tooltip label="Свой текст должности в этом варианте">
+            <ActionIcon size="sm" variant="subtle" color={override.position_title ? 'orange' : undefined}
+              onClick={() => setPositionText(!positionText)}><IconPencil size={14} /></ActionIcon>
+          </Tooltip>
+        )}
         {shows('page_break') && <Checkbox size="xs" label="Разрыв страницы перед компанией" checked={override.page_break === true}
           onChange={(e) => ctx.set([...base, 'page_break'],
             e.currentTarget.checked ? true : ctx.inheritedAt([...base, 'page_break']) === true ? false : undefined)} />}
       </Group>}
+      {(positionText || (ctx.own([...base, 'position_title']) !== undefined && shows('position_title'))) && (
+        <TextOverride ctx={ctx} path={[...base, 'position_title']} base={foundPosition(ctx, c)} label="Текст должности" />
+      )}
       {ctx.effective.show_projects !== false && c.projects.filter((p) => ctx.shows([...base, 'projects', p.id])).map((p) => (
         <Include key={p.id} ctx={ctx} path={[...base, 'projects', p.id]} element={`${ref}.projects.${p.id}`}
           label={<Text size="sm" c="dimmed">Проект: {textOf(p.text, lang) || textOf(p.text, lang === 'ru' ? 'en' : 'ru')}</Text>} />
@@ -150,6 +174,9 @@ function CompanyEditor({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
                 <Text size="sm">
                   {textOf(text, lang) || <Text span c="red">нет перевода ({lang})</Text>}
                   {a.levels.length > 0 && <Badge size="xs" ml={4} variant="light" color="grape">{a.levels.join(', ')}</Badge>}
+                  {(a.directions ?? []).length > 0 && (
+                    <Badge size="xs" ml={4} variant="light" color="teal">{(a.directions ?? []).map(directionName).join(', ')}</Badge>
+                  )}
                   {a.skills.map((s) => <Badge key={s} size="xs" ml={4} variant="outline">{s}</Badge>)}
                   {own && !isEmptyText(own) && <Badge size="xs" ml={4} color="orange" variant="light">свой текст</Badge>}
                 </Text>

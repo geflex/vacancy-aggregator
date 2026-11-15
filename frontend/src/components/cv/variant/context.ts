@@ -1,8 +1,13 @@
-import type { CvCompany, CvOverrides, CvProfileDocument, CvVariantDetail } from '../../../api/types'
+import type { CvCompany, CvDirection, CvOverrides, CvProfileDocument, CvVariantDetail } from '../../../api/types'
 
 export type Ctx = {
   variant: CvVariantDetail
+  /** The profile of the variant's direction (spec 031 §4.1) — what the variant is built on. */
   profile: CvProfileDocument
+  /** The profile itself, without the direction applied. */
+  baseProfile: CvProfileDocument
+  /** The variant's direction; undefined — the profile has none. */
+  direction: CvDirection | undefined
   effective: CvOverrides
   /** The variant's own value at the path (undefined — inherited). */
   own: (path: string[]) => unknown

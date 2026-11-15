@@ -32,6 +32,7 @@ import {
   useUploadCvFile,
 } from '../../../api/hooks'
 import { LANGS, LEVELS } from '../../../lib/cv'
+import { useDirectionNames } from '../../../lib/cvDirections'
 
 /** «TeX-документ»: an empty one or an uploaded `.tex` (spec 020 §3.2). */
 export function NewDocumentMenu() {
@@ -73,11 +74,14 @@ export function UploadFileModal({ opened, onClose }: { opened: boolean; onClose:
   const [name, setName] = useState('')
   const [lang, setLang] = useState<string | null>(null)
   const [level, setLevel] = useState<string | null>(null)
+  const [direction, setDirection] = useState<string | null>(null)
+  const directionNames = useDirectionNames()
   const close = () => {
     setFile(null)
     setName('')
     setLang(null)
     setLevel(null)
+    setDirection(null)
     onClose()
   }
   const submit = () => {
@@ -87,6 +91,7 @@ export function UploadFileModal({ opened, onClose }: { opened: boolean; onClose:
     if (name.trim()) body.append('name', name.trim())
     if (lang) body.append('lang', lang)
     if (level) body.append('level', level)
+    if (direction) body.append('direction', direction)
     upload.mutate(body, { onSuccess: close })
   }
   return (
@@ -99,6 +104,9 @@ export function UploadFileModal({ opened, onClose }: { opened: boolean; onClose:
         <Group grow>
           <Select label="Язык" placeholder="не указан" clearable data={LANGS} value={lang} onChange={setLang} />
           <Select label="Уровень" placeholder="не указан" clearable data={LEVELS} value={level} onChange={setLevel} />
+          {directionNames.length > 0 && (
+            <Select label="Направление" placeholder="не указано" clearable data={directionNames} value={direction} onChange={setDirection} />
+          )}
         </Group>
         {upload.error && <Text size="sm" c="red">{upload.error.message}</Text>}
         <Group justify="flex-end">

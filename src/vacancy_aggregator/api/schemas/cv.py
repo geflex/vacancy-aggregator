@@ -50,6 +50,7 @@ class CvVariantOut(BaseModel):
     vacancy: CvVacancyRef | None
     lang: str
     level: str
+    direction: str | None = None  # the direction's specialization (spec 031)
     updated_at: datetime
     errors: int
     warnings: int

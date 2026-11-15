@@ -123,7 +123,11 @@ export function ListView({ items, query, setQuery, actions }: {
                 )}
               </Table.Td>
               <Table.Td>{item.lang ? item.lang.toUpperCase() : '—'}</Table.Td>
-              <Table.Td>{item.level ? levelLabel(item.level) : '—'}</Table.Td>
+              <Table.Td>
+                {item.level ? levelLabel(item.level) : '—'}
+                {/* The direction under the level (spec 031 §6.3). */}
+                {item.direction && <Text size="xs" c="dimmed">{item.direction}</Text>}
+              </Table.Td>
               <Table.Td><Text size="sm" c="dimmed" truncate maw={180}>{item.base ?? '—'}</Text></Table.Td>
               <Table.Td><Applications item={item} compact /></Table.Td>
               <Table.Td><Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>{item.last_applied_at ? formatDate(item.last_applied_at) : '—'}</Text></Table.Td>

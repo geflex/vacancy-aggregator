@@ -25,6 +25,7 @@ import { useCvVariants } from '../../../api/hooks'
 import type { CvLibraryKind, CvLibraryQuery } from '../../../api/types'
 import { useLabels } from '../../../lib/applications'
 import { LANGS, LEVELS } from '../../../lib/cv'
+import { useDirectionNames } from '../../../lib/cvDirections'
 import { KINDS, SORTS, hasFilters } from './query'
 
 // --- filters -------------------------------------------------------------------------------------
@@ -32,19 +33,20 @@ import { KINDS, SORTS, hasFilters } from './query'
 export function Filters({ query, setQuery }: { query: CvLibraryQuery; setQuery: (p: Partial<CvLibraryQuery>) => void }) {
   const { catalog } = useLabels()
   const variants = useCvVariants().data ?? []
+  const directionNames = useDirectionNames(...(query.directions ?? []))
   const [search, setSearch] = useState(query.q ?? '')
   const [debounced] = useDebouncedValue(search, 300)
   useEffect(() => {
     if ((debounced || undefined) !== query.q) setQuery({ q: debounced || undefined })
   }, [debounced]) // eslint-disable-line react-hooks/exhaustive-deps
   const [more, setMore] = useState(() =>
-    Boolean(query.langs || query.levels || query.base_id || query.applied !== undefined || query.stages || query.outcomes || query.date_from || query.date_to || query.errors || query.build_errors),
+    Boolean(query.langs || query.levels || query.directions || query.base_id || query.applied !== undefined || query.stages || query.outcomes || query.date_from || query.date_to || query.errors || query.build_errors),
   )
   const order = query.order ?? (query.sort === 'name' ? 'asc' : 'desc')
   const reset = () => {
     setSearch('')
     setQuery({
-      q: undefined, kinds: undefined, langs: undefined, levels: undefined, base_id: undefined, applied: undefined,
+      q: undefined, kinds: undefined, langs: undefined, levels: undefined, directions: undefined, base_id: undefined, applied: undefined,
       stages: undefined, outcomes: undefined, date_field: undefined, date_from: undefined, date_to: undefined,
       errors: undefined, build_errors: undefined,
     })
@@ -74,6 +76,11 @@ export function Filters({ query, setQuery }: { query: CvLibraryQuery; setQuery: 
               onChange={(v) => setQuery({ langs: v.length ? v : undefined })} />
             <MultiSelect label="Уровень" data={LEVELS} value={query.levels ?? []} w={220} clearable
               onChange={(v) => setQuery({ levels: v.length ? v : undefined })} />
+            {/* Spec 031 §6.3: by the direction's specialization. */}
+            {directionNames.length > 0 && (
+              <MultiSelect label="Направление" data={directionNames} value={query.directions ?? []} w={220} clearable
+                onChange={(v) => setQuery({ directions: v.length ? v : undefined })} />
+            )}
             <Select label="Основа" placeholder="любая" searchable clearable w={220} value={query.base_id ? String(query.base_id) : null}
               data={variants.map((v) => ({ value: String(v.id), label: v.name }))}
               onChange={(v) => setQuery({ base_id: v ? Number(v) : undefined })} />
