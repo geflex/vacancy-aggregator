@@ -168,6 +168,12 @@ async def _old_item(session: AsyncSession, vacancy_id: int) -> NormalizedVacancy
     return item
 
 
+def _source_switched(old: NormalizedVacancy, new: NormalizedVacancy) -> bool:
+    """The post's data came from its post alone on one side and from the platform page it links
+    to on the other (§3.5): a post compared with a page tells nothing of the employer."""
+    return (old.followed_url is None) != (new.followed_url is None)
+
+
 @dataclass(frozen=True)
 class Recorded:
     """A revision and the old input data parsed by today's code (spec 029 §4.2 compares the
@@ -189,8 +195,10 @@ async def record(
     if not diff(stored_data(vacancy), new):
         return None
     old_item = await _old_item(session, vacancy.id)
-    changes = diff(item_data(old_item), new) if old_item is not None else {}
-    if old_item is None or not changes:
+    if old_item is None or _source_switched(old_item, item):
+        return None
+    changes = diff(item_data(old_item), new)
+    if not changes:
         return None
     revision = VacancyRevision(
         vacancy_id=vacancy.id,

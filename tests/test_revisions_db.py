@@ -14,6 +14,7 @@ from sqlalchemy import delete, func, select
 from vacancy_aggregator.config import EnvSettings, parse_config
 from vacancy_aggregator.connectors import hh
 from vacancy_aggregator.connectors.base import Connector, NormalizedVacancy
+from vacancy_aggregator.connectors.followed import Target, apply_followed, not_followed
 from vacancy_aggregator.connectors.telegram import TgPost
 from vacancy_aggregator.connectors.telegram import to_vacancy as post_vacancy
 from vacancy_aggregator.connectors.web_inputs import slim_html, web_inputs
@@ -132,6 +133,22 @@ async def test_without_input_data_no_revision_until_they_are_stored(db) -> None:
     await store(db, item(page(salary="500")))
     (rev,) = await history(db, vacancy_id)
     assert rev.changes["meta.salary_from"] == {"old": 450000, "new": 500000}
+
+
+async def test_page_followed_on_a_retry_is_no_edit(db) -> None:
+    """§3.5, criterion 21: the post's page failed to open, a retry opened it — the post compared
+    with the page is no revision; a later change of the page is one."""
+    post = tg_post(f"Python developer https://hh.ru/vacancy/{VID}")
+    where = Target("hh", VID, f"https://hh.ru/vacancy/{VID}")
+    vacancy_id = await store(db, not_followed(post, where, 1, "timeout"), "tg")
+    await store(db, apply_followed(post, item(page()), where), "tg")
+    assert await history(db, vacancy_id) == []
+    async with db() as s:
+        assert (await s.get_one(Vacancy, vacancy_id)).followed_url == where.url
+
+    await store(db, apply_followed(post, item(page(salary="450")), where), "tg")
+    (rev,) = await history(db, vacancy_id)
+    assert rev.edited and rev.changes == {"meta.salary_from": {"old": 400000, "new": 450000}}
 
 
 async def test_extracted_fields_follow_the_text_without_a_revision(db) -> None:
