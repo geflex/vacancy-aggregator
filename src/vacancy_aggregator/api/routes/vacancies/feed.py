@@ -59,7 +59,9 @@ async def feed(
         vacancies,
         feed_key=_feed_key(query.source_id),
         ranks={r.Vacancy.id: float(r.rank) for r in page} if sort == "relevance" else None,
-        matches=await skill_match.page_matches(session, [v.id for v in vacancies], mine),
+        matches=await skill_match.page_matches(
+            session, [v.id for v in vacancies], mine, filters.match_floor
+        ),
     )
     return FeedPage(
         items=items, next_cursor=next_cursor(rows, sort, query.cursor, query.limit), total=total
@@ -87,7 +89,7 @@ async def _match_page(
         session,
         [by_id[i] for i in page_ids],
         feed_key=_feed_key(query.source_id),
-        matches=await skill_match.page_matches(session, page_ids, mine),
+        matches=await skill_match.page_matches(session, page_ids, mine, filters.match_floor),
     )
     more = len(ids) > query.limit
     return FeedPage(

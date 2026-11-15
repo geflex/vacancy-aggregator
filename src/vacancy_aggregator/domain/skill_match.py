@@ -13,29 +13,47 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.selectable import LateralFromClause
 
+from vacancy_aggregator.config.models import Settings
 from vacancy_aggregator.cv.match import Experience, Match
 from vacancy_aggregator.db.models import Vacancy, VacancyGroup
 
-__all__ = ["match_of", "page_matches", "position_match", "score_against"]
+__all__ = [
+    "FEW_SKILLS",
+    "match_floor",
+    "match_of",
+    "page_matches",
+    "position_match",
+    "score_against",
+]
+
+# The weight the missing skills are divided by at least, with «few skills» on (spec 011 §6.2).
+FEW_SKILLS = 4.0
+
+
+def match_floor(settings: Settings) -> float:
+    """`floor` of `va_skill_match` by the settings (spec 011 §6.2): 4 or 0 — off."""
+    return FEW_SKILLS if settings.ranking.soften_few_skills else 0.0
 
 
 def _mine(mine: Experience) -> Any:
     return bindparam(None, mine, type_=JSONB)
 
 
-def match_of(skills: Any, mine: Experience, name: str = "skill_match") -> LateralFromClause:
-    """`LATERAL va_skill_match(skills, mine)` — columns `score`, `missing`, `short`; no row
-    without a score. Join it with `isouter=True` to keep the vacancies without one."""
+def match_of(
+    skills: Any, mine: Experience, floor: float, name: str = "skill_match"
+) -> LateralFromClause:
+    """`LATERAL va_skill_match(skills, mine, floor)` — columns `score`, `missing`, `short`; no
+    row without a score. Join it with `isouter=True` to keep the vacancies without one."""
     return (
-        func.va_skill_match(skills, _mine(mine))
+        func.va_skill_match(skills, _mine(mine), floor)
         .table_valued("score", "missing", "short")
         .lateral(name)
     )
 
 
-def position_match(mine: Experience) -> LateralFromClause:
+def position_match(mine: Experience, floor: float) -> LateralFromClause:
     """The score of the vacancy's position (spec 011 §6.6), for a select over `VacancyGroup`."""
-    return match_of(VacancyGroup.merged["skills"], mine)
+    return match_of(VacancyGroup.merged["skills"], mine, floor)
 
 
 def _match(row: Any) -> Match | None:
@@ -45,13 +63,13 @@ def _match(row: Any) -> Match | None:
 
 
 async def page_matches(
-    session: AsyncSession, vacancy_ids: Iterable[int], mine: Experience
+    session: AsyncSession, vacancy_ids: Iterable[int], mine: Experience, floor: float
 ) -> dict[int, Match | None]:
     """The scores of these vacancies, by their positions' skills; none — mine are empty."""
     ids = list(vacancy_ids)
     if not mine or not ids:
         return {}
-    match = position_match(mine)
+    match = position_match(mine, floor)
     rows = await session.execute(
         select(Vacancy.id, match.c.score, match.c.missing, match.c.short)
         .join(VacancyGroup, VacancyGroup.id == Vacancy.group_id)
@@ -64,7 +82,7 @@ async def page_matches(
 
 
 async def score_against(
-    session: AsyncSession, skills: Any, mines: list[Experience]
+    session: AsyncSession, skills: Any, mines: list[Experience], floor: float
 ) -> list[Match | None]:
     """One vacancy's `skills` against each of `mines` (the profile, variants, documents…), in
     one query; None for empty skills of mine, as in the feed."""
@@ -76,7 +94,7 @@ async def score_against(
         .render_derived("each")
     )
     match = (
-        func.va_skill_match(bindparam(None, skills, type_=JSONB), each.c.value)
+        func.va_skill_match(bindparam(None, skills, type_=JSONB), each.c.value, floor)
         .table_valued("score", "missing", "short")
         .lateral("m")
     )

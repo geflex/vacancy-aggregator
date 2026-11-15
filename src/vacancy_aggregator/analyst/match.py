@@ -14,7 +14,8 @@ from vacancy_aggregator.domain.cv import ranking_experience
 from vacancy_aggregator.skills.registry import Registry
 
 VIEWS = frozenset({"vacancy_match", "vacancy_missing_skills", "vacancy_short_skills"})
-SETTING = "va.match_mine"  # read by the views (migration 0034)
+# Read by the views (migration 0034): my skills and the score's floor (spec 011 §6.2).
+SETTING, FLOOR = "va.match_mine", "va.match_floor"
 
 
 async def match_settings(
@@ -22,11 +23,13 @@ async def match_settings(
     registry: Registry,
     views: frozenset[str],
     mine: Experience | None = None,
+    floor: float = 0.0,
 ) -> dict[str, str]:
-    """The setting for the match views if the query reads any of them. `mine` — the experience
-    to score by; by default the profile's. An empty profile — no scores, as in the feed."""
+    """The settings for the match views if the query reads any of them. `mine` — the
+    experience to score by; by default the profile's. An empty profile — no scores, as in the
+    feed. `floor` — as in the feed (`skill_match.match_floor`)."""
     if not views & VIEWS:
         return {}
     if mine is None:
         mine = await ranking_experience(session, registry)
-    return {SETTING: json.dumps(mine, ensure_ascii=False)}
+    return {SETTING: json.dumps(mine, ensure_ascii=False), FLOOR: str(floor)}

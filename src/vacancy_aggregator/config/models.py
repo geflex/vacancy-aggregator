@@ -157,6 +157,13 @@ class HidingSettings(_Model):
         return self.reasons.get(reason, self.return_)  # type: ignore[call-overload]
 
 
+class RankingSettings(_Model):
+    """How the skill match is scored (spec 011 §6.2)."""
+
+    # Missing skills of a vacancy with few skills cost less: divided by at least 4 (§6.2).
+    soften_few_skills: bool = True
+
+
 class AnalystSettings(_Model):
     """Limits of the analyst (spec 025 §9)."""
 
@@ -364,6 +371,7 @@ class Settings(_Model):
     timezone: TimeZone = "Europe/Moscow"
     applications: ApplicationSettings = ApplicationSettings()
     analyst: AnalystSettings = AnalystSettings()
+    ranking: RankingSettings = RankingSettings()
     interview: InterviewSettings = InterviewSettings()
     hiding: HidingSettings = HidingSettings()
     sources: list[SourceConfig] = []

@@ -37,6 +37,7 @@ from vacancy_aggregator.domain import (
     groups,
     position_sync,
     revisions,
+    skill_match,
     vacancy_views,
 )
 from vacancy_aggregator.domain.cv import cv_matches, position_skills
@@ -150,13 +151,13 @@ async def get_revisions(session: SessionDep, vacancy_id: int) -> list[VacancyRev
 
 @router.get("/vacancies/{vacancy_id}/cv-matches", response_model=CvMatchesOut)
 async def get_cv_matches(
-    session: SessionDep, store: SkillStoreDep, vacancy_id: int
+    session: SessionDep, settings: SettingsDep, store: SkillStoreDep, vacancy_id: int
 ) -> CvMatchesOut:
     """How the profile and each resume variant match the vacancy (spec 011 §6.6)."""
     vacancy = await _get(session, vacancy_id)
     registry = store.load()
     skills = await position_skills(session, vacancy)
-    found = await cv_matches(session, registry, skills)
+    found = await cv_matches(session, registry, skills, skill_match.match_floor(settings))
     return CvMatchesOut(
         profile=found.profile,
         variants=[CvVariantMatch(variant_id=k, match=m) for k, m in found.variants.items()],

@@ -164,6 +164,7 @@ class FeedFilters:
     match_max: int | None = None
     match_none: bool = False
     mine: dict[str, float | None] = field(default_factory=dict)
+    match_floor: float = 0.0  # `floor` of the score (spec 011 §6.2, «few skills»)
 
     @property
     def filters_by_match(self) -> bool:
@@ -449,7 +450,7 @@ def base_select(
         .where(and_(true(), *conditions(f)))
     )
     if match is None and f.filters_by_match:
-        match = position_match(f.mine)
+        match = position_match(f.mine, f.match_floor)
     if match is not None:
         stmt = stmt.join(match, true(), isouter=True)
         if f.filters_by_match:
@@ -538,7 +539,7 @@ def match_select(f: FeedFilters, offset: int, limit: int, ascending: bool = Fals
     newest published first (oldest when `ascending`); the ones without a score last either way.
     The database sorts and cuts it; `total` — of all the filtered ones, counted in the same pass
     (a separate count would score them all again). `f.mine` must not be empty."""
-    match = position_match(f.mine)
+    match = position_match(f.mine, f.match_floor)
     key, score = _sort_column("published"), match.c.score
 
     def order(col: Any) -> Any:

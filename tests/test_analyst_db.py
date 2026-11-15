@@ -175,7 +175,7 @@ async def test_match_views_equal_the_feed_badge(
     async with db() as s:
         settings = await match_settings(s, registry, views, mine=MINE)
         vacancies = list(await s.scalars(select(Vacancy)))
-        feed = await page_matches(s, [v.id for v in vacancies], MINE)
+        feed = await page_matches(s, [v.id for v in vacancies], MINE, 0)
         assert await match_settings(s, registry, frozenset({"vacancies"})) == {}
     box = sandbox()
     scores = await box.run("SELECT vacancy_id, score FROM vacancy_match ORDER BY 1", settings)
@@ -190,6 +190,13 @@ async def test_match_views_equal_the_feed_badge(
     assert short.rows == []  # Python: 6 years against 3; Go is missing, not short
     # without the settings the views are empty, not an error
     assert (await box.run("SELECT * FROM vacancy_match")).rows == []
+    # «few skills» (spec 011 §6.2): the views score as the feed with the same floor
+    async with db() as s:
+        soft = await match_settings(s, registry, views, mine=MINE, floor=4)
+        feed = await page_matches(s, [v.id for v in vacancies], MINE, 4)
+    scores = await box.run("SELECT vacancy_id, score FROM vacancy_match ORDER BY 1", soft)
+    assert scores.rows == sorted([vid, m.score] for vid, m in feed.items() if m is not None)
+    assert scores.rows != expected
 
 
 async def test_describe(data: dict[str, int], sandbox) -> None:

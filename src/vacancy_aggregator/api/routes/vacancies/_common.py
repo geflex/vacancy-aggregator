@@ -21,6 +21,7 @@ from vacancy_aggregator.db.models import (
     Vacancy,
 )
 from vacancy_aggregator.domain import (
+    skill_match,
     stats,
     vacancy_views,
 )
@@ -180,7 +181,7 @@ async def _ranked_filters(
     range is not applied (§6.7)."""
     filters = await _filters(session, settings, query)
     mine = await ranking_experience(session, store.load(), query.rank_by, query.rank_document)
-    filters.mine = mine
+    filters.mine, filters.match_floor = mine, skill_match.match_floor(settings)
     return filters, mine
 
 

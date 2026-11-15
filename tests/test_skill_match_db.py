@@ -4,15 +4,15 @@ from typing import Any
 
 import pytest
 
-from vacancy_aggregator.domain.skill_match import score_against
+from vacancy_aggregator.domain.skill_match import FEW_SKILLS, score_against
 
 pytestmark = pytest.mark.db
 
 MINE = {"python": 6.0, "docker": 4.0}
 
 
-async def _score(session, skills: Any, mine: dict[str, float | None] = MINE):
-    return (await score_against(session, skills, [mine]))[0]
+async def _score(session, skills: Any, mine: dict[str, float | None] = MINE, floor: float = 0):
+    return (await score_against(session, skills, [mine], floor))[0]
 
 
 async def test_score(session) -> None:
@@ -51,6 +51,25 @@ async def test_score(session) -> None:
 
 async def test_score_against_many(session) -> None:
     skills = [{"name": "Python"}, {"name": "Kafka"}]
-    found = await score_against(session, skills, [MINE, {}, {"kafka": 1.0, "python": 2.0}])
+    found = await score_against(session, skills, [MINE, {}, {"kafka": 1.0, "python": 2.0}], 0)
     assert [m.score if m else None for m in found] == [50, None, 100]
-    assert await score_against(session, skills, []) == []
+    assert await score_against(session, skills, [], 0) == []
+
+
+async def test_few_skills(session) -> None:
+    """Spec 011 §6.2, criterion 18: the missing weight is divided by at least 4."""
+
+    def required(have: int, total: int) -> list[dict[str, Any]]:
+        return [{"name": f"Mine{i}" if i < have else f"Other{i}"} for i in range(total)]
+
+    mine = {f"mine{i}": 2.0 for i in range(6)}
+    cases = {(1, 2): (75, 50), (0, 1): (75, 0), (0, 2): (50, 0), (3, 6): (50, 50), (2, 3): (75, 67)}
+    for (have, total), (soft, plain) in cases.items():
+        skills = required(have, total)
+        assert (await _score(session, skills, mine, FEW_SKILLS)).score == soft, (have, total)
+        assert (await _score(session, skills, mine)).score == plain, (have, total)
+    # By weight: an optional skill counts half; partial coverage is partly missing.
+    found = await _score(session, [{"name": "Python", "min_years": 12}], MINE, FEW_SKILLS)
+    assert found.score == 88  # 1 − 0.5 / 4
+    # The hints do not depend on it.
+    assert (await _score(session, required(0, 1), mine, FEW_SKILLS)).missing == ["Other0"]

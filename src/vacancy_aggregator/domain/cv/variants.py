@@ -283,7 +283,9 @@ class CvMatches:
     snapshots: dict[int, Match | None] = field(default_factory=dict)  # spec 016 §8
 
 
-async def cv_matches(session: AsyncSession, registry: Registry, skills: Any) -> CvMatches:
+async def cv_matches(
+    session: AsyncSession, registry: Registry, skills: Any, floor: float
+) -> CvMatches:
     """The profile, every variant, document and snapshot against a vacancy's skills (spec 011
     §6.6): the same score the feed shows when ranked by each of them, scored by the database in
     one query (§6.8). No experience — no score, as in the feed."""
@@ -310,7 +312,7 @@ async def cv_matches(session: AsyncSession, registry: Registry, skills: Any) -> 
         *documents.values(),
         *snapshots.values(),
     ]
-    found = iter(await skill_match.score_against(session, skills, mines))
+    found = iter(await skill_match.score_against(session, skills, mines, floor))
     return CvMatches(
         profile=next(found),
         variants={k: next(found) for k in variants},
