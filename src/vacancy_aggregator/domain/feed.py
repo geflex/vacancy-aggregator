@@ -59,6 +59,7 @@ LIST_FIELDS = (
     "specialization",
     "skills",
     "tags",
+    "language",
     "priority",
 )
 MissingField = Literal[
@@ -74,11 +75,14 @@ MissingField = Literal[
     "salary",
     "salary_currency",
     "english_level",
+    "language",
     "experience_min",
     "published_at",
 ]
 # List fields with «строго»: the value set equals the selected one (spec §8.2).
-StrictField = Literal["work_format", "employment", "seniority", "specialization", "skills", "tags"]
+StrictField = Literal[
+    "work_format", "employment", "seniority", "specialization", "skills", "tags", "language"
+]
 # List fields with «исключить»: none of the selected values (spec §8.2).
 ExcludeField = Literal[
     "company",
@@ -89,6 +93,7 @@ ExcludeField = Literal[
     "specialization",
     "skills",
     "tags",
+    "language",
     "priority",
 ]
 # Metadata fields with «только подтверждённые» (spec §8.2).
@@ -104,6 +109,7 @@ ConfirmedField = Literal[
     "salary",
     "salary_currency",
     "english_level",
+    "language",
     "experience_min",
 ]
 _EMPTY_JSON = ("'null'::jsonb", """'""'::jsonb""", "'[]'::jsonb")
@@ -128,6 +134,7 @@ class FeedFilters:
     employment: list[str] = field(default_factory=list)
     seniority: list[str] = field(default_factory=list)
     english_min: str | None = None
+    language: list[str] = field(default_factory=list)  # of the text (spec 030 §6.2)
     experience_min: float | None = None  # range over `experience_min`, years
     experience_max: float | None = None
     specialization: list[str] = field(default_factory=list)
@@ -151,6 +158,7 @@ class FeedFilters:
     # Spec 029 §6: visible / hidden / all positions, returned ones, notes, hiding reasons.
     visibility: Literal["visible", "hidden", "all"] = "visible"
     returned: bool = False
+    hidden_auto: bool = False  # hidden by the collector for the language (spec 030 §7)
     notes: Literal["has", "none"] | None = None
     hide_reasons: list[str] = field(default_factory=list)
     show_archived: bool = True
@@ -328,7 +336,7 @@ def _field_conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
         places = current_places()
         expanded = list(dict.fromkeys(n for v in f.place for n in places.expand(v)))
         add("place", _any_of(md("place"), "place", expanded))
-    for key in ("work_format", "employment", "seniority", "specialization", "tags"):
+    for key in ("work_format", "employment", "seniority", "specialization", "tags", "language"):
         values = getattr(f, key)
         if values:
             match = _exactly if key in f.strict else _any_of
@@ -421,6 +429,8 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
             c.append(VacancyGroup.hidden.is_(True))
     if f.returned:
         c.append(VacancyGroup.returned_at.is_not(None))
+    if f.hidden_auto:
+        c.append(VacancyGroup.hidden_auto.is_(True))
     if f.notes is not None:
         blank = func.btrim(VacancyGroup.notes) == ""
         c.append(~blank if f.notes == "has" else blank)

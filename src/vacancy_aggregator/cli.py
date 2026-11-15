@@ -286,7 +286,9 @@ def fetch(
         )
         typer.secho(
             f"{r.source_id:<24} {r.status:<8} fetched={r.fetched} matched={r.matched} "
-            f"new={r.created} updated={r.updated} excluded={r.skipped}",
+            f"new={r.created} updated={r.updated} excluded={r.skipped}"
+            + (f" hidden_language={r.hidden_language}" if r.hidden_language else "")
+            + (f" deleted_language={r.deleted_language}" if r.deleted_language else ""),
             fg=color,
         )
         if r.error:

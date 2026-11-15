@@ -35,6 +35,8 @@ class RunOut(BaseModel):
     created: int
     updated: int
     skipped: int
+    hidden_language: int = 0  # spec 030 §7, §8
+    deleted_language: int = 0
     error: str | None
     vacancy_id: int | None = None  # a one-vacancy refresh (spec §8.3)
 
@@ -69,6 +71,7 @@ class ExclusionOut(BaseModel):
     company: str | None
     url: str | None
     deleted_at: datetime
+    reason: str = "manual"  # manual | language (spec 030 §8)
 
     model_config = {"from_attributes": True}
 

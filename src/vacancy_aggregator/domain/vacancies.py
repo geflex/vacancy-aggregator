@@ -10,9 +10,14 @@ from typing import Any, Literal
 from sqlalchemy import ColumnElement, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from vacancy_aggregator.config.models import DedupSettings, HidingSettings
+from vacancy_aggregator.config.models import (
+    DedupSettings,
+    HidingSettings,
+    VacancyLanguageSettings,
+)
+from vacancy_aggregator.config.store import current_language_settings
 from vacancy_aggregator.db.models import Exclusion, Vacancy, VacancyGroup
-from vacancy_aggregator.domain import hide_watch, position_sync, revisions
+from vacancy_aggregator.domain import groups, hide_watch, position_sync, revisions
 from vacancy_aggregator.domain.autolink import auto_link
 from vacancy_aggregator.domain.same_page import link_same_page
 from vacancy_aggregator.domain.source_metadata import (
@@ -22,6 +27,8 @@ from vacancy_aggregator.domain.source_metadata import (
     platform_skill_names,
 )
 from vacancy_aggregator.extract import extract_metadata
+from vacancy_aggregator.language import VERSION as LANGUAGE_VERSION
+from vacancy_aggregator.language import allowed as language_allowed
 from vacancy_aggregator.places import PlaceRegistry, current_places
 from vacancy_aggregator.similarity.search import index_vacancy, store_similar
 from vacancy_aggregator.skills import Registry, current_registry
@@ -53,6 +60,17 @@ class UpsertResult:
     vacancy_id: int
     auto_linked: bool = False  # spec 004 §3.2
     returned: bool = False  # its hidden position returned (spec 029 §4.3)
+    auto_hidden: bool = False  # hidden for its language (spec 030 §7)
+
+
+async def _hide_for_language(session: AsyncSession, vacancy: Vacancy) -> None:
+    """Hide the new vacancy's position with the reason «Язык вакансии» (spec 030 §7)."""
+    group = await groups.position(session, vacancy)
+    groups.set_hidden(group, True)
+    group.hide_reasons = ["language"]
+    group.hidden_auto = True
+    await session.flush()
+    await groups.ensure_snapshot(session, group, fresh=True)
 
 
 async def upsert_vacancy(
@@ -63,12 +81,15 @@ async def upsert_vacancy(
     dedup: DedupSettings | None = None,
     revision: revisions.RevisionOrigin | None = None,
     hiding: HidingSettings | None = None,
+    language: VacancyLanguageSettings | None = None,
 ) -> UpsertResult:
     """Insert or update by (source_id, external_id). `manual_metadata` is never written here.
 
     With `dedup`, a new or changed text gets its similar pairs stored, and a new vacancy may be
     auto-linked (spec 004 §2, §3.2). With `revision`, what the platform changed is kept as a
-    revision (spec 028); the item's input data are stored either way.
+    revision (spec 028); the item's input data are stored either way. With `language` in mode
+    `hide`, a new vacancy alone in its position and not in an allowed language is hidden
+    (spec 030 §7): only collection passes it, adding by a link and by hand do not.
     """
     registry, places = current_registry(), current_places()
     version = extraction_version(registry, current_specializations(), places)
@@ -116,8 +137,16 @@ async def upsert_vacancy(
             await store_similar(session, vacancy.id, dedup)
             if not same_page:
                 linked = await auto_link(session, vacancy.id, dedup)
+        auto_hidden = (
+            language is not None
+            and language.mode == "hide"
+            and not (linked or same_page)
+            and not language_allowed(metadata.get("language"), language.allowed)
+        )
+        if auto_hidden:
+            await _hide_for_language(session, vacancy)
         await position_sync.apply(session)
-        return UpsertResult("created", vacancy.id, linked)
+        return UpsertResult("created", vacancy.id, linked, auto_hidden=auto_hidden)
 
     changed = any(getattr(existing, f) != new_values[f] for f in _CONTENT_FIELDS)
     text_changed = (existing.title, existing.description_text) != (
@@ -170,6 +199,13 @@ async def excluded_ids(
     return set(rows)
 
 
+async def is_stored(session: AsyncSession, source_id: str, external_id: str) -> bool:
+    stmt = select(
+        exists().where(Vacancy.source_id == source_id, Vacancy.external_id == external_id)
+    )
+    return bool(await session.scalar(stmt))
+
+
 async def is_known(session: AsyncSession, source_id: str, external_id: str) -> bool:
     """Already stored or excluded — lets connectors stop paging early.
 
@@ -200,9 +236,15 @@ def extraction_version(
     places: PlaceRegistry | None = None,
 ) -> str:
     """Of the dictionaries the metadata is extracted with: skills (spec 007 §3.3),
-    specializations (spec 013 §3) and places (spec 022 §3.3); in `vacancies.skills_version`."""
+    specializations (spec 013 §3) and places (spec 022 §3.3); in `vacancies.skills_version`.
+    The language detection's settings too (spec 030 §4.1): a new share re-extracts the stored."""
     places = places if places is not None else current_places()
-    data = f"{registry.version}:{specializations.version}:{places.version}{_MANUAL_SKILLS}"
+    language = current_language_settings()
+    detection = "-" if language.mode == "off" else str(language.min_share)
+    data = (
+        f"{registry.version}:{specializations.version}:{places.version}{_MANUAL_SKILLS}"
+        f":{LANGUAGE_VERSION}:{detection}"
+    )
     return hashlib.sha256(data.encode()).hexdigest()[:16]
 
 

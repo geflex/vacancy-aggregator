@@ -43,7 +43,9 @@ def set_hidden(group: VacancyGroup, hidden: bool) -> None:
     """`hidden_at` is the moment it got hidden (spec 014 §5): kept while it stays hidden.
 
     Hiding drops the mark «returned» (spec 029 §4.3); showing drops the snapshot, the reasons
-    stay as a hint for the next hiding. A new snapshot is taken by `ensure_snapshot`."""
+    stay as a hint for the next hiding. A new snapshot is taken by `ensure_snapshot`. Whatever
+    the user does here, the position is no longer hidden by the collector (spec 030 §7)."""
+    group.hidden_auto = False
     if not hidden:
         group.hidden_at = None
         group.hide_snapshot = None
@@ -232,6 +234,8 @@ async def link(
         group.returned_changes = [c for g in (group, absorbed) for c in g.returned_changes or []]
     group.hidden = group.hidden or absorbed.hidden
     group.hidden_at = hidden_at if group.hidden else None
+    # Hidden by the collector only if no hidden one of the two was hidden by the user (030 §7).
+    group.hidden_auto = bool(hidden) and all(g.hidden_auto for g in hidden)
     group.notes = merge_notes(group.notes, absorbed.notes)
     group.resolutions = merge_resolutions(group.resolutions or {}, absorbed.resolutions or {})
     await session.execute(
@@ -326,6 +330,7 @@ async def unlink(
         **shared,
     )
     set_hidden(new, hidden)
+    new.hidden_auto = hidden and old.hidden_auto  # split off, not hidden by the user
     session.add(new)
     vacancy.group = new
     await session.flush()

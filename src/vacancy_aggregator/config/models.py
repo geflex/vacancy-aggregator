@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from apscheduler.triggers.cron import CronTrigger
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from vacancy_aggregator.language_names import LANGUAGE_CODES
 from vacancy_aggregator.telegram_links import parse_telegram_link
 
 _DURATION_RE = re.compile(r"^(\d+)\s*([smhdw])$")
@@ -127,9 +128,11 @@ class ApplicationSettings(_Model):
 
 
 # Reasons to hide a position (spec 029 §3.1); `company` and `other` watch nothing.
+# `english` — the English level required, `language` — the language of the text (spec 030 §3).
 HideReason = Literal[
     "salary",
     "experience",
+    "english",
     "language",
     "location",
     "employment",
@@ -139,7 +142,14 @@ HideReason = Literal[
     "other",
 ]
 WatchedReason = Literal[
-    "salary", "experience", "language", "location", "employment", "stack", "requirements"
+    "salary",
+    "experience",
+    "english",
+    "language",
+    "location",
+    "employment",
+    "stack",
+    "requirements",
 ]
 ReturnMode = Literal["off", "any", "better"]
 
@@ -155,6 +165,34 @@ class HidingSettings(_Model):
 
     def mode_for(self, reason: str) -> ReturnMode:
         return self.reasons.get(reason, self.return_)  # type: ignore[call-overload]
+
+
+LanguageMode = Literal["off", "detect", "hide", "delete"]
+
+
+class VacancyLanguageSettings(_Model):
+    """The language of a vacancy's text and what to do with new ones in other languages
+    (spec 030 §5)."""
+
+    mode: LanguageMode = "hide"
+    allowed: list[str] = ["ru", "en"]
+    # The share of the text from which a language counts as the vacancy's (§4.2).
+    min_share: float = Field(0.2, ge=0.05, le=0.5)
+
+    @field_validator("allowed")
+    @classmethod
+    def _known_codes(cls, v: list[str]) -> list[str]:
+        codes = list(dict.fromkeys(c.strip().lower() for c in v))
+        unknown = [c for c in codes if c not in LANGUAGE_CODES]
+        if unknown:
+            raise ValueError(f"unknown language codes: {', '.join(unknown)}")
+        return codes
+
+    @model_validator(mode="after")
+    def _allowed_required(self) -> "VacancyLanguageSettings":
+        if self.mode in ("hide", "delete") and not self.allowed:
+            raise ValueError("allowed must not be empty in modes hide and delete")
+        return self
 
 
 class RankingSettings(_Model):
@@ -374,6 +412,7 @@ class Settings(_Model):
     ranking: RankingSettings = RankingSettings()
     interview: InterviewSettings = InterviewSettings()
     hiding: HidingSettings = HidingSettings()
+    vacancy_language: VacancyLanguageSettings = VacancyLanguageSettings()
     sources: list[SourceConfig] = []
 
     @field_validator("keywords", "exclude_keywords")
