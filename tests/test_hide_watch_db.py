@@ -198,7 +198,8 @@ async def opened_long_ago(db, vacancy_id: int) -> None:
 
 async def test_a_run_opens_hidden_vacancies_outside_the_window(db, monkeypatch) -> None:
     monkeypatch.setattr("vacancy_aggregator.runs.recheck.asyncio.sleep", _no_sleep)
-    vacancy_id = (await collect(db, item(page()))).vacancy_id
+    # Fetched by the real clock: the run compares with it (a fixed date goes stale in a day).
+    vacancy_id = (await collect(db, item(page(), datetime.now(UTC)))).vacancy_id
     await hide(db, vacancy_id, "salary")
     platform = Platform(item(page(salary="500")))
     await run(db, platform)

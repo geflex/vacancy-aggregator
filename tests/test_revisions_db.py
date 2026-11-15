@@ -46,8 +46,9 @@ def page(*, salary: str = "400", text: str = "") -> str:
     return html.replace("Мы создали сервис аналитики", text) if text else html
 
 
-def item(html: str) -> NormalizedVacancy:
-    result = hh.from_inputs(web_inputs("hh", VID, html, CARD, NOW))
+def item(html: str, now: datetime = NOW) -> NormalizedVacancy:
+    """`now` — when the page was fetched; a fixed moment keeps revisions deterministic."""
+    result = hh.from_inputs(web_inputs("hh", VID, html, CARD, now))
     assert result is not None
     return result
 
