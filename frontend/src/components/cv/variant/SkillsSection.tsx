@@ -7,7 +7,7 @@ import { SkillGroups } from './SkillGroups'
 import { optionKey, shownName, skillKey, skillOptions } from '../../../lib/skills'
 import { type MentionCompany, projectName, skillMentions } from '../../../lib/skillMentions'
 import { Reset } from './common'
-import { onKeys } from './context'
+import { onKeys, showsAny } from './context'
 import type { Ctx } from './context'
 
 export function SkillsSection({ ctx }: { ctx: Ctx }) {
@@ -82,14 +82,22 @@ export function SkillsSection({ ctx }: { ctx: Ctx }) {
     const o = optionsOf(s)
     return !!o.exclude || (outside.has(skillKey(s)) ? o.hide_in_skills !== false : !!o.hide_in_skills)
   }
+  // «Только правки» (spec 009 §10): the rows with the variant's own options or «без упоминания».
+  const ownCore = Object.keys(v.own.core_skills ?? {}).map(skillKey)
+  const tableRows = [...rows.values()].filter((s) => {
+    if (!ctx.onlyEdits) return true
+    // By the name too: a reset row has no own key any more but stays in sight.
+    return ctx.shows(['skills', optionKey(v.own.skills, s) ?? s]) || ownCore.includes(skillKey(s)) || ctx.shows(['core_skills', s])
+  })
+  const groupsEdited = showsAny(ctx, ['skill_categories'], ['skill_order'], ['category_order'])
   return (
     <Stack gap="sm">
-      <div>
+      {(tableRows.length > 0 || ctx.shows(['core_skills'])) && <div>
         <Text size="sm" fw={500}>Настройки навыков</Text>
         <Text size="xs" c="dimmed" mb={4}>
           По умолчанию — из профиля и родителя; свои значения варианта отмечены оранжевым.
         </Text>
-        <SkillOptionsTable skills={[...rows.values()]}
+        <SkillOptionsTable skills={tableRows}
           value={(s) => skillOptions(s, ctx.profile.skill_options, v.inherited.skills, v.own.skills)}
           own={ownOf} onChange={setOption} mentions={(s) => skillMentions(s, mentionCompanies, shownGroups, lang)} onReset={(s) => ctx.set(['skills', optionKey(v.own.skills, s) ?? s], undefined)}
           unmentioned={unmentioned}
@@ -97,14 +105,14 @@ export function SkillsSection({ ctx }: { ctx: Ctx }) {
           onAdd={(s) => setMap('core_skills', [...core, s], ctx.profile.core_skills)}
           onRemove={(s) => setMap('core_skills', core.filter((x) => skillKey(x) !== skillKey(s)), ctx.profile.core_skills)} />
         <Reset ctx={ctx} path={['core_skills']} />
-      </div>
-      <SkillGroups ctx={ctx} members={members} registryNames={skillNames}
+      </div>}
+      {groupsEdited && <SkillGroups ctx={ctx} members={members} registryNames={skillNames}
         label={(s) => {
           const o = optionsOf(s)
           const mark = o.exclude ? ' (исключён)' : hiddenInSkills(s) ? ' (скрыт в навыках)' : ''
           return `${shownName(s, o)}${mark}`
         }}
-        color={(s) => (hiddenInSkills(s) ? 'dimmed' : outside.has(skillKey(s)) ? 'teal.8' : undefined)} />
+        color={(s) => (hiddenInSkills(s) ? 'dimmed' : outside.has(skillKey(s)) ? 'teal.8' : undefined)} />}
     </Stack>
   )
 }

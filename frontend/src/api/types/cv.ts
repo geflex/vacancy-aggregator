@@ -207,6 +207,8 @@ export interface CvVariantDetail extends CvVariantOut {
   root_id: number // pinning and «Перенести» belong to the chain's root (spec 017 §5.3)
   profile_version: CvVersionRef | null // pinned
   profile: CvProfileDocument | null // the pinned version's document
+  edits: number // own edits and their summary, a section per line (spec 009 §4.5)
+  edits_summary: string[]
 }
 
 export interface CvVersionRef { id: number; number: number; created_at: string }

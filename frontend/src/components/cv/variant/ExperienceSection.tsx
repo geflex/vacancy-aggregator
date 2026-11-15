@@ -29,31 +29,36 @@ export function ProjectSwitches({ ctx }: { ctx: Ctx }) {
   const shown = ctx.effective.show_projects !== false
   return (
     <>
-      <Group gap={4}>
+      {ctx.shows(['show_projects']) && <Group gap={4}>
         <Switch size="xs" label="Показывать проекты" checked={shown}
           onChange={(e) => ctx.set(['show_projects'], e.currentTarget.checked)} />
         <Reset ctx={ctx} path={['show_projects']} />
-      </Group>
-      <Group gap={4}>
+      </Group>}
+      {ctx.shows(['layout', 'group_by_project']) && <Group gap={4}>
         <Tooltip label="Включите «Показывать проекты»" disabled={shown}>
           <Switch size="xs" label="Группировать по проектам" disabled={!shown}
             checked={shown && ctx.effective.layout?.group_by_project === true}
             onChange={(e) => ctx.set(['layout', 'group_by_project'], e.currentTarget.checked)} />
         </Tooltip>
         <Reset ctx={ctx} path={['layout', 'group_by_project']} />
-      </Group>
+      </Group>}
     </>
   )
 }
 
 export function ExperienceSection({ ctx }: { ctx: Ctx }) {
-  const companies = companiesInOrder(ctx)
-  // Companies are collapsed; one at a time is open (spec 011 §4, 001 §8.0).
+  const all = companiesInOrder(ctx)
+  // «Только правки» (spec 009 §10): the companies with edits, all of them with an own order.
+  const companies = ctx.shows(['company_order']) ? all : all.filter((c) => ctx.shows(['companies', c.id]))
+  // Companies are collapsed; one at a time is open (spec 011 §4, 001 §8.0); with «Только правки» —
+  // every one with edits (the section remounts when it is switched).
   const [open, setOpen] = useState<string | null>(null)
+  const [openMany, setOpenMany] = useState(() => all.filter((c) => ctx.own(['companies', c.id]) !== undefined).map((c) => c.id))
   return (
     <Stack gap="sm">
       <ProjectSwitches ctx={ctx} />
       <ItemAccordion items={companies} keyOf={(c) => c.id} value={open} onChange={setOpen}
+        many={ctx.onlyEdits ? { value: openMany, onChange: setOpenMany } : undefined}
         leading={(c) => <IncludeCheckbox ctx={ctx} path={['companies', c.id]} element={`companies.${c.id}`} />}
         title={(c) => <CompanyTitle ctx={ctx} company={c} />}
         summary={(c) => {
@@ -64,12 +69,12 @@ export function ExperienceSection({ ctx }: { ctx: Ctx }) {
           <Group gap={2} wrap="nowrap">
             <Reset ctx={ctx} path={['companies', c.id, 'include']} />
             <ItemActions index={i} count={companies.length}
-              onMove={(a, b) => ctx.set(['company_order'], moved(companies, a, b).map((x) => x.id))} />
+              onMove={(a, b) => ctx.set(['company_order'], moved(all, all.indexOf(companies[a]), all.indexOf(companies[b])).map((x) => x.id))} />
           </Group>
         )}>
         {(c) => <CompanyEditor ctx={ctx} company={c} />}
       </ItemAccordion>
-      <Group gap={4}><Text size="xs" c="dimmed">Порядок компаний</Text><Reset ctx={ctx} path={['company_order']} /></Group>
+      {ctx.shows(['company_order']) && <Group gap={4}><Text size="xs" c="dimmed">Порядок компаний</Text><Reset ctx={ctx} path={['company_order']} /></Group>}
     </Stack>
   )
 }
@@ -109,23 +114,28 @@ function CompanyEditor({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
     .map(([s]) => s)
   const optionsOf = (s: string) => skillOptions(s, ctx.profile.skill_options, ctx.variant.inherited.skills, ctx.variant.own.skills)
   const order = override.achievement_order ?? []
-  const achievements = [
+  const allAchievements = [
     ...order.map((id) => c.achievements.find((a) => a.id === id)).filter((a) => !!a),
     ...c.achievements.filter((a) => !order.includes(a.id)),
   ]
+  // «Только правки» (spec 009 §10): with an own order — the whole list, else the edited ones.
+  const achievements = ctx.shows([...base, 'achievement_order'])
+    ? allAchievements
+    : allAchievements.filter((a) => ctx.shows([...base, 'achievements', a.id]))
+  const shows = (key: string) => ctx.shows([...base, key])
   const lang = ctx.effective.lang ?? 'ru'
   if (!resolved) return null
   return (
     <Stack gap={6}>
-      <Group gap="xs">
-        <Select size="xs" w={200} placeholder="Должность: авто" clearable value={override.position ?? null}
+      {(shows('position') || shows('page_break')) && <Group gap="xs">
+        {shows('position') && <Select size="xs" w={200} placeholder="Должность: авто" clearable value={override.position ?? null}
           data={c.positions.map((p) => ({ value: p.level, label: LEVELS.find((l) => l.value === p.level)?.label ?? p.level }))}
-          onChange={(v) => ctx.set([...base, 'position'], v ?? undefined)} />
-        <Checkbox size="xs" label="Разрыв страницы перед компанией" checked={override.page_break === true}
+          onChange={(v) => ctx.set([...base, 'position'], v ?? undefined)} />}
+        {shows('page_break') && <Checkbox size="xs" label="Разрыв страницы перед компанией" checked={override.page_break === true}
           onChange={(e) => ctx.set([...base, 'page_break'],
-            e.currentTarget.checked ? true : ctx.inheritedAt([...base, 'page_break']) === true ? false : undefined)} />
-      </Group>
-      {ctx.effective.show_projects !== false && c.projects.map((p) => (
+            e.currentTarget.checked ? true : ctx.inheritedAt([...base, 'page_break']) === true ? false : undefined)} />}
+      </Group>}
+      {ctx.effective.show_projects !== false && c.projects.filter((p) => ctx.shows([...base, 'projects', p.id])).map((p) => (
         <Include key={p.id} ctx={ctx} path={[...base, 'projects', p.id]} element={`${ref}.projects.${p.id}`}
           label={<Text size="sm" c="dimmed">Проект: {textOf(p.text, lang) || textOf(p.text, lang === 'ru' ? 'en' : 'ru')}</Text>} />
       ))}
@@ -148,13 +158,14 @@ function CompanyEditor({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
                 <ActionIcon size="sm" variant="subtle" onClick={() => setEditing(editing === a.id ? null : a.id)}><IconPencil size={14} /></ActionIcon>
               </Tooltip>
               <ItemActions index={i} count={achievements.length}
-                onMove={(x, y) => ctx.set([...base, 'achievement_order'], moved(achievements, x, y).map((z) => z.id))} />
+                onMove={(x, y) => ctx.set([...base, 'achievement_order'],
+                  moved(allAchievements, allAchievements.indexOf(achievements[x]), allAchievements.indexOf(achievements[y])).map((z) => z.id))} />
             </Group>
             {editing === a.id && <TextOverride ctx={ctx} path={[...aPath, 'text']} base={a.text} label="Текст достижения" multiline />}
           </Stack>
         )
       })}
-      <Group gap={4} wrap="nowrap" align="flex-start">
+      {(shows('stack') || shows('stack_order')) && <Group gap={4} wrap="nowrap" align="flex-start">
         <Text size="sm" fw={500}>Стек:</Text>
         <div style={{ flex: 1 }}>
           <SortableSkills skills={stack} onReorder={(next) => ctx.set([...base, 'stack_order'], next)}
@@ -174,7 +185,7 @@ function CompanyEditor({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
         </div>
         <Reset ctx={ctx} path={[...base, 'stack']} />
         <Reset ctx={ctx} path={[...base, 'stack_order']} />
-      </Group>
+      </Group>}
     </Stack>
   )
 }
