@@ -229,7 +229,7 @@ function LanguageSettingsCard({ language, set }: { language: VacancyLanguageSett
       <Title order={5} mb="sm"><HelpLabel label="Язык вакансии" help={LANGUAGE_HELP} /></Title>
       <SimpleGrid cols={{ base: 1, md: 3 }}>
         <Input.Wrapper label="Определение языка" description={LANGUAGE_MODES.find((m) => m.value === mode)?.help}>
-          <SegmentedControl fullWidth mt={4} value={mode} data={LANGUAGE_MODES.map(({ value, label }) => ({ value, label }))}
+          <SegmentedControl fullWidth mt={4} styles={{ label: { fontSize: 12 } }} value={mode} data={LANGUAGE_MODES.map(({ value, label }) => ({ value, label }))}
             onChange={(v) => set('vacancy_language.mode', v === LANGUAGE_DEFAULTS.mode ? undefined : v)} />
         </Input.Wrapper>
         <MultiSelect label="Разрешённые языки" description="остальные скрываются или удаляются по режиму" searchable

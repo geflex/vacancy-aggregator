@@ -506,12 +506,6 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, def
         <NumberInput placeholder="от" disabled={matchOff} min={0} max={100} allowDecimal={false} allowNegative={false} clampBehavior="strict" value={draft.match_min ?? ''} onChange={(v) => set({ match_min: v === '' ? undefined : Number(v) })} />
         <NumberInput placeholder="до" disabled={matchOff} min={0} max={100} allowDecimal={false} allowNegative={false} clampBehavior="strict" value={draft.match_max ?? ''} onChange={(v) => set({ match_max: v === '' ? undefined : Number(v) })} />
       </RangeWrapper>
-      <MultiSelect {...listLabel('Язык вакансии', 'language')} searchable {...listProps('language', languageOptions(fv.language))}
-        description={
-          <Anchor component="button" type="button" size="xs" onClick={() => set(outsideAllowed(draft, language.allowed))}>
-            Не на разрешённых ({language.allowed.join(', ')})
-          </Anchor>
-        } />
       <Select {...missingProps('Английский', 'english_level')} disabled={missing.includes('english_level')} clearable data={ENGLISH} value={draft.english_min ?? null} onChange={(v) => set({ english_min: v ?? undefined })} />
       {/* The currency shares the salary row (B76): its «не задано» is an item of the list,
           «только подтверждённые» of the salary covers it too. */}
@@ -625,6 +619,13 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, def
       />
       <MultiSelect className={hl('hide_reasons')} label="Причины скрытия" data={HIDE_REASONS.map((r) => ({ value: r.key, label: r.label }))}
         value={draft.hide_reasons ?? []} onChange={(v) => set({ hide_reasons: v.length ? (v as HideReason[]) : undefined })} />
+      {/* Last of the fields: with auto-hiding rarely needed (spec 030 §6.2). */}
+      <MultiSelect {...listLabel('Язык вакансии', 'language')} searchable {...listProps('language', languageOptions(fv.language))}
+        description={
+          <Anchor component="button" type="button" size="xs" onClick={() => set(outsideAllowed(draft, language.allowed))}>
+            Не на разрешённых ({language.allowed.join(', ')})
+          </Anchor>
+        } />
       <SimpleGrid cols={2} spacing="sm" verticalSpacing="xs" pt="sm" className="va-filters-switches">
         <Switch label="Только с ручными правками" checked={!!draft.only_overrides} onChange={(e) => set({ only_overrides: e.currentTarget.checked || undefined })} />
         <Switch label="Редактировалась работодателем" checked={!!draft.edited} onChange={(e) => set({ edited: e.currentTarget.checked || undefined })} />
