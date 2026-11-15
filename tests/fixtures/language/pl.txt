@@ -1,0 +1,65 @@
+Python Developer
+Zakres obowiązków:
+
+•
+Implementacja usług backendowych, API oraz komponentów systemowych
+
+•
+Przetwarzanie danych (ETL/ELT), integracja z bazami danych i systemami zewnętrznymi
+
+•
+Rozwój narzędzi automatyzujących i skryptów wspierających procesy biznesowe
+
+•
+Budowa i utrzymanie rozwiązań analitycznych oraz integracja z systemami BI
+
+•
+Optymalizacja wydajności aplikacji i przetwarzania danych
+
+•
+Udział w code review oraz zapewnienie jakości kodu
+
+•
+Współpraca z analitykami, architektami i zespołami DevOps
+
+Wymagania:
+
+•
+Minimum 3 lata doświadczenia zawodowego w tworzeniu oprogramowania w Python
+
+•
+Doświadczenie pracy w sektorze finansowym
+
+•
+Doświadczenie w pracy z frameworkami FastAPI, Flask lub Django
+
+•
+Znajomość SQL i relacyjnych baz danych
+
+•
+Doświadczenie w przetwarzaniu i analizie danych, w tym z wykorzystaniem narzędzi takich jak Pandas
+
+•
+Doświadczenie w projektowaniu i wdrażaniu integracji API
+
+•
+Znajomość systemu kontroli wersji Git
+
+•
+Znajomość procesów i narzędzi CI/CD
+
+Mile widziane:
+
+•
+Znajomość środowisk chmurowych
+
+Oferujemy:
+
+•
+Dofinansowanie karty sportowej
+
+•
+Stałe wsparcie konsultanta
+
+•
+Program rekomendacji pracowników
