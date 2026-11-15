@@ -97,7 +97,7 @@ skills:
   - name: Next.js
     synonyms: [nextjs]
   - name: Vue
-    synonyms: [vue.js, vuejs]
+    synonyms: [vue.js, vuejs, Vue 3]
   - name: Angular
     synonyms: []
   - name: HTML
@@ -200,8 +200,7 @@ skills:
   - name: Excel
     synonyms: [ms excel, microsoft excel]
   - name: A/B-тесты
-    synonyms: [a/b тесты, a/b testing, a b testing, a/b-тестирование, a/b 
-          тестирование, ab tests]
+    synonyms: ['/(?i)\b[aа]\s*\/*\s*?[bб]\s*-?\s*(testing|тест)/']
   - name: Математическая статистика
     synonyms: [mathematical statistics, statistics]
 
@@ -217,7 +216,8 @@ skills:
   - name: Prompt Engineering
     synonyms: [промпт-инжиниринг]
   - name: MCP
-    synonyms: []
+    synonyms:
+      - Model Context Protocol
   - name: LangChain
     synonyms: []
   - name: LangGraph
@@ -229,7 +229,7 @@ skills:
   - name: TensorFlow
     synonyms: []
   - name: scikit-learn
-    synonyms: [sklearn]
+    synonyms: [sklearn, scikit learn]
   - name: XGBoost
     synonyms: []
   - name: CatBoost
@@ -259,7 +259,7 @@ skills:
   - name: Unix
     synonyms: []
   - name: Docker
-    synonyms: [docker compose, docker-compose]
+    synonyms: []
   - name: Kubernetes
     synonyms: [k8s, кубернетес]
   - name: OpenShift
@@ -338,7 +338,8 @@ skills:
   - name: OWASP
     synonyms: [owasp top 10]
   - name: Информационная безопасность
-    synonyms: [information security, infosec]
+    synonyms: [information security, infosec, cybersecurity, кибербезопасность, 
+          кибербез]
 
   # --- тестирование ---------------------------------------------------------------------------
   - name: QA
@@ -501,7 +502,8 @@ skills:
   - name: APScheduler
     synonyms: []
   - name: WebSocket
-    synonyms: []
+    synonyms:
+      - WebSockets
   - name: ZeroMQ
     synonyms: []
   - name: MongoDB Atlas
@@ -557,7 +559,7 @@ skills:
   - name: DynamoDB
     synonyms: []
   - name: Pentest
-    synonyms: [penetration testing, пентест]
+    synonyms: [penetration testing, пентест, Тестирование на проникновение]
   - name: OpenAI
     synonyms: []
   - name: OpenAPI
@@ -649,3 +651,24 @@ skills:
     not_skill: true
   - name: QA Automation
     synonyms: []
+  - name: Hugging Face
+    synonyms: [huggingface]
+  - name: DeepSpeed
+    synonyms: []
+  - name: Flash Attention
+    synonyms: []
+  - name: transformers
+    synonyms: []
+  - name: OpenCV
+    synonyms: []
+  - name: OCR
+    synonyms: []
+  - name: RecSys
+    synonyms: [рексис]
+  - name: Parquet
+    synonyms: []
+  - name: k6
+    synonyms: []
+  - name: Docker Compose
+    synonyms:
+      - docker-compose
