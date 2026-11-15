@@ -65,6 +65,8 @@ class InterviewAnswerOut(BaseModel):
     answered_at: datetime | None
     wrong_grade: bool
     wrong_comment: str
+    # {ask, grade | dont_know: {input, output, ms, tries}} (spec 026 §7.1); None — asked before it
+    usage: dict[str, dict[str, int]] | None
 
 
 class InterviewSessionSummary(BaseModel):
@@ -81,6 +83,7 @@ class InterviewSessionSummary(BaseModel):
     status: str
     model: str
     topics: list[Any]  # the chosen topics' names in the plan's order; full items in the session
+    tokens: dict[str, dict[str, int]]  # usage by step, as an answer's (§7.1); no `ms` before it
 
 
 class InterviewSessionOut(InterviewSessionSummary):
@@ -89,7 +92,6 @@ class InterviewSessionOut(InterviewSessionSummary):
     topics: list[Any]
     context: dict[str, Any]
     prompts: dict[str, Any]
-    tokens: dict[str, Any]
     summary: dict[str, Any] | None
     state: Literal["new", "waiting", "pending", "finished"]
     answers: list[InterviewAnswerOut]

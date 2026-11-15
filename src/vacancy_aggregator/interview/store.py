@@ -9,13 +9,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import delete, func, literal, select, update
+from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.config.models import InterviewSettings
 from vacancy_aggregator.db.models import InterviewAnswer, InterviewSession, InterviewTopic
-from vacancy_aggregator.interview.graph import AskedItem, Graded
+from vacancy_aggregator.interview.graph import AskedItem, Graded, Usage, add_usage
 from vacancy_aggregator.interview.topics import Answered, TopicStat, topic_stat, unlearned
 from vacancy_aggregator.skills.registry import key
 
@@ -58,8 +58,11 @@ async def create(session: AsyncSession, **fields: Any) -> InterviewSession:
     return row
 
 
-async def save_question(session: AsyncSession, session_id: int, item: AskedItem) -> None:
-    """The question waiting for its answer; a repeated step overwrites it, not adds one."""
+async def save_question(
+    session: AsyncSession, session_id: int, item: AskedItem, usage: Usage
+) -> None:
+    """The question waiting for its answer with the usage of its `ask` (§7.1); a repeated step
+    overwrites both, not adds one."""
     values = {
         "topic": item["topic"],
         "subtopic": item["subtopic"],
@@ -72,6 +75,7 @@ async def save_question(session: AsyncSession, session_id: int, item: AskedItem)
         "reference": "",
         "asked_at": _now(),
         "answered_at": None,
+        "usage": {"ask": usage},
     }
     stmt = insert(InterviewAnswer).values(session_id=session_id, n=item["n"], **values)
     await session.execute(
@@ -81,6 +85,10 @@ async def save_question(session: AsyncSession, session_id: int, item: AskedItem)
 
 
 async def save_grade(session: AsyncSession, session_id: int, graded: Graded) -> None:
+    """The grade; its usage (§7.1) is added to the question's `ask`."""
+    usage = func.coalesce(InterviewAnswer.usage, literal({}, JSONB)).op("||")(
+        literal(graded.get("usage", {}), JSONB)
+    )
     await session.execute(
         update(InterviewAnswer)
         .where(InterviewAnswer.session_id == session_id, InterviewAnswer.n == graded["n"])
@@ -91,6 +99,7 @@ async def save_grade(session: AsyncSession, session_id: int, graded: Graded) -> 
             missing=graded["missing"],
             reference=graded["reference"],
             answered_at=_now(),
+            usage=usage,
         )
     )
     await _touch(session, session_id)
@@ -102,16 +111,10 @@ async def _touch(session: AsyncSession, session_id: int) -> None:
     )
 
 
-async def add_tokens(
-    session: AsyncSession, session_id: int, tokens: dict[str, dict[str, int]]
-) -> None:
+async def add_tokens(session: AsyncSession, session_id: int, tokens: dict[str, Usage]) -> None:
+    """The session's usage by step (§7.1) plus a request's."""
     row = await get(session, session_id)
-    total = {step: dict(v) for step, v in (row.tokens or {}).items()}
-    for step, usage in tokens.items():
-        current = total.setdefault(step, {"input": 0, "output": 0})
-        for k in ("input", "output"):
-            current[k] = current.get(k, 0) + usage.get(k, 0)
-    row.tokens = total
+    row.tokens = add_usage(row.tokens or {}, tokens)
     await session.flush()
 
 

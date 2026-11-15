@@ -71,6 +71,7 @@ class Session:
             history={"PostgreSQL": ["индексы"]},
         )
         self.questions: list[AskedItem] = []
+        self.usage: list[dict[str, int]] = []  # the `ask` of every saved question
         self.grades: list[Graded] = []
         self.finished: tuple[str, str | None] | None = None
         self.limits = InterviewSettings(**limits)
@@ -78,8 +79,9 @@ class Session:
     async def plan(self) -> PlanData:
         return self.data
 
-    async def save_question(self, item: AskedItem) -> None:
+    async def save_question(self, item: AskedItem, usage: dict[str, int]) -> None:
         self.questions.append(item)
+        self.usage.append(usage)
 
     async def save_grade(self, graded: Graded) -> None:
         self.grades.append(graded)
@@ -142,6 +144,7 @@ async def test_question_pause_answer_grade() -> None:
     assert "- кэш" in asker.seen[2][1].content  # not to repeat the session's subtopic
 
     out = await step(graph, deps, Command(resume={"dont_know": True}))
+    usage = s.grades[2].pop("usage")
     assert s.grades[2] == {
         "n": 3,
         "answer": None,
@@ -152,8 +155,22 @@ async def test_question_pause_answer_grade() -> None:
     }
     assert "__interrupt__" not in out
     assert s.finished == ("done", None) and out["status"] == "done"
-    assert out["tokens"]["ask"] == {"input": 300, "output": 30}
-    assert out["tokens"]["dont_know"] == {"input": 100, "output": 10}
+    # Usage of a question's steps (§7.1): tokens, the calls, their time.
+    assert {k: v for k, v in usage["dont_know"].items() if k != "ms"} == {
+        "input": 100,
+        "output": 10,
+        "tries": 1,
+    }
+    assert usage["dont_know"]["ms"] >= 0
+    assert s.grades[0]["usage"]["grade"]["tries"] == 1
+    assert [u["input"] for u in s.usage] == [100, 100, 100]
+    # The session's usage sums the steps' calls.
+    assert {k: out["tokens"]["ask"][k] for k in ("input", "output", "tries")} == {
+        "input": 300,
+        "output": 30,
+        "tries": 3,
+    }
+    assert out["tokens"]["dont_know"]["input"] == 100 and "ms" in out["tokens"]["dont_know"]
 
 
 async def test_finish_early() -> None:
@@ -184,6 +201,7 @@ async def test_off_schema_reply_is_asked_again() -> None:
     await step(graph, deps, {"session_id": 1, "tokens": {}})
     assert len(asker.seen) == 2 and s.questions[0]["subtopic"] == "MVCC"
     assert (await graph.aget_state(CONFIG)).values["tokens"]["ask"]["input"] == 200
+    assert s.usage[0]["input"] == 200 and s.usage[0]["tries"] == 2  # both calls: the question's
 
     s2 = Session(PLAN, questions=1)
     graph2 = build(NO_RETRY, InMemorySaver())

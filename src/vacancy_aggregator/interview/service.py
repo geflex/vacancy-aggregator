@@ -36,7 +36,9 @@ from vacancy_aggregator.interview.graph import (
     Reference,
     Reply,
     State,
+    Usage,
     Writer,
+    add_usage,
     build,
 )
 from vacancy_aggregator.interview.profile import ProfileContext, experience_text
@@ -303,9 +305,9 @@ def _deps(
             history=context.get("history") or {},
         )
 
-    async def save_question(item: AskedItem) -> None:
+    async def save_question(item: AskedItem, usage: Usage) -> None:
         async with factory.begin() as s:
-            await store.save_question(s, session_id, item)
+            await store.save_question(s, session_id, item, usage)
 
     async def save_grade(graded: Graded) -> None:
         async with factory.begin() as s:
@@ -414,7 +416,7 @@ async def _stream(
     config: RunnableConfig,
     tokens: dict[str, dict[str, int]],
 ) -> AsyncIterator[dict[str, Any]]:
-    """The graph's run as events; the tokens of its steps are summed into `tokens`."""
+    """The graph's run as events; the usage of its steps (§7.1) is summed into `tokens`."""
     async for mode, chunk in graph.astream(
         value, context=deps, config=config, stream_mode=["custom", "updates"]
     ):
@@ -423,10 +425,7 @@ async def _stream(
             continue
         for node, update in chunk.items():
             if isinstance(update, dict) and "tokens" in update:
-                for step, usage in update["tokens"].items():
-                    current = tokens.setdefault(step, {"input": 0, "output": 0})
-                    for k in ("input", "output"):
-                        current[k] += usage.get(k, 0)
+                tokens.update(add_usage(tokens, update["tokens"]))
             for event in _events(node, update):
                 yield event
 

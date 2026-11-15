@@ -12,6 +12,7 @@ grades, the summary — goes to the tables through the callbacks of the runtime 
 state only steers the graph.
 """
 
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, NotRequired, Protocol, TypedDict
@@ -24,7 +25,7 @@ from langgraph.runtime import Runtime
 from langgraph.types import RetryPolicy, interrupt
 from pydantic import BaseModel, Field
 
-from vacancy_aggregator.analyst.graph import RETRY, add_tokens
+from vacancy_aggregator.analyst.graph import RETRY
 from vacancy_aggregator.config.models import InterviewSettings
 from vacancy_aggregator.interview.prompts import DEFAULT_PROMPTS
 from vacancy_aggregator.interview.topics import (
@@ -68,6 +69,22 @@ class Reference(BaseModel):
     reference: str = Field(description="Эталонный ответ на этой сложности, 3–8 предложений.")
 
 
+# A step's usage (§7.1): {input, output, ms, tries} — tokens, the time of its calls, the calls.
+Usage = dict[str, int]
+USAGE_KEYS = ("input", "output", "ms", "tries")
+
+
+def add_usage(a: dict[str, Usage], b: dict[str, Usage]) -> dict[str, Usage]:
+    """Usage by step, summed over the step's calls."""
+    out = {step: dict(v) for step, v in a.items()}
+    for step, usage in b.items():
+        current = out.setdefault(step, {})
+        for k in USAGE_KEYS:
+            if k in usage or k in current:
+                current[k] = current.get(k, 0) + usage.get(k, 0)
+    return out
+
+
 class AskedItem(TypedDict):
     n: int
     topic: str
@@ -92,6 +109,7 @@ class Graded(TypedDict):
     correct: str
     missing: list[str]
     reference: str
+    usage: NotRequired[dict[str, Usage]]  # {grade | dont_know: usage} (§7.1)
 
 
 @dataclass(frozen=True)
@@ -121,7 +139,7 @@ class State(TypedDict):
     status: NotRequired[Literal["done", "stopped"]]
     reason: NotRequired[str | None]
     summary: NotRequired[dict[str, Any]]
-    tokens: Annotated[dict[str, dict[str, int]], add_tokens]
+    tokens: Annotated[dict[str, Usage], add_usage]
 
 
 class Update(TypedDict, total=False):
@@ -140,7 +158,7 @@ class Update(TypedDict, total=False):
     status: Literal["done", "stopped"]
     reason: str | None
     summary: dict[str, Any]
-    tokens: dict[str, dict[str, int]]
+    tokens: dict[str, Usage]
 
 
 class Writer(Protocol):
@@ -161,7 +179,7 @@ class Deps:
     grader: Writer
     explainer: Writer
     plan: Callable[[], Awaitable[PlanData]]
-    save_question: Callable[[AskedItem], Awaitable[None]]
+    save_question: Callable[[AskedItem, Usage], Awaitable[None]]  # the question, its `ask`
     save_grade: Callable[[Graded], Awaitable[None]]
     # status, reason → the summary
     finish: Callable[[str, str | None], Awaitable[dict[str, Any]]]
@@ -178,16 +196,21 @@ def _spent(state: State) -> int:
     return sum(u["input"] + u["output"] for u in state.get("tokens", {}).values())
 
 
-async def _structured(writer: Writer, messages: list[Any], step: str) -> tuple[Any, Update]:
-    """The parsed reply and the tokens of every try; a reply off the schema is asked again."""
-    tokens = {"input": 0, "output": 0}
+async def _structured(writer: Writer, messages: list[Any], step: str) -> tuple[Any, Usage, Update]:
+    """The parsed reply, the usage of every try (§7.1) and the update with it; a reply off the
+    schema is asked again."""
+    usage = {"input": 0, "output": 0, "ms": 0, "tries": 0}
     error = None
+    started = time.monotonic()
     for _ in range(STRUCTURED_TRIES):
         out = await writer.ainvoke(messages)
-        usage = _usage(out.get("raw"))
-        tokens = {k: tokens[k] + usage[k] for k in tokens}
+        spent = _usage(out.get("raw"))
+        usage["input"] += spent["input"]
+        usage["output"] += spent["output"]
+        usage["tries"] += 1
+        usage["ms"] = round((time.monotonic() - started) * 1000)
         if (parsed := out.get("parsed")) is not None:
-            return parsed, {"tokens": {step: tokens}}
+            return parsed, usage, {"tokens": {step: dict(usage)}}
         error = out.get("parsing_error")
     raise InvalidOutput(f"ответ модели не по схеме ({step}): {error or 'без вызова инструмента'}")
 
@@ -248,7 +271,7 @@ async def ask(state: State, runtime: Runtime[Deps]) -> Update:
     topic, level = target["topic"], target["difficulty"]
     get_stream_writer()({"step": "ask", "topic": topic})
     messages = ask_messages(state, deps.prompts["ask"], topic, level)
-    parsed, update = await _structured(deps.asker, messages, "ask")
+    parsed, usage, update = await _structured(deps.asker, messages, "ask")
     item: AskedItem = {
         "n": len(state.get("asked", [])) + 1,
         "topic": topic,
@@ -257,7 +280,7 @@ async def ask(state: State, runtime: Runtime[Deps]) -> Update:
         "question": parsed.question.strip(),
         "score": None,
     }
-    await deps.save_question(item)
+    await deps.save_question(item, usage)
     return {**update, "asked": [*state.get("asked", []), item]}
 
 
@@ -292,7 +315,7 @@ async def grade(state: State, runtime: Runtime[Deps]) -> Update:
     text = state.get("reply", {}).get("answer", "")
     get_stream_writer()({"step": "grade"})
     messages = grade_messages(item, text, deps.prompts["grade"])
-    parsed, update = await _structured(deps.grader, messages, "grade")
+    parsed, usage, update = await _structured(deps.grader, messages, "grade")
     graded: Graded = {
         "n": item["n"],
         "answer": text,
@@ -300,6 +323,7 @@ async def grade(state: State, runtime: Runtime[Deps]) -> Update:
         "correct": parsed.correct.strip(),
         "missing": [m.strip() for m in parsed.missing if m.strip()],
         "reference": parsed.reference.strip(),
+        "usage": {"grade": usage},
     }
     return {**update, "graded": graded}
 
@@ -312,7 +336,7 @@ async def dont_know(state: State, runtime: Runtime[Deps]) -> Update:
         SystemMessage(deps.prompts["dont_know"].strip()),
         HumanMessage(_question_block(item)),
     ]
-    parsed, update = await _structured(deps.explainer, messages, "dont_know")
+    parsed, usage, update = await _structured(deps.explainer, messages, "dont_know")
     graded: Graded = {
         "n": item["n"],
         "answer": None,
@@ -320,6 +344,7 @@ async def dont_know(state: State, runtime: Runtime[Deps]) -> Update:
         "correct": "",
         "missing": [],
         "reference": parsed.reference.strip(),
+        "usage": {"dont_know": usage},
     }
     return {**update, "graded": graded}
 

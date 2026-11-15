@@ -765,6 +765,8 @@ class InterviewAnswer(Base):
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     wrong_grade: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     wrong_comment: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    # {ask, grade | dont_know: {input, output, ms, tries}} (spec 026 §7.1); None — asked before it
+    usage: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class InterviewTopic(Base):
