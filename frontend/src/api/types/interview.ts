@@ -57,6 +57,10 @@ export interface InterviewCreate {
   preset_id?: string | null
 }
 
+/** A step's usage (spec 026 §7.1): tokens, the time of its model calls in ms and the calls;
+ * a session's steps before §7.1 have no `ms`/`tries`. */
+export interface InterviewUsage { input: number; output: number; ms?: number; tries?: number }
+
 export interface InterviewAnswer {
   id: number
   n: number
@@ -74,6 +78,8 @@ export interface InterviewAnswer {
   answered_at: string | null
   wrong_grade: boolean
   wrong_comment: string
+  /** {ask, grade | dont_know}; null — asked before §7.1. */
+  usage: Record<string, InterviewUsage> | null
 }
 
 export interface InterviewSessionSummary {
@@ -91,6 +97,8 @@ export interface InterviewSessionSummary {
   model: string
   /** The chosen topics' names in the plan's order. */
   topics: string[]
+  /** Usage by step, every call of the session (§7.1). */
+  tokens: Record<string, InterviewUsage>
 }
 
 export interface InterviewSummaryTopic {
@@ -112,7 +120,6 @@ export interface InterviewSession extends Omit<InterviewSessionSummary, 'topics'
   topics: InterviewSessionTopic[]
   context: { vacancy?: string | null; experience?: Record<string, string>; history?: Record<string, string[]> }
   prompts: Record<string, string>
-  tokens: Record<string, { input: number; output: number }>
   summary: { topics: InterviewSummaryTopic[]; reason: string | null } | null
   state: InterviewGraphState
   answers: InterviewAnswer[]

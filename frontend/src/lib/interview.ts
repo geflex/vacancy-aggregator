@@ -1,4 +1,4 @@
-import type { InterviewMode, InterviewStatusName, ProfileContext } from '../api/types'
+import type { InterviewMode, InterviewStatusName, InterviewUsage, ProfileContext } from '../api/types'
 import type { ColumnKind, ColumnSort, SortDir } from './tableSort'
 
 export const MODE_LABELS: Record<InterviewMode, string> = { train: 'Тренировка', exam: 'Экзамен' }
@@ -56,4 +56,32 @@ export function sortRows<T, K extends string>(rows: T[], sort: ColumnSort<K>, ke
     if (x === null || y === null) return (x === null ? 1 : 0) - (y === null ? 1 : 0)
     return sign * (typeof x === 'string' ? x.localeCompare(String(y), 'ru') : x - (y as number))
   })
+}
+
+/** A step's usage (spec 026 §7.1). */
+export type Usage = InterviewUsage
+
+export const USAGE_STEP_LABELS: Record<string, string> = { ask: 'Вопрос', grade: 'Оценка', dont_know: 'Эталон' }
+
+export const formatTokens = (n: number) => n.toLocaleString('ru-RU')
+
+/** «3,2 с», «2 мин 10 с». */
+export function formatMs(ms: number): string {
+  if (ms < 60_000) return `${(ms / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} с`
+  const s = Math.round(ms / 1000)
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  return [h ? `${h} ч` : '', m ? `${m} мин` : '', s % 60 ? `${s % 60} с` : ''].filter(Boolean).join(' ')
+}
+
+/** The steps summed; `ms`/`tries` — null when some step has none (a session before §7.1). */
+export function usageTotal(usage: Record<string, Usage>): { input: number; output: number; ms: number | null; tries: number | null } {
+  const steps = Object.values(usage)
+  const sum = (k: 'ms' | 'tries') => (steps.every((u) => u[k] !== undefined) ? steps.reduce((a, u) => a + (u[k] ?? 0), 0) : null)
+  return {
+    input: steps.reduce((a, u) => a + u.input, 0),
+    output: steps.reduce((a, u) => a + u.output, 0),
+    ms: steps.length ? sum('ms') : null,
+    tries: steps.length ? sum('tries') : null,
+  }
 }

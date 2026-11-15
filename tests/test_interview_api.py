@@ -188,6 +188,13 @@ async def test_session_through_the_api(client: httpx.AsyncClient, db) -> None:
     assert [a["score"] for a in detail["answers"]] == [4, 1, 0]
     assert detail["answers"][2]["answer"] is None and detail["answers"][2]["reference"] == "Эталон"
     assert detail["tokens"]["ask"]["input"] == 300 and detail["answered"] == 3
+    assert detail["tokens"]["ask"]["tries"] == 3 and "ms" in detail["tokens"]["ask"]
+    # Usage of each question (§7.1): its question, its grade or «don't know».
+    usage = [a["usage"] for a in detail["answers"]]
+    assert [sorted(u) for u in usage] == [["ask", "grade"], ["ask", "grade"], ["ask", "dont_know"]]
+    assert usage[0]["ask"]["input"] == 100 and usage[0]["grade"]["tries"] == 1
+    listed = (await client.get("/api/interview/sessions")).json()
+    assert next(x for x in listed if x["id"] == sid)["tokens"] == detail["tokens"]
 
     topics = (await client.get("/api/interview/topics")).json()
     assert {t["topic"]: (t["answers"], t["box"]) for t in topics} == {
