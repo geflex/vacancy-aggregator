@@ -686,6 +686,19 @@ async def test_priority_notes_and_feed_filters(client) -> None:
     assert await ids(client, stage="final") == ["Java разработчик@hh"]
     assert await ids(client, outcome="none") == ["Java разработчик@hh"]
     assert await ids(client, outcome="offer") == []
+    # Without an outcome yet: `show_outcome=false` keeps it (spec 001 §8.2).
+    everything = await ids(client)
+    assert await ids(client, show_outcome="false") == everything
+    await client.post(
+        f"/api/vacancies/{java}/application/outcome", json={"outcome": "offer", "comment": "ура"}
+    )
+    # Hidden with its outcome; positions without an application stay.
+    without = [i for i in everything if i != "Java разработчик@hh"]
+    assert await ids(client, show_outcome="false") == without
+    assert await ids(client) == everything  # the API shows all by default
+    await client.post(
+        f"/api/vacancies/{java}/application/outcome", json={"outcome": None, "comment": "нет"}
+    )
     item = (await client.get("/api/vacancies", params={"source_id": "hh"})).json()["items"]
     notes = {i["title"]: (i["notes"], i["stage"]) for i in item}
     assert notes == {

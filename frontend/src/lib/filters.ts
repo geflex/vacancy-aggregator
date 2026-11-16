@@ -8,7 +8,7 @@ import { filterBadges } from './filterBadges'
 const LIST_KEYS = ['company', 'place', 'work_format', 'employment', 'seniority', 'specialization', 'skills', 'tags', 'language', 'stage', 'outcome', 'extra', 'missing', 'strict', 'exclude', 'confirmed', 'hide_reasons'] as const
 const NUMBER_LIST_KEYS = ['priority'] as const
 const NUMBER_KEYS = ['salary_min', 'salary_max', 'experience_min', 'experience_max', 'match_min', 'match_max', 'rank_by', 'rank_document'] as const
-const BOOL_KEYS = ['has_contacts', 'has_application', 'applied_to_company', 'only_overrides', 'edited', 'returned', 'hidden_auto', 'show_archived', 'dedup'] as const
+const BOOL_KEYS = ['has_contacts', 'has_application', 'applied_to_company', 'only_overrides', 'edited', 'returned', 'hidden_auto', 'show_archived', 'show_outcome', 'dedup'] as const
 const STRING_KEYS = ['q', 'q_in', 'currency', 'english_min', 'published_to', 'sort', 'order', 'expired_on', 'visibility', 'notes'] as const
 // Filter keys of each field of missing/strict/exclude/confirmed; list fields first.
 const FIELD_KEYS: Record<string, (keyof FeedFilters)[]> = {
@@ -124,12 +124,17 @@ export function feedQuery(f: FeedFilters, policy?: TodayStats): FeedFilters {
     return kept?.length ? kept : undefined
   }
   const exclude = keep(f.exclude, (x) => hasValue(x) || missing.includes(x))
+  // Archived ones and those with an outcome are hidden unless asked for (spec 001 §8.2); a chosen
+  // outcome shows its positions by itself.
+  const outcomeChosen = !!f.outcome?.some((o) => o !== 'none')
   const { q_in, published_days_from: daysFrom, published_days_to: daysTo, ...rest } = f
   const relative = daysFrom !== undefined || daysTo !== undefined
   return {
     ...rest,
     ...(relative ? daysAgoPeriod(policy, daysFrom, daysTo) : {}),
     ...(f.q ? { q_in } : {}),
+    show_archived: !!f.show_archived,
+    show_outcome: !!f.show_outcome || outcomeChosen,
     strict: keep(f.strict, hasValue),
     exclude,
     confirmed: keep(f.confirmed, (x) => hasValue(x) && !(SCALAR_FIELDS.has(x) && missing.includes(x) && !exclude?.includes(x))),
