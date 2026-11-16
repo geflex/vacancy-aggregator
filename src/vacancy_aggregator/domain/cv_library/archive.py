@@ -21,7 +21,7 @@ from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.domain.applications import ResumeStore, StoredFile
 from vacancy_aggregator.domain.cv import CvError
 
-from .common import LEVELS, sha256_of
+from .common import note_with_level, sha256_of
 
 # --- export / import with files (spec 016 §10) ---------------------------------------------------
 
@@ -43,7 +43,6 @@ async def export_archive(session: AsyncSession, resumes: ResumeStore) -> bytes:
             "cv_variant_id": s.cv_variant_id,
             "document_id": s.document_id,
             "lang": s.lang,
-            "level": s.level,
             "content_hash": s.content_hash,
             "pdf_name": s.pdf_name,
             "pdf": _archived(s.pdf_path),
@@ -78,7 +77,6 @@ async def export_archive(session: AsyncSession, resumes: ResumeStore) -> bytes:
             "content_type": f.content_type,
             "sha256": f.sha256,
             "lang": f.lang,
-            "level": f.level,
             "note": f.note,
             "origin": f.origin,
             "file": _archived(f.path),
@@ -166,7 +164,6 @@ async def import_archive(session: AsyncSession, resumes: ResumeStore, content: b
             cv_variant_id=new_ids.get(s.get("cv_variant_id")),
             document_id=imported.documents.get(s.get("document_id")),
             lang=s.get("lang"),
-            level=s.get("level"),
             content_hash=s.get("content_hash"),
             pdf_name=stored_pdf.name,
             pdf_path=stored_pdf.path,
@@ -221,8 +218,7 @@ async def import_archive(session: AsyncSession, resumes: ResumeStore, content: b
                 path=stored.path,
                 sha256=digest,
                 lang=f.get("lang") if f.get("lang") in ("ru", "en") else None,
-                level=f.get("level") if f.get("level") in LEVELS else None,
-                note=str(f.get("note") or ""),
+                note=note_with_level(str(f.get("note") or ""), f.get("level")) or "",
                 origin=f.get("origin")
                 if f.get("origin") in ("application", "upload")
                 else "upload",

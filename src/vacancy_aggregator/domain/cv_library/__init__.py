@@ -12,7 +12,6 @@ from .backfill import (
     backfill,
 )
 from .common import (
-    LEVELS,
     PAGE_SIZE,
     RECENT_APPLICATIONS,
     Kind,
@@ -90,7 +89,6 @@ from .usage import (
 )
 
 __all__ = [
-    "LEVELS",
     "NO_BASE",
     "NO_BASE_DOCUMENT",
     "PAGE_SIZE",

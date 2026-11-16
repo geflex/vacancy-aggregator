@@ -14,7 +14,7 @@ import { TakeSnapshotModal } from '../components/cv/TakeSnapshotModal'
 import { MatchBadge } from '../components/MatchBadge'
 import { PageHeader } from '../components/PageHeader'
 import { SplitView } from '../components/SplitView'
-import { LANGS, LEVELS } from '../lib/cv'
+import { LANGS } from '../lib/cv'
 import { matchHint } from '../lib/match'
 import { formatDate, plural } from '../lib/format'
 import { skillKey } from '../lib/skills'
@@ -110,10 +110,7 @@ function DocumentEditor({ document: d }: { document: CvDocumentOut }) {
                     <ActionIcon size="lg" variant="subtle" color="red" onClick={confirmDelete}><IconTrash size={16} /></ActionIcon>
                   </Tooltip>
                 </Group>
-                <Group grow>
-                  <Select label="Язык" placeholder="не указан" clearable data={LANGS} value={d.lang} onChange={(lang) => patch.mutate({ lang })} />
-                  <Select label="Уровень" placeholder="не указан" clearable data={LEVELS} value={d.level} onChange={(level) => patch.mutate({ level })} />
-                </Group>
+                <Select label="Язык" placeholder="не указан" clearable data={LANGS} value={d.lang} onChange={(lang) => patch.mutate({ lang })} />
                 <NoteInput value={d.note ?? ''} onSave={(note) => patch.mutate({ note })} />
                 <Group gap="xs">
                   <IconFileTypography size={16} color="var(--mantine-color-teal-6)" />

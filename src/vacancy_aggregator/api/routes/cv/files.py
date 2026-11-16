@@ -28,7 +28,6 @@ async def _file_out(session: SessionDep, item: CvFile, *, applications: bool = T
         content_type=item.content_type,
         size=item.size,
         lang=item.lang,
-        level=item.level,
         note=item.note,
         origin=item.origin,
         created_at=item.created_at,
@@ -53,7 +52,6 @@ async def upload_file(
     file: Annotated[UploadFile, File()],
     name: Annotated[str | None, Form()] = None,
     lang: Annotated[str | None, Form()] = None,
-    level: Annotated[str | None, Form()] = None,
 ) -> CvFileOut:
     """«Загрузить файл» in the library (spec 016 §4.2)."""
 
@@ -71,7 +69,6 @@ async def upload_file(
             origin="upload",
             title=name,
             lang=lang or None,
-            level=level or None,
         )
     except CvError as exc:
         raise http_error(exc) from exc
@@ -94,7 +91,7 @@ async def patch_file(session: SessionDep, file_id: int, body: CvFilePatch) -> Cv
             file_id,
             name=body.name,
             note=body.note,
-            **{k: getattr(body, k) or None for k in ("lang", "level") if k in fields},
+            **{k: getattr(body, k) or None for k in ("lang",) if k in fields},
         )
     )
     return await _file_out(session, item)

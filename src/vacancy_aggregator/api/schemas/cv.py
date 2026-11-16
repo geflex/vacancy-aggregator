@@ -40,7 +40,6 @@ class CvVariantOut(BaseModel):
     parent_id: int | None
     vacancy: CvVacancyRef | None
     lang: str
-    level: str
     updated_at: datetime
     errors: int
     warnings: int
@@ -100,7 +99,6 @@ class CvSnapshotOut(BaseModel):
     name: str
     variant: CvVariantRef | None
     lang: str | None
-    level: str | None
     pdf_name: str
     pdf_size: int
     source_name: str | None
@@ -146,7 +144,6 @@ class CvFileOut(BaseModel):
     content_type: str
     size: int
     lang: str | None
-    level: str | None
     note: str
     origin: str
     created_at: datetime
@@ -160,7 +157,6 @@ class CvDocumentOut(BaseModel):
     id: int
     name: str
     lang: str | None
-    level: str | None
     note: str | None
     vacancy: "CvVacancyRef | None"
     source_variant: CvVariantRef | None
@@ -192,7 +188,6 @@ class CvDocumentSave(BaseModel):
 class CvDocumentPatch(BaseModel):
     name: str | None = None
     lang: str | None = None
-    level: str | None = None
     note: str | None = None
     vacancy_id: int | None = None
     skills: dict[str, float | None] | None = None
@@ -209,7 +204,6 @@ class CvRename(BaseModel):
 class CvFilePatch(BaseModel):
     name: str | None = None
     lang: str | None = None
-    level: str | None = None
     note: str | None = None
 
 

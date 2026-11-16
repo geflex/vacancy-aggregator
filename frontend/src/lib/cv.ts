@@ -1,16 +1,20 @@
-import type { CvLevel, CvOverrides, CvText } from '../api/types'
+import type { CvAchievement, CvOverrides, CvText } from '../api/types'
 
-export const LEVELS: { value: CvLevel; label: string }[] = [
-  { value: 'junior', label: 'Junior' },
-  { value: 'middle', label: 'Middle' },
-  { value: 'senior', label: 'Senior' },
-  { value: 'lead', label: 'Lead' },
-]
 export const LANGS = [
   { value: 'ru', label: 'RU' },
   { value: 'en', label: 'EN' },
 ]
-export const levelLabel = (level: string) => LEVELS.find((l) => l.value === level)?.label ?? level
+
+/** The skills of the wording a variant shows: an own text has the main one's (spec 031 §3.3). */
+export function shownSkills(a: CvAchievement, own: { text?: CvText; wording?: string } | undefined): string[] {
+  if (own?.text && !isEmptyText(own.text)) return a.skills
+  const w = own?.wording && own.wording !== 'main' ? a.wordings?.find((x) => x.id === own.wording) : undefined
+  return w ? (w.skills ?? []) : a.skills
+}
+
+/** The skills of every wording, without repeats: where an achievement mentions a skill. */
+export const allSkills = (a: CvAchievement) =>
+  [...new Map([...a.skills, ...(a.wordings ?? []).flatMap((w) => w.skills ?? [])].map((s) => [s.toLowerCase(), s])).values()]
 
 /** A stable id for a new profile element: variants refer to it. */
 export const newId = () => Math.random().toString(36).slice(2, 10)
@@ -28,12 +32,18 @@ export function moved<T>(list: T[], from: number, to: number): T[] {
 type Json = Record<string, unknown>
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v)
 
+/** One choice under two keys (spec 031 §4.2–§4.3): a later document setting one takes the other
+ * back, so the nearest choice wins (as `cv.model.merge`). */
+const EXCLUSIVE: Record<string, string> = { text: 'wording', wording: 'text', position: 'position_text', position_text: 'position' }
+
 /** Deep merge, later wins; lists and scalars are replaced (as `cv.model.merge`). */
 export function merge<T extends object>(...docs: T[]): T {
   const out: Json = {}
   for (const doc of docs) {
     for (const [k, v] of Object.entries(doc)) {
       out[k] = isObject(v) && isObject(out[k]) ? merge(out[k] as Json, v) : v
+      const other = EXCLUSIVE[k]
+      if (other && !(other in doc)) delete out[other]
     }
   }
   return out as T

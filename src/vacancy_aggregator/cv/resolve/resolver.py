@@ -7,13 +7,12 @@ from typing import Any
 
 from vacancy_aggregator.cv.categories import orphan_groups, variant_categories
 from vacancy_aggregator.cv.model import (
-    GRADES,
-    LEVELS,
+    MAIN_WORDING,
     Achievement,
+    AchievementOverride,
     Company,
     CompanyOverride,
     Lang,
-    Level,
     Overrides,
     Profile,
     Severity,
@@ -40,10 +39,7 @@ from vacancy_aggregator.skills.registry import Registry, key
 DEFAULT_LANG: Lang = "ru"
 
 
-DEFAULT_LEVEL: Level = "senior"
-
-
-DEFAULT_FILENAME = "{name}_{grade}_Python"
+DEFAULT_FILENAME = "{name}_{title}"  # spec 031 §4.4
 
 
 DEFAULT_TEMPLATE = "builtin:latex"
@@ -55,7 +51,7 @@ DEFAULT_MARKDOWN_TEMPLATE = "builtin:markdown"  # spec 010 §4.1
 DEFAULT_TEXT_TEMPLATE = "builtin:text"
 
 
-_PLACEHOLDER = re.compile(r"\{\{|\}\}|\{years\}|\{grade\}")
+_PLACEHOLDER = re.compile(r"\{\{|\}\}|\{years\}")
 
 
 def _included(include: bool | None, off_by_default: bool) -> bool:
@@ -69,14 +65,12 @@ class _Resolver:
         self.o = Overrides.model_validate(raw)
         self.registry = registry
         self.lang: Lang = self.o.lang or DEFAULT_LANG
-        self.level: Level = self.o.level or DEFAULT_LEVEL
         included = [c for c in profile.companies if self.company_included(c)]
         self.years = str(years_of_experience(included, today))
-        own_grade = profile.levels[self.level].grade
-        self.grade = (own_grade and own_grade.get(self.lang)) or GRADES[self.level]
         self.today = today
         self.issues: list[Issue] = []
         self.elements: dict[str, ElementState] = {}
+        self.choices: dict[str, str] = {}  # spec 031 §8.1
         self.locations = {loc.id: loc.name for loc in profile.locations}
         self.categories = variant_categories(profile.skill_categories, self.o)  # 018 §3.8
 
@@ -84,14 +78,14 @@ class _Resolver:
         self.issues.append(Issue(severity=severity, ref=ref, message=message))
 
     def t(self, text: Text | None, ref: str, what: str, *, required: bool = True) -> str:
-        """The text in the resume's language, `{years}` and `{grade}` filled in."""
+        """The text in the resume's language, `{years}` filled in."""
         value = text.get(self.lang) if text else None
         if value is None:
             if required or (text is not None and not text.empty):
                 self.issue("error", ref, f"{what}: нет перевода ({self.lang})")
             return ""
         return _PLACEHOLDER.sub(
-            lambda m: {"{{": "{", "}}": "}", "{grade}": self.grade}.get(m.group(), self.years),
+            lambda m: {"{{": "{", "}}": "}"}.get(m.group(), self.years),
             value,
         ).strip()
 
@@ -172,27 +166,49 @@ class _Resolver:
         return out
 
     def position(self, company: Company, ref: str) -> str:
-        manual = self.company_override(company).position
-        if manual is not None:
-            level = manual
-        else:
-            top = LEVELS.index(self.level)
-            fitting = [p.level for p in company.positions if LEVELS.index(p.level) <= top]
-            if not fitting:
-                self.issue("error", ref, f"нет должности не выше уровня {self.level}")
-                return ""
-            level = max(fitting, key=LEVELS.index)
-        own = next((p.title for p in company.positions if p.level == level and p.title), None)
-        return self.t(own or self.p.levels[level].position, ref, "должность")
+        """The variant's own text, else its chosen position, else the company's first (spec 031
+        §4.2)."""
+        override = self.company_override(company)
+        key = f"{ref}.position"
+        if override.position_text is not None and not override.position_text.empty:
+            self.choices[key] = "own"
+            return self.t(override.position_text, ref, "должность")
+        chosen = next((p for p in company.positions if p.id == override.position), None)
+        if override.position is not None and chosen is None:
+            self.issue("error", f"orphan:{key}", "выбрана удалённая должность")
+        chosen = chosen or (company.positions[0] if company.positions else None)
+        if chosen is None:
+            self.issue("error", ref, "у компании нет должности")
+            return ""
+        self.choices[key] = chosen.id
+        return self.t(chosen.title, ref, "должность")
 
+    @staticmethod
+    def wording(
+        achievement: Achievement, own: AchievementOverride | None
+    ) -> tuple[str, Text, list[str], bool]:
+        """The variant's own text (with the main skills), else its chosen wording, else the main
+        one (spec 031 §3.3, §4.3): the choice, the text, the skills, whether the chosen is gone."""
+        if own is not None and own.text is not None and not own.text.empty:
+            return "own", own.text, achievement.skills, False
+        chosen = own.wording if own is not None else None
+        if chosen is not None and chosen != MAIN_WORDING:
+            found = next((w for w in achievement.wordings if w.id == chosen), None)
+            if found is not None:
+                return found.id, found.text, found.skills, False
+            return MAIN_WORDING, achievement.text, achievement.skills, True
+        return MAIN_WORDING, achievement.text, achievement.skills, False
+
+    @staticmethod
     def achievement_auto(
-        self, achievement: Achievement, hidden_by: set[str], excluded_projects: set[str]
+        achievement: Achievement,
+        skills: list[str],
+        hidden_by: set[str],
+        excluded_projects: set[str],
     ) -> bool:
-        if achievement.levels and self.level not in achievement.levels:
-            return False
         if achievement.project in excluded_projects:
             return False
-        return not (achievement.skills and all(key(s) in hidden_by for s in achievement.skills))
+        return not (skills and all(key(s) in hidden_by for s in skills))
 
     def company(self, company: Company, stack: list[str]) -> RCompany:
         ref = f"companies.{company.id}"
@@ -230,14 +246,17 @@ class _Resolver:
         for achievement in order:
             aref = f"{ref}.achievements.{achievement.id}"
             own = (override.achievements or {}).get(achievement.id)
+            choice, text, skills, gone = self.wording(achievement, own)
             auto = not achievement.off_by_default and self.achievement_auto(
-                achievement, hidden_by, excluded_projects
+                achievement, skills, hidden_by, excluded_projects
             )
             included = own.include if own and own.include is not None else auto
             self.elements[aref] = ElementState(included=included, auto=auto)
             if not included:
                 continue
-            text = own.text if own and own.text and not own.text.empty else achievement.text
+            self.choices[aref] = choice
+            if gone:
+                self.issue("error", f"orphan:{aref}.wording", "выбрана удалённая формулировка")
             achievements.append(
                 RItem(
                     id=achievement.id,
@@ -245,7 +264,7 @@ class _Resolver:
                     project=achievement.project,
                 )
             )
-            for skill in achievement.skills:
+            for skill in skills:
                 if key(skill) not in stack_keys:
                     self.issue("error", aref, f"технология «{skill}» не в стеке компании")
         if not achievements:
@@ -413,21 +432,15 @@ class _Resolver:
             if shown:
                 contacts.append(RContact(**contact.model_dump(exclude={"off_by_default"})))
 
-        about = self.o.about if self.o.about and not self.o.about.empty else None
-        about = about or self.p.about_by_level.get(self.level) or self.p.about
-        title = self.o.title if self.o.title and not self.o.title.empty else None
-        title = title or self.p.levels[self.level].title
+        about = self.o.about if self.o.about and not self.o.about.empty else self.p.about
+        title = self.o.title if self.o.title and not self.o.title.empty else self.p.title
         name = self.t(self.p.name, "name", "имя")
         title_text = self.t(title, "title", "заголовок")
         layout = self.o.layout
         breaks = (layout.section_breaks if layout else None) or {}
         labels = {k: self.t(v, f"labels.{k}", f"подпись «{k}»") for k, v in self.p.labels.items()}
-        own_grade = self.p.levels[self.level].grade
-        file_grade = (own_grade and own_grade.get("en")) or GRADES[self.level]
         cv = ResolvedCv(
             lang=self.lang,
-            level=self.level,
-            grade=self.grade,
             name=name,
             title=title_text,
             location=self.location(self.p.location, "location"),
@@ -447,7 +460,6 @@ class _Resolver:
                     (layout and layout.filename) or DEFAULT_FILENAME,
                     name=self.p.name.get("en") or name,
                     title=title_text,
-                    grade=file_grade,
                     lang=self.lang,
                 ),
                 max_pages=layout.max_pages if layout else None,
@@ -460,7 +472,7 @@ class _Resolver:
                 and self.o.show_projects is not False,
             ),
         )
-        return Resolution(cv=cv, issues=self.issues, elements=self.elements)
+        return Resolution(cv=cv, issues=self.issues, elements=self.elements, choices=self.choices)
 
 
 def resolve(

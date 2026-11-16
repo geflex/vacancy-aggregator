@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from vacancy_aggregator.cv import latex
 from vacancy_aggregator.cv.cache import get_cache
 from vacancy_aggregator.cv.match import Experience, _canonical_key, longer, variant_experience
-from vacancy_aggregator.cv.model import LEVELS
 from vacancy_aggregator.cv.pdf import page_count
 from vacancy_aggregator.db.models import CvDocument, CvSnapshot, CvVariant, Vacancy
 from vacancy_aggregator.domain import cv as cv_domain
@@ -169,11 +168,9 @@ async def _check_vacancy(session: AsyncSession, vacancy_id: int | None) -> None:
         raise CvError(422, "вакансия не найдена")
 
 
-def _check_props(lang: str | None, level: str | None) -> None:
+def _check_props(lang: str | None) -> None:
     if lang is not None and lang not in ("ru", "en"):
         raise CvError(422, "язык: ru или en")
-    if level is not None and level not in LEVELS:
-        raise CvError(422, f"уровень: {', '.join(LEVELS)}")
 
 
 async def create(
@@ -208,7 +205,7 @@ async def create(
         names = _names_of(resolution.cv.model_dump(mode="json"), registry)
         document.name = name or f"{variant.name} (TeX)"
         document.body = built.source
-        document.lang, document.level = resolution.cv.lang, resolution.cv.level
+        document.lang = resolution.cv.lang
         document.experience = _named(keyed, names, registry)
         document.source_variant_id = variant.id
     elif origin == "snapshot":
@@ -226,7 +223,7 @@ async def create(
         names = _names_of(resolved.get("cv"), registry)
         document.name = name or f"{snapshot.name} (TeX)"
         document.body = body
-        document.lang, document.level = snapshot.lang, snapshot.level
+        document.lang = snapshot.lang
         if snapshot.document_id is not None:  # a snapshot of a document keeps its names
             origin_doc = await session.get(CvDocument, snapshot.document_id)
             names |= {key(n): n for n in (origin_doc.experience if origin_doc else {}) or {}}
@@ -238,7 +235,7 @@ async def create(
         document.name = name or f"{source.name} (копия)"
         document.body = source.body
         document.initial_body = source.initial_body
-        document.lang, document.level, document.note = source.lang, source.level, source.note
+        document.lang, document.note = source.lang, source.note
         document.experience = dict(source.experience or {})
         document.source_variant_id = source.source_variant_id
         document.source_snapshot_id = source.source_snapshot_id
@@ -315,21 +312,18 @@ async def update(
     *,
     name: str | None = None,
     lang: str | None = _UNSET,
-    level: str | None = _UNSET,
     note: str | None = _UNSET,
     vacancy_id: int | None = _UNSET,
     skills: dict[str, Any] | None = None,
 ) -> CvDocument:
     document = await get(session, document_id)
-    _check_props(None if lang is _UNSET else lang, None if level is _UNSET else level)
+    _check_props(None if lang is _UNSET else lang)
     if name is not None:
         if not name.strip():
             raise CvError(422, "название не может быть пустым")
         document.name = name.strip()
     if lang is not _UNSET:
         document.lang = lang
-    if level is not _UNSET:
-        document.level = level
     if note is not _UNSET:
         document.note = note or None
     if vacancy_id is not _UNSET:

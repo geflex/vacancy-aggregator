@@ -1,7 +1,5 @@
 // Resumes (spec 009); keep in sync with `cv/model.py`, `cv/resolve`.
 
-export type CvLevel = 'junior' | 'middle' | 'senior' | 'lead'
-
 export type CvLang = 'ru' | 'en'
 
 /** A bilingual text; a missing translation is an error where it is shown. */
@@ -16,7 +14,14 @@ export interface CvContact { id: string; kind: CvContactKind; label: string; url
 
 export interface CvLocation { id: string; name: CvText }
 
-export interface CvPosition { level: CvLevel; title?: CvText | null }
+/** A job title a company can show; the first one is its default (spec 031 §3.2). */
+export interface CvPosition { id: string; title: CvText }
+
+/** An additional wording of an achievement (spec 031 §3.3). */
+export interface CvWording { id: string; label?: string; text: CvText; skills?: string[] }
+
+/** A variant's choice of the main wording (spec 031 §4.3). */
+export const MAIN_WORDING = 'main'
 
 export interface CvProject { id: string; text: CvText; off_by_default?: boolean }
 
@@ -24,8 +29,10 @@ export interface CvAchievement {
   id: string
   /** Not in a variant until it includes it (spec 009 §3.1). */
   off_by_default?: boolean
+  /** The main wording, its label and skills. */
   text: CvText
-  levels: CvLevel[]
+  label?: string
+  wordings?: CvWording[]
   skills: string[]
   /** A project of the same company (spec 010 §5). */
   project?: string | null
@@ -65,9 +72,8 @@ export interface CvProfileDocument {
   location?: string | null
   contacts: CvContact[]
   locations: CvLocation[]
-  levels: Record<CvLevel, { position: CvText; title: CvText; grade?: CvText | null }>
+  title: CvText
   about: CvText
-  about_by_level: Partial<Record<CvLevel, CvText>>
   labels: Record<string, CvText>
   companies: CvCompany[]
   education: CvEducation[]
@@ -106,10 +112,13 @@ export interface CvProfileOut {
 
 export interface CvCompanyOverride {
   include?: boolean
-  position?: CvLevel
+  /** One choice (spec 031 §4.2): a position's id or an own text. */
+  position?: string
+  position_text?: CvText
   page_break?: boolean
   projects?: Record<string, { include?: boolean }>
-  achievements?: Record<string, { include?: boolean; text?: CvText }>
+  /** One choice (spec 031 §4.3): an own text or a wording (`main` — the main one). */
+  achievements?: Record<string, { include?: boolean; text?: CvText; wording?: string }>
   achievement_order?: string[]
   stack?: Record<string, boolean>
   /** Skills first (spec 018 §3.4). */
@@ -121,7 +130,6 @@ export type CvSection = 'experience' | 'education' | 'skills' | 'languages'
 /** A variant's overrides: a partial document; absent — inherited (spec 009 §4). */
 export interface CvOverrides {
   lang?: CvLang
-  level?: CvLevel
   title?: CvText
   about?: CvText
   show_projects?: boolean
@@ -168,8 +176,6 @@ export interface CvIssue { severity: 'error' | 'warning'; ref: string; message: 
 
 export interface CvResolved {
   lang: CvLang
-  level: CvLevel
-  grade: string
   name: string
   title: string
   /** `stack` — shown names; `skills` — canonical, shown somewhere (spec 018). */
@@ -185,6 +191,17 @@ export interface CvResolution {
   issues: CvIssue[]
   /** By element path: in the resume, and whether it would be without a manual choice. */
   elements: Record<string, { included: boolean; auto: boolean }>
+  /** A shown company's position (`companies.<c>.position` → id or `own`) and a shown
+   * achievement's wording (`companies.<c>.achievements.<a>` → `main`, id or `own`). */
+  choices: Record<string, string>
+}
+
+export interface CvUsedIn { id: number; name: string }
+
+/** Where the profile's items are shown (spec 031 §8.1). */
+export interface CvProfileUsage {
+  achievements: Record<string, { variants: CvUsedIn[]; wordings: Record<string, CvUsedIn[]> }>
+  positions: Record<string, Record<string, CvUsedIn[]>>
 }
 
 export interface CvVariantOut {
@@ -193,7 +210,6 @@ export interface CvVariantOut {
   parent_id: number | null
   vacancy: { id: number; title: string; company: string | null } | null
   lang: CvLang
-  level: CvLevel
   updated_at: string
   errors: number
   warnings: number

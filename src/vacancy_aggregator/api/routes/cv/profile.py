@@ -4,7 +4,7 @@ from datetime import date
 
 from fastapi import APIRouter
 
-from vacancy_aggregator.api.deps import SessionDep
+from vacancy_aggregator.api.deps import SessionDep, SkillStoreDep
 from vacancy_aggregator.api.routes.cv._common import _profile_out, http_error
 from vacancy_aggregator.api.schemas import (
     CvProfileIn,
@@ -32,6 +32,12 @@ async def save_profile(session: SessionDep, body: CvProfileIn) -> CvProfileOut:
         return _profile_out(await domain.save_profile(session, body.document, body.version))
     except CvError as exc:
         raise http_error(exc) from exc
+
+
+@router.get("/profile/usage", response_model=domain.ProfileUsage)
+async def get_profile_usage(session: SessionDep, store: SkillStoreDep) -> domain.ProfileUsage:
+    """Where achievements, wordings and positions are shown (spec 031 §8.1)."""
+    return await domain.profile_usage(session, store.load())
 
 
 @router.get("/skills", response_model=list[MySkill])

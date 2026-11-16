@@ -122,7 +122,7 @@ function TemplateEditor({ template, onCopy }: { template: CvTemplate; onCopy: ()
 }
 
 const CONTEXT: [string, string][] = [
-  ['cv.lang, cv.level, cv.grade', 'язык (ru/en), уровень (junior…lead), грейд (Senior)'],
+  ['cv.lang', 'язык (ru/en)'],
   ['cv.name, cv.title, cv.location, cv.about', 'шапка и «О себе» — уже на языке варианта'],
   ['cv.contacts[]', 'id, kind (telegram, email, phone, linkedin, github, site, other), label, url'],
   ['icons[kind], icons.location', 'иконка контакта под движок: <svg> или \\cvicon{…} (TikZ); в Markdown и TXT — пустая строка'],

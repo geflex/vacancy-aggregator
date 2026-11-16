@@ -5,6 +5,7 @@ import { SkillOptionsTable } from '../SkillOptionsTable'
 import { variantGroups } from '../../../lib/cvCategories'
 import { SkillGroups } from './SkillGroups'
 import { optionKey, shownName, skillKey, skillOptions } from '../../../lib/skills'
+import { shownSkills } from '../../../lib/cv'
 import { type MentionCompany, projectName, skillMentions } from '../../../lib/skillMentions'
 import { Reset } from './common'
 import { onKeys, showsAny } from './context'
@@ -74,7 +75,8 @@ export function SkillsSection({ ctx }: { ctx: Ctx }) {
         name: c.name,
         stack: [...c.stack.filter((s) => !off(s)), ...onKeys(changes)],
         removed: c.stack.filter(off),
-        achievements: c.achievements.filter(on),
+        // The shown wording's skills (spec 031 §3.3).
+        achievements: c.achievements.filter(on).map((a) => ({ skills: shownSkills(a, ctx.effective.companies?.[c.id]?.achievements?.[a.id]), project: a.project })),
         projects: new Map(c.projects.map((p) => [p.id, projectName(p.text, lang)])),
       }
     })

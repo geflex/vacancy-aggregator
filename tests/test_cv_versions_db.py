@@ -110,9 +110,10 @@ async def test_snapshot_child_and_deletion(client, db) -> None:  # noqa: F811
     assert child["parent_snapshot"]["id"] == snapshot["id"] and child["own"] == {}
     assert child["inherited"] == {"lang": "ru"} and child["profile_version"] is not None
     r = await client.patch(
-        f"/api/cv/variants/{child['id']}", json={"overrides": {"level": "middle"}}
+        f"/api/cv/variants/{child['id']}",
+        json={"overrides": {"title": {"ru": "Middle", "en": "Middle"}}},
     )
-    assert r.json()["resolution"]["cv"]["level"] == "middle"
+    assert r.json()["resolution"]["cv"]["title"] == "Middle"
     before = await _text(client, f"variants/{child['id']}")
 
     tree = await _library(client)
@@ -127,7 +128,10 @@ async def test_snapshot_child_and_deletion(client, db) -> None:  # noqa: F811
     # Deleting it flattens the child: the same resume, on the same profile version.
     assert (await client.delete(f"/api/cv/snapshots/{snapshot['id']}")).status_code == 204
     flat = (await client.get(f"/api/cv/variants/{child['id']}")).json()
-    assert flat["parent_snapshot"] is None and flat["own"] == {"lang": "ru", "level": "middle"}
+    assert flat["parent_snapshot"] is None and flat["own"] == {
+        "lang": "ru",
+        **{"title": {"ru": "Middle", "en": "Middle"}},
+    }
     assert flat["profile_version"] is not None
     assert await _text(client, f"variants/{child['id']}") == before
 
@@ -202,7 +206,10 @@ async def test_export_import(client, db) -> None:  # noqa: F811
             json={"name": "Наследник", "base": "current"},
         )
     ).json()
-    await client.patch(f"/api/cv/variants/{child['id']}", json={"overrides": {"level": "middle"}})
+    await client.patch(
+        f"/api/cv/variants/{child['id']}",
+        json={"overrides": {"title": {"ru": "Middle", "en": "Middle"}}},
+    )
     sent = await _text(client, f"variants/{pinned['id']}")
 
     # JSON: the pinned variant keeps its version, the child is flattened onto the base.
@@ -213,7 +220,10 @@ async def test_export_import(client, db) -> None:  # noqa: F811
     assert restored["profile_version"] is not None
     assert await _text(client, f"variants/{restored['id']}") == sent
     flat = (await client.get(f"/api/cv/variants/{by_name['Наследник']['id']}")).json()
-    assert flat["parent_snapshot"] is None and flat["own"] == {"lang": "ru", "level": "middle"}
+    assert flat["parent_snapshot"] is None and flat["own"] == {
+        "lang": "ru",
+        **{"title": {"ru": "Middle", "en": "Middle"}},
+    }
 
     # zip: the child gets its snapshot back (here — the same snapshot, already in the library).
     child = (

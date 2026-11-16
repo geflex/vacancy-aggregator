@@ -34,7 +34,12 @@ from vacancy_aggregator.config.env import get_env
 from vacancy_aggregator.cv.pdf import get_renderer
 from vacancy_aggregator.db.backup import BackupError, StartupBackup
 from vacancy_aggregator.db.session import get_sessionmaker
-from vacancy_aggregator.domain.cv import legacy_categories, upgrade_documents
+from vacancy_aggregator.domain.cv import (
+    LevelsCheckFailed,
+    drop_levels,
+    legacy_categories,
+    upgrade_documents,
+)
 from vacancy_aggregator.domain.cv_library import backfill
 from vacancy_aggregator.domain.errors import Conflict, DomainError, Invalid, NotFound
 from vacancy_aggregator.domain.generations import stop_stale
@@ -67,6 +72,19 @@ async def startup_migrations(
         raise
     except Exception:
         log.exception("could not bring resume documents to the spec 018 format")
+    try:  # spec 031 §5.3: resumes without levels, each as it was
+        async with sessionmaker.begin() as session:
+            dropped = await drop_levels(session, get_skill_store().load())
+            if dropped:
+                await backup.ensure()
+        if dropped:
+            log.info("brought %d resume documents to the spec 031 format (no levels)", dropped)
+    except BackupError:
+        raise
+    except LevelsCheckFailed as exc:
+        log.error("resume levels left as they were, resumes would change: %s", exc.problems)
+    except Exception:
+        log.exception("could not bring resume documents to the spec 031 format")
     try:  # spec 016 §3.4, §4.2: applications made before the library
         async with sessionmaker.begin() as session:
             moved = await backfill(session, get_resumes(), get_skill_store().load())

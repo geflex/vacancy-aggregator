@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../client'
 import type {
+  CvProfileUsage,
   CvMatches,
   CvOverrides,
   CvProfileDocument,
@@ -19,6 +20,12 @@ import { cvKeys, cvTemplateKeys, keys } from './keys'
 
 export function useCvProfile() {
   return useQuery({ queryKey: cvKeys.profile, queryFn: () => api<CvProfileOut>('/cv/profile') })
+}
+
+/** Where achievements, wordings and positions are shown (spec 031 §8.1); under `cv`, not `profile`:
+ * refetched after the profile or a variant is saved. */
+export function useCvProfileUsage() {
+  return useQuery({ queryKey: ['cv', 'usage'], queryFn: () => api<CvProfileUsage>('/cv/profile/usage') })
 }
 
 /** Variants resolve against the profile: they are refetched after a save. */

@@ -70,13 +70,11 @@ def experience_text(
             achievements = [
                 _text(a.text)
                 for a in company.achievements
-                if any(_canonical(s, registry) == k for s in a.skills) and _text(a.text)
+                if any(_canonical(s, registry) == k for s in a.all_skills()) and _text(a.text)
             ]
             if not in_stack and not achievements:
                 continue
-            positions = [
-                _text(p.title) or _text(profile.levels[p.level].position) for p in company.positions
-            ]
+            positions = [_text(p.title) for p in company.positions]
             period = f"{company.start} — {company.end or 'н. в.'}"
             head = f"- {company.name}, {period}"
             if titles := ", ".join(t for t in positions if t):

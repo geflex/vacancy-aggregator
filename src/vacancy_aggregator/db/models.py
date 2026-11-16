@@ -536,7 +536,6 @@ class CvSnapshot(Base):
         ForeignKey("cv_variants.id", ondelete="SET NULL")
     )
     lang: Mapped[str | None] = mapped_column(Text)
-    level: Mapped[str | None] = mapped_column(Text)
     content_hash: Mapped[str | None] = mapped_column(Text)
     # Files in VA_DATA_DIR/uploads/, shared with the applications that use the snapshot.
     pdf_name: Mapped[str] = mapped_column(Text)
@@ -582,7 +581,6 @@ class CvDocument(Base):
     body: Mapped[str] = mapped_column(Text)
     initial_body: Mapped[str] = mapped_column(Text)  # the text it was created with (backlog B57)
     lang: Mapped[str | None] = mapped_column(Text)
-    level: Mapped[str | None] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(Text)
     vacancy_id: Mapped[int | None] = mapped_column(
         ForeignKey("vacancies.id", ondelete="SET NULL"), index=True
@@ -619,7 +617,6 @@ class CvFile(Base):
     path: Mapped[str] = mapped_column(Text)
     sha256: Mapped[str] = mapped_column(Text, index=True)
     lang: Mapped[str | None] = mapped_column(Text)
-    level: Mapped[str | None] = mapped_column(Text)
     note: Mapped[str] = mapped_column(Text, server_default=text("''"))
     origin: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = _now()

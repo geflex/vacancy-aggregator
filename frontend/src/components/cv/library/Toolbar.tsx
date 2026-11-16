@@ -31,7 +31,7 @@ import {
   useUploadCvDocument,
   useUploadCvFile,
 } from '../../../api/hooks'
-import { LANGS, LEVELS } from '../../../lib/cv'
+import { LANGS } from '../../../lib/cv'
 
 /** «TeX-документ»: an empty one or an uploaded `.tex` (spec 020 §3.2). */
 export function NewDocumentMenu() {
@@ -72,12 +72,10 @@ export function UploadFileModal({ opened, onClose }: { opened: boolean; onClose:
   const [file, setFile] = useState<File | null>(null)
   const [name, setName] = useState('')
   const [lang, setLang] = useState<string | null>(null)
-  const [level, setLevel] = useState<string | null>(null)
   const close = () => {
     setFile(null)
     setName('')
     setLang(null)
-    setLevel(null)
     onClose()
   }
   const submit = () => {
@@ -86,7 +84,6 @@ export function UploadFileModal({ opened, onClose }: { opened: boolean; onClose:
     body.append('file', file)
     if (name.trim()) body.append('name', name.trim())
     if (lang) body.append('lang', lang)
-    if (level) body.append('level', level)
     upload.mutate(body, { onSuccess: close })
   }
   return (
@@ -96,10 +93,7 @@ export function UploadFileModal({ opened, onClose }: { opened: boolean; onClose:
           accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.md" leftSection={<IconFileText size={16} />} value={file} onChange={setFile} />
         <TextInput label="Название" placeholder={file ? file.name.replace(/\.[^.]+$/, '') : 'по имени файла'} value={name}
           onChange={(e) => setName(e.currentTarget.value)} />
-        <Group grow>
-          <Select label="Язык" placeholder="не указан" clearable data={LANGS} value={lang} onChange={setLang} />
-          <Select label="Уровень" placeholder="не указан" clearable data={LEVELS} value={level} onChange={setLevel} />
-        </Group>
+        <Select label="Язык" placeholder="не указан" clearable data={LANGS} value={lang} onChange={setLang} />
         {upload.error && <Text size="sm" c="red">{upload.error.message}</Text>}
         <Group justify="flex-end">
           <Button variant="subtle" onClick={close}>Отмена</Button>

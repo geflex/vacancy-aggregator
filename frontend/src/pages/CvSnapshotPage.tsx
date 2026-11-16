@@ -12,7 +12,7 @@ import { CvPreview } from '../components/cv/Preview'
 import { PageHeader } from '../components/PageHeader'
 import { SplitView } from '../components/SplitView'
 import { OUTCOME_COLORS, STAGE_COLORS, useLabels } from '../lib/applications'
-import { LANGS, LEVELS, levelLabel } from '../lib/cv'
+import { LANGS } from '../lib/cv'
 import { formatDate, plural } from '../lib/format'
 import { QueryStatus } from '../components/QueryStatus'
 
@@ -109,7 +109,6 @@ export function CvSnapshotPage() {
                 </Group>
                 <Group gap="xs">
                   {s.lang && <Badge variant="light">{s.lang.toUpperCase()}</Badge>}
-                  {s.level && <Badge variant="light" color="grape">{levelLabel(s.level)}</Badge>}
                   {s.errors > 0 && <Badge color="red">ошибок: {s.errors}</Badge>}
                   {s.document ? (
                     <>
@@ -222,12 +221,8 @@ export function CvFilePage() {
                   <NameInput value={f.name} onSave={(name) => patch.mutate({ name })} />
                   <Button variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={confirmDelete}>Удалить</Button>
                 </Group>
-                <Group grow>
-                  <Select label="Язык" placeholder="не указан" clearable data={LANGS} value={f.lang}
-                    onChange={(lang) => patch.mutate({ lang })} />
-                  <Select label="Уровень" placeholder="не указан" clearable data={LEVELS} value={f.level}
-                    onChange={(level) => patch.mutate({ level })} />
-                </Group>
+                <Select label="Язык" placeholder="не указан" clearable data={LANGS} value={f.lang}
+                  onChange={(lang) => patch.mutate({ lang })} />
                 <NoteInput value={f.note} onSave={(note) => patch.mutate({ note })} />
                 <Group gap="xs">
                   <IconFileText size={16} />

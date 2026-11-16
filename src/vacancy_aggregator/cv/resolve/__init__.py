@@ -31,7 +31,6 @@ from vacancy_aggregator.cv.resolve.models import (
 from vacancy_aggregator.cv.resolve.resolver import (
     DEFAULT_FILENAME,
     DEFAULT_LANG,
-    DEFAULT_LEVEL,
     DEFAULT_MARKDOWN_TEMPLATE,
     DEFAULT_TEMPLATE,
     DEFAULT_TEXT_TEMPLATE,
@@ -41,7 +40,6 @@ from vacancy_aggregator.cv.resolve.resolver import (
 __all__ = [
     "DEFAULT_FILENAME",
     "DEFAULT_LANG",
-    "DEFAULT_LEVEL",
     "DEFAULT_MARKDOWN_TEMPLATE",
     "DEFAULT_TEMPLATE",
     "DEFAULT_TEXT_TEMPLATE",

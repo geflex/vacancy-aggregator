@@ -90,7 +90,6 @@ def _snapshot_out(
         name=snapshot.name,
         variant=CvVariantRef(id=variant.id, name=variant.name) if variant else None,
         lang=snapshot.lang,
-        level=snapshot.level,
         pdf_name=snapshot.pdf_name,
         pdf_size=snapshot.pdf_size,
         source_name=snapshot.source_name,

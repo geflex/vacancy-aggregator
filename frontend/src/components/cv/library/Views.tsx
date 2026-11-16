@@ -8,7 +8,6 @@ import {
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { CvLibraryItem, CvLibraryQuery } from '../../../api/types'
-import { levelLabel } from '../../../lib/cv'
 import { EditsBadge } from '../EditsBadge'
 import { formatDate } from '../../../lib/format'
 import { Actions, Applications, KindIcon, Row } from './Rows'
@@ -97,7 +96,6 @@ export function ListView({ items, query, setQuery, actions }: {
           <Table.Tr>
             <Table.Th>{header('Название', 'name')}</Table.Th>
             <Table.Th>{header('Язык')}</Table.Th>
-            <Table.Th>{header('Уровень')}</Table.Th>
             <Table.Th>{header('Основа')}</Table.Th>
             <Table.Th>{header('Отклики', 'applications')}</Table.Th>
             <Table.Th>{header('Последний отклик', 'applied')}</Table.Th>
@@ -123,7 +121,6 @@ export function ListView({ items, query, setQuery, actions }: {
                 )}
               </Table.Td>
               <Table.Td>{item.lang ? item.lang.toUpperCase() : '—'}</Table.Td>
-              <Table.Td>{item.level ? levelLabel(item.level) : '—'}</Table.Td>
               <Table.Td><Text size="sm" c="dimmed" truncate maw={180}>{item.base ?? '—'}</Text></Table.Td>
               <Table.Td><Applications item={item} compact /></Table.Td>
               <Table.Td><Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>{item.last_applied_at ? formatDate(item.last_applied_at) : '—'}</Text></Table.Td>

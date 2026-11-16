@@ -15,7 +15,7 @@ export const SORTS = [
   { value: 'name', label: 'по названию' },
   { value: 'applications', label: 'по числу откликов' },
 ]
-const LISTS = ['kinds', 'langs', 'levels', 'stages', 'outcomes'] as const
+const LISTS = ['kinds', 'langs', 'stages', 'outcomes'] as const
 /** Keys that only shape the output, not what matches. */
 const PRESENTATION = new Set(['view', 'sort', 'order', 'page'])
 

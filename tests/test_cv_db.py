@@ -32,6 +32,7 @@ def T(ru, en=None):
 
 PROFILE = {
     "name": T("Иван Петров", "Ivan Petrov"),
+    "title": T("Senior Python", "Senior Python"),
     "skill_categories": [
         {"id": "fw", "name": T("Фреймворки", "Frameworks"), "skills": ["FastAPI"]},
         {"id": "db", "name": T("СУБД", "Databases"), "skills": ["PostgreSQL"]},
@@ -42,11 +43,21 @@ PROFILE = {
             "name": "Acme",
             "start": "2022-01",
             "end": "2023-12",
-            "positions": [{"level": "senior"}, {"level": "middle"}],
+            "positions": [
+                {"id": "senior", "title": T("Senior-разработчик", "Senior Engineer")},
+                {"id": "middle", "title": T("Разработчик", "Engineer")},
+            ],
             "stack": ["FastAPI", "PostgreSQL"],
             "achievements": [{"id": "a1", "text": T("Сделал", "Did")}],
         }
     ],
+}
+
+
+# A middle resume: a title and a position of its own (spec 031 §4).
+MIDDLE = {
+    "title": T("Middle Python", "Middle Python"),
+    "companies": {"acme": {"position": "middle"}},
 }
 
 
@@ -112,11 +123,11 @@ async def test_profile_and_variants(client) -> None:
                 "name": "Под вакансию",
                 "parent_id": base["id"],
                 "vacancy_id": 1,
-                "overrides": {"level": "middle"},
+                "overrides": MIDDLE,
             },
         )
     ).json()
-    assert child["inherited"] == {"lang": "ru"} and child["own"] == {"level": "middle"}
+    assert child["inherited"] == {"lang": "ru"} and child["own"] == MIDDLE
     assert child["vacancy"]["title"] == "Python"
     # A cycle is refused.
     r = await client.patch(f"/api/cv/variants/{base['id']}", json={"parent_id": child["id"]})
@@ -141,16 +152,13 @@ async def test_profile_and_variants(client) -> None:
     assert (await client.get("/api/cv/variants/9999/markdown")).status_code == 404
 
     listed = (await client.get("/api/cv/variants")).json()
-    assert [(v["name"], v["level"], v["errors"]) for v in listed] == [
-        ("Senior", "senior", 0),
-        ("Под вакансию", "middle", 0),
-    ]
+    assert [(v["name"], v["errors"]) for v in listed] == [("Senior", 0), ("Под вакансию", 0)]
 
     # Deleting the parent flattens the child: its resume stays the same.
     await client.patch(f"/api/cv/variants/{base['id']}", json={"overrides": {"lang": "en"}})
     assert (await client.delete(f"/api/cv/variants/{base['id']}")).status_code == 204
     flat = (await client.get(f"/api/cv/variants/{child['id']}")).json()
-    assert flat["parent_id"] is None and flat["own"] == {"lang": "en", "level": "middle"}
+    assert flat["parent_id"] is None and flat["own"] == {"lang": "en", **MIDDLE}
 
     my = (await client.get("/api/cv/skills")).json()
     assert my[0] == {

@@ -3,8 +3,8 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { useCreateCvVariant, useCvVariants } from '../../api/hooks'
-import type { CvLang, CvLevel } from '../../api/types'
-import { LANGS, LEVELS } from '../../lib/cv'
+import type { CvLang } from '../../api/types'
+import { LANGS } from '../../lib/cv'
 import { SubmitButton } from '../SubmitButton'
 import { CopyVariantForm } from './CopyVariantModal'
 import { CreateDocumentForm } from './CreateDocumentModal'
@@ -52,7 +52,6 @@ function CreateVariantForm({ onClose, vacancy }: Omit<Props, 'opened'>) {
     }
   })
   const [lang, setLang] = useState<CvLang>('ru')
-  const [level, setLevel] = useState<CvLevel>('senior')
   const parentId = parent === PROFILE ? null : Number(parent)
   const submit = () => {
     try {
@@ -65,8 +64,8 @@ function CreateVariantForm({ onClose, vacancy }: Omit<Props, 'opened'>) {
         name: name.trim(),
         parent_id: parentId,
         vacancy_id: vacancy?.id ?? null,
-        // A child inherits language and level; a root variant sets them.
-        overrides: parentId === null ? { lang, level } : {},
+        // A child inherits the language; a root variant sets it.
+        overrides: parentId === null ? { lang } : {},
       },
       { onSuccess: (v) => { onClose(); navigate(`/cv/${v.id}`) } },
     )
@@ -78,10 +77,7 @@ function CreateVariantForm({ onClose, vacancy }: Omit<Props, 'opened'>) {
         data={[{ value: PROFILE, label: 'Профиль (без родителя)' }, ...variants.map((v) => ({ value: String(v.id), label: v.name }))]}
         description="Вариант хранит только отличия от основы; правки основы видны в нём" />
       {parentId === null && (
-        <Group grow>
-          <SegmentedControl data={LANGS} value={lang} onChange={(v) => setLang(v as CvLang)} />
-          <SegmentedControl data={LEVELS} value={level} onChange={(v) => setLevel(v as CvLevel)} />
-        </Group>
+        <SegmentedControl data={LANGS} value={lang} onChange={(v) => setLang(v as CvLang)} />
       )}
       <Group justify="flex-end">
         <Button variant="subtle" onClick={onClose}>Отмена</Button>

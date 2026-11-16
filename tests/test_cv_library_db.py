@@ -58,7 +58,7 @@ async def test_snapshot_on_apply(client, db, tmp_path) -> None:  # noqa: F811
     snapshot_id = app["cv_snapshot"]["id"]
     assert app["cv_variant"]["id"] == variant["id"] and app["cv_snapshot"]["name"] == "Senior"
     snapshot = (await client.get(f"/api/cv/snapshots/{snapshot_id}")).json()
-    assert snapshot["lang"] == "ru" and snapshot["level"] == "senior"
+    assert snapshot["lang"] == "ru" and "level" not in snapshot
     assert [a["vacancy_id"] for a in snapshot["applications"]] == [1]
     markdown = (await client.get(f"/api/cv/snapshots/{snapshot_id}/markdown")).text
     pdf = (await client.get(f"/api/cv/snapshots/{snapshot_id}/pdf")).content
@@ -128,8 +128,8 @@ async def test_files(client, db, tmp_path) -> None:  # noqa: F811
     assert len(item["applications"]) == 3 and item["origin"] == "application"
     assert len(list((tmp_path / "uploads").iterdir())) == 1
 
-    r = await client.patch(f"/api/cv/files/{file_id}", json={"lang": "en", "level": "senior"})
-    assert (r.json()["lang"], r.json()["level"]) == ("en", "senior")
+    r = await client.patch(f"/api/cv/files/{file_id}", json={"lang": "en"})
+    assert r.json()["lang"] == "en" and "level" not in r.json()
     assert (await client.patch(f"/api/cv/files/{file_id}", json={"lang": "de"})).status_code == 422
 
     for vacancy_id in (1, v2):
@@ -245,7 +245,7 @@ async def test_library_filters_and_views(client, db) -> None:  # noqa: F811
     other = (
         await client.post(
             "/api/cv/variants",
-            json={"name": "Middle EN", "overrides": {"lang": "en", "level": "middle"}},
+            json={"name": "Middle EN", "overrides": {"lang": "en"}},
         )
     ).json()
     v2 = await _vacancy(db, "2", "Kotlin")
@@ -296,7 +296,11 @@ async def test_copy_variant(client) -> None:  # noqa: F811
     child = (
         await client.post(
             "/api/cv/variants",
-            json={"name": "Под Go", "parent_id": root["id"], "overrides": {"level": "middle"}},
+            json={
+                "name": "Под Go",
+                "parent_id": root["id"],
+                "overrides": {"title": {"ru": "Middle", "en": "Middle"}},
+            },
         )
     ).json()
     copy = (await client.post(f"/api/cv/variants/{child['id']}/copy", json={})).json()
@@ -392,7 +396,10 @@ async def test_manual_snapshot(client, db) -> None:  # noqa: F811
     await client.patch(f"/api/cv/variants/{variant['id']}", json={"overrides": {"lang": "ru"}})
     r = await client.post(f"/api/cv/variants/{variant['id']}/snapshot", json={})
     assert r.status_code == 201 and r.json()["existing"]  # the first one, still there
-    await client.patch(f"/api/cv/variants/{variant['id']}", json={"overrides": {"level": "lead"}})
+    await client.patch(
+        f"/api/cv/variants/{variant['id']}",
+        json={"overrides": {"title": {"ru": "Lead", "en": "Lead"}}},
+    )
     fresh = await _take(client, variant["id"])
     assert not fresh["existing"] and fresh["snapshot"]["name"] == "Senior"
     assert (await client.post("/api/cv/variants/999/snapshot", json={})).status_code == 404
@@ -412,7 +419,7 @@ async def test_manual_snapshot_in_archive(client, db) -> None:  # noqa: F811
 
 
 async def test_edits_badge(client) -> None:  # noqa: F811
-    """Spec 009 §4.5: own edits only, lang and level are not edits; the editor has the same."""
+    """Spec 009 §4.5: own edits only, the language is not an edit; the editor has the same."""
     root = await _setup(client)
     await client.patch(
         f"/api/cv/variants/{root['id']}", json={"overrides": {"lang": "ru", "about": {"ru": "О"}}}
@@ -423,7 +430,7 @@ async def test_edits_badge(client) -> None:  # noqa: F811
             json={
                 "name": "Под Go",
                 "parent_id": root["id"],
-                "overrides": {"level": "middle", "title": {"ru": "Заголовок", "en": "Title"}},
+                "overrides": {"lang": "en", "title": {"ru": "Заголовок", "en": "Title"}},
             },
         )
     ).json()

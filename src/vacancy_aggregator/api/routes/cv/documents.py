@@ -41,7 +41,6 @@ async def _document_out(
         id=document.id,
         name=document.name,
         lang=document.lang,
-        level=document.level,
         note=document.note,
         vacancy=vacancies.get(document.vacancy_id) if document.vacancy_id else None,
         source_variant=ref(await domain.find_variant(session, document.source_variant_id)),
@@ -129,10 +128,9 @@ async def patch_document(
     session: SessionDep, store: SkillStoreDep, document_id: int, body: CvDocumentPatch
 ) -> CvDocumentOut:
     fields = body.model_fields_set
-    optional = {k: getattr(body, k) for k in ("lang", "level", "note", "vacancy_id") if k in fields}
-    for k in ("lang", "level"):
-        if k in optional:
-            optional[k] = optional[k] or None
+    optional = {k: getattr(body, k) for k in ("lang", "note", "vacancy_id") if k in fields}
+    if "lang" in optional:
+        optional["lang"] = optional["lang"] or None
     document = await _lib(
         documents.update(
             session, document_id, store.load(), name=body.name, skills=body.skills, **optional
