@@ -104,7 +104,7 @@ export function CvSnapshotPage() {
                   <IconCamera size={16} color="var(--mantine-color-teal-6)" style={{ flexShrink: 0, marginTop: 2 }} />
                   <Text size="sm">
                     Снимок от {formatDate(s.created_at)}{s.manual && ', сделан вручную'} — не меняется при правке профиля, варианта и шаблонов.
-                    {s.manual && ' Без откликов не удаляется.'}
+                    {s.manual && ' Автоматически не удаляется.'}
                   </Text>
                 </Group>
                 <Group gap="xs">
