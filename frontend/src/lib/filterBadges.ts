@@ -160,7 +160,8 @@ export function filterBadges(f: FeedFilters, defaultDays?: number, labels: Badge
   if (f.hide_reasons?.length) {
     badges.push({ field: 'hide_reasons', label: `Причины скрытия: ${f.hide_reasons.map(reasonLabel).join(', ')}`, clear: (x) => ({ ...x, hide_reasons: undefined }) })
   }
-  flag('show_archived', f.show_archived === false, 'Скрыть архивные')
+  flag('show_archived', !!f.show_archived, 'Показаны архивные') // hidden by default (spec 001 §8.2)
+  flag('show_outcome', !!f.show_outcome, 'Показаны с итогом')
   flag('dedup', f.dedup === false, 'Без дедупликации')
   return badges
 }

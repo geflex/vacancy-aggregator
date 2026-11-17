@@ -64,6 +64,7 @@ class FeedQuery(BaseModel):
     notes: Literal["has", "none"] | None = None
     hide_reasons: list[HideReason] = []
     show_archived: bool = True
+    show_outcome: bool = True  # false — without positions whose application has an outcome
     extra: list[str] = []
     expired_on: date | None = None  # positions expired that day (spec 014 §5.2)
     match_min: int | None = Field(None, ge=0, le=100)  # the skill match range (spec 011 §6.7)

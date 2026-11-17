@@ -162,6 +162,7 @@ class FeedFilters:
     notes: Literal["has", "none"] | None = None
     hide_reasons: list[str] = field(default_factory=list)
     show_archived: bool = True
+    show_outcome: bool = True  # false — without positions whose application has an outcome
     extra: dict[str, str] = field(default_factory=dict)  # extra.<key> contains value
     # Only these positions; set by the API from `expired_on` (spec 014 §5.2).
     group_ids: list[int] | None = None
@@ -412,6 +413,8 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
                 )
             ).exists()
         )
+    if not f.show_outcome:
+        c.append(~application.where(Application.outcome.is_not(None)).exists())
     if f.linked == "pending":
         c.append(group_pending())
     elif f.linked is not None:

@@ -631,7 +631,9 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, def
         <Switch label="Редактировалась работодателем" checked={!!draft.edited} onChange={(e) => set({ edited: e.currentTarget.checked || undefined })} />
         <Switch label="Вернулась после скрытия" checked={!!draft.returned} onChange={(e) => set({ returned: e.currentTarget.checked || undefined })} />
         <Switch label="Скрыта автоматически" checked={!!draft.hidden_auto} onChange={(e) => set({ hidden_auto: e.currentTarget.checked || undefined })} />
-        <Switch label="Скрыть архивные" checked={draft.show_archived === false} onChange={(e) => set({ show_archived: e.currentTarget.checked ? false : undefined })} />
+        {/* Hidden by default (spec 001 §8.2). */}
+        <Switch label="Показывать архивные" checked={!!draft.show_archived} onChange={(e) => set({ show_archived: e.currentTarget.checked || undefined })} />
+        <Switch label="Показывать с итогом" checked={!!draft.show_outcome} onChange={(e) => set({ show_outcome: e.currentTarget.checked || undefined })} />
         {!sourceId && (
           <Switch label="Без дедупликации" checked={draft.dedup === false} onChange={(e) => set({ dedup: e.currentTarget.checked ? false : undefined })} />
         )}

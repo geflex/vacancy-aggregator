@@ -223,7 +223,8 @@ export interface FeedFilters {
   hidden_auto?: boolean // hidden by the collector for the language (spec 030 §7)
   notes?: 'has' | 'none'
   hide_reasons?: HideReason[]
-  show_archived?: boolean
+  show_archived?: boolean // the feed hides archived ones unless true (spec 001 §8.2)
+  show_outcome?: boolean // the feed hides positions with an outcome unless true
   extra?: string[]
   dedup?: boolean
   sort?: 'match' | 'published' | 'first_seen' | 'relevance' | 'priority'
