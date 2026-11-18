@@ -274,6 +274,7 @@ class _Resolver:
             for p in projects
         ]
         shown = {p.id for p in projects}
+        shown_stack = [s for s in stack if not self.option(s, "hide_in_stacks")]
         return RCompany(
             id=company.id,
             name=company.name,
@@ -284,7 +285,8 @@ class _Resolver:
             achievements=achievements,
             groups=groups,
             ungrouped=[a for a in achievements if a.project not in shown],
-            stack=[self.label(s) for s in stack if not self.option(s, "hide_in_stacks")],
+            stack=[self.label(s) for s in shown_stack],
+            stack_names=shown_stack,
             page_break=override.page_break is True,
             skills=[s for s in stack if not self.option(s, "exclude")],
         )

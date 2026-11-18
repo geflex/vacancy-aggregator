@@ -1,6 +1,6 @@
 import { Alert, Badge, Button, Code, Collapse, Group, Modal, Radio, Stack, Text, TextInput, UnstyledButton } from '@mantine/core'
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 
 import { useCopyCvSnapshot, useRebaseCvVariant, useSnapshotDivergence, useVariantDivergence } from '../../api/hooks'
@@ -15,8 +15,13 @@ const KIND: Record<CvChange['kind'], { label: string; color: string }> = {
   changed: { label: 'изменено', color: 'blue' },
 }
 
-/** What changes in the resume between two profiles (spec 017 §7). */
-export function DivergenceReport({ report, emptyText = 'Итог не изменится.' }: { report: CvDivergence; emptyText?: string }) {
+/** What changes in the resume between two profiles (spec 017 §7). `textDiff` replaces the built-in
+ * compact diff of the text (spec 032 §3.2: the compare screen shows it in two columns). */
+export function DivergenceReport({ report, emptyText = 'Итог не изменится.', textDiff }: {
+  report: CvDivergence
+  emptyText?: string
+  textDiff?: ReactNode
+}) {
   const [diffOpen, setDiffOpen] = useState(false)
   const empty =
     !report.changes.length && !report.skills_added.length && !report.skills_removed.length &&
@@ -65,7 +70,7 @@ export function DivergenceReport({ report, emptyText = 'Итог не измен
           </Group>
         </Stack>
       )}
-      {report.text_diff && (
+      {textDiff ?? (report.text_diff && (
         <>
           <UnstyledButton onClick={() => setDiffOpen((o) => !o)}>
             <Group gap={4}>
@@ -83,7 +88,7 @@ export function DivergenceReport({ report, emptyText = 'Итог не измен
             </Code>
           </Collapse>
         </>
-      )}
+      ))}
     </Stack>
   )
 }

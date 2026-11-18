@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../client'
 import type {
+  CvCompare,
   CvProfileUsage,
   CvMatches,
   CvOverrides,
@@ -193,5 +194,15 @@ export function useImportCv() {
   return useMutation({
     mutationFn: (data: unknown) => api<void>('/cv/import', { method: 'POST', json: data }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['cv'] }),
+  })
+}
+
+/** Two resumes, or one and its base (spec 032 §3.1): `right = 'base'` — the left one's base. */
+export function useCvCompare(left: number | null, right: number | 'base') {
+  const params = new URLSearchParams({ left: String(left), right: String(right) })
+  return useQuery({
+    queryKey: cvKeys.compare(left ?? 0, right),
+    queryFn: () => api<CvCompare>(`/cv/compare?${params}`),
+    enabled: left !== null && left > 0,
   })
 }

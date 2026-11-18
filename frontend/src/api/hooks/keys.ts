@@ -51,6 +51,7 @@ export const cvKeys = {
   file: (id: number) => ['cv', 'file', id] as const,
   documents: ['cv', 'documents'] as const,
   document: (id: number) => ['cv', 'document', id] as const,
+  compare: (left: number, right: number | 'base') => ['cv', 'compare', left, right] as const,
   snapshotDivergence: (id: number) => ['cv', 'snapshot-divergence', id] as const,
   variantDivergence: (id: number) => ['cv', 'variant-divergence', id] as const,
 }

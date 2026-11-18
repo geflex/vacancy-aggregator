@@ -71,7 +71,31 @@ _COMPANY_FIELDS = (
     ("position", "должность"),
     ("location", "локация"),
     ("dates", "даты"),
+    ("page_break", "разрыв страницы"),
 )
+
+
+def _shown(field: str, value: object) -> str:
+    return ("да" if value else "нет") if field == "page_break" else str(value)
+
+
+def _order(out: list[Change], what: str, old: list, new: list) -> None:
+    """The order of the items both sides have: added or removed ones are reported by ids."""
+    new_ids = {i.id for i in new}
+    old_ids = {i.id for i in old}
+    before = [i for i in old if i.id in new_ids]
+    after = [i for i in new if i.id in old_ids]
+    if [i.id for i in before] != [i.id for i in after]:
+        show = lambda i: i.text if hasattr(i, "text") else i.name  # noqa: E731
+        out.append(
+            Change(
+                kind="changed",
+                section="Опыт",
+                what=what,
+                before=", ".join(show(i) for i in before),
+                after=", ".join(show(i) for i in after),
+            )
+        )
 
 
 def _companies(out: list[Change], old: list[RCompany], new: list[RCompany]) -> None:
@@ -89,8 +113,8 @@ def _companies(out: list[Change], old: list[RCompany], new: list[RCompany]) -> N
                         kind="changed",
                         section=section,
                         what=f"{company.name} — {label}",
-                        before=getattr(was, field),
-                        after=getattr(company, field),
+                        before=_shown(field, getattr(was, field)),
+                        after=_shown(field, getattr(company, field)),
                     )
                 )
         if was.stack != company.stack:
@@ -106,6 +130,7 @@ def _companies(out: list[Change], old: list[RCompany], new: list[RCompany]) -> N
         prefix = f"{company.name} — "
         _items(out, section, prefix, "проект", was.projects, company.projects)
         _items(out, section, prefix, "достижение", was.achievements, company.achievements)
+        _order(out, f"{company.name} — порядок достижений", was.achievements, company.achievements)
     for key, company in before.items():
         if key not in after:
             out.append(

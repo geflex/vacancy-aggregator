@@ -45,6 +45,7 @@ class RCompany(BaseModel):
     groups: list[RProjectGroup]
     ungrouped: list[RItem]  # achievements without a shown project
     stack: list[str]  # shown, by their shown names (spec 018 §3.3)
+    stack_names: list[str] = []  # canonical, parallel to `stack`, for comparing (spec 032 §3.4)
     page_break: bool
     skills: list[str] = []  # canonical, not excluded from the match: the experience (018 §3.2)
 

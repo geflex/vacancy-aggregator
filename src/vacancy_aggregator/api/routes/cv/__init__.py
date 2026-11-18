@@ -4,6 +4,7 @@
 from fastapi import APIRouter
 
 from vacancy_aggregator.api.routes.cv import (
+    compare,
     documents,
     export,
     files,
@@ -23,5 +24,6 @@ router.include_router(variants.router)
 router.include_router(templates.router)
 router.include_router(export.router)
 router.include_router(library.router)
+router.include_router(compare.router)
 router.include_router(files.router)
 router.include_router(documents.router)
