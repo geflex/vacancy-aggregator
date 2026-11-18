@@ -34,5 +34,8 @@ frontend/dist/
 # Claude Code local settings
 .claude/settings.local.json
 
+# OpenCode local config (points at personal notes outside the repo)
+.opencode/opencode.jsonc
+
 # Branch stand (scripts/stand.py)
 .stand/
