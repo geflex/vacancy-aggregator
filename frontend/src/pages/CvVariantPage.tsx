@@ -16,6 +16,7 @@ import {
 } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import {
+  IconArrowsLeftRight,
   IconCamera,
   IconCameraPlus,
   IconCode,
@@ -296,6 +297,8 @@ function VariantHeader({ ctx, onOnlyEdits }: { ctx: Ctx; onOnlyEdits: (on: boole
               <Button size="compact-xs" variant="subtle" color="gray" onClick={() => patch.mutate({ vacancy_id: null })}>отвязать</Button>
             </>
           )}
+          <Button size="compact-xs" variant="subtle" leftSection={<IconArrowsLeftRight size={12} />} component={Link}
+            to={`/cv/compare?left=${v.id}&right=base`}>Сравнить</Button>
           <Button size="compact-xs" variant="subtle" leftSection={<IconCopy size={12} />} onClick={() => setCopying(true)}>Копировать</Button>
           <Button size="compact-xs" variant="subtle" color="violet" leftSection={<IconFileTypography size={12} />}
             disabled={v.errors > 0} onClick={() => setTex(true)}>Править как TeX</Button>

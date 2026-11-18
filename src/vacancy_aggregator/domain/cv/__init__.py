@@ -10,6 +10,7 @@ from .building import (
     build,
     build_text,
 )
+from .compare import CompareSide, CvCompare, compare
 from .errors import (
     CvError,
     _validation,
@@ -79,6 +80,8 @@ __all__ = [
     "Base",
     "Bases",
     "Built",
+    "CompareSide",
+    "CvCompare",
     "CvError",
     "CvMatches",
     "Imported",
@@ -99,6 +102,7 @@ __all__ = [
     "chain_of",
     "clean",
     "clean_overrides",
+    "compare",
     "create_template",
     "create_variant",
     "cv_matches",

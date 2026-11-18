@@ -445,3 +445,59 @@ strong,
 .va-item-accordion .mantine-Accordion-content {
   padding: 4px 0 var(--mantine-spacing-sm);
 }
+
+/* Comparing resumes (spec 032 §3.4): aligned rows or each side's order with lines between pairs. */
+.cv-compare-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 32px;
+}
+
+.cv-compare-cell {
+  min-width: 0;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  overflow-wrap: anywhere;
+}
+
+.cv-compare-cell.is-changed {
+  background: color-mix(in srgb, var(--mantine-color-blue-filled) 8%, transparent);
+}
+
+.cv-compare-cell.is-hovered {
+  background: var(--mantine-color-blue-light);
+}
+
+.cv-compare-lines-host {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 96px;
+}
+
+.cv-compare-column {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cv-compare-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.cv-compare-lines path {
+  fill: none;
+  stroke: var(--mantine-color-gray-4);
+  stroke-width: 1.5;
+}
+
+.cv-compare-lines path.is-hovered {
+  stroke: var(--mantine-color-blue-6);
+  stroke-width: 2.5;
+}

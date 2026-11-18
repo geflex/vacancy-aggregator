@@ -11,6 +11,7 @@ import {
 } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import {
+  IconArrowsLeftRight,
   IconCamera,
   IconCameraPlus,
   IconCopy,
@@ -170,6 +171,10 @@ export function Actions({ item, actions }: { item: CvLibraryItem; actions: RowAc
       <Menu.Dropdown>
         {item.kind === 'variant' && (
           <Menu.Item leftSection={<IconCopy size={14} />} onClick={() => onCopy({ id: item.id, name: item.name })}>Копировать</Menu.Item>
+        )}
+        {item.kind === 'variant' && (
+          <Menu.Item leftSection={<IconArrowsLeftRight size={14} />}
+            onClick={() => navigate(`/cv/compare?left=${item.id}&right=base`)}>Сравнить</Menu.Item>
         )}
         {item.kind === 'snapshot' && !ofDocument && (
           <>
