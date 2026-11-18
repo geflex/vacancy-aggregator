@@ -62,3 +62,4 @@ specs/
 | 029 | [Причины скрытия и возврат при изменении условий](029-hide-reasons/spec.md) | Implemented |
 | 030 | [Язык вакансии: определение и автоскрытие](030-vacancy-language/spec.md) | Implemented |
 | 031 | [Резюме без уровней: базовые резюме и формулировки](031-cv-without-levels/spec.md) | Implemented |
+| 032 | [Сравнение вариантов резюме](032-cv-compare/spec.md) | Implemented |
