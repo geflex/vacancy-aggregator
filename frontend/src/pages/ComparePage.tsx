@@ -43,8 +43,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { api } from '../api/client'
 import { useCompare, useFields, useInvalidateVacancies } from '../api/hooks'
 import type { CompareField, CompareOut, CompareVacancy, FieldOut, MergeStatus, PendingNext } from '../api/types'
+import { AlignedDiff } from '../components/AlignedDiff'
 import { Editor } from '../components/MetadataTable'
-import { type Row, sideBySide } from '../lib/linediff'
 import { PageHeader } from '../components/PageHeader'
 import { Sticky } from '../components/SettingsForm'
 import { SALARY_KEYS, confirmUnlink, differs } from '../components/Positions'
@@ -231,34 +231,6 @@ function Head({ vacancy, label, onCanonical }: { vacancy: CompareVacancy; label:
 }
 
 type DiffMode = 'vscode' | 'words' | 'lines'
-
-/** Lines aligned side by side, changes inside a line highlighted (like VS Code's diff). */
-function AlignedDiff({ left, right }: { left: string; right: string }) {
-  const rows = useMemo(() => sideBySide(left, right), [left, right])
-  const cell = (line: Row['left'], side: 'left' | 'right', kind: Row['kind']) => {
-    if (!line) return [<td key={`${side}n`} className="ld-num ld-filler" />, <td key={side} className="ld-filler" />]
-    return [
-      <td key={`${side}n`} className="ld-num">{line.n}</td>,
-      <td key={side} className={kind === 'changed' ? `ld-${side}` : undefined}>
-        {line.segments.map((s, i) => <span key={i} className={s.changed ? `ld-${side}-mark` : undefined}>{s.text}</span>)}
-      </td>,
-    ]
-  }
-  if (!rows.length) return <Text size="sm" c="dimmed">Описаний нет</Text>
-  return (
-    <table className="line-diff">
-      <colgroup><col width={36} /><col /><col width={36} /><col /></colgroup>
-      <tbody>
-        {rows.map((r, i) => (
-          <tr key={i}>
-            {cell(r.left, 'left', r.kind)}
-            {cell(r.right, 'right', r.kind)}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  )
-}
 
 /** The two descriptions compared (spec 006 §4); each side can be edited or reset in place. */
 function DescriptionDiff({ left, right, onSave, onReset }: {

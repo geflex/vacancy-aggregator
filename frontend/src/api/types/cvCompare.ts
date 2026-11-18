@@ -61,12 +61,19 @@ export interface CvCompareList {
   right: CvCompareListItem[]
 }
 
+export interface CvCompareTexts {
+  left: string
+  right: string
+}
+
 export interface CvCompare {
   left: CvCompareSide
   right: CvCompareSide
   /** The differences; `text_diff` is built with the neutral template. */
   report: CvDivergence
-  /** The same text diff with each side's own TXT template. */
-  text_diff_own: string
+  /** Both TXT outputs through the built-in template. */
+  text_neutral: CvCompareTexts
+  /** Both TXT outputs through each side's own template. */
+  text_own: CvCompareTexts
   lists: CvCompareList[]
 }

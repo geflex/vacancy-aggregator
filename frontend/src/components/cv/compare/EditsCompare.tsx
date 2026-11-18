@@ -1,4 +1,4 @@
-import { Badge, Divider, Group, SimpleGrid, Stack, Switch, Text } from '@mantine/core'
+import { Badge, Divider, Group, SimpleGrid, Stack, Text } from '@mantine/core'
 import { useState } from 'react'
 
 import type { CvCompareEditItem, CvCompareEdits, CvCompareSide } from '../../../api/types'
@@ -121,16 +121,17 @@ function SideEdits({ side, onlyDiff }: { side: CvCompareSide; onlyDiff: boolean 
 }
 
 /** The «Правки» tab: both sides, own and inherited, with the shared edits marked (spec 032 §3.3). */
-export function EditsCompare({ left, right }: { left: CvCompareSide; right: CvCompareSide }) {
-  const [onlyDiff, setOnlyDiff] = useState(false)
+export function EditsCompare({ left, right, onlyDiff }: {
+  left: CvCompareSide
+  right: CvCompareSide
+  /** Hide the edits both sides have the same. */
+  onlyDiff: boolean
+}) {
   return (
     <Stack gap="md">
-      <Group justify="space-between">
-        <Text size="sm" c="dimmed">
-          Правки, одинаковые у обеих сторон, помечены «общее» и не выдаются за отличие.
-        </Text>
-        <Switch size="xs" label="Только различия" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.currentTarget.checked)} />
-      </Group>
+      <Text size="sm" c="dimmed">
+        Правки, одинаковые у обеих сторон, помечены «общее» и не выдаются за отличие.
+      </Text>
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="xl">
         <SideEdits side={left} onlyDiff={onlyDiff} />
         <SideEdits side={right} onlyDiff={onlyDiff} />

@@ -20,6 +20,7 @@ import type { CvCompareSide } from '../api/types'
 import { DivergenceReport } from '../components/cv/Divergence'
 import { EditsCompare } from '../components/cv/compare/EditsCompare'
 import { OrderedComparison } from '../components/cv/compare/OrderedComparison'
+import { ResumeTextDiff } from '../components/cv/compare/ResumeTextDiff'
 import { EditsBadge } from '../components/cv/EditsBadge'
 import { PageHeader } from '../components/PageHeader'
 import { QueryStatus } from '../components/QueryStatus'
@@ -79,6 +80,7 @@ export function CvComparePage() {
   const variants = useCvVariants()
   const [aligned, setAligned] = useState(false)
   const [diffMode, setDiffMode] = useState<'neutral' | 'own'>('neutral')
+  const [onlyDiff, setOnlyDiff] = useState(false)
 
   const leftParam = Number(params.get('left'))
   const left = leftParam > 0 ? leftParam : null
@@ -141,10 +143,7 @@ export function CvComparePage() {
     )
   }
   const data = q.data
-  const report = {
-    ...data.report,
-    text_diff: diffMode === 'own' ? data.text_diff_own : data.report.text_diff,
-  }
+  const texts = diffMode === 'own' ? data.text_own : data.text_neutral
 
   return (
     <Stack gap="sm" maw={1400}>
@@ -184,13 +183,21 @@ export function CvComparePage() {
         </Alert>
       )}
 
-      <SegmentedControl
-        size="xs"
-        value={tab}
-        onChange={(value) => patch({ tab: value })}
-        data={TABS}
-        style={{ alignSelf: 'flex-start' }}
-      />
+      <Group justify="space-between">
+        <SegmentedControl
+          size="xs"
+          value={tab}
+          onChange={(value) => patch({ tab: value })}
+          data={TABS}
+          style={{ alignSelf: 'flex-start' }}
+        />
+        <Switch
+          size="xs"
+          label="Только различия"
+          checked={onlyDiff}
+          onChange={(e) => setOnlyDiff(e.currentTarget.checked)}
+        />
+      </Group>
 
       <Card withBorder>
         {tab === 'summary' && (
@@ -206,7 +213,10 @@ export function CvComparePage() {
                 onChange={(e) => setDiffMode(e.currentTarget.checked ? 'own' : 'neutral')}
               />
             </Group>
-            <DivergenceReport report={report} />
+            <DivergenceReport
+              report={data.report}
+              textDiff={<ResumeTextDiff left={texts.left} right={texts.right} onlyDiff={onlyDiff} />}
+            />
           </Stack>
         )}
 
@@ -224,12 +234,12 @@ export function CvComparePage() {
               />
             </Group>
             {data.lists.map((list) => (
-              <OrderedComparison key={list.key} list={list} aligned={aligned} />
+              <OrderedComparison key={list.key} list={list} aligned={aligned} onlyDiff={onlyDiff} />
             ))}
           </Stack>
         )}
 
-        {tab === 'edits' && <EditsCompare left={data.left} right={data.right} />}
+        {tab === 'edits' && <EditsCompare left={data.left} right={data.right} onlyDiff={onlyDiff} />}
       </Card>
     </Stack>
   )

@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.cv.compare import OrderedList, ordered_lists, resume_diff
-from vacancy_aggregator.cv.divergence import Divergence, text_diff
+from vacancy_aggregator.cv.divergence import Divergence
 from vacancy_aggregator.cv.edits import EditItem, Edits, effective, from_items, mark_shared
 from vacancy_aggregator.cv.render import TemplateError, render
 from vacancy_aggregator.cv.resolve import (
@@ -38,11 +38,17 @@ class CompareSide(BaseModel):
     orphans: list[str]
 
 
+class CompareTexts(BaseModel):
+    left: str
+    right: str
+
+
 class CvCompare(BaseModel):
     left: CompareSide
     right: CompareSide
-    report: Divergence  # the neutral-template text diff is its `text_diff`
-    text_diff_own: str  # the same with each side's own TXT template; "" when equal
+    report: Divergence  # `text_diff` is the neutral one, for the empty check
+    text_neutral: CompareTexts  # both TXT outputs through the built-in template (spec 032 §3.2)
+    text_own: CompareTexts  # through each side's own TXT template
     lists: list[OrderedList]
 
 
@@ -180,6 +186,7 @@ async def compare(
         left=_side("variant", left_variant, left.resolution, left.name, left_items),
         right=_side(right.kind, right.variant, right.resolution, right.name, right_items),
         report=resume_diff(left.cv, right.cv, left_text, right_text),
-        text_diff_own=text_diff(left_own, right_own),
+        text_neutral=CompareTexts(left=left_text, right=right_text),
+        text_own=CompareTexts(left=left_own, right=right_own),
         lists=ordered_lists(left.cv, right.cv),
     )

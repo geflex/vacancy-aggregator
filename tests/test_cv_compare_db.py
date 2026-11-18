@@ -47,7 +47,8 @@ async def test_two_variants(client) -> None:  # noqa: F811
     assert data["right"]["own"]["count"] == 1 and data["right"]["inherited"]["count"] == 0
     assert ("changed", "заголовок") in {(c["kind"], c["what"]) for c in data["report"]["changes"]}
     assert data["lists"][0]["key"] == "companies"
-    assert data["text_diff_own"].startswith("--- было")
+    assert data["text_neutral"]["left"] != data["text_neutral"]["right"]
+    assert data["text_own"]["left"] == data["text_neutral"]["left"]
     names = {i["element"] for i in data["left"]["own"]["items"]}
     assert "заголовок" in names
 
