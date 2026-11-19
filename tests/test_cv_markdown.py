@@ -66,7 +66,9 @@ def test_group_by_project(engine: str) -> None:
     acme_flat = _between(flat, "Acme", "OldCo")
     assert acme_flat.index("достижения") < acme_flat.index("ускорил таблицу")
     # Projects not shown: nothing to group, the output is flat.
-    off = run({"show_projects": False, "layout": {"group_by_project": True}}).cv
+    off = run(
+        {"companies": {"acme": {"show_projects": False}}, "layout": {"group_by_project": True}}
+    ).cv
     assert off.layout.group_by_project is False
     assert "Платформа" not in render(off, template)
 

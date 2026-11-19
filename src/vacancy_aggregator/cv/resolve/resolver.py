@@ -19,6 +19,7 @@ from vacancy_aggregator.cv.model import (
     SkillOptions,
     Text,
 )
+from vacancy_aggregator.cv.projects import expand_show_projects
 from vacancy_aggregator.cv.resolve.dates import _format_month, filename, years_of_experience
 from vacancy_aggregator.cv.resolve.models import (
     ElementState,
@@ -62,7 +63,9 @@ def _included(include: bool | None, off_by_default: bool) -> bool:
 class _Resolver:
     def __init__(self, profile: Profile, raw: dict[str, Any], registry: Registry, today: date):
         self.p = profile
-        self.o = Overrides.model_validate(raw)
+        # The legacy top-level `show_projects` becomes per-company before validation (010 §5).
+        companies = [c.id for c in profile.companies]
+        self.o = Overrides.model_validate(expand_show_projects(raw, companies))
         self.registry = registry
         self.lang: Lang = self.o.lang or DEFAULT_LANG
         included = [c for c in profile.companies if self.company_included(c)]
@@ -150,6 +153,14 @@ class _Resolver:
     def company_included(self, company: Company) -> bool:
         return _included(self.company_override(company).include, company.off_by_default)
 
+    def any_projects(self) -> bool:
+        """Whether any included company that has projects shows them (spec 010 §5)."""
+        return any(
+            c.projects and self.company_override(c).show_projects is not False
+            for c in self.p.companies
+            if self.company_included(c)
+        )
+
     def companies(self) -> list[tuple[Company, list[str]]]:
         by_id = {c.id: c for c in self.p.companies}
         order = [by_id[i] for i in dict.fromkeys(self.o.company_order or []) if i in by_id]
@@ -222,7 +233,7 @@ class _Resolver:
         )
         projects = []
         excluded_projects: set[str] = set()  # by hand; hide their achievements (spec 010 §5)
-        show_projects = self.o.show_projects is not False
+        show_projects = override.show_projects is not False  # per company (spec 010 §5)
         for project in company.projects:
             pref = f"{ref}.projects.{project.id}"
             own_project = (override.projects or {}).get(project.id)
@@ -470,8 +481,7 @@ class _Resolver:
                 markdown_template=(layout and layout.markdown_template)
                 or DEFAULT_MARKDOWN_TEMPLATE,
                 text_template=(layout and layout.text_template) or DEFAULT_TEXT_TEMPLATE,
-                group_by_project=bool(layout and layout.group_by_project)
-                and self.o.show_projects is not False,
+                group_by_project=bool(layout and layout.group_by_project) and self.any_projects(),
             ),
         )
         return Resolution(cv=cv, issues=self.issues, elements=self.elements, choices=self.choices)

@@ -67,6 +67,13 @@ def test_sections_kinds_and_single_kinds() -> None:
     assert e.count == 19
 
 
+def test_show_projects_is_a_company_edit() -> None:
+    """«Показ проектов» is a company's setting now (spec 010 §5), counted with its number."""
+    e = edits({"companies": {"acme": {"show_projects": False}, "old": {"show_projects": True}}})
+    assert e.count == 2
+    assert e.summary == ["проекты: показ проектов 2"]
+
+
 def test_orphans_are_counted() -> None:
     e = edits({"companies": {"gone": {"include": True}}, "contacts": {"x": {"include": False}}})
     assert e.summary == ["компании: показано 1", "контакты: скрыто 1"]

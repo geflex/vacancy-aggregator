@@ -27,6 +27,7 @@ from .profile import (
     new_version,
     save_profile,
 )
+from .projects import move_show_projects
 from .templates import (
     _check_body,
     _own,
@@ -123,6 +124,7 @@ __all__ = [
     "inherited",
     "legacy_categories",
     "list_templates",
+    "move_show_projects",
     "new_version",
     "parse_profile",
     "position_skills",

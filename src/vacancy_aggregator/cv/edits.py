@@ -65,7 +65,6 @@ _SECTIONS: dict[str, list[str]] = {
 }
 _SINGLE = {
     ("компании", "порядок"),
-    ("проекты", "показ проектов"),
     ("группы навыков", "порядок"),
 } | {("вёрстка", k) for k in _SECTIONS["вёрстка"] if k != "разрывы разделов"}
 
@@ -128,8 +127,6 @@ def summarize(own: dict[str, Any], profile: Profile) -> Edits:
         add("заголовок")
     if o.about is not None:
         add("о себе")
-    if o.show_projects is not None:
-        add("проекты", "показ проектов")
     if o.company_order is not None:
         add("компании", "порядок")
     stacks = {c.id: {s.casefold() for s in c.stack} for c in profile.companies}
@@ -139,6 +136,8 @@ def summarize(own: dict[str, Any], profile: Profile) -> Edits:
             add("компании", "должность")
         if c.page_break is not None:
             add("компании", "разрыв страницы")
+        if c.show_projects is not None:
+            add("проекты", "показ проектов")
         for p in (c.projects or {}).values():
             include("проекты", p.include)
         for a in (c.achievements or {}).values():
@@ -330,16 +329,6 @@ def details(own: dict[str, Any], profile: Profile) -> list[EditItem]:
             _short(_plain(o.about)),
             o.about.model_dump(exclude_none=True),
         )
-    if o.show_projects is not None:
-        add(
-            "проекты",
-            "показ проектов",
-            "проекты",
-            "show_projects",
-            "показаны",
-            "показаны" if o.show_projects else "скрыты",
-            o.show_projects,
-        )
     if o.company_order is not None:
         add(
             "компании",
@@ -391,6 +380,16 @@ def details(own: dict[str, Any], profile: Profile) -> list[EditItem]:
                 "нет",
                 _yes(c.page_break),
                 c.page_break,
+            )
+        if c.show_projects is not None:
+            add(
+                "проекты",
+                "показ проектов",
+                name,
+                f"{prefix}.show_projects",
+                "показано",
+                "показано" if c.show_projects else "скрыто",
+                c.show_projects,
             )
         for project_id, p in (c.projects or {}).items():
             project = (
