@@ -196,6 +196,91 @@ async def snapshot_of_document(
 
 
 @dataclass
+class AltBackfill:
+    """An old snapshot's second language, or why it is not built (spec 033 §8)."""
+
+    snapshot: CvSnapshot
+    written: list[str]
+    built: bool = False
+    error: str | None = None
+
+
+async def snapshots_to_backfill(session: AsyncSession) -> list[CvSnapshot]:
+    """Snapshots without a second language yet (spec 033 §8)."""
+    return list(
+        await session.scalars(
+            select(CvSnapshot)
+            .options(
+                defer(CvSnapshot.markdown),
+                defer(CvSnapshot.plain_text),
+                defer(CvSnapshot.resolved),
+                defer(CvSnapshot.experience),
+            )
+            .where(CvSnapshot.alt.is_(None))
+            .order_by(CvSnapshot.id)
+        )
+    )
+
+
+async def backfill_alt(
+    session: AsyncSession,
+    resumes: ResumeStore,
+    snapshot: CvSnapshot,
+    registry: Registry,
+    *,
+    write: bool = True,
+) -> AltBackfill:
+    """Build an old snapshot's second language from its stored base (spec 033 §8).
+
+    The base — the profile version and the merged overrides — is what the snapshot was made
+    from; the live variant may have changed or be gone. Current templates are used: they are not
+    part of the base (spec 017 §5.2), so the second version's look may differ from the original.
+    """
+    if snapshot.alt is not None:
+        return AltBackfill(snapshot, [], built=True)
+    if snapshot.document_id is not None:
+        return AltBackfill(snapshot, [], error="снимок TeX-документа — второй версии нет")
+    if snapshot.overrides is None or snapshot.profile_version_id is None:
+        return AltBackfill(snapshot, [], error="у снимка нет основы")
+    version = await session.get(CvProfileVersion, snapshot.profile_version_id)
+    if version is None:
+        return AltBackfill(snapshot, [], error="версия профиля не найдена")
+    try:
+        profile = cv_domain.parse_profile(version.document)
+        other = _other_lang(snapshot.lang)
+        built = await cv_domain.build_from_base(
+            session, profile, snapshot.overrides, registry, lang=other
+        )
+        markdown = await cv_domain.build_text_from_base(
+            session, profile, snapshot.overrides, registry, "markdown", lang=other
+        )
+        text = await cv_domain.build_text_from_base(
+            session, profile, snapshot.overrides, registry, "text", lang=other
+        )
+    except CvError as exc:
+        return AltBackfill(snapshot, [], error="; ".join(exc.errors or [str(exc)]))
+    if not write:
+        return AltBackfill(snapshot, [], built=True)
+    alt_pdf = await resumes.save_bytes(built.pdf_name, "application/pdf", built.pdf)
+    alt_source = await resumes.save_bytes(
+        built.source_name, built.source_type, built.source.encode()
+    )
+    snapshot.alt = {
+        "lang": other,
+        "pdf_name": alt_pdf.name,
+        "pdf_path": alt_pdf.path,
+        "pdf_size": alt_pdf.size,
+        "source_name": alt_source.name,
+        "source_type": alt_source.content_type,
+        "source_path": alt_source.path,
+        "markdown": markdown,
+        "plain_text": text,
+    }
+    await session.flush()
+    return AltBackfill(snapshot, [alt_pdf.path, alt_source.path], built=True)
+
+
+@dataclass
 class ManualSnapshot:
     """A snapshot taken by hand (spec 016 §3.2); `existing` — one with the same content was
     already there and is now kept."""

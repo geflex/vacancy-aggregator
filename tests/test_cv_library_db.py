@@ -500,3 +500,46 @@ async def test_application_second_language_needs_confirmation(client, db, tmp_pa
     assert r.status_code == 201, r.text
     snapshot = (await client.get(f"/api/cv/snapshots/{r.json()['cv_snapshot']['id']}")).json()
     assert snapshot["alternates"] == []
+
+
+async def test_backfill_alt(client, db, tmp_path) -> None:  # noqa: F811
+    """An old snapshot gets its second language from its stored base (spec 033 §8)."""
+    from vacancy_aggregator.db.models import CvSnapshot
+    from vacancy_aggregator.domain import cv_library as library
+    from vacancy_aggregator.domain.applications import ResumeStore
+    from vacancy_aggregator.skills.registry import parse_registry
+
+    registry = parse_registry({"skills": []})
+    resumes = ResumeStore(tmp_path)
+    variant = await _setup(client)
+    taken = await client.post(f"/api/cv/variants/{variant['id']}/snapshot", json={"name": "Old"})
+    snapshot_id = taken.json()["snapshot"]["id"]
+
+    async with db.begin() as s:
+        snapshot = await s.get(CvSnapshot, snapshot_id)
+        assert snapshot is not None
+        snapshot.alt = None  # as if made before spec 033
+        await s.flush()
+        dry = await library.backfill_alt(s, resumes, snapshot, registry, write=False)
+        assert dry.built and dry.error is None and dry.written == []
+        assert snapshot.alt is None  # a dry run writes nothing
+        result = await library.backfill_alt(s, resumes, snapshot, registry)
+        assert result.built and result.error is None and len(result.written) == 2
+        alt = snapshot.alt or {}
+        assert alt.get("lang") == "en" and alt.get("markdown")
+
+    after = (await client.get(f"/api/cv/snapshots/{snapshot_id}")).json()
+    assert [a["lang"] for a in after["alternates"]] == ["en"]
+    en = (await client.get(f"/api/cv/snapshots/{snapshot_id}/markdown?lang=en")).text
+    assert "Ivan Petrov" in en
+
+    # A snapshot without a base cannot be built: it is skipped, not changed.
+    async with db.begin() as s:
+        snapshot = await s.get(CvSnapshot, snapshot_id)
+        assert snapshot is not None
+        snapshot.alt = None
+        snapshot.overrides = None
+        await s.flush()
+        missing = await library.backfill_alt(s, resumes, snapshot, registry)
+        assert not missing.built and "основы" in (missing.error or "")
+        assert snapshot.alt is None

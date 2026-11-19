@@ -21,6 +21,8 @@ notify_app = typer.Typer(help="Notifications", no_args_is_help=True)
 app.add_typer(notify_app, name="notify")
 app.add_typer(db_app, name="db")
 app.add_typer(tg_app, name="tg")
+cv_app = typer.Typer(help="Resumes", no_args_is_help=True)
+app.add_typer(cv_app, name="cv")
 
 if TYPE_CHECKING:
     from alembic.script import ScriptDirectory
@@ -324,6 +326,50 @@ def companies() -> None:
 
     added, dropped = asyncio.run(_run())
     typer.echo(f"added {added} company names, dropped {dropped} unused companies")
+
+
+@cv_app.command("backfill-alt")
+def cv_backfill_alt(
+    apply: Annotated[
+        bool, typer.Option("--apply", help="Write the second version (default: a dry run)")
+    ] = False,
+) -> None:
+    """Build the second language of old snapshots from their stored base (spec 033 §8)."""
+    from vacancy_aggregator.db.session import get_sessionmaker
+    from vacancy_aggregator.domain import cv_library as library
+    from vacancy_aggregator.domain.applications import ResumeStore
+    from vacancy_aggregator.skills import SkillStore
+
+    env = get_env()
+    registry = SkillStore(env.skills_path).load()
+    resumes = ResumeStore(env.data_dir)
+
+    async def _run() -> tuple[int, int]:
+        built = skipped = 0
+        written: list[str] = []
+        try:
+            async with get_sessionmaker().begin() as session:
+                for snapshot in await library.snapshots_to_backfill(session):
+                    other = "en" if (snapshot.lang or "ru") == "ru" else "ru"
+                    result = await library.backfill_alt(
+                        session, resumes, snapshot, registry, write=apply
+                    )
+                    written += result.written
+                    label = f"{snapshot.id:>4} «{snapshot.name}»: {snapshot.lang or '?'} → {other}"
+                    if result.built:
+                        built += 1
+                        typer.echo(f"{label}: " + ("собрано" if apply else "соберётся"))
+                    else:
+                        skipped += 1
+                        typer.echo(f"{label}: пропущен — {result.error or 'неизвестно'}")
+        except BaseException:
+            for path in written:
+                resumes.delete(path)
+            raise
+        return built, skipped
+
+    built, skipped = asyncio.run(_run())
+    typer.echo(f"{'written' if apply else 'would build'}: {built}; skipped: {skipped}")
 
 
 @app.command()

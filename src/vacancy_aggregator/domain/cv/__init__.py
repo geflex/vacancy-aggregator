@@ -8,7 +8,11 @@ from .building import (
     Built,
     _base_name,
     build,
+    build_from_base,
+    build_resolution,
     build_text,
+    build_text_from_base,
+    build_text_resolution,
 )
 from .compare import CompareSide, CvCompare, compare
 from .errors import (
@@ -99,7 +103,11 @@ __all__ = [
     "_with_template",
     "all_variants",
     "build",
+    "build_from_base",
+    "build_resolution",
     "build_text",
+    "build_text_from_base",
+    "build_text_resolution",
     "chain_of",
     "clean",
     "clean_overrides",
