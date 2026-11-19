@@ -22,6 +22,7 @@ from vacancy_aggregator.domain.applications import ResumeStore, StoredFile
 from vacancy_aggregator.domain.cv import CvError
 
 from .common import note_with_level, sha256_of
+from .snapshots import alt_paths
 
 # --- export / import with files (spec 016 §10) ---------------------------------------------------
 
@@ -30,6 +31,23 @@ _ARCHIVE_JSON = "cv.json"
 
 def _archived(path: str | None) -> str | None:
     return f"files/{path}" if path else None
+
+
+def _archived_alt(alt: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A snapshot's second language for the archive: its files under `files/` (spec 033 §4.3)."""
+    if not alt:
+        return None
+    return {
+        "lang": alt.get("lang"),
+        "pdf_name": alt.get("pdf_name"),
+        "pdf": _archived(alt.get("pdf_path")),
+        "pdf_size": alt.get("pdf_size"),
+        "source_name": alt.get("source_name"),
+        "source_type": alt.get("source_type"),
+        "source": _archived(alt.get("source_path")),
+        "markdown": alt.get("markdown"),
+        "text": alt.get("plain_text"),
+    }
 
 
 async def export_archive(session: AsyncSession, resumes: ResumeStore) -> bytes:
@@ -51,6 +69,7 @@ async def export_archive(session: AsyncSession, resumes: ResumeStore) -> bytes:
             "source": _archived(s.source_path),
             "markdown": s.markdown,
             "text": s.plain_text,
+            "alt": _archived_alt(s.alt),
             "resolved": s.resolved,
             "experience": s.experience,
             "errors": s.errors,
@@ -88,7 +107,7 @@ async def export_archive(session: AsyncSession, resumes: ResumeStore) -> bytes:
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr(_ARCHIVE_JSON, json.dumps(data, ensure_ascii=False, indent=2))
         written: set[str] = set()
-        paths = [p for s in snapshots for p in (s.pdf_path, s.source_path) if p]
+        paths = [p for s in snapshots for p in (s.pdf_path, s.source_path, *alt_paths(s)) if p]
         for path in [*paths, *(f.path for f in files)]:
             local = resumes.path(path)
             if path not in written and local.is_file():
@@ -159,6 +178,34 @@ async def import_archive(session: AsyncSession, resumes: ResumeStore, content: b
             if source_body is not None and s.get("source_name")
             else None
         )
+        alt_data = s.get("alt") or {}
+        alt_body = read(alt_data.get("pdf")) if alt_data else None
+        alt: dict[str, Any] | None = None
+        if alt_body is not None:
+            alt_pdf = await save(
+                alt_data.get("pdf_name") or "resume.pdf", "application/pdf", alt_body
+            )
+            alt_source_body = read(alt_data.get("source"))
+            alt_source = (
+                await save(
+                    alt_data.get("source_name") or "source",
+                    alt_data.get("source_type") or "text/plain",
+                    alt_source_body,
+                )
+                if alt_source_body is not None and alt_data.get("source_name")
+                else None
+            )
+            alt = {
+                "lang": alt_data.get("lang"),
+                "pdf_name": alt_pdf.name,
+                "pdf_path": alt_pdf.path,
+                "pdf_size": alt_pdf.size,
+                "source_name": alt_source.name if alt_source else None,
+                "source_type": alt_source.content_type if alt_source else None,
+                "source_path": alt_source.path if alt_source else None,
+                "markdown": alt_data.get("markdown"),
+                "plain_text": alt_data.get("text"),
+            }
         created = CvSnapshot(
             name=str(s.get("name") or stored_pdf.name),
             cv_variant_id=new_ids.get(s.get("cv_variant_id")),
@@ -173,6 +220,7 @@ async def import_archive(session: AsyncSession, resumes: ResumeStore, content: b
             source_path=source.path if source else None,
             markdown=s.get("markdown"),
             plain_text=s.get("text"),
+            alt=alt,
             resolved=s.get("resolved"),
             experience=s.get("experience"),
             errors=int(s.get("errors") or 0),

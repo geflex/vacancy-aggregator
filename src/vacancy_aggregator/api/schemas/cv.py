@@ -92,6 +92,15 @@ class CvVersionRef(BaseModel):
     created_at: datetime
 
 
+class CvSnapshotAlt(BaseModel):
+    """The same snapshot in the other language (spec 033 §4, §6.2)."""
+
+    lang: str
+    pdf_name: str
+    pdf_size: int
+    source_name: str | None
+
+
 class CvSnapshotOut(BaseModel):
     """Spec 016 §3."""
 
@@ -109,6 +118,7 @@ class CvSnapshotOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     applications: list[CvLibraryApplication]
+    alternates: list[CvSnapshotAlt] = []  # the second language, if any (spec 033 §6.2)
     document: CvVariantRef | None = None  # a TeX document's snapshot (spec 020 §6)
     has_base: bool = False  # spec 017 §4: can be copied / inherited from
     profile_version: CvVersionRef | None = None
@@ -117,9 +127,11 @@ class CvSnapshotOut(BaseModel):
 
 
 class CvSnapshotTake(BaseModel):
-    """«Сделать снимок» (spec 016 §3.2); an empty name — the variant's or document's."""
+    """«Сделать снимок» (spec 016 §3.2); an empty name — the variant's or document's.
+    `allow_single_language` — the second language did not build, make it one-language (033 §6.3)."""
 
     name: str = ""
+    allow_single_language: bool = False
 
 
 class CvSnapshotTaken(BaseModel):

@@ -42,6 +42,7 @@ _FIELDS: dict[tuple[str, str], str] = {
     ("SkillCategory", "off_by_default"): "выключен по умолчанию",
     ("Location", "name"): "",
     ("Company", "name"): "название",
+    ("Company", "name_en"): "название (EN)",
     ("Company", "location"): "локация",
     ("Company", "start"): "начало",
     ("Company", "end"): "окончание",

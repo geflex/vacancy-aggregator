@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.cv import latex
 from vacancy_aggregator.cv.cache import get_cache
+from vacancy_aggregator.cv.model import Lang
 from vacancy_aggregator.cv.pdf import get_renderer, page_count
 from vacancy_aggregator.cv.render import (
     LAYOUT_FIELDS,
@@ -55,10 +56,12 @@ async def build(
     pdf: bool = True,
     strict: bool = True,
     template: Template | None = None,
+    lang: Lang | None = None,
 ) -> Built:
     """Template/LaTeX errors refuse it (422 with `errors`), and so do resolution errors unless
-    not `strict` (the preview shows the resume with its errors listed next to it)."""
-    _, _, resolution = await resolve_variant(session, variant, registry)
+    not `strict` (the preview shows the resume with its errors listed next to it). `lang` builds
+    it in another language than the variant's (spec 033 §4, §5)."""
+    _, _, resolution = await resolve_variant(session, variant, registry, lang=lang)
     if strict and resolution.errors:
         raise CvError(
             422, "в резюме есть ошибки — PDF не собран", [i.message for i in resolution.errors]
@@ -106,11 +109,14 @@ async def build_text(
     registry: Registry,
     output: Output,
     template: Template | None = None,
+    lang: Lang | None = None,
 ) -> str:
     """The variant as Markdown or plain text (spec 010 §4.1): built even with resolution errors
     (like the preview); a template error refuses it. Projects are always shown — the per-company
-    `show_projects` is a PDF setting (§4.1)."""
-    _, _, resolution = await resolve_variant(session, variant, registry, show_projects=True)
+    `show_projects` is a PDF setting (§4.1). `lang` — in another language (spec 033 §5)."""
+    _, _, resolution = await resolve_variant(
+        session, variant, registry, show_projects=True, lang=lang
+    )
     cv = resolution.cv
     field = LAYOUT_FIELDS[output]
     template = template or await template_for(session, getattr(cv.layout, field), output)

@@ -112,6 +112,7 @@ async def apply(
     cv_document_id: Annotated[int | None, Form()] = None,
     cover_letter: Annotated[str, Form()] = "",
     generation_id: Annotated[int | None, Form()] = None,
+    allow_single_language: Annotated[bool, Form()] = False,
 ) -> ApplicationOut:
     """The resume is a variant or a TeX document (their snapshot goes to the library), an
     existing snapshot, a new file or a library file (spec 016 §3.2, §4.2; 020 §6)."""
@@ -141,7 +142,11 @@ async def apply(
                 except CvError:
                     raise ApplicationError(422, "вариант резюме не найден") from None
                 snapshot, written = await library.snapshot_of(
-                    session, resumes, variant, skill_store.load()
+                    session,
+                    resumes,
+                    variant,
+                    skill_store.load(),
+                    allow_single_language=allow_single_language,
                 )
                 stored, source = library.snapshot_files(snapshot)
                 snapshot_id = snapshot.id

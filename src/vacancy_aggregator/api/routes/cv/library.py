@@ -14,6 +14,7 @@ from vacancy_aggregator.api.schemas import (
     CvProfileOut,
     CvProfileVersionRestore,
     CvRename,
+    CvSnapshotAlt,
     CvSnapshotCopy,
     CvSnapshotOut,
     CvSnapshotTake,
@@ -100,6 +101,15 @@ def _snapshot_out(
         created_at=snapshot.created_at,
         updated_at=snapshot.updated_at,
         applications=applications,
+        alternates=[
+            CvSnapshotAlt(
+                lang=alt["lang"],
+                pdf_name=alt["pdf_name"],
+                pdf_size=alt["pdf_size"],
+                source_name=alt.get("source_name"),
+            )
+            for alt in ([snapshot.alt] if full and snapshot.alt else [])
+        ],
         manual=snapshot.origin == "manual",
     )
 
@@ -130,7 +140,16 @@ async def take_variant_snapshot(
 ) -> CvSnapshotTaken:
     """«Сделать снимок» without an application (spec 016 §3.2)."""
     variant = await _lib(domain.get_variant(session, variant_id))
-    taken = await _lib(library.take_snapshot(session, resumes, variant, store.load(), body.name))
+    taken = await _lib(
+        library.take_snapshot(
+            session,
+            resumes,
+            variant,
+            store.load(),
+            body.name,
+            allow_single_language=body.allow_single_language,
+        )
+    )
     return CvSnapshotTaken(
         snapshot=await _snapshot_detail(session, taken.snapshot), existing=taken.existing
     )
@@ -290,25 +309,64 @@ def _stored(resumes: Any, path: str | None, media_type: str, name: str, download
     )
 
 
+def _lang_view(snapshot: CvSnapshot, lang: str | None) -> dict[str, Any]:
+    """The snapshot's outputs in the asked language (spec 033 §6.2); it has no such — 404."""
+    if lang and lang != snapshot.lang:
+        alt = snapshot.alt or {}
+        if alt.get("lang") != lang:
+            raise HTTPException(404, "у снимка нет этого языка")
+        return alt
+    return {
+        "pdf_path": snapshot.pdf_path,
+        "pdf_name": snapshot.pdf_name,
+        "pdf_size": snapshot.pdf_size,
+        "source_path": snapshot.source_path,
+        "source_name": snapshot.source_name,
+        "source_type": snapshot.source_type,
+        "markdown": snapshot.markdown,
+        "plain_text": snapshot.plain_text,
+    }
+
+
 @router.get("/snapshots/{snapshot_id}/pdf")
 async def snapshot_pdf(
-    session: SessionDep, resumes: ResumesDep, snapshot_id: int, download: bool = True
+    session: SessionDep,
+    resumes: ResumesDep,
+    snapshot_id: int,
+    download: bool = True,
+    lang: str | None = None,
 ) -> Response:
     s = await _lib(library.get_snapshot(session, snapshot_id))
-    return _stored(resumes, s.pdf_path, "application/pdf", s.pdf_name, download)
+    view = _lang_view(s, lang)
+    return _stored(resumes, view["pdf_path"], "application/pdf", view["pdf_name"], download)
 
 
 @router.get("/snapshots/{snapshot_id}/source")
-async def snapshot_source(session: SessionDep, resumes: ResumesDep, snapshot_id: int) -> Response:
+async def snapshot_source(
+    session: SessionDep,
+    resumes: ResumesDep,
+    snapshot_id: int,
+    lang: str | None = None,
+) -> Response:
     s = await _lib(library.get_snapshot(session, snapshot_id))
-    if not s.source_path or not s.source_name:
+    view = _lang_view(s, lang)
+    if not view.get("source_path") or not view.get("source_name"):
         raise HTTPException(404, "у снимка нет исходника")
-    return _stored(resumes, s.source_path, s.source_type or "text/plain", s.source_name, True)
+    return _stored(
+        resumes,
+        view["source_path"],
+        view.get("source_type") or "text/plain",
+        view["source_name"],
+        True,
+    )
 
 
-async def _snapshot_text(session: SessionDep, snapshot_id: int, output: Output) -> Response:
+async def _snapshot_text(
+    session: SessionDep, snapshot_id: int, output: Output, lang: str | None
+) -> Response:
     s = await _lib(library.get_snapshot(session, snapshot_id))
-    body = s.markdown if output == "markdown" else s.plain_text
+    view = _lang_view(s, lang)
+    body = view["markdown"] if output == "markdown" else view["plain_text"]
     if body is None:
         raise HTTPException(404, "в снимке нет этого вывода")
     _, content_type = SOURCE_TYPES[OUTPUT_ENGINES[output][0]]
@@ -316,10 +374,12 @@ async def _snapshot_text(session: SessionDep, snapshot_id: int, output: Output) 
 
 
 @router.get("/snapshots/{snapshot_id}/markdown")
-async def snapshot_markdown(session: SessionDep, snapshot_id: int) -> Response:
-    return await _snapshot_text(session, snapshot_id, "markdown")
+async def snapshot_markdown(
+    session: SessionDep, snapshot_id: int, lang: str | None = None
+) -> Response:
+    return await _snapshot_text(session, snapshot_id, "markdown", lang)
 
 
 @router.get("/snapshots/{snapshot_id}/text")
-async def snapshot_text(session: SessionDep, snapshot_id: int) -> Response:
-    return await _snapshot_text(session, snapshot_id, "text")
+async def snapshot_text(session: SessionDep, snapshot_id: int, lang: str | None = None) -> Response:
+    return await _snapshot_text(session, snapshot_id, "text", lang)

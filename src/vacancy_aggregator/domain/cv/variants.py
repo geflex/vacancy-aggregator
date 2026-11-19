@@ -13,7 +13,7 @@ from vacancy_aggregator.cv.match import (
     profile_experience,
     variant_experience,
 )
-from vacancy_aggregator.cv.model import Profile, clean, merge
+from vacancy_aggregator.cv.model import Lang, Profile, clean, merge
 from vacancy_aggregator.cv.resolve import Resolution, resolve
 from vacancy_aggregator.db.models import (
     CvDocument,
@@ -240,17 +240,18 @@ async def resolve_variant(
     today: date | None = None,
     bases: Bases | None = None,
     show_projects: bool | None = None,
+    lang: Lang | None = None,
 ) -> tuple[Profile, dict[str, Any], Resolution]:
     """The profile it is built on, the merged overrides and the resolved resume.
 
     `show_projects` forces the project setting for every company — the text outputs pass `True`
-    (spec 010 §4.1)."""
+    (spec 010 §4.1). `lang` builds it in another language than the variant's (spec 033 §4, §5)."""
     base = await (bases or Bases(session)).of(variant)
     merged = base.merged
     return (
         base.profile,
         merged,
-        resolve(base.profile, merged, registry, today or date.today(), show_projects),
+        resolve(base.profile, merged, registry, today or date.today(), show_projects, lang),
     )
 
 

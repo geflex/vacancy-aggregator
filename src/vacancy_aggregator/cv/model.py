@@ -150,6 +150,8 @@ def _month(value: str | None) -> str | None:
 class Company(_Item):
     id: str
     name: str
+    # The name in an English resume; none — the Russian one is shown (spec 033 §3).
+    name_en: str | None = None
     location: str | None = None  # Location.id
     start: str
     end: str | None = None  # None — to the present

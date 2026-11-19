@@ -68,13 +68,15 @@ class _Resolver:
         registry: Registry,
         today: date,
         show_projects: bool | None = None,
+        lang: Lang | None = None,
     ):
         self.p = profile
         # The legacy top-level `show_projects` becomes per-company before validation (010 §5).
         companies = [c.id for c in profile.companies]
         self.o = Overrides.model_validate(expand_show_projects(raw, companies))
         self.registry = registry
-        self.lang: Lang = self.o.lang or DEFAULT_LANG
+        # `lang` — a view/build in another language (spec 033 §4, §5); overrides the variant's one.
+        self.lang: Lang = lang or self.o.lang or DEFAULT_LANG
         # `True`/`False` — projects shown/hidden in every company regardless of its setting; `None`
         # — each company's own (the text outputs pass `True`, spec 010 §4.1).
         self.show_projects = show_projects
@@ -176,6 +178,12 @@ class _Resolver:
         if self.show_projects is not None:
             return self.show_projects
         return self.company_override(company).show_projects is not False
+
+    def company_name(self, company: Company) -> str:
+        """The name in the resume's language: the English one when set, else the Russian
+        (spec 033 §3)."""
+        en = (company.name_en or "").strip()
+        return en if self.lang == "en" and en else company.name
 
     def companies(self) -> list[tuple[Company, list[str]]]:
         by_id = {c.id: c for c in self.p.companies}
@@ -304,7 +312,7 @@ class _Resolver:
         shown_stack = [s for s in stack if not self.option(s, "hide_in_stacks")]
         return RCompany(
             id=company.id,
-            name=company.name,
+            name=self.company_name(company),
             location=self.location(company.location, ref),
             position=self.position(company, ref),
             dates=f"{start} – {end}",
@@ -509,7 +517,9 @@ def resolve(
     registry: Registry,
     today: date,
     show_projects: bool | None = None,
+    lang: Lang | None = None,
 ) -> Resolution:
     """`overrides` — the merged chain (`model.merge`). `show_projects` forces the setting for every
-    company (text outputs pass `True`, spec 010 §4.1); `None` reads each company's own."""
-    return _Resolver(profile, overrides, registry, today, show_projects).resolve()
+    company (text outputs pass `True`, spec 010 §4.1); `None` reads each company's own. `lang`
+    builds the resume in another language than the variant's (spec 033 §4, §5)."""
+    return _Resolver(profile, overrides, registry, today, show_projects, lang).resolve()

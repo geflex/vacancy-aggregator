@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from vacancy_aggregator.cv.match import variant_experience
-from vacancy_aggregator.cv.model import merge
+from vacancy_aggregator.cv.model import Lang, merge
 from vacancy_aggregator.cv.resolve import resolve
 from vacancy_aggregator.db.models import (
     Application,
@@ -41,12 +41,38 @@ async def _text(
         return None
 
 
+def _other_lang(lang: str | None) -> Lang:
+    return "en" if (lang or "ru") == "ru" else "ru"
+
+
+async def _alt_build(
+    session: AsyncSession, variant: CvVariant, registry: Registry, lang: Lang
+) -> tuple[Any | None, str | None, str | None, list[str]]:
+    """The resume in the other language, whole (spec 033 §4.1): its build, Markdown and text, or
+    None and the errors why it cannot be built."""
+    try:
+        built = await cv_domain.build(session, variant, registry, lang=lang)
+        markdown = await cv_domain.build_text(session, variant, registry, "markdown", lang=lang)
+        text = await cv_domain.build_text(session, variant, registry, "text", lang=lang)
+    except CvError as exc:
+        return None, None, None, exc.errors or [str(exc)]
+    return built, markdown, text, []
+
+
 async def snapshot_of(
-    session: AsyncSession, resumes: ResumeStore, variant: CvVariant, registry: Registry
+    session: AsyncSession,
+    resumes: ResumeStore,
+    variant: CvVariant,
+    registry: Registry,
+    *,
+    allow_single_language: bool = False,
 ) -> tuple[CvSnapshot, list[str]]:
     """The variant's snapshot for an application: an existing one with the same content, or a
     new one. Returns it and the paths of files written for it (to remove if the application
-    fails)."""
+    fails).
+
+    The snapshot keeps both languages (spec 033 §4): its own and the other one. If the other one
+    does not build, nothing is created until the user allows a one-language snapshot."""
     built = await cv_domain.build(session, variant, registry)  # resolution errors refuse it
     markdown = await _text(session, variant, registry, "markdown")
     text = await _text(session, variant, registry, "text")
@@ -67,8 +93,40 @@ async def snapshot_of(
         return existing, []
     profile = base.profile
     resolution = resolve(profile, base.merged, registry, date.today())
+    main_lang = resolution.cv.lang
+    other = _other_lang(main_lang)
+    alt_built, alt_markdown, alt_text, alt_errors = await _alt_build(
+        session, variant, registry, other
+    )
+    if alt_built is None and not allow_single_language:
+        raise CvError(
+            409,
+            f"резюме на языке {other.upper()} не собралось — создать снимок только на "
+            f"{main_lang.upper()}?",
+            alt_errors,
+            code="alt-unavailable",
+        )
     pdf = await resumes.save_bytes(built.pdf_name, "application/pdf", built.pdf)
     source = await resumes.save_bytes(built.source_name, built.source_type, built.source.encode())
+    written = [pdf.path, source.path]
+    alt: dict[str, Any] | None = None
+    if alt_built is not None:
+        alt_pdf = await resumes.save_bytes(alt_built.pdf_name, "application/pdf", alt_built.pdf)
+        alt_source = await resumes.save_bytes(
+            alt_built.source_name, alt_built.source_type, alt_built.source.encode()
+        )
+        written += [alt_pdf.path, alt_source.path]
+        alt = {
+            "lang": other,
+            "pdf_name": alt_pdf.name,
+            "pdf_path": alt_pdf.path,
+            "pdf_size": alt_pdf.size,
+            "source_name": alt_source.name,
+            "source_type": alt_source.content_type,
+            "source_path": alt_source.path,
+            "markdown": alt_markdown,
+            "plain_text": alt_text,
+        }
     snapshot = CvSnapshot(
         name=variant.name,
         cv_variant_id=variant.id,
@@ -82,6 +140,7 @@ async def snapshot_of(
         source_path=source.path,
         markdown=markdown,
         plain_text=text,
+        alt=alt,
         resolved=resolution.model_dump(mode="json", exclude={"elements"}),
         experience=variant_experience(profile, resolution, registry, date.today()),
         errors=len(resolution.errors),
@@ -91,7 +150,7 @@ async def snapshot_of(
     )
     session.add(snapshot)
     await session.flush()
-    return snapshot, [pdf.path, source.path]
+    return snapshot, written
 
 
 async def snapshot_of_document(
@@ -156,10 +215,18 @@ def _keep(snapshot: CvSnapshot, written: list[str], name: str) -> ManualSnapshot
 
 
 async def take_snapshot(
-    session: AsyncSession, resumes: ResumeStore, variant: CvVariant, registry: Registry, name: str
+    session: AsyncSession,
+    resumes: ResumeStore,
+    variant: CvVariant,
+    registry: Registry,
+    name: str,
+    *,
+    allow_single_language: bool = False,
 ) -> ManualSnapshot:
     """«Сделать снимок» of a variant: the same as an application makes, kept for good."""
-    snapshot, written = await snapshot_of(session, resumes, variant, registry)
+    snapshot, written = await snapshot_of(
+        session, resumes, variant, registry, allow_single_language=allow_single_language
+    )
     result = _keep(snapshot, written, name)
     await session.flush()
     await session.refresh(snapshot)
@@ -186,6 +253,12 @@ def snapshot_files(snapshot: CvSnapshot) -> tuple[StoredFile, StoredFile | None]
             snapshot.source_name, snapshot.source_type or "text/plain", 0, snapshot.source_path
         )
     return pdf, source
+
+
+def alt_paths(snapshot: CvSnapshot) -> list[str]:
+    """The files of a snapshot's second language, if it has one (spec 033 §4.3)."""
+    alt = snapshot.alt or {}
+    return [p for p in (alt.get("pdf_path"), alt.get("source_path")) if p]
 
 
 async def get_snapshot(session: AsyncSession, snapshot_id: int) -> CvSnapshot:
@@ -216,6 +289,7 @@ async def all_snapshots(session: AsyncSession) -> list[CvSnapshot]:
             .options(
                 defer(CvSnapshot.markdown),
                 defer(CvSnapshot.plain_text),
+                defer(CvSnapshot.alt),
                 defer(CvSnapshot.resolved),
                 defer(CvSnapshot.experience),
             )
@@ -269,7 +343,7 @@ async def delete_snapshot(session: AsyncSession, snapshot_id: int) -> list[str]:
         child.parent_snapshot_id = None
         child.updated_at = func.now()
     await session.flush()
-    paths = [p for p in (snapshot.pdf_path, snapshot.source_path) if p]
+    paths = [p for p in (snapshot.pdf_path, snapshot.source_path) if p] + alt_paths(snapshot)
     await session.delete(snapshot)
     await session.flush()
     return await unreferenced(session, paths)
@@ -311,7 +385,7 @@ async def release(session: AsyncSession, released: Released) -> list[str]:
             continue
         if await children_of(session, snapshot.id):  # a base of variants (spec 017 §5)
             continue
-        paths += [p for p in (snapshot.pdf_path, snapshot.source_path) if p]
+        paths += [p for p in (snapshot.pdf_path, snapshot.source_path) if p] + alt_paths(snapshot)
         await session.delete(snapshot)
     for item in await orphans(CvFile, Application.cv_file_id, released.file_ids):
         if item.origin == "application":

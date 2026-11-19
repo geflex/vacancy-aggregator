@@ -1,5 +1,7 @@
 """The resume library: snapshots, files, filters, copying, export (spec 016)."""
 
+import copy
+
 import pytest
 from test_cv_db import PROFILE, SKILLS, client  # noqa: F401 — the fixture
 
@@ -50,6 +52,13 @@ async def _setup(client) -> dict:  # noqa: F811
     ).json()
 
 
+async def _no_english(http) -> None:
+    """A profile whose achievement has no English text: the second version cannot build (033)."""
+    broken = copy.deepcopy(PROFILE)
+    broken["companies"][0]["achievements"][0]["text"]["en"] = None
+    assert (await http.put("/api/cv/profile", json={"document": broken})).status_code == 200
+
+
 async def test_snapshot_on_apply(client, db, tmp_path) -> None:  # noqa: F811
     variant = await _setup(client)
     v2 = await _vacancy(db, "2", "Go")
@@ -59,10 +68,17 @@ async def test_snapshot_on_apply(client, db, tmp_path) -> None:  # noqa: F811
     assert app["cv_variant"]["id"] == variant["id"] and app["cv_snapshot"]["name"] == "Senior"
     snapshot = (await client.get(f"/api/cv/snapshots/{snapshot_id}")).json()
     assert snapshot["lang"] == "ru" and "level" not in snapshot
+    assert [a["lang"] for a in snapshot["alternates"]] == ["en"]  # spec 033 §4
     assert [a["vacancy_id"] for a in snapshot["applications"]] == [1]
     markdown = (await client.get(f"/api/cv/snapshots/{snapshot_id}/markdown")).text
     pdf = (await client.get(f"/api/cv/snapshots/{snapshot_id}/pdf")).content
     assert "Иван Петров" in markdown and pdf.startswith(b"%PDF")
+    # The second language is whole: its own Markdown and PDF, and on request only.
+    alt_markdown = (await client.get(f"/api/cv/snapshots/{snapshot_id}/markdown?lang=en")).text
+    alt_pdf = (await client.get(f"/api/cv/snapshots/{snapshot_id}/pdf?lang=en")).content
+    assert "Ivan Petrov" in alt_markdown and "Иван Петров" not in alt_markdown
+    assert alt_pdf.startswith(b"%PDF") and alt_pdf != pdf
+    assert (await client.get(f"/api/cv/snapshots/{snapshot_id}/text?lang=de")).status_code == 404
 
     # The same variant unchanged: the same snapshot.
     again = await _apply(client, v2, cv_variant_id=variant["id"])
@@ -75,6 +91,10 @@ async def test_snapshot_on_apply(client, db, tmp_path) -> None:  # noqa: F811
     assert (await client.get(f"/api/cv/snapshots/{snapshot_id}/pdf")).content == pdf
     third = await _apply(client, v3, cv_variant_id=variant["id"])
     assert third["cv_snapshot"]["id"] != snapshot_id
+    # The variant is English now: the main version is, the second one is Russian.
+    third_snapshot = (await client.get(f"/api/cv/snapshots/{third['cv_snapshot']['id']}")).json()
+    assert third_snapshot["lang"] == "en"
+    assert [a["lang"] for a in third_snapshot["alternates"]] == ["ru"]
 
     # Only the name of a snapshot changes.
     r = await client.patch(f"/api/cv/snapshots/{snapshot_id}", json={"name": "Отправленное"})
@@ -87,7 +107,7 @@ async def test_snapshot_on_apply(client, db, tmp_path) -> None:  # noqa: F811
     await client.delete("/api/vacancies/1/application")
     assert (await client.get(f"/api/cv/snapshots/{snapshot_id}")).status_code == 404
     uploads = {p.name for p in (tmp_path / "uploads").iterdir()}
-    assert len(uploads) == 2  # the third application's PDF and source
+    assert len(uploads) == 4  # the third application's PDF and source, both languages
 
 
 async def test_apply_with_snapshot(client, db) -> None:  # noqa: F811
@@ -438,3 +458,45 @@ async def test_edits_badge(client) -> None:  # noqa: F811
     rows = {i["name"]: i for i in (await _library(client, view="list"))["items"]}
     assert (rows["Senior"]["edits"], rows["Senior"]["edits_summary"]) == (1, ["о себе"])
     assert (rows["Под Go"]["edits"], rows["Под Go"]["edits_summary"]) == (1, ["заголовок"])
+
+
+async def test_snapshot_second_language_needs_confirmation(client, db, tmp_path) -> None:  # noqa: F811
+    """The second language fails: no snapshot until the user allows a one-language one (033)."""
+    variant = await _setup(client)
+    await _no_english(client)
+    r = await client.post(f"/api/cv/variants/{variant['id']}/snapshot", json={"name": "One"})
+    assert r.status_code == 409
+    detail = r.json()["detail"]
+    assert detail["code"] == "alt-unavailable" and detail["errors"]
+    assert (await client.get("/api/cv/snapshots")).json() == []
+    uploads = tmp_path / "uploads"
+    assert not uploads.exists() or not list(uploads.iterdir())  # no files written
+
+    r = await client.post(
+        f"/api/cv/variants/{variant['id']}/snapshot",
+        json={"name": "One", "allow_single_language": True},
+    )
+    assert r.status_code == 201, r.text
+    snapshot = r.json()["snapshot"]
+    assert snapshot["lang"] == "ru" and snapshot["alternates"] == []
+    assert (await client.get(f"/api/cv/snapshots/{snapshot['id']}/pdf?lang=en")).status_code == 404
+
+
+async def test_application_second_language_needs_confirmation(client, db, tmp_path) -> None:  # noqa: F811
+    """An application with a failed second language is refused until confirmed (033 §6.3)."""
+    variant = await _setup(client)
+    await _no_english(client)
+    vacancy = await _vacancy(db, "9", "Go")
+    r = await client.post(
+        f"/api/vacancies/{vacancy}/application", data={"cv_variant_id": str(variant["id"])}
+    )
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "alt-unavailable"
+    assert (await client.get(f"/api/vacancies/{vacancy}/application")).status_code == 404
+
+    r = await client.post(
+        f"/api/vacancies/{vacancy}/application",
+        data={"cv_variant_id": str(variant["id"]), "allow_single_language": "true"},
+    )
+    assert r.status_code == 201, r.text
+    snapshot = (await client.get(f"/api/cv/snapshots/{r.json()['cv_snapshot']['id']}")).json()
+    assert snapshot["alternates"] == []

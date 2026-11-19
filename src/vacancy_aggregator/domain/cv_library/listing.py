@@ -126,6 +126,7 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             select(CvSnapshot).options(
                 defer(CvSnapshot.markdown),
                 defer(CvSnapshot.plain_text),
+                defer(CvSnapshot.alt),
                 defer(CvSnapshot.resolved),
                 defer(CvSnapshot.experience),
             )

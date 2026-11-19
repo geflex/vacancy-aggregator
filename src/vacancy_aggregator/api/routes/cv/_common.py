@@ -22,8 +22,11 @@ from vacancy_aggregator.skills import Registry
 
 
 def http_error(exc: CvError) -> HTTPException:
-    if exc.errors:
-        return HTTPException(exc.status, {"message": str(exc), "errors": exc.errors})
+    if exc.errors or exc.code:
+        body: dict[str, Any] = {"message": str(exc), "errors": exc.errors}
+        if exc.code:
+            body["code"] = exc.code
+        return HTTPException(exc.status, body)
     return HTTPException(exc.status, str(exc))
 
 
