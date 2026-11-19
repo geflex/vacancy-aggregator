@@ -83,7 +83,9 @@
   `_recheck_hidden`: для каждой — `connector.fetch_one(one_vacancy_context(...), stored)` с паузой
   `request_delay` между открытиями; `None` → `revisions.record_closed` + `is_archived = True`
   (как `refresh`); иначе — upsert без фильтра ключевых слов (`revision=collect`). Ошибка одной —
-  в лог, `item_errors`; ошибка коннектора (блокировка) прерывает перепроверку — прогон `partial`.
+  в лог, `item_errors`; `UnavailableError` (403 обычной страницей — вакансия скрыта на площадке) —
+  как «пропала» (closed + архив), перепроверка продолжается; `BlockedError` (капча/антибот, `451`)
+  прерывает перепроверку — прогон `partial`.
   Лимит — `max_items` источника, отдельно от лимита сбора. Кандидаты выбираются после обхода:
   обход скрытые не открывает (`visit` → `WINDOW`), а открытые им получают свежий `fetched_at`.
   Модуль — `runs/recheck.py`.
