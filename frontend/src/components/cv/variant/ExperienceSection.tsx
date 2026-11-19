@@ -9,7 +9,7 @@ import {
   Text,
   Tooltip,
 } from '@mantine/core'
-import { IconPencil } from '@tabler/icons-react'
+import { IconArrowBackUp, IconPencil } from '@tabler/icons-react'
 import { useState } from 'react'
 import { useSkills } from '../../../api/hooks'
 import type { CvAchievement, CvCompany, CvCompanyOverride, CvText } from '../../../api/types'
@@ -23,26 +23,60 @@ import { companiesInOrder, companyState } from './context'
 import type { Ctx } from './context'
 import { companyOverrideLines, wordingName } from './overrides'
 
-/** «Показывать проекты» and «Группировать по проектам» — in «Опыт» and in «Вёрстка», the same
- * values (spec 010 §5). Grouping is off while projects are hidden. */
+/** «Показывать проекты» — a summary over the companies (spec 010 §5): shown in all — checked,
+ * hidden in all — unchecked, mixed — indeterminate; a click sets all companies at once. And
+ * «Группировать по проектам» — in «Опыт» and in «Вёрстка», the same values. Grouping is off while
+ * no company shows projects. */
 export function ProjectSwitches({ ctx }: { ctx: Ctx }) {
-  const shown = ctx.effective.show_projects !== false
+  const companies = ctx.profile.companies
+  const shownOf = (id: string) => ctx.effective.companies?.[id]?.show_projects !== false
+  const shown = companies.filter((c) => shownOf(c.id)).length
+  const all = shown === companies.length
+  const none = shown === 0
+  // «Группировать по проектам» has nothing to group once no company with projects shows them.
+  const noProjects = !companies.some((c) => c.projects.length > 0 && shownOf(c.id))
+  const anyOwn = companies.some((c) => ctx.own(['companies', c.id, 'show_projects']) !== undefined)
+  const setAll = (value: boolean) => ctx.setMany(companies.map((c) => {
+    const parent = ctx.inheritedAt(['companies', c.id, 'show_projects'])
+    return [['companies', c.id, 'show_projects'], parent === value ? undefined : value] as [string[], unknown]
+  }))
+  const resetAll = () => ctx.setMany(companies.map((c) => [['companies', c.id, 'show_projects'], undefined]))
   return (
     <>
-      {ctx.shows(['show_projects']) && <Group gap={4}>
-        <Switch size="xs" label="Показывать проекты" checked={shown}
-          onChange={(e) => ctx.set(['show_projects'], e.currentTarget.checked)} />
-        <Reset ctx={ctx} path={['show_projects']} />
+      {companies.length > 0 && (!ctx.onlyEdits || anyOwn) && <Group gap={4}>
+        <Checkbox size="xs" label="Показывать проекты" checked={all} indeterminate={!all && !none}
+          onChange={(e) => setAll(e.currentTarget.checked)} />
+        {anyOwn && <Tooltip label="Вернуть к основе"><ActionIcon size="xs" variant="subtle" color="orange"
+          onClick={resetAll}><IconArrowBackUp size={14} /></ActionIcon></Tooltip>}
       </Group>}
       {ctx.shows(['layout', 'group_by_project']) && <Group gap={4}>
-        <Tooltip label="Включите «Показывать проекты»" disabled={shown}>
-          <Switch size="xs" label="Группировать по проектам" disabled={!shown}
-            checked={shown && ctx.effective.layout?.group_by_project === true}
+        <Tooltip label="Включите «Показывать проекты»" disabled={!noProjects}>
+          <Switch size="xs" label="Группировать по проектам" disabled={noProjects}
+            checked={!noProjects && ctx.effective.layout?.group_by_project === true}
             onChange={(e) => ctx.set(['layout', 'group_by_project'], e.currentTarget.checked)} />
         </Tooltip>
         <Reset ctx={ctx} path={['layout', 'group_by_project']} />
       </Group>}
     </>
+  )
+}
+
+/** «Показывать проекты» of one company (spec 010 §5): three states — no own value is «inherited»
+ * (indeterminate), checked — shown, unchecked — hidden; orange when set by the variant. */
+function CompanyProjectsCheckbox({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
+  const path = ['companies', c.id, 'show_projects']
+  const own = ctx.own(path)
+  const effective = ctx.effective.companies?.[c.id]?.show_projects
+  return (
+    <Group gap={4} wrap="nowrap">
+      <Checkbox size="xs" label="Показывать проекты" checked={own === true} indeterminate={own === undefined}
+        color={own === undefined ? undefined : 'orange'}
+        title={own === undefined
+          ? `Унаследовано: проекты ${effective === false ? 'скрыты' : 'показаны'}`
+          : own ? 'Показаны (переопределено)' : 'Скрыты (переопределено)'}
+        onChange={(e) => ctx.set(path, e.currentTarget.checked)} />
+      <Reset ctx={ctx} path={path} />
+    </Group>
   )
 }
 
@@ -128,16 +162,17 @@ function CompanyEditor({ ctx, company: c }: { ctx: Ctx; company: CvCompany }) {
   if (!resolved) return null
   return (
     <Stack gap={6}>
-      {(shows('position') || shows('position_text') || shows('page_break')) && <Group gap="xs" align="flex-end">
+      {(shows('position') || shows('position_text') || shows('page_break') || shows('show_projects')) && <Group gap="xs" align="flex-end">
         {(shows('position') || shows('position_text')) && <PositionChoice ctx={ctx} company={c} lang={lang} onOwn={() => setEditingPosition(true)} />}
         {shows('page_break') && <Checkbox size="xs" label="Разрыв страницы перед компанией" checked={override.page_break === true}
           onChange={(e) => ctx.set([...base, 'page_break'],
             e.currentTarget.checked ? true : ctx.inheritedAt([...base, 'page_break']) === true ? false : undefined)} />}
+        {shows('show_projects') && <CompanyProjectsCheckbox ctx={ctx} company={c} />}
       </Group>}
       {(positionOwn(override) || editingPosition) && (
         <TextOverride ctx={ctx} path={[...base, 'position_text']} base={positionTitle(c, override)} label="Своя должность" unsets={['position']} />
       )}
-      {ctx.effective.show_projects !== false && c.projects.filter((p) => ctx.shows([...base, 'projects', p.id])).map((p) => (
+      {override.show_projects !== false && c.projects.filter((p) => ctx.shows([...base, 'projects', p.id])).map((p) => (
         <Include key={p.id} ctx={ctx} path={[...base, 'projects', p.id]} element={`${ref}.projects.${p.id}`}
           label={<Text size="sm" c="dimmed">Проект: {textOf(p.text, lang) || textOf(p.text, lang === 'ru' ? 'en' : 'ru')}</Text>} />
       ))}

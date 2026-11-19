@@ -116,6 +116,8 @@ export interface CvCompanyOverride {
   position?: string
   position_text?: CvText
   page_break?: boolean
+  /** Show this company's projects (spec 010 §5); absent — inherited. */
+  show_projects?: boolean
   projects?: Record<string, { include?: boolean }>
   /** One choice (spec 031 §4.3): an own text or a wording (`main` — the main one). */
   achievements?: Record<string, { include?: boolean; text?: CvText; wording?: string }>
@@ -132,7 +134,6 @@ export interface CvOverrides {
   lang?: CvLang
   title?: CvText
   about?: CvText
-  show_projects?: boolean
   company_order?: string[]
   companies?: Record<string, CvCompanyOverride>
   skills?: Record<string, CvSkillOptions>

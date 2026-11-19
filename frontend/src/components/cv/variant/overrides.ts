@@ -38,13 +38,13 @@ export function overrideLabel(path: string[]): string {
     if (last === 'position_text') return 'Свой текст должности'
     if (last === 'wording') return 'Формулировка достижения'
     if (last === 'page_break') return 'Разрыв страницы перед компанией'
+    if (last === 'show_projects') return 'Показывать проекты'
     if (last === 'achievement_order') return 'Порядок достижений'
   }
   const labels: Record<string, string> = {
     lang: 'Язык',
     title: 'Заголовок',
     about: '«О себе»',
-    show_projects: 'Показывать проекты',
     company_order: 'Порядок компаний',
     core_skills: 'Навыки без упоминания',
     'layout.group_by_project': 'Группировать по проектам',
@@ -75,6 +75,7 @@ export function overrideValue(ctx: Ctx, path: string[], value: unknown): string 
   if (value === undefined || value === null) return 'не задано'
   if (typeof value === 'boolean') {
     if (last === 'include') return value ? 'включено вручную' : 'исключено вручную'
+    if (last === 'show_projects') return value ? 'показаны' : 'скрыты'
     return value ? 'да' : 'нет'
   }
   if (typeof value === 'number') return String(value)
@@ -138,6 +139,7 @@ export function companyOverrideLines(ctx: Ctx, c: CvCompany): string[] {
   const lines: string[] = []
   if (o.position) lines.push(`Должность: ${positionName(ctx, c.id, o.position)}`)
   if (o.position_text && !isEmptyText(o.position_text)) lines.push(`Должность: свой текст «${nameOf(o.position_text)}»`)
+  if (o.show_projects !== undefined) lines.push(`Проекты: ${o.show_projects ? 'показаны' : 'скрыты'}`)
   for (const [id, p] of Object.entries(o.projects ?? {})) {
     if (p.include === undefined) continue
     const project = c.projects.find((x) => x.id === id)

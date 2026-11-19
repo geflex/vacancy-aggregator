@@ -299,7 +299,7 @@ def test_text_overrides_and_translations() -> None:
     )
     assert fixed.errors == [] and "Cache" in [a.text for a in fixed.cv.companies[0].achievements]
     assert run({}).cv.about == "Разработчик с 5-летним опытом, {x}"
-    assert run({"show_projects": False}).cv.companies[0].projects == []
+    assert run({"companies": {"acme": {"show_projects": False}}}).cv.companies[0].projects == []
     assert run({}).cv.companies[0].projects[0].text == "Платформа"
     assert run({}).cv.companies[0].dates == "2024.04 – н.в."
     assert run({"layout": {"date_format": "month"}, "lang": "en"}).cv.companies[1].dates == (
@@ -477,8 +477,31 @@ def test_achievement_projects() -> None:
         }
     )
     assert "ui" in achievements(forced) and "ui" in [a.id for a in forced.cv.companies[0].ungrouped]
-    # Hiding all projects does not hide achievements.
-    assert "ui" in achievements(run({"show_projects": False}))
+    # Hiding a company's projects does not hide its achievements.
+    assert "ui" in achievements(run({"companies": {"acme": {"show_projects": False}}}))
+    assert run({"companies": {"acme": {"show_projects": False}}}).cv.companies[0].projects == []
+
+
+def test_show_projects_legacy_top_level() -> None:
+    """The legacy top-level `show_projects` reads as «hidden in every company» (spec 010 §5): the
+    start step moves it onto companies, the resolver does the same for un-migrated documents."""
+    legacy = resolve(PROFILE, {"show_projects": False}, REGISTRY, TODAY)
+    assert legacy.cv.companies[0].projects == []
+    assert resolve(PROFILE, {}, REGISTRY, TODAY).cv.companies[0].projects != []
+
+
+def test_expand_show_projects() -> None:
+    from vacancy_aggregator.cv.projects import expand_show_projects
+
+    assert expand_show_projects({}, ["a"]) == {}
+    assert expand_show_projects({"show_projects": False, "lang": "en"}, ["a", "b"]) == {
+        "lang": "en",
+        "companies": {"a": {"show_projects": False}, "b": {"show_projects": False}},
+    }
+    # A company's own value wins over the legacy one.
+    assert expand_show_projects(
+        {"show_projects": False, "companies": {"a": {"show_projects": True}}}, ["a", "b"]
+    ) == {"companies": {"a": {"show_projects": True}, "b": {"show_projects": False}}}
 
 
 def test_core_skills() -> None:

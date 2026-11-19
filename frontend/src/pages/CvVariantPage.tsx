@@ -136,7 +136,8 @@ const SECTIONS: { value: string; title: string; Body: (p: { ctx: Ctx }) => React
   { value: 'head', title: 'Заголовок и «О себе»', Body: HeadSection, edited: (ctx) => showsAny(ctx, ['title'], ['about']) },
   {
     value: 'experience', title: 'Опыт', Body: ExperienceSection,
-    edited: (ctx) => showsAny(ctx, ['show_projects'], ['layout', 'group_by_project'], ['company_order'], ['companies']),
+    edited: (ctx) => showsAny(ctx, ...ctx.profile.companies.map((c) => ['companies', c.id, 'show_projects']),
+      ['layout', 'group_by_project'], ['company_order'], ['companies']),
   },
   {
     value: 'skills', title: 'Навыки', Body: SkillsSection,
@@ -148,7 +149,7 @@ const SECTIONS: { value: string; title: string; Body: (p: { ctx: Ctx }) => React
   },
   {
     value: 'layout', title: 'Вёрстка', Body: LayoutSection,
-    edited: (ctx) => showsAny(ctx, ['layout'], ['show_projects'], ...ctx.profile.companies.map((c) => ['companies', c.id, 'page_break'])),
+    edited: (ctx) => showsAny(ctx, ['layout'], ...ctx.profile.companies.map((c) => ['companies', c.id, 'show_projects']), ...ctx.profile.companies.map((c) => ['companies', c.id, 'page_break'])),
   },
 ]
 

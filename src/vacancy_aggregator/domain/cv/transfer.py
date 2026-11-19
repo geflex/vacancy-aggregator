@@ -19,6 +19,7 @@ from vacancy_aggregator.cv.legacy import (
     upgrade_profile,
 )
 from vacancy_aggregator.cv.model import Profile, clean, merge
+from vacancy_aggregator.cv.projects import expand_show_projects
 from vacancy_aggregator.cv.refs import rename_in_overrides, rename_in_profile
 from vacancy_aggregator.cv.render import (
     ENGINES,
@@ -297,7 +298,9 @@ async def import_all(
         template_ids[str(t.get("id"))] = str(created_template.id)
 
     def overrides_of(v: dict[str, Any], key: str = "overrides") -> dict[str, Any]:
-        overrides = clean(v.get(key) or {})
+        # A pre-2026-11-19 export: the variant's show_projects → the companies' (spec 010 §5).
+        raw = expand_show_projects(v.get(key) or {}, [c.id for c in profile.companies])
+        overrides = clean(raw)
         layout = overrides.get("layout") or {}
         moved = {
             f: template_ids[layout[f]]

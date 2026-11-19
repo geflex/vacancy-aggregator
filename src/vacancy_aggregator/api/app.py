@@ -38,6 +38,7 @@ from vacancy_aggregator.domain.cv import (
     LevelsCheckFailed,
     drop_levels,
     legacy_categories,
+    move_show_projects,
     upgrade_documents,
 )
 from vacancy_aggregator.domain.cv_library import backfill
@@ -60,6 +61,17 @@ async def startup_migrations(
     """Data migrations on start (spec 019 §2.2): each counts its changes in an open transaction
     and, if there are any, the database is backed up before the commit. A failed backup rolls
     the step back and stops the start (`BackupError` propagates); other errors are logged."""
+    try:  # spec 010 §5: the variant's show_projects moved onto companies (before other steps)
+        async with sessionmaker.begin() as session:
+            moved_projects = await move_show_projects(session)
+            if moved_projects:
+                await backup.ensure()
+        if moved_projects:
+            log.info("moved show_projects of %d resume documents onto companies", moved_projects)
+    except BackupError:
+        raise
+    except Exception:
+        log.exception("could not move show_projects onto companies")
     try:  # spec 018 §4.1: documents written before the skill options
         async with sessionmaker.begin() as session:
             categories = legacy_categories(get_env().skills_path)

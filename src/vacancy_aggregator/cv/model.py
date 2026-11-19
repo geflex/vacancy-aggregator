@@ -23,6 +23,7 @@ from vacancy_aggregator.cv.levels import (
     profile_for_level,
     profile_has_levels,
 )
+from vacancy_aggregator.cv.projects import drop_show_projects
 
 type Lang = Literal["ru", "en"]
 type Severity = Literal["error", "warning"]
@@ -289,6 +290,7 @@ class CompanyOverride(_Model):
     position: str | None = None
     position_text: Text | None = None
     page_break: bool | None = None
+    show_projects: bool | None = None  # spec 010 §5
     projects: dict[str, Include] | None = None
     achievements: dict[str, AchievementOverride] | None = None
     achievement_order: list[str] | None = None
@@ -334,7 +336,6 @@ class Overrides(_Model):
     lang: Lang | None = None
     title: Text | None = None
     about: Text | None = None
-    show_projects: bool | None = None
     company_order: list[str] | None = None
     companies: dict[str, CompanyOverride] | None = None
     skills: dict[str, SkillOptions] | None = None  # over the profile's (spec 018 §3)
@@ -350,7 +351,9 @@ class Overrides(_Model):
     @model_validator(mode="before")
     @classmethod
     def _legacy(cls, data: Any) -> Any:
-        return overrides_without_level(upgrade_overrides(data)) if isinstance(data, dict) else data
+        if not isinstance(data, dict):
+            return data
+        return drop_show_projects(overrides_without_level(upgrade_overrides(data)))
 
 
 def clean(overrides: dict[str, Any]) -> dict[str, Any]:

@@ -134,7 +134,7 @@ export function LayoutSection({ ctx }: { ctx: Ctx }) {
           <Reset ctx={ctx} path={['layout', 'text_template']} />
         </Group>}
       </Group>}
-      {(ctx.shows(['show_projects']) || at('group_by_project')) && <Group gap="md"><ProjectSwitches ctx={ctx} /></Group>}
+      {(ctx.profile.companies.some((c) => ctx.shows(['companies', c.id, 'show_projects'])) || at('group_by_project')) && <Group gap="md"><ProjectSwitches ctx={ctx} /></Group>}
       {breaksEdited && <MultiSelect size="xs" label="Разрыв страницы перед" placeholder="—" clearable value={breaks} onChange={setBreaks}
         description="Перед компанией (как чекбокс в её карточке) или перед разделом"
         data={[
