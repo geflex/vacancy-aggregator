@@ -490,6 +490,28 @@ def test_show_projects_legacy_top_level() -> None:
     assert resolve(PROFILE, {}, REGISTRY, TODAY).cv.companies[0].projects != []
 
 
+def test_show_projects_forced_for_text() -> None:
+    """Text outputs resolve as if projects were shown (spec 010 §4.1): `show_projects` is a PDF
+    setting, while a hand-excluded project stays hidden."""
+    overrides = {
+        "companies": {"acme": {"show_projects": False}},
+        "layout": {"group_by_project": True},
+    }
+    plain = run(overrides)
+    assert plain.cv.companies[0].projects == [] and plain.cv.layout.group_by_project is False
+    text = resolve(PROFILE, clean(overrides), REGISTRY, TODAY, show_projects=True)
+    acme = next(c for c in text.cv.companies if c.id == "acme")
+    assert [p.id for p in acme.projects] == ["p1"] and text.cv.layout.group_by_project is True
+    excluded = resolve(
+        PROFILE,
+        clean({"companies": {"acme": {"projects": {"p1": {"include": False}}}}}),
+        REGISTRY,
+        TODAY,
+        show_projects=True,
+    )
+    assert excluded.cv.companies[0].projects == []
+
+
 def test_expand_show_projects() -> None:
     from vacancy_aggregator.cv.projects import expand_show_projects
 

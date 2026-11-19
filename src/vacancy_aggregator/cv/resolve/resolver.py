@@ -61,13 +61,23 @@ def _included(include: bool | None, off_by_default: bool) -> bool:
 
 
 class _Resolver:
-    def __init__(self, profile: Profile, raw: dict[str, Any], registry: Registry, today: date):
+    def __init__(
+        self,
+        profile: Profile,
+        raw: dict[str, Any],
+        registry: Registry,
+        today: date,
+        show_projects: bool | None = None,
+    ):
         self.p = profile
         # The legacy top-level `show_projects` becomes per-company before validation (010 §5).
         companies = [c.id for c in profile.companies]
         self.o = Overrides.model_validate(expand_show_projects(raw, companies))
         self.registry = registry
         self.lang: Lang = self.o.lang or DEFAULT_LANG
+        # `True`/`False` — projects shown/hidden in every company regardless of its setting; `None`
+        # — each company's own (the text outputs pass `True`, spec 010 §4.1).
+        self.show_projects = show_projects
         included = [c for c in profile.companies if self.company_included(c)]
         self.years = str(years_of_experience(included, today))
         self.today = today
@@ -156,10 +166,16 @@ class _Resolver:
     def any_projects(self) -> bool:
         """Whether any included company that has projects shows them (spec 010 §5)."""
         return any(
-            c.projects and self.company_override(c).show_projects is not False
+            c.projects and self.company_shows_projects(c)
             for c in self.p.companies
             if self.company_included(c)
         )
+
+    def company_shows_projects(self, company: Company) -> bool:
+        """The company's own `show_projects`, unless the resolver forces it (spec 010 §4.1)."""
+        if self.show_projects is not None:
+            return self.show_projects
+        return self.company_override(company).show_projects is not False
 
     def companies(self) -> list[tuple[Company, list[str]]]:
         by_id = {c.id: c for c in self.p.companies}
@@ -233,7 +249,7 @@ class _Resolver:
         )
         projects = []
         excluded_projects: set[str] = set()  # by hand; hide their achievements (spec 010 §5)
-        show_projects = override.show_projects is not False  # per company (spec 010 §5)
+        show_projects = self.company_shows_projects(company)  # per company (spec 010 §5)
         for project in company.projects:
             pref = f"{ref}.projects.{project.id}"
             own_project = (override.projects or {}).get(project.id)
@@ -488,7 +504,12 @@ class _Resolver:
 
 
 def resolve(
-    profile: Profile, overrides: dict[str, Any], registry: Registry, today: date
+    profile: Profile,
+    overrides: dict[str, Any],
+    registry: Registry,
+    today: date,
+    show_projects: bool | None = None,
 ) -> Resolution:
-    """`overrides` — the merged chain (`model.merge`)."""
-    return _Resolver(profile, overrides, registry, today).resolve()
+    """`overrides` — the merged chain (`model.merge`). `show_projects` forces the setting for every
+    company (text outputs pass `True`, spec 010 §4.1); `None` reads each company's own."""
+    return _Resolver(profile, overrides, registry, today, show_projects).resolve()

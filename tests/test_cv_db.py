@@ -528,6 +528,22 @@ async def test_text_templates(client) -> None:
     assert detail["own"] == {"layout": {"text_template": "builtin:text", "group_by_project": True}}
 
 
+async def test_text_outputs_always_show_projects(client) -> None:
+    """Markdown and TXT show projects regardless of `show_projects`; the PDF source does not
+    (spec 010 §4.1)."""
+    company = {
+        **PROFILE["companies"][0],
+        "projects": [{"id": "p1", "text": T("Платформа", "Platform")}],
+    }
+    await client.put("/api/cv/profile", json={"document": {**PROFILE, "companies": [company]}})
+    hidden = {"companies": {"acme": {"show_projects": False}}}
+    v = (await client.post("/api/cv/variants", json={"name": "A", "overrides": hidden})).json()
+    assert "Платформа" in (await client.get(f"/api/cv/variants/{v['id']}/markdown")).text
+    assert "Платформа" in (await client.get(f"/api/cv/variants/{v['id']}/text")).text
+    source = await client.get(f"/api/cv/variants/{v['id']}/source")
+    assert "Платформа" not in source.text  # the PDF (LaTeX) hides it
+
+
 async def test_cv_matches(client, db) -> None:
     """The profile and every variant against a vacancy, as the feed scores them; the variant
     editor's panel lists the position's skills (spec 011 §6.6)."""
