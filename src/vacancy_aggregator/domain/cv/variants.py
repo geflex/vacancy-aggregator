@@ -239,11 +239,19 @@ async def resolve_variant(
     registry: Registry,
     today: date | None = None,
     bases: Bases | None = None,
+    show_projects: bool | None = None,
 ) -> tuple[Profile, dict[str, Any], Resolution]:
-    """The profile it is built on, the merged overrides and the resolved resume."""
+    """The profile it is built on, the merged overrides and the resolved resume.
+
+    `show_projects` forces the project setting for every company — the text outputs pass `True`
+    (spec 010 §4.1)."""
     base = await (bases or Bases(session)).of(variant)
     merged = base.merged
-    return base.profile, merged, resolve(base.profile, merged, registry, today or date.today())
+    return (
+        base.profile,
+        merged,
+        resolve(base.profile, merged, registry, today or date.today(), show_projects),
+    )
 
 
 async def ranking_experience(

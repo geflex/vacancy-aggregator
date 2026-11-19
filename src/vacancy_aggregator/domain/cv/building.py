@@ -108,8 +108,9 @@ async def build_text(
     template: Template | None = None,
 ) -> str:
     """The variant as Markdown or plain text (spec 010 §4.1): built even with resolution errors
-    (like the preview); a template error refuses it."""
-    _, _, resolution = await resolve_variant(session, variant, registry)
+    (like the preview); a template error refuses it. Projects are always shown — the per-company
+    `show_projects` is a PDF setting (§4.1)."""
+    _, _, resolution = await resolve_variant(session, variant, registry, show_projects=True)
     cv = resolution.cv
     field = LAYOUT_FIELDS[output]
     template = template or await template_for(session, getattr(cv.layout, field), output)
