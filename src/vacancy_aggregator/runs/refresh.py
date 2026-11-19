@@ -19,6 +19,7 @@ from vacancy_aggregator.connectors.base import (
     ConnectorError,
     FetchOptions,
     StoredVacancy,
+    UnavailableError,
 )
 from vacancy_aggregator.db.models import Run, Vacancy
 from vacancy_aggregator.domain import revisions
@@ -106,9 +107,13 @@ async def refresh_vacancy(
             raise ConnectorError("вакансия удалена")
         source = settings.source(source_id)
         connector = connector_factory(source.platform)
-        item = await connector.fetch_one(
-            one_vacancy_context(source, settings, env, options), stored
-        )
+        try:
+            item = await connector.fetch_one(
+                one_vacancy_context(source, settings, env, options), stored
+            )
+        except UnavailableError:
+            # Hidden from search on the platform: for us the vacancy is gone (spec 029 §4.4).
+            item = None
         # Spec 005: the post and the platform page it links to, opened again.
         platforms = list(getattr(source, "follow_links", []))
         if item is not None and platforms:

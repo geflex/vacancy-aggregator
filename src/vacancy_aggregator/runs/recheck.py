@@ -22,6 +22,7 @@ from vacancy_aggregator.connectors.base import (
     ConnectorError,
     FetchOptions,
     StoredVacancy,
+    UnavailableError,
 )
 from vacancy_aggregator.db.models import Vacancy
 from vacancy_aggregator.domain import hide_watch, revisions
@@ -84,6 +85,10 @@ async def recheck_hidden(
                         item = await follower.follow(item, target, 0)
                     elif redirects:
                         item = with_redirects(item, redirects)
+            except UnavailableError:
+                # Hidden from search on the platform (a 403 page, not a captcha): for us it is
+                # gone, like a vacancy that is no more — keep rechecking the rest.
+                item = None
             except ConnectorError as exc:  # blocked or the site changed: don't keep knocking
                 result.error = str(exc)
                 break

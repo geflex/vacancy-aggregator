@@ -13,7 +13,8 @@ from test_revisions_db import COLLECT, SETTINGS, item, page, tg_post
 
 from vacancy_aggregator.config import EnvSettings, parse_config
 from vacancy_aggregator.config.models import HidingSettings
-from vacancy_aggregator.connectors.base import Connector, NormalizedVacancy
+from vacancy_aggregator.connectors.base import Connector, NormalizedVacancy, UnavailableError
+from vacancy_aggregator.connectors.browser import BlockedError
 from vacancy_aggregator.db.models import Vacancy, VacancyGroup, VacancyInput
 from vacancy_aggregator.domain import groups, hide_watch, position_sync
 from vacancy_aggregator.domain.sources import sync_sources
@@ -169,8 +170,8 @@ class Platform(Connector):
 
     platform = "hh"
 
-    def __init__(self, page: NormalizedVacancy | None) -> None:
-        self.page, self.opened = page, 0
+    def __init__(self, page: NormalizedVacancy | None, error: Exception | None = None) -> None:
+        self.page, self.error, self.opened = page, error, 0
 
     async def fetch(self, ctx):
         return
@@ -178,6 +179,8 @@ class Platform(Connector):
 
     async def fetch_one(self, ctx, vacancy):
         self.opened += 1
+        if self.error is not None:
+            raise self.error
         return self.page
 
 
@@ -240,6 +243,33 @@ async def test_archived_hidden_vacancies_are_opened_too(db, monkeypatch) -> None
     await opened_long_ago(db, vacancy_id)
     result = await run(db, Platform(item(page(salary="500"))))  # back with a raise
     assert result.returned == 1
+
+
+async def test_a_hidden_vacancy_unavailable_on_the_platform_does_not_stop_the_recheck(
+    db, monkeypatch
+) -> None:
+    monkeypatch.setattr("vacancy_aggregator.runs.recheck.asyncio.sleep", _no_sleep)
+    vacancy_id = (await collect(db, item(page()))).vacancy_id
+    await hide(db, vacancy_id, "salary")
+    await opened_long_ago(db, vacancy_id)
+    # hh answers 403 with an ordinary page for a vacancy hidden from search: gone for us.
+    result = await run(db, Platform(None, UnavailableError("hh: HTTP 403 — страница недоступна")))
+    assert result.status == "success" and result.error is None
+    async with db() as s:
+        assert (await s.get_one(Vacancy, vacancy_id)).is_archived
+    assert (await position(db, vacancy_id)).hidden
+
+
+async def test_a_real_block_stops_the_recheck(db, monkeypatch) -> None:
+    monkeypatch.setattr("vacancy_aggregator.runs.recheck.asyncio.sleep", _no_sleep)
+    vacancy_id = (await collect(db, item(page()))).vacancy_id
+    await hide(db, vacancy_id, "salary")
+    await opened_long_ago(db, vacancy_id)
+    result = await run(db, Platform(None, BlockedError("hh: сайт показывает капчу")))
+    assert result.status == "partial"
+    assert "перепроверка скрытых прервана" in (result.error or "")
+    async with db() as s:  # a block is not a gone vacancy: nothing is archived
+        assert not (await s.get_one(Vacancy, vacancy_id)).is_archived
 
 
 async def _no_sleep(_: float) -> None:

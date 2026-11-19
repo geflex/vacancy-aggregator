@@ -27,6 +27,7 @@ from vacancy_aggregator.connectors.base import (
     FetchOptions,
     NormalizedVacancy,
     StoredVacancy,
+    UnavailableError,
 )
 from vacancy_aggregator.connectors.registry import is_redirect, page_platforms, vacancy_ref
 from vacancy_aggregator.db.models import Run, Vacancy
@@ -223,9 +224,12 @@ async def _fetch_one(
 ) -> NormalizedVacancy | None:
     connector = connector_factory(platform)
     try:
-        return await connector.fetch_one(
-            one_vacancy_context(source, settings, env, options), stored
-        )
+        try:
+            return await connector.fetch_one(
+                one_vacancy_context(source, settings, env, options), stored
+            )
+        except UnavailableError:
+            return None  # hidden from search on the platform: gone for us (spec 029 §4.4)
     finally:
         await connector.close()
 
