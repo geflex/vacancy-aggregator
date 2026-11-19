@@ -144,6 +144,14 @@ class ConnectorError(Exception):
     """Failure of a whole source run; the message is shown to the user as is."""
 
 
+class UnavailableError(ConnectorError):
+    """The platform is up and served its own page, but this resource is closed to us.
+
+    hh.ru answers 403 for a vacancy hidden from search with an ordinary site page (not a
+    captcha): the vacancy is gone for us, not the site (spec 029 §4.4).
+    """
+
+
 class Connector(ABC):
     platform: ClassVar[str]
 

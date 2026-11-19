@@ -38,7 +38,7 @@ from patchright.async_api import (
 from patchright.async_api import Error as PlaywrightError
 from patchright.async_api import TimeoutError as PlaywrightTimeout
 
-from vacancy_aggregator.connectors.base import ConnectorError, RunContext
+from vacancy_aggregator.connectors.base import ConnectorError, RunContext, UnavailableError
 
 log = logging.getLogger(__name__)
 
@@ -321,20 +321,27 @@ async def goto(page: Page, url: str, *, retries: int = 3, site: str = "") -> Res
         else:
             status = response.status if response else 0
             if status in (403, 451):
-                raise BlockedError(f"{site or url}: HTTP {status} — доступ закрыт{_hint(site)}")
+                # A captcha/anti-bot page is a real block. Any other page means the site is up and
+                # only this resource is closed to us — a vacancy hidden from search (029 §4.4).
+                await check_not_blocked(page, site)
+                if status == 403 and await _served_own_page(page):
+                    raise UnavailableError(
+                        f"{url}: HTTP {status} — страница недоступна{_hint(site)}"
+                    )
+                raise BlockedError(f"{url}: HTTP {status} — доступ закрыт{_hint(site)}")
             if response is not None and status in _OVERLOAD_STATUSES:
                 await asyncio.sleep(
                     throttle.overloaded(site or url, status, _retry_after(response))
                 )
-                last_exc = ConnectorError(f"{site or url}: HTTP {status}")
+                last_exc = ConnectorError(f"{url}: HTTP {status}")
                 continue
             if status >= 500:
-                last_exc = ConnectorError(f"{site or url}: HTTP {status}")
+                last_exc = ConnectorError(f"{url}: HTTP {status}")
             else:
                 await check_not_blocked(page, site)
                 return response
         await asyncio.sleep(2**attempt * 3)
-    raise ConnectorError(f"{site or url}: не удалось открыть страницу: {last_exc}")
+    raise ConnectorError(f"{url}: не удалось открыть страницу: {last_exc}")
 
 
 def _hint(site: str) -> str:
@@ -348,6 +355,17 @@ async def check_not_blocked(page: Page, site: str = "") -> None:
         raise BlockedError(
             f"{site or page.url}: сайт показывает капчу/антибот-проверку{_hint(site)}"
         )
+
+
+async def _served_own_page(page: Page) -> bool:
+    """True if the response carried the site's own page, not an empty/blocked stub.
+
+    A `403` with real content and no captcha is the site refusing one resource (a hidden hh
+    vacancy), not a site-wide block (spec 029 §4.4).
+    """
+    title = ((await page.title()) or "").strip()
+    body = await page.evaluate("() => document.body ? document.body.innerText.trim() : ''")
+    return bool(title or body)
 
 
 _SCRIPT_RE = re.compile(
