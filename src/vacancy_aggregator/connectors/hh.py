@@ -335,7 +335,7 @@ class HhConnector(Connector):
                 await click(page, title)
             tab = await new_tab.value
         except Exception:
-            ctx.log.warning("hh: vacancy %s did not open, skipped", card.external_id)
+            ctx.log.exception("hh: vacancy %s did not open, skipped", card.external_id)
             return None
         try:
             await tab.locator("[data-qa='vacancy-title']").wait_for(timeout=20_000)

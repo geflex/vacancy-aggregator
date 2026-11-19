@@ -328,20 +328,20 @@ async def goto(page: Page, url: str, *, retries: int = 3, site: str = "") -> Res
                     raise UnavailableError(
                         f"{url}: HTTP {status} — страница недоступна{_hint(site)}"
                     )
-                raise BlockedError(f"{site or url}: HTTP {status} — доступ закрыт{_hint(site)}")
+                raise BlockedError(f"{url}: HTTP {status} — доступ закрыт{_hint(site)}")
             if response is not None and status in _OVERLOAD_STATUSES:
                 await asyncio.sleep(
                     throttle.overloaded(site or url, status, _retry_after(response))
                 )
-                last_exc = ConnectorError(f"{site or url}: HTTP {status}")
+                last_exc = ConnectorError(f"{url}: HTTP {status}")
                 continue
             if status >= 500:
-                last_exc = ConnectorError(f"{site or url}: HTTP {status}")
+                last_exc = ConnectorError(f"{url}: HTTP {status}")
             else:
                 await check_not_blocked(page, site)
                 return response
         await asyncio.sleep(2**attempt * 3)
-    raise ConnectorError(f"{site or url}: не удалось открыть страницу: {last_exc}")
+    raise ConnectorError(f"{url}: не удалось открыть страницу: {last_exc}")
 
 
 def _hint(site: str) -> str:
