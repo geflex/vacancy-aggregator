@@ -94,8 +94,8 @@
     <ul>{% for p in c.projects %}<li class="text">{{ p.text }}</li>{% endfor %}</ul>
     {% endif %}
     {% if c.achievements %}
-    <div class="label">{{ cv.labels.achievements }}:</div>
-    <ul>{% for a in c.achievements %}<li class="text" data-ref="companies.{{ c.id }}.achievements.{{ a.id }}">{{ a.text }}</li>{% endfor %}</ul>
+    {% if c.projects %}<div class="label">{{ cv.labels.achievements }}:</div>
+    {% endif %}<ul>{% for a in c.achievements %}<li class="text" data-ref="companies.{{ c.id }}.achievements.{{ a.id }}">{{ a.text }}</li>{% endfor %}</ul>
     {% endif %}
     {% endif %}
     {% if c.stack %}<div class="stack"><b>{{ cv.labels.stack }}:</b> {{ c.stack | join(', ') }}</div>{% endif %}

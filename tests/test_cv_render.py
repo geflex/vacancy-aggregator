@@ -73,6 +73,15 @@ def test_own_template_groups_by_project() -> None:
     assert "Ускорил таблицу" in render(run({}).cv, HTML)
 
 
+def test_achievements_label_only_with_projects() -> None:
+    """«Достижения:» is printed only when the company shows projects (spec 010 §5, criterion 18)."""
+    hidden = run({"companies": {"acme": {"show_projects": False}}})
+    for engine in ("latex", "html", "markdown", "text"):
+        template = builtin_templates()[f"builtin:{engine}"]
+        assert "Достижения" in render(run({}).cv, template)
+        assert "Достижения" not in render(hidden.cv, template)
+
+
 def test_template_errors_and_sandbox() -> None:
     with pytest.raises(TemplateError, match="строка 2"):
         check("html", "ok\n{% for %}")

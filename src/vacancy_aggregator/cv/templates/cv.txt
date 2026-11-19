@@ -52,8 +52,8 @@
 {{ items(c.projects) }}
 {%- endif %}
 {% if c.achievements %}
-{{ cv.labels.achievements }}:
-{{ items(c.achievements) }}
+{% if c.projects %}{{ cv.labels.achievements }}:
+{% endif %}{{ items(c.achievements) }}
 {%- endif %}
 {% endif %}
 {% if c.stack %}

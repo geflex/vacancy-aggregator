@@ -259,8 +259,8 @@
 
 <% endif %>
 <% if c.achievements %>
-<< cv.labels.achievements >>:
-\begin{achievements}
+<% if c.projects %><< cv.labels.achievements >>:
+<% endif %>\begin{achievements}
 <% for a in c.achievements %>
   \item << text(a.text) | raw >>
 <% endfor %>
