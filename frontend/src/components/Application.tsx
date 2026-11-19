@@ -23,6 +23,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
 import { useApplicationMutation, useCvDocuments, useCvFiles, useCvMatches, useCvSnapshots, useCvVariants, useVacancy } from '../api/hooks'
+import { ApiError } from '../api/client'
 import type { ApplicationEvent, SkillMatch, VacancyDetail, VacancyItem } from '../api/types'
 import { OUTCOME_COLORS, STAGE_COLORS, priorityColor, useLabels } from '../lib/applications'
 import { formatDate } from '../lib/format'
@@ -174,7 +175,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
   const chosenMatch = chosen ? (matchOf.get(chosen) ?? null) : null
   const fromLibrary = !useCv && fileMode === 'library' && files.length > 0
   const ready = useCv ? !!(chosenVariant || chosenSnapshot || (chosenDocument && chosenDocument.build_ok !== false)) : fromLibrary ? !!libraryFile : !!resume
-  const submit = () => {
+  const submit = (allowSingle = false) => {
     const body = new FormData()
     if (useCv && chosenVariant) body.append('cv_variant_id', String(chosenVariant.id))
     else if (useCv && chosenSnapshot) body.append('cv_snapshot_id', String(chosenSnapshot.id))
@@ -183,6 +184,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
     else body.append('resume', resume!)
     body.append('cover_letter', letter)
     if (generationId !== null && letter.trim()) body.append('generation_id', String(generationId))
+    if (allowSingle) body.append('allow_single_language', 'true')
     mutate.mutate({ path: `/vacancies/${vacancyId}/application`, method: 'POST', body }, {
       onSuccess: () => {
         setResume(null)
@@ -192,6 +194,16 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
         setGenerationId(null)
         onDone?.()
         onClose()
+      },
+      // The snapshot's second language did not build: ask before making a one-language one (033).
+      onError: (error) => {
+        if (allowSingle || !(error instanceof ApiError) || error.code !== 'alt-unavailable') return
+        modals.openConfirmModal({
+          title: 'Вторая версия резюме не собралась',
+          children: <Text size="sm">{error.message}</Text>,
+          labels: { confirm: 'Откликнуться с основным', cancel: 'Отмена' },
+          onConfirm: () => submit(true),
+        })
       },
     })
   }
@@ -304,7 +316,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
         </Stack>
         <Group justify="flex-end">
           <Button variant="subtle" onClick={onClose}>Отмена</Button>
-          <SubmitButton disabled={!ready || generating} loading={mutate.isPending} onClick={submit}>Откликнуться</SubmitButton>
+          <SubmitButton disabled={!ready || generating} loading={mutate.isPending} onClick={() => submit()}>Откликнуться</SubmitButton>
         </Group>
       </Stack>
       <CreateDocumentModal opened={tex !== null} source={tex} newTab onClose={() => setTex(null)}
