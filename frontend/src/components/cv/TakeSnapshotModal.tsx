@@ -1,8 +1,10 @@
 import { Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core'
+import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 
+import { ApiError } from '../../api/client'
 import { useTakeCvSnapshot } from '../../api/hooks'
 import { SubmitButton } from '../SubmitButton'
 
@@ -26,9 +28,9 @@ function TakeSnapshotForm({ source, onClose }: { source: NonNullable<Props['sour
   const navigate = useNavigate()
   const take = useTakeCvSnapshot()
   const [name, setName] = useState(source.name)
-  const submit = () =>
+  const submit = (allowSingle = false) =>
     take.mutate(
-      { kind: source.kind, id: source.id, name: name.trim() },
+      { kind: source.kind, id: source.id, name: name.trim(), allow_single_language: allowSingle },
       {
         onSuccess: ({ snapshot, existing }) => {
           if (existing) {
@@ -39,6 +41,16 @@ function TakeSnapshotForm({ source, onClose }: { source: NonNullable<Props['sour
           }
           onClose()
           navigate(`/cv/snapshots/${snapshot.id}`)
+        },
+        // The second language did not build: ask before making a one-language snapshot (033 §4).
+        onError: (error) => {
+          if (allowSingle || !(error instanceof ApiError) || error.code !== 'alt-unavailable') return
+          modals.openConfirmModal({
+            title: 'Вторая версия резюме не собралась',
+            children: <Text size="sm">{error.message}</Text>,
+            labels: { confirm: 'Создать только на основном', cancel: 'Отмена' },
+            onConfirm: () => submit(true),
+          })
         },
       },
     )
@@ -55,7 +67,7 @@ function TakeSnapshotForm({ source, onClose }: { source: NonNullable<Props['sour
       {take.error && <Text size="sm" c="red">{take.error.message}</Text>}
       <Group justify="flex-end">
         <Button variant="subtle" onClick={onClose}>Отмена</Button>
-        <SubmitButton loading={take.isPending} onClick={submit}>Сделать снимок</SubmitButton>
+        <SubmitButton loading={take.isPending} onClick={() => submit()}>Сделать снимок</SubmitButton>
       </Group>
     </Stack>
   )

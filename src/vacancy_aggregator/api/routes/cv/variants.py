@@ -19,6 +19,7 @@ from vacancy_aggregator.api.schemas import (
     CvVariantOut,
     CvVariantPatch,
 )
+from vacancy_aggregator.cv.model import Lang
 from vacancy_aggregator.cv.render import (
     OUTPUT_ENGINES,
     SOURCE_TYPES,
@@ -113,10 +114,11 @@ async def _build(
     pdf: bool,
     strict: bool = True,
     template: Template | None = None,
+    lang: Lang | None = None,
 ) -> domain.Built:
     try:
         return await domain.build(
-            session, variant, registry, pdf=pdf, strict=strict, template=template
+            session, variant, registry, pdf=pdf, strict=strict, template=template, lang=lang
         )
     except CvError as exc:
         raise http_error(exc) from exc
@@ -137,21 +139,31 @@ def _warnings(built: domain.Built) -> str:
 
 
 @router.get("/variants/{variant_id}/preview")
-async def preview(session: SessionDep, store: SkillStoreDep, variant_id: int) -> Response:
-    """Shown even with errors in the resume: they are listed next to it."""
+async def preview(
+    session: SessionDep,
+    store: SkillStoreDep,
+    variant_id: int,
+    lang: Lang | None = None,
+) -> Response:
+    """Shown even with errors in the resume: they are listed next to it. `lang` — in the other
+    language than the variant's (spec 033 §5.2)."""
     variant = await _variant(session, variant_id)
-    built = await _build(session, variant, store.load(), pdf=False, strict=False)
+    built = await _build(session, variant, store.load(), pdf=False, strict=False, lang=lang)
     if built.engine == "latex":
-        built = await _build(session, variant, store.load(), pdf=True, strict=False)
+        built = await _build(session, variant, store.load(), pdf=True, strict=False, lang=lang)
     return _preview(built)
 
 
 @router.get("/variants/{variant_id}/pdf")
 async def pdf(
-    session: SessionDep, store: SkillStoreDep, variant_id: int, download: bool = True
+    session: SessionDep,
+    store: SkillStoreDep,
+    variant_id: int,
+    download: bool = True,
+    lang: Lang | None = None,
 ) -> Response:
     variant = await _variant(session, variant_id)
-    built = await _build(session, variant, store.load(), pdf=True)
+    built = await _build(session, variant, store.load(), pdf=True, lang=lang)
     response = _file(built.pdf, "application/pdf", built.pdf_name, download=download)
     response.headers["X-Cv-Warnings"] = _warnings(built)
     response.headers["X-Cv-Cache"] = "hit" if built.cached else "miss"
@@ -160,12 +172,16 @@ async def pdf(
 
 @router.get("/variants/{variant_id}/source")
 async def source(
-    session: SessionDep, store: SkillStoreDep, variant_id: int, download: bool = True
+    session: SessionDep,
+    store: SkillStoreDep,
+    variant_id: int,
+    download: bool = True,
+    lang: Lang | None = None,
 ) -> Response:
     """The `.tex` or `.html` the PDF is built from (spec 010 §4); `download=false` shows it in
     the browser as text (spec 009 §10) — a `.tex` would be saved, an `.html` rendered."""
     variant = await _variant(session, variant_id)
-    built = await _build(session, variant, store.load(), pdf=False)
+    built = await _build(session, variant, store.load(), pdf=False, lang=lang)
     media_type = built.source_type if download else "text/plain; charset=utf-8"
     return _file(built.source, media_type, built.source_name, download=download)
 
@@ -176,9 +192,10 @@ async def _text(
     registry: Registry,
     output: Output,
     template: Template | None = None,
+    lang: Lang | None = None,
 ) -> Response:
     try:
-        text = await domain.build_text(session, variant, registry, output, template)
+        text = await domain.build_text(session, variant, registry, output, template, lang)
     except CvError as exc:
         raise http_error(exc) from exc
     _, content_type = SOURCE_TYPES[OUTPUT_ENGINES[output][0]]
@@ -186,12 +203,20 @@ async def _text(
 
 
 @router.get("/variants/{variant_id}/markdown")
-async def markdown(session: SessionDep, store: SkillStoreDep, variant_id: int) -> Response:
+async def markdown(
+    session: SessionDep, store: SkillStoreDep, variant_id: int, lang: Lang | None = None
+) -> Response:
     """The resume through its Markdown template (spec 010 §4.1); shown even with errors."""
-    return await _text(session, await _variant(session, variant_id), store.load(), "markdown")
+    return await _text(
+        session, await _variant(session, variant_id), store.load(), "markdown", lang=lang
+    )
 
 
 @router.get("/variants/{variant_id}/text")
-async def text(session: SessionDep, store: SkillStoreDep, variant_id: int) -> Response:
+async def text(
+    session: SessionDep, store: SkillStoreDep, variant_id: int, lang: Lang | None = None
+) -> Response:
     """The resume through its TXT template (spec 010 §4.1); shown even with errors."""
-    return await _text(session, await _variant(session, variant_id), store.load(), "text")
+    return await _text(
+        session, await _variant(session, variant_id), store.load(), "text", lang=lang
+    )

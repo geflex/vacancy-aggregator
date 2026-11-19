@@ -75,11 +75,20 @@ export function CvSnapshotPage() {
   const [mode, setMode] = useState('pdf')
   const [copying, setCopying] = useState<'copy' | 'child' | null>(null)
   const [tex, setTex] = useState(false)
+  const [pickedLang, setPickedLang] = useState<string | null>(null)
   if (snapshot.data === undefined) return <QueryStatus query={snapshot} />
   if (!snapshot.data) return <Alert color="red">Снимок не найден</Alert>
   const s = snapshot.data
+  const langs = [s.lang, ...s.alternates.map((a) => a.lang)].filter((l): l is string => !!l)
+  const viewLang = pickedLang && langs.includes(pickedLang) ? pickedLang : (s.lang ?? 'ru')
+  const alt = s.alternates.find((a) => a.lang === viewLang)  // null — the main language
+  const langQuery = alt ? `lang=${alt.lang}` : ''
+  const query = (extra = '') => [extra, langQuery].filter(Boolean).join('&')
+  const withQuery = (path: string, extra = '') => (query(extra) ? `${path}?${query(extra)}` : path)
   const available = MODES.filter((m) => m.value === 'pdf' || (m.value === 'markdown' ? s.has_markdown : s.has_text))
-  const url = mode === 'pdf' ? `/api/cv/snapshots/${id}/pdf?download=false` : `/api/cv/snapshots/${id}/${mode}`
+  const url = mode === 'pdf' ? withQuery(`/api/cv/snapshots/${id}/pdf`, 'download=false') : withQuery(`/api/cv/snapshots/${id}/${mode}`)
+  const pdfName = alt ? alt.pdf_name : s.pdf_name
+  const pdfSize = alt ? alt.pdf_size : s.pdf_size
   const confirmDelete = () =>
     modals.openConfirmModal({
       title: `Удалить снимок «${s.name}» из библиотеки?`,
@@ -127,15 +136,15 @@ export function CvSnapshotPage() {
                   )}
                 </Group>
                 <Group gap="xs">
-                  <Button size="xs" component="a" href={`/api/cv/snapshots/${id}/pdf`} leftSection={<IconDownload size={14} />}>PDF</Button>
-                  <Button size="xs" variant="subtle" component="a" target="_blank" href={`/api/cv/snapshots/${id}/pdf?download=false`}
+                  <Button size="xs" component="a" href={withQuery(`/api/cv/snapshots/${id}/pdf`)} leftSection={<IconDownload size={14} />}>PDF</Button>
+                  <Button size="xs" variant="subtle" component="a" target="_blank" href={withQuery(`/api/cv/snapshots/${id}/pdf`, 'download=false')}
                     leftSection={<IconExternalLink size={14} />}>Открыть PDF</Button>
                   {s.source_name && (
-                    <Button size="xs" variant="subtle" component="a" href={`/api/cv/snapshots/${id}/source`} leftSection={<IconCode size={14} />}>
+                    <Button size="xs" variant="subtle" component="a" href={withQuery(`/api/cv/snapshots/${id}/source`)} leftSection={<IconCode size={14} />}>
                       Исходник
                     </Button>
                   )}
-                  <Text size="xs" c="dimmed" ml="auto">{s.pdf_name} · {formatSize(s.pdf_size)}</Text>
+                  <Text size="xs" c="dimmed" ml="auto">{pdfName} · {formatSize(pdfSize)}</Text>
                 </Group>
                 <Group gap="xs">
                   {s.source_name?.endsWith('.tex') && (
@@ -178,10 +187,18 @@ export function CvSnapshotPage() {
           </Stack>
         </div>
         <div className="vacancy-split-side" style={{ flex: 6, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {available.length > 1 && (
-            <SegmentedControl size="xs" value={mode} onChange={setMode} style={{ alignSelf: 'flex-start' }} data={available} />
+          {(available.length > 1 || langs.length > 1) && (
+            <Group gap="xs" style={{ alignSelf: 'flex-start' }}>
+              {available.length > 1 && (
+                <SegmentedControl size="xs" value={mode} onChange={setMode} data={available} />
+              )}
+              {langs.length > 1 && (
+                <SegmentedControl size="xs" value={viewLang} onChange={setPickedLang}
+                  data={langs.map((l) => ({ value: l, label: l.toUpperCase() }))} />
+              )}
+            </Group>
           )}
-          <CvPreview key={mode} url={url} version={String(id)} text={mode !== 'pdf'} />
+          <CvPreview key={`${mode}-${viewLang}`} url={url} version={String(id)} text={mode !== 'pdf'} />
         </div>
       </SplitView>
       <SnapshotCopyModal snapshot={copying ? { id: s.id, name: s.name } : null} child={copying === 'child'} onClose={() => setCopying(null)} />

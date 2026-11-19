@@ -7,7 +7,7 @@ import { useBlocker, useParams, useNavigate } from 'react-router'
 import { useCvProfile, useCvProfileUsage, useSaveCvProfile, useSkills } from '../api/hooks'
 import type { CvAchievement, CvCompany, CvContactKind, CvProfileDocument, CvProfileUsage, CvSkillCategory, CvSkillOptions, CvText, CvUsedIn, CvWording } from '../api/types'
 import { ContactIcon } from '../components/cv/ContactIcon'
-import { BiText, ItemActions, SubstitutionsHint } from '../components/cv/fields'
+import { BiText, ItemActions, SubstitutionsHint, TranslateLink } from '../components/cv/fields'
 import { ItemAccordion } from '../components/ItemAccordion'
 import { SkillOptionsTable } from '../components/cv/SkillOptionsTable'
 import { SortableSkills } from '../components/cv/SortableSkills'
@@ -281,6 +281,9 @@ function CompanyCard({ doc, usage, company: c, opened, onToggle, onChange, actio
           <Group gap="xs" align="flex-start">
             {chevron}
             <TextInput size="xs" label="Компания" value={c.name} onChange={(e) => set({ name: e.currentTarget.value })} w={220} />
+            <TextInput size="xs" label="Компания (EN)" placeholder="не задано — как RU" w={220}
+              value={c.name_en ?? ''} onChange={(e) => set({ name_en: e.currentTarget.value || null })}
+              rightSection={<TranslateLink from="ru" to="en" text={c.name} />} rightSectionPointerEvents="all" />
             <Select size="xs" label="Локация" data={locations} value={c.location ?? null} clearable w={200} onChange={(location) => set({ location })} />
             <TextInput size="xs" label="Начало" placeholder="YYYY-MM" w={100} value={c.start}
               error={!MONTH.test(c.start) && 'YYYY-MM'} onChange={(e) => set({ start: e.currentTarget.value })} />

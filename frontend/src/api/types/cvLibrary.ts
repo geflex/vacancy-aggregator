@@ -68,6 +68,13 @@ export interface CvLibraryPage {
   pages: number
 }
 
+export interface CvSnapshotAlt {
+  lang: string
+  pdf_name: string
+  pdf_size: number
+  source_name: string | null
+}
+
 export interface CvSnapshotOut {
   id: number
   name: string
@@ -83,6 +90,7 @@ export interface CvSnapshotOut {
   created_at: string
   updated_at: string
   applications: CvLibraryApplication[]
+  alternates: CvSnapshotAlt[] // the second language, if any (spec 033 §6.2)
   document: CvVariantRef | null // a TeX document's snapshot (spec 020 §6)
   has_base: boolean // spec 017 §4: can be copied / inherited from
   profile_version: CvVersionRef | null

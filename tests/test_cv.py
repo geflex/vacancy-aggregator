@@ -129,6 +129,45 @@ def achievements(res, company: str = "acme") -> list[str]:
     return [a.id for c in res.cv.companies if c.id == company for a in c.achievements]
 
 
+def test_company_english_name() -> None:
+    """The English name in an English resume; the Russian one when it is not set (033 §3)."""
+    company = {
+        "id": "acme",
+        "name": "Акме",
+        "name_en": "Acme",
+        "start": "2024-01",
+        "positions": [{"id": "p", "title": T("Разработчик", "Engineer")}],
+        "achievements": [{"id": "a", "text": T("Сделал", "Did")}],
+    }
+    profile = Profile.model_validate(
+        {
+            "name": T("Иван", "Ivan"),
+            "companies": [
+                company,
+                {
+                    **company,
+                    "id": "no-en",
+                    "name": "Без EN",
+                    "name_en": None,
+                    "positions": [{"id": "p2", "title": T("Разработчик", "Engineer")}],
+                    "achievements": [{"id": "a2", "text": T("Сделал", "Did")}],
+                },
+            ],
+        }
+    )
+    ru = resolve(profile, {}, REGISTRY, TODAY)
+    en = resolve(profile, {"lang": "en"}, REGISTRY, TODAY)
+    assert [c.name for c in ru.cv.companies] == ["Акме", "Без EN"]
+    # Without `name_en` the English resume shows the Russian name (the second company).
+    assert [c.name for c in en.cv.companies] == ["Acme", "Без EN"]
+
+
+def test_lang_override() -> None:
+    """`lang` builds the resume in another language (spec 033 §4, §5)."""
+    assert run({"lang": "ru"}).cv.lang == "ru"
+    assert resolve(PROFILE, clean({"lang": "ru"}), REGISTRY, TODAY, lang="en").cv.lang == "en"
+
+
 def test_merge_chain_and_clean() -> None:
     parent = clean(
         {

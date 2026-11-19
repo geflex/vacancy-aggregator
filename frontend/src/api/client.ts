@@ -3,11 +3,14 @@
 export class ApiError extends Error {
   status: number
   errors: string[]
+  /** A machine-readable reason the UI acts on (spec 033 §6.3). */
+  code?: string
 
-  constructor(status: number, message: string, errors: string[] = []) {
+  constructor(status: number, message: string, errors: string[] = [], code?: string) {
     super(message)
     this.status = status
     this.errors = errors
+    this.code = code
   }
 }
 
@@ -28,7 +31,7 @@ export async function request(input: string, init?: RequestInit): Promise<Respon
 function errorFromBody(status: number, body: any): ApiError {
   const detail = body?.detail
   if (typeof detail === 'string') return new ApiError(status, detail)
-  if (detail?.message) return new ApiError(status, detail.message, detail.errors ?? [])
+  if (detail?.message) return new ApiError(status, detail.message, detail.errors ?? [], detail.code)
   if (Array.isArray(detail)) {
     return new ApiError(status, 'Некорректный запрос', detail.map((d: any) => `${d.loc?.join('.')}: ${d.msg}`))
   }

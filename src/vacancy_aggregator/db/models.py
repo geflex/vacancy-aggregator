@@ -546,6 +546,9 @@ class CvSnapshot(Base):
     source_path: Mapped[str | None] = mapped_column(Text)
     markdown: Mapped[str | None] = mapped_column(Text)
     plain_text: Mapped[str | None] = mapped_column(Text)
+    # The second language, whole (spec 033 §4.3): `lang`, pdf/source names, paths and sizes,
+    # `markdown`, `plain_text`. None — a one-language snapshot (documents, old snapshots).
+    alt: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     resolved: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     experience: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     errors: Mapped[int] = mapped_column(Integer, server_default=text("0"))

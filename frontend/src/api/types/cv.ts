@@ -43,6 +43,8 @@ export interface CvCompany {
   /** Not in a variant until it includes it (spec 009 §3.1). */
   off_by_default?: boolean
   name: string
+  /** The English name in an `en` resume; absent — the Russian one (spec 033 §3). */
+  name_en?: string | null
   location?: string | null
   /** YYYY-MM */
   start: string

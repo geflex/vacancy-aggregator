@@ -8,11 +8,15 @@ from vacancy_aggregator.cv.model import Profile, clean
 
 
 class CvError(Exception):
-    """`status` is the HTTP status for the API; `errors` — validation details."""
+    """`status` is the HTTP status for the API; `errors` — validation details; `code` — a
+    machine-readable reason the UI acts on (spec 033 §6.3)."""
 
-    def __init__(self, status: int, message: str, errors: list[str] | None = None) -> None:
+    def __init__(
+        self, status: int, message: str, errors: list[str] | None = None, code: str | None = None
+    ) -> None:
         self.status = status
         self.errors = errors or []
+        self.code = code
         super().__init__(message)
 
 

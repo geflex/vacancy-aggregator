@@ -25,7 +25,7 @@ function translateUrl(from: Lang, to: Lang, text: string): string {
   return `https://translate.yandex.ru/?${query}`
 }
 
-function TranslateLink({ from, to, text }: { from: Lang; to: Lang; text: string }) {
+export function TranslateLink({ from, to, text }: { from: Lang; to: Lang; text: string }) {
   const label = text ? `Перевести ${from.toUpperCase()} → ${to.toUpperCase()} в Яндекс Переводчике` : `Нет текста ${from.toUpperCase()} для перевода`
   return (
     <Tooltip label={label}>

@@ -114,10 +114,21 @@ export function useCopyCvVariant() {
 export function useTakeCvSnapshot() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ kind, id, name }: { kind: 'variant' | 'document'; id: number; name: string }) =>
+    mutationFn: ({
+      kind,
+      id,
+      name,
+      allow_single_language = false,
+    }: {
+      kind: 'variant' | 'document'
+      id: number
+      name: string
+      /** The second language did not build; make a one-language snapshot (spec 033 §6.3). */
+      allow_single_language?: boolean
+    }) =>
       api<CvSnapshotTaken>(`/cv/${kind === 'variant' ? 'variants' : 'documents'}/${id}/snapshot`, {
         method: 'POST',
-        json: { name },
+        json: { name, allow_single_language },
       }),
     onSuccess: (data) => {
       qc.setQueryData(cvKeys.snapshot(data.snapshot.id), data.snapshot)

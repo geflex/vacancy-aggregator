@@ -63,3 +63,4 @@ specs/
 | 030 | [Язык вакансии: определение и автоскрытие](030-vacancy-language/spec.md) | Implemented |
 | 031 | [Резюме без уровней: базовые резюме и формулировки](031-cv-without-levels/spec.md) | Implemented |
 | 032 | [Сравнение вариантов резюме](032-cv-compare/spec.md) | Implemented |
+| 033 | [Английское имя компании и двуязычный снимок резюме](033-cv-company-english-and-snapshot-language/spec.md) | Implemented |

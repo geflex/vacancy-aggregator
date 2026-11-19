@@ -218,7 +218,7 @@ async def test_preview_skips_pinned_variants(client, db) -> None:  # noqa: F811
             "/api/cv/variants", json={"name": "Основа", "overrides": OVERRIDES_SECOND}
         )
     ).json()
-    app = await _apply(client, 1, cv_variant_id=variant["id"])
+    app = await _apply(client, 1, cv_variant_id=variant["id"], allow_single_language="true")
     await _save(client, _edited("Другое"))  # drops a2 too; the pinned one stays on its version
     pinned = (
         await client.post(

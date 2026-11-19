@@ -36,7 +36,7 @@ import {
   useSetCvOverrides,
   useVariantDivergence,
 } from '../api/hooks'
-import type { CvOverrides, CvVariantDetail } from '../api/types'
+import type { CvLang, CvOverrides, CvVariantDetail } from '../api/types'
 import { CvPreview } from '../components/cv/Preview'
 import { CopyVariantModal } from '../components/cv/CopyVariantModal'
 import { CreateDocumentModal } from '../components/cv/CreateDocumentModal'
@@ -70,6 +70,9 @@ export function CvVariantPage() {
     }
   })
   const [seen, setSeen] = useState<{ id: number; own: CvOverrides } | null>(null)
+  // The preview's own language (spec 033 §5.2): not the variant's, defaults to it.
+  const [pickedLang, setPickedLang] = useState<CvLang | null>(null)
+  const [langBase, setLangBase] = useState<CvLang | null>(null)
   if (variant.data === undefined) return <QueryStatus query={variant} />
   if (profile.data === undefined) return <QueryStatus query={profile} />
   if (!variant.data || !profile.data) return <Alert color="red">Вариант не найден</Alert>
@@ -102,13 +105,19 @@ export function CvVariantPage() {
     }
   }
   const sections = SECTIONS.filter((section) => !onlyEdits || section.edited(ctx))
+  const defaultLang = (ctx.effective.lang ?? 'ru') as CvLang
+  if (langBase !== defaultLang) {
+    setLangBase(defaultLang)
+    setPickedLang(defaultLang)
+  }
+  const viewLang = pickedLang ?? defaultLang
   return (
     <>
       <PageHeader>{`Резюме: ${v.name}`}</PageHeader>
       <SplitView className="vacancy-split">
         <div className="vacancy-split-main" style={{ flex: 5 }}>
         <Stack gap="sm">
-          <VariantHeader ctx={ctx} onOnlyEdits={toggleOnlyEdits} />
+          <VariantHeader ctx={ctx} onOnlyEdits={toggleOnlyEdits} viewLang={viewLang} />
           {v.profile_version && <PinnedBanner variant={v} />}
           <Issues ctx={ctx} />
           {v.vacancy && <VacancySkills ctx={ctx} />}
@@ -122,7 +131,7 @@ export function CvVariantPage() {
           )}
         </Stack>
         </div>
-        <VariantPreview id={id} version={`${variant.dataUpdatedAt}-${profile.dataUpdatedAt}`} />
+        <VariantPreview id={id} version={`${variant.dataUpdatedAt}-${profile.dataUpdatedAt}`} viewLang={viewLang} onViewLang={setPickedLang} />
       </SplitView>
     </>
   )
@@ -163,7 +172,12 @@ const PREVIEW_MODE = 'cv-preview-mode'
 
 /** The preview, or the resume as Markdown / TXT, by the «PDF / Markdown / TXT» switch
  * (spec 010 §4.1). */
-function VariantPreview({ id, version }: { id: number; version: string }) {
+function VariantPreview({ id, version, viewLang, onViewLang }: {
+  id: number
+  version: string
+  viewLang: CvLang
+  onViewLang: (lang: CvLang) => void
+}) {
   const [mode, setMode] = useState<PreviewMode>(() => {
     try {
       const saved = localStorage.getItem(PREVIEW_MODE)
@@ -184,9 +198,13 @@ function VariantPreview({ id, version }: { id: number; version: string }) {
   }
   return (
     <div className="vacancy-split-side" style={{ flex: 6, display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <SegmentedControl size="xs" value={mode} onChange={choose} style={{ alignSelf: 'flex-start' }}
-        data={PREVIEW_MODES.map(({ value, label }) => ({ value, label }))} />
-      <CvPreview key={mode} url={`/api/cv/variants/${id}/${current.path}`} version={version} text={mode !== 'pdf'} />
+      <Group gap="xs" style={{ alignSelf: 'flex-start' }}>
+        <SegmentedControl size="xs" value={mode} onChange={choose}
+          data={PREVIEW_MODES.map(({ value, label }) => ({ value, label }))} />
+        {/* The view's language, not the variant's (spec 033 §5.2). */}
+        <SegmentedControl size="xs" data={LANGS} value={viewLang} onChange={(l) => onViewLang(l as CvLang)} />
+      </Group>
+      <CvPreview key={`${mode}-${viewLang}`} url={`/api/cv/variants/${id}/${current.path}?lang=${viewLang}`} version={version} text={mode !== 'pdf'} />
     </div>
   )
 }
@@ -212,7 +230,7 @@ function PinnedBanner({ variant }: { variant: CvVariantDetail }) {
   )
 }
 
-function VariantHeader({ ctx, onOnlyEdits }: { ctx: Ctx; onOnlyEdits: (on: boolean) => void }) {
+function VariantHeader({ ctx, onOnlyEdits, viewLang }: { ctx: Ctx; onOnlyEdits: (on: boolean) => void; viewLang: CvLang }) {
   const v = ctx.variant
   const patch = usePatchCvVariant(v.id)
   const variants = useCvVariants().data ?? []
@@ -282,9 +300,9 @@ function VariantHeader({ ctx, onOnlyEdits }: { ctx: Ctx; onOnlyEdits: (on: boole
             </Tooltip>
           </Group>
           {/* Both open the file to look at, not to save it (spec 009 §10). */}
-          <Button size="xs" component="a" target="_blank" href={`/api/cv/variants/${v.id}/pdf?download=false`}
+          <Button size="xs" component="a" target="_blank" href={`/api/cv/variants/${v.id}/pdf?download=false&lang=${viewLang}`}
             leftSection={<IconExternalLink size={14} />} disabled={v.errors > 0}>PDF</Button>
-          <Button size="xs" variant="default" component="a" target="_blank" href={`/api/cv/variants/${v.id}/source?download=false`}
+          <Button size="xs" variant="default" component="a" target="_blank" href={`/api/cv/variants/${v.id}/source?download=false&lang=${viewLang}`}
             leftSection={<IconCode size={14} />} disabled={v.errors > 0}>Исходник</Button>
         </Group>
         <Group gap="xs">
