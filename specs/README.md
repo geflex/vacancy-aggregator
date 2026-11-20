@@ -64,3 +64,4 @@ specs/
 | 031 | [Резюме без уровней: базовые резюме и формулировки](031-cv-without-levels/spec.md) | Implemented |
 | 032 | [Сравнение вариантов резюме](032-cv-compare/spec.md) | Implemented |
 | 033 | [Английское имя компании и двуязычный снимок резюме](033-cv-company-english-and-snapshot-language/spec.md) | Implemented |
+| 034 | [Генерация письма по снимку резюме и файлу из библиотеки](034-cover-letter-snapshot-files/spec.md) | Implemented |
