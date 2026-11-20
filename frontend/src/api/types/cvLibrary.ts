@@ -96,6 +96,7 @@ export interface CvSnapshotOut {
   profile_version: CvVersionRef | null
   children: CvVariantRef[]
   manual: boolean // taken by hand, never removed automatically (spec 016 §3.2)
+  has_resolved: boolean // keeps a resolved CV — a cover letter can be generated from it (spec 034 §2)
 }
 
 /** «Сделать снимок» (spec 016 §3.2): `existing` — one with the same content was already there. */

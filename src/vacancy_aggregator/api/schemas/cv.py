@@ -124,6 +124,8 @@ class CvSnapshotOut(BaseModel):
     profile_version: CvVersionRef | None = None
     children: list[CvVariantRef] = []
     manual: bool = False  # taken by hand, never removed automatically (spec 016 §3.2)
+    # The snapshot keeps a resolved CV, so a cover letter can be generated from it (spec 034 §2).
+    has_resolved: bool = False
 
 
 class CvSnapshotTake(BaseModel):

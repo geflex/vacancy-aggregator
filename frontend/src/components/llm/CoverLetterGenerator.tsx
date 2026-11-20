@@ -13,15 +13,22 @@ import { draftOf, fileProblem, paramsLine, type PresetDraft, presetTitle, sameDr
 import { PresetFields } from './PresetFields'
 
 export interface ResumeChoice {
+  /** The chosen resume: a variant, a TeX document, a library snapshot, an uploaded file or a library file (spec 034). */
+  mode: 'variant' | 'document' | 'snapshot' | 'file'
   variantId: string | null
-  variantLang: 'ru' | 'en' | null
   variantErrors: boolean
-  file: File | null
-  mode: 'variant' | 'file' | 'document'
   /** A TeX document: its PDF goes like a PDF file (spec 020 §5.2). */
   documentId?: string | null
   documentBroken?: boolean
-  /** Why the chosen resume cannot be sent to the model (a library snapshot or file). */
+  /** A library snapshot: its stored resume goes to the model (spec 034 §2). */
+  snapshotId?: string | null
+  /** The letter's default language: the resume's own, when it has one (spec 015 §4.1). */
+  resumeLang: 'ru' | 'en' | null
+  /** A new upload; when a library file is chosen, `fileId` is set instead (spec 034 §3). */
+  file: File | null
+  fileId?: string | null
+  /** Why the chosen resume cannot be sent to the model (a snapshot without `resolved`, or a
+   * library file that is not TXT/MD). */
   unsupported?: string | null
 }
 
@@ -56,7 +63,7 @@ function Generator({ vacancyId, resume, letter, setLetter, onGeneration, onBusy,
   const [presetId, setPresetId] = useState(() => config.default_preset ?? config.presets[0].id)
   const preset = config.presets.find((p) => p.id === presetId) ?? config.presets[0]
   const [draft, setDraft] = useState<PresetDraft>(() => draftOf(preset))
-  const [lang, setLang] = useState<'ru' | 'en'>(resume.variantLang ?? 'ru')
+  const [lang, setLang] = useState<'ru' | 'en'>(resume.resumeLang ?? 'ru')
   const [showParams, setShowParams] = useState(false)
   const [naming, setNaming] = useState(false)
   const abort = useRef<AbortController | null>(null)
@@ -64,10 +71,10 @@ function Generator({ vacancyId, resume, letter, setLetter, onGeneration, onBusy,
   const history = useGenerations({ vacancy_id: vacancyId, limit: 30 })
   const savePreset = useSavePreset()
 
-  // The variant's language by default; the user can switch (spec §4.1).
+  // The resume's language by default; the user can switch (spec §4.1).
   useEffect(() => {
-    if (resume.variantLang) setLang(resume.variantLang)
-  }, [resume.variantLang, resume.variantId])
+    if (resume.resumeLang) setLang(resume.resumeLang)
+  }, [resume.resumeLang, resume.mode, resume.variantId, resume.snapshotId, resume.fileId])
   useEffect(() => () => abort.current?.abort(), [])
   useEffect(() => onBusy?.(busy), [busy, onBusy])
 
@@ -89,6 +96,10 @@ function Generator({ vacancyId, resume, letter, setLetter, onGeneration, onBusy,
     } else if (resume.mode === 'document') {
       if (!resume.documentId) return 'выберите TeX-документ'
       if (resume.documentBroken) return 'TeX-документ не собирается'
+    } else if (resume.mode === 'snapshot') {
+      if (!resume.snapshotId) return 'выберите снимок резюме'
+    } else if (resume.fileId) {
+      // a library file: its format is checked in `unsupported` above
     } else {
       if (!resume.file) return 'выберите файл резюме'
       return fileProblem(resume.file)
@@ -104,6 +115,8 @@ function Generator({ vacancyId, resume, letter, setLetter, onGeneration, onBusy,
     if (changed) body.append('overrides', JSON.stringify(draft))
     if (resume.mode === 'variant') body.append('cv_variant_id', resume.variantId!)
     else if (resume.mode === 'document') body.append('cv_document_id', resume.documentId!)
+    else if (resume.mode === 'snapshot') body.append('cv_snapshot_id', resume.snapshotId!)
+    else if (resume.fileId) body.append('cv_file_id', resume.fileId)
     else body.append('resume', resume.file!)
     const controller = new AbortController()
     abort.current = controller
@@ -206,7 +219,7 @@ function Generator({ vacancyId, resume, letter, setLetter, onGeneration, onBusy,
           Ключ задаётся в <Anchor component={Link} to="/settings/llm" size="xs">настройках LLM</Anchor>.
         </Text>
       )}
-      {resume.mode === 'file' && resume.file && !fileProblem(resume.file) && (
+      {resume.mode === 'file' && !resume.unsupported && (resume.fileId || (resume.file && !fileProblem(resume.file))) && (
         <Text size="xs" c="orange">Файл уходит в LLM целиком, вместе с контактами.</Text>
       )}
       {resume.mode === 'document' && resume.documentId && !resume.documentBroken && (

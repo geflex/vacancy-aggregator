@@ -642,7 +642,7 @@ class LlmGeneration(Base):
     cv_variant_id: Mapped[int | None] = mapped_column(
         ForeignKey("cv_variants.id", ondelete="SET NULL")
     )
-    resume_mode: Mapped[str] = mapped_column(Text)  # variant | text | pdf
+    resume_mode: Mapped[str] = mapped_column(Text)  # variant | text | pdf | snapshot
     resume_filename: Mapped[str | None] = mapped_column(Text)
     resume_sha256: Mapped[str | None] = mapped_column(Text)
     preset_id: Mapped[str | None] = mapped_column(Text)

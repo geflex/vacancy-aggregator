@@ -13,6 +13,7 @@ type FileKind = Literal["text", "pdf", "unsupported"]
 
 TEXT_EXTENSIONS = {".txt", ".md"}
 UNSUPPORTED = "для генерации — PDF, TXT, MD или TEX"
+LIBRARY_UNSUPPORTED = "для генерации по файлу из библиотеки — TXT или MD"
 NO_TEXT_LAYER = "в PDF нет текстового слоя"
 
 
@@ -27,6 +28,13 @@ def kind(filename: str) -> FileKind:
     if ext == ".pdf":
         return "pdf"
     return "unsupported"
+
+
+def library_text(filename: str, content: bytes) -> str:
+    """The text of a library file (spec 034 §3): only TXT and MD are readable for generation."""
+    if kind(filename) != "text":
+        raise ResumeFileError(LIBRARY_UNSUPPORTED)
+    return text_of(content)
 
 
 def text_of(content: bytes) -> str:

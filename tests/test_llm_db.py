@@ -310,6 +310,91 @@ async def test_generate_by_file(client) -> None:
         assert r.status_code == 422 and message in r.text
 
 
+async def test_generate_by_snapshot_and_library_file(client, db, monkeypatch) -> None:
+    """Spec 034: a snapshot's resolved CV and a library TXT/MD file feed the generation."""
+    from vacancy_aggregator.cv import latex
+    from vacancy_aggregator.db.models import CvSnapshot
+
+    async def build(source: str, timeout_s: float = 0) -> bytes:
+        return b"%PDF-1.5\n" + source.encode()[-200:]
+
+    monkeypatch.setattr(latex, "build", build)
+    client.secrets.set("anthropic", "sk-ant-0000")
+    variant = await _variant(client)
+
+    # The same resume text as the variant: from the stored `resolved`, without contacts.
+    lines(
+        await client.post(
+            "/api/vacancies/1/cover-letter",
+            data={"lang": "ru", "preset_id": "a", "cv_variant_id": str(variant)},
+        )
+    )
+    variant_prompt = client.provider.body()["messages"][0]["content"][-1]["text"]
+
+    taken = await client.post(f"/api/cv/variants/{variant}/snapshot", json={"name": "Снимок"})
+    assert taken.status_code == 201, taken.text
+    snapshot = taken.json()["snapshot"]
+    assert snapshot["has_resolved"]
+    assert (await client.get("/api/cv/snapshots")).json()[0]["has_resolved"]
+
+    events = lines(
+        await client.post(
+            "/api/vacancies/1/cover-letter",
+            data={"lang": "ru", "preset_id": "a", "cv_snapshot_id": str(snapshot["id"])},
+        )
+    )
+    prompt = client.provider.body()["messages"][0]["content"][-1]["text"]
+    assert prompt.split("## Вакансия")[0] == variant_prompt.split("## Вакансия")[0]
+    g = (await client.get(f"/api/llm/generations/{events[0]['generation_id']}")).json()
+    assert (g["resume_mode"], g["resume_filename"]) == ("snapshot", "Снимок")
+
+    # A snapshot with no resolved CV (a document snapshot or an old one): refused.
+    async with db.begin() as s:
+        row = await s.get(CvSnapshot, snapshot["id"])
+        assert row is not None
+        row.resolved = None
+    r = await client.post(
+        "/api/vacancies/1/cover-letter",
+        data={"lang": "ru", "preset_id": "a", "cv_snapshot_id": str(snapshot["id"])},
+    )
+    assert r.status_code == 422 and "итогового резюме" in r.text
+
+    # A library TXT/MD file: as text, with the file's name and hash.
+    uploaded = await client.post(
+        "/api/cv/files", files={"file": ("old.md", "Go, 3 года".encode(), "text/markdown")}
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    file_id = uploaded.json()["id"]
+    events = lines(
+        await client.post(
+            "/api/vacancies/1/cover-letter",
+            data={"lang": "ru", "preset_id": "a", "cv_file_id": str(file_id)},
+        )
+    )
+    assert "Go, 3 года" in client.provider.body()["messages"][0]["content"][-1]["text"]
+    g = (await client.get(f"/api/llm/generations/{events[0]['generation_id']}")).json()
+    assert (g["resume_mode"], g["resume_filename"]) == ("text", "old.md") and g["resume_sha256"]
+
+    # A library PDF — not readable for generation (spec 034 §3).
+    pdf = await client.post(
+        "/api/cv/files", files={"file": ("base.pdf", b"%PDF-1.4 mine", "application/pdf")}
+    )
+    r = await client.post(
+        "/api/vacancies/1/cover-letter",
+        data={"lang": "ru", "preset_id": "a", "cv_file_id": str(pdf.json()["id"])},
+    )
+    assert r.status_code == 422 and "TXT или MD" in r.text
+
+    # Two inputs at once.
+    both = {
+        "lang": "ru",
+        "preset_id": "a",
+        "cv_snapshot_id": str(snapshot["id"]),
+        "cv_file_id": str(file_id),
+    }
+    assert (await client.post("/api/vacancies/1/cover-letter", data=both)).status_code == 422
+
+
 async def test_generate_by_document(client, monkeypatch) -> None:
     """A TeX document's PDF goes like a PDF file (spec 020 §5.2)."""
     from vacancy_aggregator.cv import latex

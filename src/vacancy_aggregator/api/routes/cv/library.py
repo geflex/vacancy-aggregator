@@ -84,7 +84,12 @@ async def _lib(call: Any) -> Any:
 
 
 def _snapshot_out(
-    snapshot: CvSnapshot, variant: CvVariant | None, applications: list[Any], *, full: bool
+    snapshot: CvSnapshot,
+    variant: CvVariant | None,
+    applications: list[Any],
+    *,
+    full: bool,
+    has_resolved: bool = False,
 ) -> CvSnapshotOut:
     return CvSnapshotOut(
         id=snapshot.id,
@@ -111,13 +116,16 @@ def _snapshot_out(
             for alt in ([snapshot.alt] if full and snapshot.alt else [])
         ],
         manual=snapshot.origin == "manual",
+        has_resolved=has_resolved,
     )
 
 
 async def _snapshot_detail(session: SessionDep, snapshot: CvSnapshot) -> CvSnapshotOut:
     links = await library.links_of(session, snapshot)
     applications = _applications(await library.snapshot_applications(session, snapshot.id))
-    out = _snapshot_out(snapshot, links.variant, applications, full=True)
+    out = _snapshot_out(
+        snapshot, links.variant, applications, full=True, has_resolved=snapshot.resolved is not None
+    )
     if snapshot.document_id is not None:
         document = links.document
         out.document = CvVariantRef(id=document.id, name=document.name) if document else None
@@ -265,9 +273,13 @@ async def list_snapshots(session: SessionDep) -> list[CvSnapshotOut]:
     variants = {v.id: v for v in await domain.all_variants(session)}
     docs = {d.id: d for d in await documents.all_documents(session)}
     out = []
-    for s in rows:
+    for s, has_resolved in rows:
         item = _snapshot_out(
-            s, variants.get(s.cv_variant_id) if s.cv_variant_id else None, [], full=False
+            s,
+            variants.get(s.cv_variant_id) if s.cv_variant_id else None,
+            [],
+            full=False,
+            has_resolved=has_resolved,
         )
         if (doc := docs.get(s.document_id) if s.document_id else None) is not None:
             item.document = CvVariantRef(id=doc.id, name=doc.name)

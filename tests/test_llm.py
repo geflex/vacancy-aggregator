@@ -12,7 +12,7 @@ from test_cv import run
 from vacancy_aggregator.llm import resume
 from vacancy_aggregator.llm.client import stream
 from vacancy_aggregator.llm.config import LlmConfigError, Preset, Provider, parse_config
-from vacancy_aggregator.llm.prompt import VacancyInput, resume_text, user_prompt
+from vacancy_aggregator.llm.prompt import VacancyInput, resume_text, snapshot_text, user_prompt
 from vacancy_aggregator.llm.protocols import (
     Delta,
     Failure,
@@ -273,6 +273,16 @@ def test_resume_text_has_no_contacts() -> None:
     assert "Проект: Платформа\nДостижения:\n- Переработал алгоритм" in text
 
 
+def test_snapshot_text() -> None:
+    """A snapshot's resume is the same as its variant's, read from the stored `resolved`
+    (spec 034 §2); without one there is nothing to generate from."""
+    cv = run({}).cv
+    assert snapshot_text({"cv": cv.model_dump(mode="json")}) == resume_text(cv)
+    assert snapshot_text(None) is None
+    assert snapshot_text({}) is None  # a document snapshot or an old one
+    assert snapshot_text({"cv": {"nonsense": True}}) is None  # an unreadable one
+
+
 def test_user_prompt() -> None:
     v = VacancyInput(
         title="Python dev",
@@ -326,6 +336,10 @@ def test_resume_files() -> None:
     assert resume.kind("cv.pdf") == "pdf"
     assert resume.kind("cv.docx") == "unsupported"
     assert resume.text_of("﻿# Иван".encode()) == "# Иван"
+    # a library file: only TXT/MD are readable (spec 034 §3)
+    assert resume.library_text("cv.md", "# Иван".encode()) == "# Иван"
+    with pytest.raises(resume.ResumeFileError, match="TXT или MD"):
+        resume.library_text("cv.pdf", b"%PDF")
     with pytest.raises(resume.ResumeFileError):
         resume.text_of(b"\xff\xfe\x00")
     assert "Python developer" in resume.pdf_text(_pdf("Python developer"))
