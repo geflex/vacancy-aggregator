@@ -17,6 +17,7 @@ from vacancy_aggregator.analyst.graph import DEFAULT_PROMPTS as DEFAULT_ANALYST_
 from vacancy_aggregator.api.deps import (
     LlmHttpDep,
     LlmStoreDep,
+    ResumesDep,
     SecretStoreDep,
     Session,
     SessionDep,
@@ -46,6 +47,7 @@ from vacancy_aggregator.cv.model import LANGS
 from vacancy_aggregator.db.models import LlmGeneration, Vacancy
 from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.domain import cv_documents, generations, vacancies
+from vacancy_aggregator.domain import cv_library as library
 from vacancy_aggregator.domain.applications import RESUME_MAX_BYTES
 from vacancy_aggregator.domain.cv import CvError
 from vacancy_aggregator.interview.prompts import DEFAULT_PROMPTS as DEFAULT_INTERVIEW_PROMPTS
@@ -65,6 +67,7 @@ from vacancy_aggregator.llm.prompt import (
     PDF_PLACEHOLDER,
     VacancyInput,
     resume_text,
+    snapshot_text,
     user_prompt,
 )
 from vacancy_aggregator.llm.protocols import Delta, Failure, PdfFile, Request, Usage, build_request
@@ -357,6 +360,7 @@ async def cover_letter(
     store: LlmStoreDep,
     secrets: SecretStoreDep,
     skill_store: SkillStoreDep,
+    resumes: ResumesDep,
     http: LlmHttpDep,
     factory: SessionFactoryDep,
     vacancy_id: int,
@@ -365,6 +369,8 @@ async def cover_letter(
     overrides: Annotated[str | None, Form()] = None,
     cv_variant_id: Annotated[int | None, Form()] = None,
     cv_document_id: Annotated[int | None, Form()] = None,
+    cv_snapshot_id: Annotated[int | None, Form()] = None,
+    cv_file_id: Annotated[int | None, Form()] = None,
     resume: Annotated[UploadFile | None, File()] = None,
 ) -> StreamingResponse:
     vacancy = await vacancies.find(session, vacancy_id)
@@ -372,8 +378,11 @@ async def cover_letter(
         raise HTTPException(404, "вакансия не найдена")
     if lang not in LANGS:
         raise HTTPException(422, "язык письма: ru или en")
-    if sum(x is not None for x in (resume, cv_variant_id, cv_document_id)) != 1:
-        raise HTTPException(422, "резюме: нужен вариант, TeX-документ или файл")
+    inputs = (resume, cv_variant_id, cv_document_id, cv_snapshot_id, cv_file_id)
+    if sum(x is not None for x in inputs) != 1:
+        raise HTTPException(
+            422, "резюме: нужен вариант, TeX-документ, снимок, файл или файл из библиотеки"
+        )
     config = store.load()
     preset = _effective_preset(config, preset_id, overrides)
     provider = config.provider(preset.provider)
@@ -395,7 +404,32 @@ async def cover_letter(
             raise HTTPException(422, "в варианте резюме есть ошибки")
         text = resume_text(resolution.cv)
         record["resume_mode"] = "variant"
+    elif cv_snapshot_id is not None:  # the stored resolved CV, without contacts (spec 034 §2)
+        try:
+            snapshot = await library.get_snapshot(session, cv_snapshot_id)
+        except CvError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        snapshot_cv = snapshot_text(snapshot.resolved)
+        if snapshot_cv is None:
+            raise HTTPException(422, "у снимка нет итогового резюме для генерации")
+        text = snapshot_cv
+        record |= {"resume_mode": "snapshot", "resume_filename": snapshot.name}
+    elif cv_file_id is not None:  # a library file: TXT/MD text (spec 034 §3)
+        try:
+            item = await library.get_file(session, cv_file_id)
+        except CvError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        try:
+            text = resume_files.library_text(item.filename, resumes.path(item.path).read_bytes())
+        except (OSError, resume_files.ResumeFileError) as exc:
+            raise HTTPException(422, f"резюме: {exc}") from exc
+        record |= {
+            "resume_mode": "text",
+            "resume_filename": item.filename,
+            "resume_sha256": item.sha256,
+        }
     else:
+        # A TeX document, a `.tex` upload or a resume file: its bytes are parsed by format.
         if cv_document_id is not None:  # its PDF, like a PDF file (spec 020 §5.2)
             try:
                 document = await cv_documents.get(session, cv_document_id)

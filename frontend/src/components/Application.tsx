@@ -33,6 +33,7 @@ import { CoverLetterGenerator } from './llm/CoverLetterGenerator'
 import { CompanyWarning } from './Company'
 import { SubmitButton } from './SubmitButton'
 import { matchHint } from '../lib/match'
+import { libraryFileProblem } from '../lib/llm'
 import { MatchBadge } from './MatchBadge'
 
 export function ApplicationBadges({ v }: { v: VacancyItem }) {
@@ -114,8 +115,6 @@ type ApplyProps = {
   variantId?: number
 }
 
-const LIBRARY_LLM = 'генерация письма по снимку или файлу из библиотеки пока не поддерживается — выберите вариант или загрузите файл'
-
 /** The resume is a variant or a TeX document (a snapshot of it goes to the library), an existing
  * snapshot, a new file or a library file (spec 016 §8, 020 §6). */
 export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: ApplyProps) {
@@ -167,6 +166,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
   const chosenVariant = chosen?.startsWith('v:') ? variants.find((v) => `v:${v.id}` === chosen) : undefined
   const chosenSnapshot = chosen?.startsWith('s:') ? snapshots.find((s) => `s:${s.id}` === chosen) : undefined
   const chosenDocument = chosen?.startsWith('d:') ? documents.find((d) => `d:${d.id}` === chosen) : undefined
+  const chosenFile = libraryFile ? files.find((f) => String(f.id) === libraryFile) : undefined
   const texSource: DocumentSource | null = chosenVariant && !chosenVariant.errors
     ? { origin: 'variant', id: chosenVariant.id, name: chosenVariant.name }
     : chosenSnapshot?.source_name?.endsWith('.tex')
@@ -301,14 +301,20 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
           {opened && (
             <CoverLetterGenerator vacancyId={vacancyId} letter={letter} setLetter={setLetter} onGeneration={setGenerationId} onBusy={setGenerating}
               resume={{
-                mode: useCv ? (chosenDocument ? 'document' : 'variant') : 'file',
+                mode: useCv ? (chosenDocument ? 'document' : chosenSnapshot ? 'snapshot' : 'variant') : 'file',
                 variantId: chosenVariant ? String(chosenVariant.id) : null,
-                variantLang: chosenVariant ? (chosenVariant.lang as 'ru' | 'en') : (chosenDocument?.lang as 'ru' | 'en' | null) ?? null,
+                variantErrors: !!chosenVariant && chosenVariant.errors > 0,
                 documentId: chosenDocument ? String(chosenDocument.id) : null,
                 documentBroken: chosenDocument?.build_ok === false,
-                variantErrors: !!chosenVariant && chosenVariant.errors > 0,
+                snapshotId: chosenSnapshot ? String(chosenSnapshot.id) : null,
+                resumeLang: (chosenVariant?.lang ?? chosenSnapshot?.lang ?? chosenDocument?.lang ?? chosenFile?.lang ?? null) as 'ru' | 'en' | null,
                 file: useCv || fromLibrary ? null : resume,
-                unsupported: chosenSnapshot && useCv ? LIBRARY_LLM : fromLibrary ? LIBRARY_LLM : null,
+                fileId: fromLibrary ? libraryFile : null,
+                unsupported: chosenSnapshot && useCv && !chosenSnapshot.has_resolved
+                  ? 'у снимка нет итогового резюме для генерации — выберите вариант или файл'
+                  : fromLibrary && chosenFile
+                    ? libraryFileProblem(chosenFile.filename)
+                    : null,
               }} />
           )}
           <Textarea aria-label="Сопроводительное письмо" autosize minRows={6} resize="vertical" value={letter} readOnly={generating}

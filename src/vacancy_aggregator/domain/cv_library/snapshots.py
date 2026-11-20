@@ -366,21 +366,21 @@ async def find_snapshot(session: AsyncSession, snapshot_id: int | None) -> CvSna
     return await session.get(CvSnapshot, snapshot_id) if snapshot_id else None
 
 
-async def all_snapshots(session: AsyncSession) -> list[CvSnapshot]:
-    """Newest first, without the heavy columns (the application dialog, spec 016 §8)."""
-    return list(
-        await session.scalars(
-            select(CvSnapshot)
-            .options(
-                defer(CvSnapshot.markdown),
-                defer(CvSnapshot.plain_text),
-                defer(CvSnapshot.alt),
-                defer(CvSnapshot.resolved),
-                defer(CvSnapshot.experience),
-            )
-            .order_by(CvSnapshot.created_at.desc(), CvSnapshot.id.desc())
+async def all_snapshots(session: AsyncSession) -> list[tuple[CvSnapshot, bool]]:
+    """Newest first, without the heavy columns (the application dialog, spec 016 §8). The flag is
+    whether the snapshot keeps a resolved CV to generate a cover letter from (spec 034 §2)."""
+    rows = await session.execute(
+        select(CvSnapshot, CvSnapshot.resolved.is_not(None))
+        .options(
+            defer(CvSnapshot.markdown),
+            defer(CvSnapshot.plain_text),
+            defer(CvSnapshot.alt),
+            defer(CvSnapshot.resolved),
+            defer(CvSnapshot.experience),
         )
+        .order_by(CvSnapshot.created_at.desc(), CvSnapshot.id.desc())
     )
+    return [(row[0], row[1]) for row in rows]
 
 
 @dataclass

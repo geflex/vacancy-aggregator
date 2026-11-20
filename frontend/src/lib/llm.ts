@@ -116,3 +116,9 @@ export function fileProblem(file: File | null): string | null {
   const ext = file.name.toLowerCase().split('.').pop()
   return ext === 'pdf' || ext === 'txt' || ext === 'md' || ext === 'tex' ? null : 'для генерации — PDF, TXT, MD или TEX'
 }
+
+/** A library file the generation can read (spec 034 §3): TXT/MD only. */
+export function libraryFileProblem(filename: string): string | null {
+  const ext = filename.toLowerCase().split('.').pop()
+  return ext === 'txt' || ext === 'md' ? null : 'для генерации по файлу из библиотеки — TXT или MD'
+}

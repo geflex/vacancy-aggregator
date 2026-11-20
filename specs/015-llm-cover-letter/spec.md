@@ -170,6 +170,11 @@ api_keys:
   - DOC, DOCX, ODT, RTF — генерация недоступна, подсказка «для генерации — PDF, TXT или MD».
   - Из файла контакты **не вырезаются**: под кнопкой предупреждение «файл уходит в LLM целиком,
     вместе с контактами».
+- **Резюме — снимок** (034 §2): текст по встроенному TXT-шаблону из сохранённого в снимке
+  итогового резюме (`resolved`), без контактов. Снимок без `resolved` (в т.ч. снимок
+  TeX-документа) — генерация недоступна.
+- **Резюме — файл из библиотеки** (034 §3): TXT, MD — текстом; прочие форматы — генерация
+  недоступна.
 - **Язык письма:** переключатель `RU / EN`. По умолчанию — язык варианта.
 - Из этого код собирает сообщение пользователя: блоки «Резюме», «Вакансия», «Язык письма» в
   фиксированном формате, именно в этом порядке. Резюме идёт первым: системный промпт и резюме
@@ -213,7 +218,8 @@ api_keys:
 - `vacancy_id`, `cv_variant_id` (обе — `ON DELETE SET NULL`), `created_at`;
 - для файла — `resume_filename`, `resume_sha256` и `resume_mode`: `text` (текст в `user_prompt`) или
   `pdf` (файл ушёл в модель; в `user_prompt` вместо него пометка с именем и хешем). Сам файл в
-  истории не хранится: он сохраняется только при отклике (002);
+  истории не хранится: он сохраняется только при отклике (002); для файла из библиотеки — те же поля
+  (`resume_mode = text`); для снимка — `resume_mode = snapshot` и название снимка (034 §4);
 - `preset_id` (как был на момент генерации; пресет мог измениться или исчезнуть), `provider_id`,
   `protocol`, `model`, `params` (JSONB, ровно то, что ушло в запрос, кроме сообщений);
 - `system_prompt`, `user_prompt` — полный вход, чтобы генерацию можно было воспроизвести;
@@ -268,7 +274,7 @@ api_keys:
 | PUT | `/api/llm/presets/{id}` | обновить пресет |
 | GET | `/api/llm/keys` | `{<provider_id>: {set, last4, source}}` |
 | PUT/DELETE | `/api/llm/keys/{provider_id}` | задать (`{value}`) / удалить ключ |
-| POST | `/api/vacancies/{id}/cover-letter` | multipart: `cv_variant_id` или `resume` (файл), `lang`, `preset_id`, `overrides?` (JSON: `{provider, model, params, system_prompt, pdf_input}`) → поток (NDJSON: `{generation_id}`, `{delta}`…, `{done, usage}` / `{error}`) |
+| POST | `/api/vacancies/{id}/cover-letter` | multipart: ровно одно из `cv_variant_id`, `cv_document_id`, `resume` (файл), `cv_snapshot_id`, `cv_file_id` (034 §5), `lang`, `preset_id`, `overrides?` (JSON: `{provider, model, params, system_prompt, pdf_input}`) → поток (NDJSON: `{generation_id}`, `{delta}`…, `{done, usage}` / `{error}`) |
 | GET | `/api/llm/generations` | список с фильтрами; `?vacancy_id=` — для диалога |
 | GET | `/api/llm/generations/{id}` | полная запись |
 | PATCH | `/api/llm/generations/{id}` | `rating`, `note` |
@@ -334,3 +340,5 @@ api_keys:
   (оформление 001 §8.0).
 - 2026-11-10 — §5.2: сортировка обеих таблиц кликом по заголовку (`sort` по любому столбцу и `order`
   в `GET /llm/generations`), таблица генераций с фильтрами — на панели (001 §8.0).
+- 2026-11-20 — §4.1, §5.1, §7: входом генерации могут быть снимок резюме и файл из библиотеки
+  (034).
