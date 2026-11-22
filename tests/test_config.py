@@ -13,17 +13,8 @@ def _parse(text: str):
 
 
 def test_repo_settings_are_valid() -> None:
-    loaded = load_config(REPO_SETTINGS)
-    assert {s.platform for s in loaded.settings.sources} == {
-        "hh",
-        "talanto",
-        "hirify",
-        "rvc",
-        "habr",
-        "geekjob",
-        "getmatch",
-        "telegram",
-    }
+    """The user edits this file: only «parses without errors» is checked (CLAUDE.md)."""
+    load_config(REPO_SETTINGS)
 
 
 def test_keywords_override_and_extend() -> None:

@@ -17,6 +17,7 @@ _CONNECTORS = {
     "habr": "vacancy_aggregator.connectors.habr:HabrConnector",
     "geekjob": "vacancy_aggregator.connectors.geekjob:GeekjobConnector",
     "getmatch": "vacancy_aggregator.connectors.getmatch:GetmatchConnector",
+    "hirehi": "vacancy_aggregator.connectors.hirehi:HirehiConnector",
     # Spec 005 §3.1: articles a post links to, not a source of its own.
     "telegraph": "vacancy_aggregator.connectors.telegraph:TelegraphConnector",
 }
@@ -83,7 +84,8 @@ def parse_search_url(platform: str, url: str) -> dict[str, Any]:
         raise ValueError(f"это не ссылка на {site}")
     service = getattr(module, "SERVICE_PARAMS", ())
     aliases = {site: name for name, site in getattr(module, "PARAM_ALIASES", {}).items()}
-    params: dict[str, Any] = {}
+    path_params = getattr(module, "path_params", None)
+    params: dict[str, Any] = path_params(parts) if path_params is not None else {}
     for key, value in parse_qsl(parts.query, keep_blank_values=True):
         if key in service:
             continue

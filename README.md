@@ -2,7 +2,7 @@
 
 Личный агрегатор вакансий и рабочее место для откликов. Собирает вакансии по ключевым словам с
 **hh.ru**, **talanto.work**, **hirify.me**, **rvc.global**, **career.habr.com**, **geekjob.ru**,
-**getmatch.ru** и из **Telegram-каналов** (включая отдельные топики форумов), хранит их с
+**getmatch.ru**, **hirehi.ru** и из **Telegram-каналов** (включая отдельные топики форумов), хранит их с
 метаданными, склеивает дубли и показывает в веб-интерфейсе. Там же ведутся отклики, резюме
 и сопроводительные письма. Один пользователь, без авторизации, запуск только локально.
 
@@ -294,7 +294,7 @@ config/
 src/vacancy_aggregator/
   config/                  # модели настроек, загрузка/сохранение с комментариями, .env
   db/                      # SQLAlchemy-модели, migrations/ (Alembic)
-  connectors/              # hh, talanto, hirify, rvc, habr, geekjob, getmatch (Playwright),
+  connectors/              # hh, talanto, hirify, rvc, habr, geekjob, getmatch, hirehi (Playwright),
                            # telegram (Telethon), telegra.ph и переход по ссылкам
   extract/                 # извлечение метаданных из текста (правила)
   language/                # язык текста вакансии: fastText lid.176.ftz по абзацам (030)

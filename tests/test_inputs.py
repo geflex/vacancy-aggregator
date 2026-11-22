@@ -11,7 +11,16 @@ from pathlib import Path
 
 import pytest
 
-from vacancy_aggregator.connectors import geekjob, getmatch, habr, hh, hirify, rvc, talanto
+from vacancy_aggregator.connectors import (
+    geekjob,
+    getmatch,
+    habr,
+    hh,
+    hirehi,
+    hirify,
+    rvc,
+    talanto,
+)
 from vacancy_aggregator.connectors.followed import Target, apply_followed, dump, load
 from vacancy_aggregator.connectors.inputs import reparse
 from vacancy_aggregator.connectors.telegram import TgPost
@@ -43,7 +52,17 @@ def _without_inputs(item: NormalizedVacancy) -> NormalizedVacancy:
 
 @pytest.mark.parametrize("vid", ["138858145", "138493506", "138856360"])
 def test_hh(vid: str) -> None:
-    card = next(c for c in hh.parse_cards(_read("hh", "search.html")) if c.external_id == vid)
+    _check_hh(vid, "search.html")
+
+
+@pytest.mark.parametrize("vid", ["139550387", "139718943", "132524202", "139675003"])
+def test_hh_magritte(vid: str) -> None:
+    """Spec 035 §3.4: the new layout reparsed gives the same vacancy."""
+    _check_hh(vid, "search-magritte.html")
+
+
+def _check_hh(vid: str, search: str) -> None:
+    card = next(c for c in hh.parse_cards(_read("hh", search)) if c.external_id == vid)
     html = _read("hh", f"vacancy-{vid}.html")
     item = _same(hh.from_inputs(web_inputs("hh", vid, html, card, NOW)))
     assert _without_inputs(item) == hh.to_vacancy(card, hh.parse_detail(html))
@@ -53,6 +72,17 @@ def test_hh(vid: str) -> None:
     assert _same(hh.from_inputs(web_inputs("hh", vid, html, stored, NOW))) == dataclasses.replace(
         item, inputs=web_inputs("hh", vid, html, stored, NOW)
     )
+
+
+@pytest.mark.parametrize("vid", ["257334", "256057", "253328"])
+def test_hirehi(vid: str) -> None:
+    cards = hirehi.parse_cards(_read("hirehi", "list.html"))
+    card = next(c for c in cards if c.external_id == vid)
+    html = _read("hirehi", f"detail-{vid}.html")
+    item = _same(hirehi.from_inputs(web_inputs("hirehi", vid, html, card, NOW)))
+    assert _without_inputs(item) == hirehi.to_vacancy(vid, hirehi.parse_detail(html))
+    # A refresh: the page alone (no card) parses to the same vacancy.
+    _same(hirehi.from_inputs(web_inputs("hirehi", vid, html, None, NOW)))
 
 
 def test_rvc() -> None:
@@ -128,8 +158,37 @@ def test_telegram_and_follow() -> None:
     _same(apply_followed(post, stored, where))
 
 
+def test_hirehi_follow() -> None:
+    """Spec 005 §2: a post linking to HireHi takes the data from its page."""
+    target = TelegramTarget(username="belit_jobs")
+    posts = [
+        TgPost(
+            id=11,
+            date=NOW,
+            text="Python dev https://hirehi.ru/development/product-engineer-in-ground-transportation-257334",
+            html="",
+        )
+    ]
+    post = _same(post_vacancy(posts, target, is_group_chat=False, is_private=False))
+    card = next(
+        c for c in hirehi.parse_cards(_read("hirehi", "list.html")) if c.external_id == "257334"
+    )
+    html = _read("hirehi", "detail-257334.html")
+    data = hirehi.from_inputs(web_inputs("hirehi", "257334", html, card, NOW))
+    assert data is not None
+    where = Target(
+        "hirehi",
+        "257334",
+        "https://hirehi.ru/development/product-engineer-in-ground-transportation-257334",
+    )
+    followed = _same(apply_followed(post, data, where))
+    assert followed.followed_url == where.url and followed.title == data.title
+
+
 @pytest.mark.parametrize(
-    "module", [hh, talanto, hirify, rvc, habr, getmatch, geekjob], ids=lambda m: m.__name__
+    "module",
+    [hh, talanto, hirify, rvc, habr, getmatch, geekjob, hirehi],
+    ids=lambda m: m.__name__,
 )
 def test_slim_pages_parse_the_same(module) -> None:
     """Styles, icons and code go (§3.5): every saved page still parses to the same data."""
