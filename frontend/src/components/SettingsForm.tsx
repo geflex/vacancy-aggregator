@@ -294,18 +294,9 @@ export function SaveButtons({ dirty, saving, onSave, onCancel }: {
   )
 }
 
-const EDIT_WINDOW_HELP = 'На сколько назад каждый прогон перечитывает уже известные посты, чтобы подхватить правки. '
-  + 'Посты старше окна и старше последнего собранного не читаются, даже если вакансия удалена с «Не исключать» '
-  + 'или порог «Не собирать вакансии старше» больше. Чтобы собрать старые посты заново, временно увеличьте окно и этот порог.'
-
-const WEB_EDIT_WINDOW_HELP = 'Известные вакансии моложе окна прогон открывает заново, чтобы увидеть правки работодателя '
-  + '(история на площадке, спека 028). Каждая открытая страница — несколько секунд и лишний заход на площадку. '
-  + '0 — не перепроверять.'
-const RECHECK_HELP = 'Одну вакансию из окна правок прогон открывает не чаще раза в этот интервал. '
-  + 'Раньше — только если в выдаче поменялся её заголовок. Так же часто открываются скрытые вакансии '
-  + 'с причинами скрытия — и вне окна правок (спека 029).'
-const TG_RECHECK_HELP = 'Скрытые посты с причинами скрытия прогон перечитывает не чаще раза в этот интервал, '
-  + 'и вне окна правок: вдруг работодатель изменил условия (спека 029).'
+const ARCHIVE_HELP = 'Сколько проверок подряд должны не подтвердить вакансию, чтобы пометить её архивной. '
+  + 'Явный признак архива на странице закрывает сразу. Пусто — общее значение из настроек.'
+  + ' Порог — у площадки или TG-канала.'
 
 /** A placeholder of an empty field: the value it inherits (spec 001 §8.4). */
 const inherited = (value: unknown) => `${value ?? 'нет'} (как в настройках)`
@@ -334,8 +325,10 @@ export function SourceForm({ source, defaults, onChange, onRemove }: {
         <TextInput label="Расписание" placeholder={inherited(defaults.default_schedule)} value={(source.schedule as string) ?? ''} onChange={(e) => set('schedule', e.currentTarget.value)} />
         <TextInput label="Разброс запуска" placeholder={inherited(defaults.schedule_jitter)} value={(source.schedule_jitter as string) ?? ''} onChange={(e) => set('schedule_jitter', e.currentTarget.value)} />
         <TextInput label="Не собирать вакансии старше" placeholder={inherited(defaults.max_age)} value={(source.max_age as string) ?? ''} onChange={(e) => set('max_age', e.currentTarget.value)} />
-        <TextInput label={<HelpLabel label="Окно правок" help={tg ? EDIT_WINDOW_HELP : WEB_EDIT_WINDOW_HELP} />} placeholder="3d (по умолчанию)" value={(source.edit_window as string) ?? ''} onChange={(e) => set('edit_window', e.currentTarget.value)} />
-        <TextInput label={<HelpLabel label="Интервал перепроверки" help={tg ? TG_RECHECK_HELP : RECHECK_HELP} />} placeholder="1d (по умолчанию)" value={(source.recheck_interval as string) ?? ''} onChange={(e) => set('recheck_interval', e.currentTarget.value)} />
+        <NumberInput label={<HelpLabel label="Считать архивом после, прогонов" help={ARCHIVE_HELP} />}
+          placeholder={inherited(defaults.collection?.archive_misses)} min={1}
+          value={(source.archive_misses as number) ?? ''}
+          onChange={(v) => set('archive_misses', v === '' ? undefined : Number(v))} />
         {tg && (
           <TextInput label="Канал / топик" description="@channel, @forum/1 или ссылка t.me" placeholder="@job_python" style={{ gridColumn: 'span 2' }}
             value={(source.url as string) ?? ''} onChange={(e) => set('url', e.currentTarget.value)} />

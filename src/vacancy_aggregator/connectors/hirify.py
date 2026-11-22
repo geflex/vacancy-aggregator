@@ -29,6 +29,7 @@ from vacancy_aggregator.config.models import WebSource, preset_key
 from vacancy_aggregator.connectors.base import (
     Connector,
     ConnectorError,
+    GoneError,
     NormalizedVacancy,
     OldIds,
     RunContext,
@@ -204,6 +205,7 @@ def parse_detail(html: str) -> dict[str, Any] | None:
         "company": company.attributes.get("title") if company else None,
         "tldr": tldr,
         "description_html": description,
+        "archived": "эта вакансия в архиве" in (tree.body.text() if tree.body else "").lower(),
     }
 
 
@@ -271,6 +273,7 @@ def to_vacancy(card: Card, detail: dict[str, Any]) -> NormalizedVacancy:
         published_at=_parse_dt(posting.get("datePosted")),
         metadata={k: v for k, v in metadata.items() if v is not None},
         raw={"fields": fields, "employment_type": ld_types or None},
+        is_archived=detail["archived"],
     )
 
 
@@ -343,9 +346,7 @@ class HirifyConnector(Connector):
                         visit = await ctx.visit(vid, card.title, None)
                         if visit is Visit.KNOWN:
                             continue
-                        fresh += 1  # new or in the edit window: the page is not caught up yet
-                        if visit is Visit.WINDOW:
-                            continue
+                        fresh += 1  # new: the page is not caught up yet
                         seen.add(vid)
                         vacancy = await self._open(page, card, ctx, recorder)
                         if vacancy is None:
@@ -372,10 +373,12 @@ class HirifyConnector(Connector):
             raise ConnectorError("hirify: у вакансии нет ссылки")
         path = vacancy.url.removeprefix(BASE)
         async with browser_context(ctx) as page:
-            await open_start(page, vacancy.url, site="hirify")
+            response = await open_start(page, vacancy.url, site="hirify")
             html = await page.content()
         detail = parse_detail(html)
         if detail is None or not detail["title"]:
+            if response is not None and response.status in (404, 410):
+                raise GoneError(f"hirify: вакансия {vacancy.external_id} — HTTP {response.status}")
             return None
         card = Card(vacancy.external_id, path, vacancy.title, None)
         return from_inputs(web_inputs("hirify", card.external_id, html, card))

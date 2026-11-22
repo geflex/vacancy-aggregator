@@ -181,3 +181,38 @@ async def test_a_long_overdue_job_still_fires(db) -> None:
         if worker._flush_task:
             worker._flush_task.cancel()
         worker.scheduler.shutdown(wait=False)
+
+
+OFF = parse_config(
+    """
+keywords: [python]
+collection: {scheduled: false}
+sources: [{id: a, platform: talanto}]
+""",
+    Path("settings.yaml"),
+).settings
+
+
+@pytest.mark.db
+async def test_automatic_collection_off_keeps_manual_runs(db) -> None:
+    calls = []
+
+    async def fake_run_batch(ids, settings, **kw):
+        calls.append((sorted(ids), kw["trigger"]))
+        return []
+
+    worker = Worker(EnvSettings(), db, OFF, run_batch_fn=fake_run_batch)
+    await worker.apply_schedules()
+    assert worker.scheduler.get_jobs() == []
+
+    async with db.begin() as s:
+        await sync_sources(s, OFF)
+        await enqueue_runs(s, ["a"])
+    await worker.process_queue()
+    await asyncio.sleep(0)
+    await asyncio.gather(*worker._tasks)
+    assert calls == [(["a"], "manual")]
+
+    worker.settings = SETTINGS  # turned back on: the schedule is restored
+    await worker.apply_schedules()
+    assert sorted(j.id for j in worker.scheduler.get_jobs()) == ["source:a", "source:b"]

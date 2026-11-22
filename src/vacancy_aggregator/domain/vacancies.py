@@ -123,6 +123,7 @@ async def upsert_vacancy(
             last_seen_at=now,
             updated_at=now,
             skills_version=version,
+            checked_at=now,
             **new_values,
         )
         position_sync.new_vacancy(session, vacancy)
@@ -148,6 +149,21 @@ async def upsert_vacancy(
         await position_sync.apply(session)
         return UpsertResult("created", vacancy.id, linked, auto_hidden=auto_hidden)
 
+    if item.is_archived:
+        # The platform's archive page: close the vacancy, keep the data we have (spec 036 §5.1).
+        existing.last_seen_at = now
+        existing.checked_at = now
+        existing.misses = 0
+        if not existing.is_archived:
+            run_id = revision.run_id if revision is not None else None
+            await revisions.record_closed(session, existing, run_id, now)
+            existing.is_archived = True
+            existing.updated_at = now
+            position_sync.touch(session, existing)
+            await position_sync.apply(session)
+            return UpsertResult("updated", existing.id)
+        return UpsertResult("unchanged", existing.id)
+
     changed = any(getattr(existing, f) != new_values[f] for f in _CONTENT_FIELDS)
     text_changed = (existing.title, existing.description_text) != (
         item.title,
@@ -161,6 +177,8 @@ async def upsert_vacancy(
     if item.inputs is not None:
         await revisions.save_inputs(session, existing.id, item.inputs)
     existing.last_seen_at = now
+    existing.checked_at = now
+    existing.misses = 0
     existing.raw = item.raw
     existing.skills_version = version
     if changed:

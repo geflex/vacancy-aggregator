@@ -172,3 +172,12 @@ def test_parse_search_url_rejects_other_sites() -> None:
         parse_search_url("hh", "https://evilhh.ru/search/vacancy")
     with pytest.raises(ValueError):
         parse_search_url("telegram", "https://t.me/x")
+
+
+def test_archived_page() -> None:
+    html = (FIXTURES / "vacancy-archived-138399907.html").read_text(encoding="utf-8")
+    detail = parse_detail(html)
+    assert detail is not None and detail["archived"]
+    card = parse_cards(SEARCH)[0]
+    v = to_vacancy(card, detail)
+    assert v.is_archived and "Python Developer" in v.title

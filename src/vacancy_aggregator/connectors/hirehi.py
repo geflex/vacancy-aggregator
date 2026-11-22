@@ -29,6 +29,7 @@ from vacancy_aggregator.config.models import WebSource
 from vacancy_aggregator.connectors.base import (
     Connector,
     ConnectorError,
+    GoneError,
     NormalizedVacancy,
     OldIds,
     RunContext,
@@ -373,9 +374,7 @@ class HirehiConnector(Connector):
                         visit = await ctx.visit(vid, card.title, card.published_at)
                         if visit is Visit.KNOWN:
                             continue
-                        fresh += 1  # new or in the edit window: the page is not caught up yet
-                        if visit is Visit.WINDOW:
-                            continue
+                        fresh += 1  # new: the page is not caught up yet
                         seen.add(vid)
                         vacancy = await self._open(page, card, ctx, recorder)
                         if vacancy is None:
@@ -396,9 +395,12 @@ class HirehiConnector(Connector):
         if not vacancy.url:
             raise ConnectorError("hirehi: у вакансии нет ссылки для обновления")
         async with browser_context(ctx) as page:
-            await open_start(page, vacancy.url, site="hirehi")
+            response = await open_start(page, vacancy.url, site="hirehi")
             html = await page.content()
-        return from_inputs(web_inputs("hirehi", vacancy.external_id, html))
+        item = from_inputs(web_inputs("hirehi", vacancy.external_id, html))
+        if item is None and response is not None and response.status in (404, 410):
+            raise GoneError(f"hirehi: вакансия {vacancy.external_id} — HTTP {response.status}")
+        return item
 
     async def _open(
         self, page: Page, card: Card, ctx: RunContext, recorder: Recorder

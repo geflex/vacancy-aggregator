@@ -31,6 +31,7 @@ from vacancy_aggregator.config.models import WebSource
 from vacancy_aggregator.connectors.base import (
     Connector,
     ConnectorError,
+    GoneError,
     NormalizedVacancy,
     OldIds,
     RunContext,
@@ -270,9 +271,7 @@ class GeekjobConnector(Connector):
                                 break
                             old.add(vid, card.published_at + DAY)
                             continue
-                        fresh += 1  # new or in the edit window: the page is not caught up yet
-                        if visit is Visit.WINDOW:
-                            continue
+                        fresh += 1  # new: the page is not caught up yet
                         seen.add(vid)
                         vacancy = await self._open(page, card, ctx, recorder)
                         if vacancy is None:
@@ -295,9 +294,12 @@ class GeekjobConnector(Connector):
     async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
         url = vacancy.url or f"{BASE}/vacancy/{vacancy.external_id}"
         async with browser_context(ctx) as page:
-            await open_start(page, url, site="geekjob")
+            response = await open_start(page, url, site="geekjob")
             html = await page.content()
-        return from_inputs(web_inputs("geekjob", vacancy.external_id, html))
+        item = from_inputs(web_inputs("geekjob", vacancy.external_id, html))
+        if item is None and response is not None and response.status in (404, 410):
+            raise GoneError(f"geekjob: вакансия {vacancy.external_id} — HTTP {response.status}")
+        return item
 
     async def _open(
         self, page: Page, card: Card, ctx: RunContext, recorder: Recorder

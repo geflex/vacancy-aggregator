@@ -37,7 +37,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-r
 
 import { api, toQuery } from '../api/client'
 import {
-  useDedupStatus, useExclusions, useFacets, useInvalidateVacancies, useSaveSettings, useSaveYamlFile, useSettings, useSources, useYamlFiles,
+  useDedupStatus, useExclusions, useFacets, useInvalidateVacancies, useSaveSettings, useSaveYamlFile, useSavedFilters, useSettings, useSources, useYamlFiles,
 } from '../api/hooks'
 import type { SettingsDocument, YamlFile } from '../api/types'
 import { HelpLabel } from '../components/HelpLabel'
@@ -100,6 +100,15 @@ function GeneralTab({ doc, setDoc, deadlineChanged, recalculate, setRecalculate 
 }) {
   const set = (path: string, value: unknown, keepNull = false) => setDoc(setPath(doc, path.split('.'), value, keepNull))
   const n = doc.notifications ?? {}
+  const sets = useSavedFilters()
+  const collection = doc.collection ?? {}
+  const selected: number[] = collection.recheck_sets ?? []
+  const saved = sets.data ?? []
+  const setOptions = [
+    ...saved.map((s) => ({ value: String(s.id), label: s.name })),
+    ...selected.filter((id) => !saved.some((s) => s.id === id))
+      .map((id) => ({ value: String(id), label: `#${id} — набор удалён` })),
+  ]
   return (
     <Stack>
       <Card withBorder>
@@ -126,6 +135,24 @@ function GeneralTab({ doc, setDoc, deadlineChanged, recalculate, setRecalculate 
           <NumberInput label="Параллельных источников" placeholder="2" min={1} max={8} value={doc.worker?.concurrency ?? ''}
             onChange={(v) => set('worker.concurrency', v === '' ? undefined : Number(v))} />
         </SimpleGrid>
+        <SwitchField mt="sm" label="Автоматический сбор по расписанию" checked={collection.scheduled !== false}
+          onChange={(e) => set('collection.scheduled', e.currentTarget.checked ? undefined : false)} />
+        <Text size="xs" c="dimmed" mb="sm">
+          Выключает только фоновые прогоны по расписанию. Ручной запуск источника, «Обновить» и добавление по ссылке работают.
+        </Text>
+        <SimpleGrid cols={{ base: 1, md: 3 }}>
+          <TextInput label="Интервал перепроверки" description="как часто открывать одну вакансию заново: 12h, 1d" placeholder="1d"
+            value={(collection.recheck_interval as string) ?? ''} onChange={(e) => set('collection.recheck_interval', e.currentTarget.value)} />
+          <NumberInput label="Считать архивом после, прогонов" description="недоступна подряд; явный архив закрывает сразу" placeholder="3" min={1}
+            value={(collection.archive_misses as number) ?? ''} onChange={(v) => set('collection.archive_misses', v === '' ? undefined : Number(v))} />
+          <MultiSelect label="Перепроверять наборы" description="вакансии из сохранённых наборов ленты" placeholder={sets.data?.length ? 'не перепроверять' : 'наборов нет — сохраните в ленте'}
+            data={setOptions} disabled={!sets.data && !selected.length} value={selected.map(String)}
+            onChange={(v) => set('collection.recheck_sets', v.map(Number))} />
+        </SimpleGrid>
+        <Text size="xs" c="dimmed" mt="xs">
+          Перепроверка открывает страницы выбранных вакансий по одной, не чаще интервала: это давление на площадки и время прогона.
+          Скрытые с причинами перепроверяются и без наборов. Пустой выбор — не перепроверять по наборам.
+        </Text>
       </Card>
       <Card withBorder>
         <Title order={5} mb="sm">Отклики</Title>

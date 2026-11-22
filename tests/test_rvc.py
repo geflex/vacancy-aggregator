@@ -130,3 +130,11 @@ def test_search_url() -> None:
         "&workArrangement=FULLY_REMOTE%2CHYBRID&includeWithoutSalary=true"
     )
     assert search_url({}) == "https://app.rvc.global/jobs"
+
+
+def test_archived_page() -> None:
+    html = (FIXTURES / "archived-565368.html").read_text(encoding="utf-8")
+    detail = parse_detail(html, NOW)
+    assert detail is not None and detail["archived"]
+    card = parse_cards(PYTHON, NOW)[0]
+    assert to_vacancy(card, detail).is_archived

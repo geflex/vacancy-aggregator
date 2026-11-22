@@ -147,6 +147,8 @@ class Vacancy(Base):
             "ix_vacancies_source_published", "source_id", text("published_at DESC"), text("id DESC")
         ),
         Index("ix_vacancies_published", text("published_at DESC"), text("id DESC")),
+        # Rechecking due vacancies of a source by their own links (spec 036 §4.3).
+        Index("ix_vacancies_source_checked", "source_id", "checked_at"),
         # The company the vacancy belongs to (spec 021, plan §1).
         Index("ix_vacancies_company_norm", text(f"va_company_norm({COMPANY_OF_VACANCY_SQL})")),
         Index("ix_vacancies_group_id", "group_id"),
@@ -164,6 +166,9 @@ class Vacancy(Base):
     last_seen_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
     is_archived: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Spec 036 §5: consecutive checks that did not confirm the vacancy, and the last such check.
+    misses: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    checked_at: Mapped[datetime | None]
     # Every vacancy has a position (spec 006 §2); a new one gets its own on flush.
     group_id: Mapped[int] = mapped_column(ForeignKey("vacancy_groups.id"))
     # Spec 004: stored similar pairs were computed with these settings (None: not computed).

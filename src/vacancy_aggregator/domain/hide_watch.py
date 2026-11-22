@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.config.models import HidingSettings
 from vacancy_aggregator.config.store import current_language_settings
-from vacancy_aggregator.db.models import Exclusion, Vacancy, VacancyGroup, VacancyInput
+from vacancy_aggregator.db.models import Exclusion, Vacancy, VacancyGroup
 from vacancy_aggregator.domain import groups
 from vacancy_aggregator.domain.hide_reasons import (
     SALARY,
@@ -116,27 +116,26 @@ async def due_hidden(
 ) -> list[Vacancy]:
     """Vacancies of the source in hidden positions with watched reasons, due to be opened again
     (§4.4): young enough, not opened within `interval`, archived ones too; the longest unopened
-    first."""
+    first. «Opened» is the last check by its own link (spec 036 §6.4)."""
     reasons = watched_reasons(hiding)
     if not reasons or limit <= 0:
         return []
-    fetched = VacancyInput.fetched_at
+    checked = Vacancy.checked_at
     rows = await session.scalars(
         select(Vacancy)
         .join(VacancyGroup, VacancyGroup.id == Vacancy.group_id)
-        .outerjoin(VacancyInput, VacancyInput.vacancy_id == Vacancy.id)
         .where(
             Vacancy.source_id == source_id,
             VacancyGroup.hidden.is_(True),
             VacancyGroup.hide_reasons.overlap(reasons),
             func.coalesce(Vacancy.published_at, Vacancy.first_seen_at) >= now - max_age,
-            (fetched.is_(None)) | (fetched <= now - interval),
+            (checked.is_(None)) | (checked <= now - interval),
             ~exists().where(
                 Exclusion.source_id == Vacancy.source_id,
                 Exclusion.external_id == Vacancy.external_id,
             ),
         )
-        .order_by(fetched.asc().nulls_first(), Vacancy.id)
+        .order_by(checked.asc().nulls_first(), Vacancy.id)
         .limit(limit)
     )
     return list(rows)

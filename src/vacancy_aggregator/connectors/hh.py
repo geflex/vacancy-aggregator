@@ -29,6 +29,7 @@ from vacancy_aggregator.config.models import WebSource
 from vacancy_aggregator.connectors.base import (
     Connector,
     ConnectorError,
+    GoneError,
     NormalizedVacancy,
     OldIds,
     RunContext,
@@ -347,9 +348,7 @@ class HhConnector(Connector):
                         visit = await ctx.visit(vid, card.title, None)
                         if visit is Visit.KNOWN:
                             continue
-                        fresh += 1  # new or in the edit window: the page is not caught up yet
-                        if visit is Visit.WINDOW:
-                            continue
+                        fresh += 1  # new: the page is not caught up yet
                         seen.add(vid)
                         vacancy = await self._open(page, card, ctx, recorder)
                         if vacancy is None:
@@ -369,10 +368,13 @@ class HhConnector(Connector):
 
     async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
         async with browser_context(ctx, proxy=ctx.env.hh_proxy_url) as page:
-            await open_start(page, f"{BASE}/vacancy/{vacancy.external_id}", site="hh")
+            response = await open_start(page, f"{BASE}/vacancy/{vacancy.external_id}", site="hh")
             html = await page.content()
         card = Card(vacancy.external_id, vacancy.title)
-        return from_inputs(web_inputs("hh", card.external_id, html, card))
+        item = from_inputs(web_inputs("hh", card.external_id, html, card))
+        if item is None and response is not None and response.status in (404, 410):
+            raise GoneError(f"hh: вакансия {vacancy.external_id} — HTTP {response.status}")
+        return item
 
     async def _answer_popups(self, page: Page) -> None:
         for text in POPUP_BUTTONS:

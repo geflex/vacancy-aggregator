@@ -9,7 +9,7 @@ import contextlib
 import random
 from collections.abc import AsyncIterator
 
-from patchright.async_api import Locator, Page
+from patchright.async_api import Locator, Page, Response
 from patchright.async_api import TimeoutError as PlaywrightTimeout
 
 from vacancy_aggregator.connectors.browser import current_throttle, goto
@@ -18,13 +18,14 @@ from vacancy_aggregator.connectors.browser import current_throttle, goto
 READ_MAX_S = 12.0
 
 
-async def open_start(page: Page, url: str, *, site: str) -> None:
+async def open_start(page: Page, url: str, *, site: str) -> Response | None:
     """Open a search page like a bookmark and wait until the app is interactive."""
-    await goto(page, url, site=site)
+    response = await goto(page, url, site=site)
     # Long-polling pages never go idle; the content is there anyway.
     with contextlib.suppress(PlaywrightTimeout):
         await page.wait_for_load_state("networkidle", timeout=15_000)
     await asyncio.sleep(random.uniform(0.8, 2.0))
+    return response
 
 
 async def scroll_into_view(page: Page, locator: Locator, *, max_steps: int = 40) -> None:

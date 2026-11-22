@@ -18,14 +18,13 @@ from vacancy_aggregator.connectors.base import (
     DEFAULT_OPTIONS,
     ConnectorError,
     FetchOptions,
+    GoneError,
     StoredVacancy,
     UnavailableError,
 )
 from vacancy_aggregator.db.models import Run, Vacancy
-from vacancy_aggregator.domain import revisions
-from vacancy_aggregator.domain.vacancies import upsert_vacancy
-from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.runs.by_link import add_by_link, refresh_link
+from vacancy_aggregator.runs.checks import apply_gone, apply_item, apply_miss
 from vacancy_aggregator.runs.follow import Follower, one_vacancy_context, with_redirects
 from vacancy_aggregator.runs.pipeline import ConnectorFactory, default_connector_factory
 from vacancy_aggregator.runs.queue import CHANNEL
@@ -107,13 +106,17 @@ async def refresh_vacancy(
             raise ConnectorError("вакансия удалена")
         source = settings.source(source_id)
         connector = connector_factory(source.platform)
+        gone = False
         try:
             item = await connector.fetch_one(
                 one_vacancy_context(source, settings, env, options), stored
             )
         except UnavailableError:
-            # Hidden from search on the platform: for us the vacancy is gone (spec 029 §4.4).
+            # Hidden from search on the platform: for us it is gone for now (spec 029 §4.4).
             item = None
+        except GoneError:
+            # The platform definitively has no such vacancy (spec 036 §5.1).
+            item, gone = None, True
         # Spec 005: the post and the platform page it links to, opened again.
         platforms = list(getattr(source, "follow_links", []))
         if item is not None and platforms:
@@ -127,27 +130,39 @@ async def refresh_vacancy(
                 item = with_redirects(item, redirects)
             follow_error = follower.errors[0] if follower.errors else None
         async with sessionmaker.begin() as session:
-            if item is None:
-                vacancy = await session.get_one(Vacancy, run.vacancy_id)
-                await revisions.record_closed(session, vacancy, run_id, datetime.now(UTC))
-                vacancy.is_archived = True
+            vacancy = await session.get_one(Vacancy, run.vacancy_id)
+            if gone:
+                await apply_gone(session, vacancy, run_id, datetime.now(UTC))
                 error = "вакансии больше нет на площадке — помечена архивной"
+            elif item is None:
+                checked = await apply_miss(
+                    session,
+                    vacancy,
+                    source,
+                    settings,
+                    run_id=run_id,
+                    now=datetime.now(UTC),
+                )
+                if checked.closed:
+                    error = "вакансии больше нет на площадке — помечена архивной"
+                else:
+                    error = (
+                        f"вакансия недоступна ({checked.miss} из "
+                        f"{settings.archive_misses_for(source)})"
+                    )
             else:
                 fetched = 1
-                item.external_id = stored.external_id  # the platform id is the same vacancy
-                own = [u for u in [item.metadata.get("tg.channel")] if u]
-                text_ = f"{item.title}\n{item.description_text or ''}"
-                extracted = extract_metadata(text_, ignore_usernames=own)
-                result = await upsert_vacancy(
+                checked = await apply_item(
                     session,
-                    source_id,
+                    vacancy,
                     item,
-                    extracted,
-                    dedup=settings.dedup,
-                    revision=revisions.RevisionOrigin(run_id, "refresh"),
-                    hiding=settings.hiding,
+                    source,
+                    settings,
+                    run_id=run_id,
+                    now=datetime.now(UTC),
+                    kind="refresh",
                 )
-                updated = int(result.status == "updated")
+                updated = int(checked.updated)
                 if follow_error:
                     status, error = (
                         "partial",

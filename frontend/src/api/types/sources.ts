@@ -60,11 +60,21 @@ export interface ExclusionPage {
 export type SettingsDocument = Record<string, unknown> & {
   keywords?: string[]
   sources?: SourceDocument[]
+  collection?: CollectionDocument
+}
+
+export type CollectionDocument = Record<string, unknown> & {
+  scheduled?: boolean
+  recheck_interval?: string
+  recheck_sets?: number[]
+  archive_misses?: number
 }
 
 export type SourceDocument = Record<string, unknown> & {
   id: string
   platform: string
+  /** Consecutive misses before the vacancy is archived; empty — the common setting. */
+  archive_misses?: number
 }
 
 /** A config file besides settings.yaml, as text — the YAML tab of the settings (spec 001 §8.5). */

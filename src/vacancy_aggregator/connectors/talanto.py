@@ -31,6 +31,7 @@ from vacancy_aggregator.config.models import WebSource
 from vacancy_aggregator.connectors.base import (
     Connector,
     ConnectorError,
+    GoneError,
     NormalizedVacancy,
     OldIds,
     RunContext,
@@ -267,9 +268,7 @@ class TalantoConnector(Connector):
                         visit = await ctx.visit(vid, card.label, None)
                         if visit is Visit.KNOWN:
                             continue
-                        fresh += 1  # new or in the edit window: the page is not caught up yet
-                        if visit is Visit.WINDOW:
-                            continue
+                        fresh += 1  # new: the page is not caught up yet
                         seen.add(vid)
                         vacancy = await self._open(page, card, ctx, recorder)
                         if vacancy is None:
@@ -291,8 +290,11 @@ class TalantoConnector(Connector):
     async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
         url = vacancy.url or f"{BASE}/jobs/{vacancy.external_id}"
         async with browser_context(ctx) as page:
-            await open_start(page, url, site="talanto")
+            response = await open_start(page, url, site="talanto")
             html = await page.content()
+        if response is not None and response.status == 410:
+            # A closed vacancy page: the platform's definitive answer (spec 036 §5.1).
+            raise GoneError(f"talanto: вакансия {vacancy.external_id} закрыта (HTTP 410)")
         return from_inputs(web_inputs("talanto", vacancy.external_id, html))
 
     async def _open(

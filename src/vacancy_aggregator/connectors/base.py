@@ -41,15 +41,10 @@ DEFAULT_OPTIONS = FetchOptions()
 
 
 class Visit(Enum):
-    """What to do with a card of the search (spec 028 §3.6)."""
+    """What to do with a card of the search (spec 036 §4.1): only unknown cards are opened."""
 
     NEW = "new"  # unknown: open it
-    RECHECK = "recheck"  # known, in the edit window and due: open it again
-    WINDOW = "window"  # known, in the window, not due: skip, but the page is not caught up yet
-    KNOWN = "known"  # known outside the window (or excluded): skip
-
-
-VisitFn = Callable[[str, str | None, datetime | None], Awaitable[Visit]]
+    KNOWN = "known"  # known or excluded: skip
 
 
 @dataclass
@@ -70,15 +65,11 @@ class RunContext:
     request_delay: tuple[float, float] = (1.5, 4.0)
     block_resources: bool = False
     new_cursor: Cursor | None = None
-    # Spec 028 §3.6: decides about known vacancies; none — known ones are skipped.
-    visit_fn: VisitFn | None = None
 
     async def visit(
         self, external_id: str, title: str | None = None, published_at: datetime | None = None
     ) -> Visit:
         """The card's fate: `title` and `published_at` as the search shows them, if it does."""
-        if self.visit_fn is not None:
-            return await self.visit_fn(external_id, title, published_at)
         return Visit.KNOWN if await self.known(external_id) else Visit.NEW
 
     def set_cursor(self, cursor: Cursor) -> None:
@@ -150,6 +141,11 @@ class UnavailableError(ConnectorError):
     hh.ru answers 403 for a vacancy hidden from search with an ordinary site page (not a
     captcha): the vacancy is gone for us, not the site (spec 029 §4.4).
     """
+
+
+class GoneError(ConnectorError):
+    """The platform definitively has no such vacancy (spec 036 §5.1): `404`/`410` with no page
+    to parse. An uncertain miss is `fetch_one` returning None instead."""
 
 
 class Connector(ABC):

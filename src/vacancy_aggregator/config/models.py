@@ -34,16 +34,6 @@ def _validate_duration(value: str) -> str:
     return value
 
 
-def parse_window(value: str) -> timedelta:
-    """An edit window (spec 028 §3.6): a duration, or `0` — off."""
-    return timedelta(0) if value.strip() == "0" else parse_duration(value)
-
-
-def _validate_window(value: str) -> str:
-    parse_window(value)
-    return value
-
-
 def schedule_interval(schedule: str) -> timedelta | None:
     """The interval of an interval schedule (`2h`); None for cron."""
     return parse_duration(schedule) if _DURATION_RE.match(schedule.strip()) else None
@@ -65,7 +55,6 @@ class _Model(BaseModel):
 
 
 Duration = Annotated[str, AfterValidator(_validate_duration)]
-Window = Annotated[str, AfterValidator(_validate_window)]
 """`30m`, `2h`, `7d`, ..."""
 Schedule = Annotated[str, AfterValidator(_validate_schedule)]
 """Interval (`2h`) or cron (`0 9 * * 1-5`)."""
@@ -114,6 +103,19 @@ class NotificationSettings(_Model):
 
 class WorkerSettings(_Model):
     concurrency: int = Field(2, ge=1, le=8)
+
+
+class CollectionSettings(_Model):
+    """Collecting in general (spec 036 §3–§5)."""
+
+    # Automatic runs by schedule; manual runs and single-vacancy refreshes are not affected.
+    scheduled: bool = True
+    # Known vacancies are opened again at most this often (spec 036 §4).
+    recheck_interval: Duration = "1d"
+    # Ids of saved feed filter sets (spec 001 §8.2): the vacancies to recheck; empty — none.
+    recheck_sets: list[int] = []
+    # Consecutive misses before a vacancy is archived (spec 036 §5.3); a source may override.
+    archive_misses: int = Field(3, ge=1)
 
 
 class ApplicationSettings(_Model):
@@ -261,6 +263,8 @@ class SourceBase(_Model):
     schedule: Schedule | None = None
     schedule_jitter: Duration | None = None
     max_age: Duration | None = None
+    # Consecutive misses before the vacancy is archived; none — `collection.archive_misses`.
+    archive_misses: int | None = Field(None, ge=1)
     request_delay: RequestDelay | None = None
     max_items_per_run: int | None = Field(None, ge=1)
     block_resources: bool | None = None
@@ -301,10 +305,6 @@ class WebSource(SourceBase):
     params: WebParams = WebParams()
     # Sequence: a platform narrows the item type (HhSource), a list would be invariant.
     param_presets: Sequence[WebParams] = []
-    # Known vacancies this recent are opened again to see the platform's edits, each at most
-    # once per `recheck_interval` (spec 028 §3.6); `0` — never.
-    edit_window: Window = "3d"
-    recheck_interval: Duration = "1d"
 
     def search_params(self) -> list[dict[str, Any]]:
         """One dict per search: preset over params, `None` dropped; no presets -> params alone.
@@ -362,10 +362,6 @@ FollowPlatform = Literal[
 class TelegramSource(SourceBase):
     platform: Literal["telegram"]
     url: str
-    # Recent posts are re-read every run to pick up edits (plan §4.5); `0` — never.
-    edit_window: Window = "3d"
-    # Hidden posts with watched hiding reasons are read again at most this often (spec 029 §4.4).
-    recheck_interval: Duration = "1d"
     # Spec 005: a post linking to one vacancy of these platforms (or to one telegra.ph article)
     # takes its data from there.
     follow_links: list[FollowPlatform] = []
@@ -410,6 +406,7 @@ class Settings(_Model):
     dedup: DedupSettings = DedupSettings()
     notifications: NotificationSettings = NotificationSettings()
     worker: WorkerSettings = WorkerSettings()
+    collection: CollectionSettings = CollectionSettings()
     # Days of the apply deadline, the goal and the stats are calendar days here (spec 014 §2).
     timezone: TimeZone = "Europe/Moscow"
     applications: ApplicationSettings = ApplicationSettings()
@@ -480,6 +477,12 @@ class Settings(_Model):
 
     def max_age_for(self, source: SourceBase) -> timedelta:
         return parse_duration(source.max_age or self.max_age)
+
+    def archive_misses_for(self, source: SourceBase) -> int:
+        return source.archive_misses or self.collection.archive_misses
+
+    def recheck_interval(self) -> timedelta:
+        return parse_duration(self.collection.recheck_interval)
 
     def request_delay_for(self, source: SourceBase) -> tuple[float, float]:
         return source.request_delay or self.request_delay
