@@ -22,7 +22,8 @@
 % * The title of the current section is shown at the top of every following page (fancyhdr +
 %   atbegshi): \sectionmark remembers the title, every page shipout passes it to the header;
 %   the first page of the document has no header. A page that begins with a section title shows
-%   no header: the title itself is there, and repeating it above would say the same twice.
+%   no header — repeating the title above would say the same twice — and the title takes the
+%   header's place: the body moves up, so no empty strip is left at the top.
 % * Contact icons: editor_py's icons as vector paths drawn by TikZ (\cvicon), no image files.
 \documentclass[12pt]{article}
 
@@ -124,10 +125,26 @@
 }
 
 % The running title is typeset inside the output routine, before the page is shipped out:
-% the check has to run before \@outputpage builds the header.
+% the check has to run before \@outputpage builds the header. On a page that begins with a
+% section title the header is empty and the body takes its place: the head separation shrinks
+% by \cvheadlift — the distance from the top of the body to the running title (the header box
+% is \headheight tall and \headsep below it; the title itself is pushed 0.5em down and lowered
+% by 1.5em, see the header content below) — so the title stands where the running title would
+% have stood, with no empty strip left above it. Keep the length in sync with the header.
+\newlength{\cvheadlift}
+\setlength{\cvheadlift}{20.8pt}
 \makeatletter
 \let\cv@outputpage\@outputpage
-\def\@outputpage{\directlua{cv_detect_top_heading()}\cv@outputpage}
+\def\@outputpage{%
+  \directlua{cv_detect_top_heading()}%
+  \ifcvtopheading
+    \begingroup
+      \advance\headsep by -\cvheadlift
+      \cv@outputpage
+    \endgroup
+  \else
+    \cv@outputpage
+  \fi}
 \makeatother
 
 % Page style for normal pages: no running title on a page that begins with a section title
