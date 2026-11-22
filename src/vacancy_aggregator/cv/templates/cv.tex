@@ -21,7 +21,9 @@
 %   company or a section (the variant's layout) adds \newpage.
 % * The title of the current section is shown at the top of every following page (fancyhdr +
 %   atbegshi): \sectionmark remembers the title, every page shipout passes it to the header;
-%   the first page of the document has no header.
+%   the first page of the document has no header. A page that begins with a section title shows
+%   no header — repeating the title above would say the same twice — and the title takes the
+%   header's place: the body moves up, so no empty strip is left at the top.
 % * Contact icons: editor_py's icons as vector paths drawn by TikZ (\cvicon), no image files.
 \documentclass[12pt]{article}
 
@@ -94,10 +96,73 @@
 % Prevent subsections from changing anything
 \renewcommand{\subsectionmark}[1]{}
 
-% Page style for normal pages
+% A section heading marks its page (mark class 100, see \titleformat). When a page is output,
+% that mark is at the very top of the page body exactly when the page begins with a heading:
+% Lua walks the head of \@outputbox, skipping glue, kerns and penalties. Any box before the
+% mark means ordinary content comes first, so the page keeps its running title.
+\newif\ifcvtopheading
+\directlua{
+  local function cv_page_top_heading()
+    local box = tex.box["@outputbox"]
+    local item = box and box.head
+    while item do
+      local id = item.id
+      if id == node.id("glue") or id == node.id("kern") or id == node.id("penalty")
+          or id == node.id("whatsit") then
+        item = item.next
+      elseif id == node.id("mark") then
+        if item.class == 100 then return true end
+        item = item.next
+      else
+        return false
+      end
+    end
+    return false
+  end
+  function cv_detect_top_heading()
+    tex.sprint("\\cvtopheading" .. (cv_page_top_heading() and "true" or "false"))
+  end
+}
+
+% The running title is typeset inside the output routine, before the page is shipped out:
+% the check has to run before \@outputpage builds the header. On a page that begins with a
+% section title the header is empty and the body takes its place: the head separation shrinks
+% by \cvheadlift — the distance from the top of the body to the running title (the header box
+% is \headheight tall and \headsep below it; the title itself is pushed 0.5em down and lowered
+% by 1.5em, see the header content below) — so the title stands where the running title would
+% have stood, with no empty strip left above it. Keep the length in sync with the header.
+\newlength{\cvheadlift}
+\setlength{\cvheadlift}{20.8pt}
+\makeatletter
+\let\cv@outputpage\@outputpage
+\def\@outputpage{%
+  \directlua{cv_detect_top_heading()}%
+  \ifcvtopheading
+    \begingroup
+      \advance\headsep by -\cvheadlift
+      \cv@outputpage
+    \endgroup
+  \else
+    \cv@outputpage
+  \fi}
+\makeatother
+
+% Page style for normal pages: no running title on a page that begins with a section title
+% (the title itself is there, the header would repeat it). The head rule goes with the title:
+% an empty header would leave a bare line at the top of the page. fancyhdr draws the rule
+% after the header text, so the width is set from inside the header (globally: the text is
+% typeset in a box of its own, a local setting would be lost before the rule).
+\def\cvheadrulewidth{0.4pt}
+\def\cvnorulewidth{0pt}
 \fancypagestyle{sectionheader}{%
   \fancyhf{}%
-  \fancyhead[L]{\vspace*{0.5em}\raisebox{-1.5em}{\normalfont\normalsize\bfseries\lastsectiontitle}}%
+  \fancyhead[L]{%
+    \ifcvtopheading
+      \global\let\headrulewidth\cvnorulewidth
+    \else
+      \global\let\headrulewidth\cvheadrulewidth
+      \vspace*{0.5em}\raisebox{-1.5em}{\normalfont\normalsize\bfseries\lastsectiontitle}%
+    \fi}%
   \renewcommand{\footrulewidth}{0pt}%
 }
 
@@ -129,9 +194,11 @@
 \setlength{\emergencystretch}{3em}
 \hbadness=10000
 
-% Section formatting
+% Section formatting. The mark sticks to the heading: without \nobreak a page break at the
+% interline glue after the mark (marks are discardable) would leave the mark on the previous
+% page and the heading here, and the page would keep a header repeating that same heading.
 \titleformat{\section}
-{\normalsize\bfseries\scshape}
+{\marks100{cv}\nobreak\normalsize\bfseries\scshape}
 {}{0em}{}[\titlerule]
 \titlespacing*{\section}{0pt}{1.2\baselineskip}{0.4\baselineskip}
 

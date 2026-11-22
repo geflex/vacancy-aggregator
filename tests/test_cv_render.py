@@ -1,8 +1,10 @@
 """Templates and renderers of resumes (spec 010 §2, §3, §5). A synthetic profile."""
 
 import shutil
+from io import BytesIO
 
 import pytest
+from pypdf import PdfReader
 from test_cv import T, run
 
 from vacancy_aggregator.cv.latex import LatexError, build, log_tail
@@ -121,6 +123,18 @@ async def test_latex_build() -> None:
     assert pdf.startswith(b"%PDF") and page_count(pdf) == 2
     grouped = run({"layout": {"group_by_project": True}})  # spec 010 §5
     assert (await build(render(grouped.cv, LATEX))).startswith(b"%PDF")
+
+
+@needs_lualatex
+async def test_running_title_on_a_page_with_a_section() -> None:
+    """A page that begins with a section title has no running head above it (spec 010 §2)."""
+    res = run({"layout": {"section_breaks": {"education": True}}})
+    pdf = await build(render(res.cv, LATEX))
+    pages = [page.extract_text() or "" for page in PdfReader(BytesIO(pdf)).pages]
+    education = next(text for text in pages if "Университет" in text)
+    assert "ОПЫТ" not in education  # no running head of the previous section either
+    # The heading itself is there, once (small caps come out with a space: «ОБР АЗОВАНИЕ»).
+    assert education.replace(" ", "").count("ОБРАЗОВАНИЕ") == 1
 
 
 @needs_lualatex
