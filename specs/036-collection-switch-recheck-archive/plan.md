@@ -86,7 +86,7 @@
 
 ### 1.5 БД и API
 
-- Миграция `0036`:
+- Миграция `0038`:
   - `vacancies.misses integer not null default 0`;
   - `vacancies.checked_at timestamptz null`;
   - backfill `checked_at = vacancy_inputs.fetched_at`.

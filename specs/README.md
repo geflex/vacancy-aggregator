@@ -66,4 +66,4 @@ specs/
 | 033 | [Английское имя компании и двуязычный снимок резюме](033-cv-company-english-and-snapshot-language/spec.md) | Implemented |
 | 034 | [Генерация письма по снимку резюме и файлу из библиотеки](034-cover-letter-snapshot-files/spec.md) | Implemented |
 | 035 | [Обновление hh и коннектор HireHi](035-hh-and-hirehi/spec.md) | Implemented |
-| 036 | [Сбор: глобальный выключатель, перепроверка по наборам, архив на всех площадках](036-collection-switch-recheck-archive/spec.md) | Approved |
+| 036 | [Сбор: глобальный выключатель, перепроверка по наборам, архив на всех площадках](036-collection-switch-recheck-archive/spec.md) | Implemented |
