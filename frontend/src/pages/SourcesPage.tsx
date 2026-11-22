@@ -311,6 +311,9 @@ export function SourcesPage() {
   return (
     <Stack maw={1400}>
       <PageHeader>Источники и прогоны</PageHeader>
+      {settings.data?.document.collection?.scheduled === false && (
+        <Text size="sm" c="dimmed">Автоматический сбор по расписанию выключен — ручной запуск работает.</Text>
+      )}
       <Tabs value={tab} onChange={(v) => navigate(v === 'runs' ? '/runs' : '/sources')}>
         <Tabs.List mb="md">
           <Tabs.Tab value="sources">Источники</Tabs.Tab>
