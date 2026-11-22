@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from vacancy_aggregator.config import EnvSettings, parse_config
-from vacancy_aggregator.connectors.base import Connector, NormalizedVacancy
+from vacancy_aggregator.connectors.base import Connector, GoneError, NormalizedVacancy
 from vacancy_aggregator.db.models import Exclusion, Run, Vacancy
 from vacancy_aggregator.domain import position_sync
 from vacancy_aggregator.domain.deletion import delete_vacancies
@@ -81,9 +81,29 @@ async def test_refresh_updates_platform_data_keeps_manual_edits(db) -> None:
         assert v.source_metadata["company"] == "B" and v.effective_metadata["company"] == "Mine"
 
 
-async def test_refresh_of_a_vanished_vacancy_archives_it(db) -> None:
+async def test_refresh_of_an_unavailable_vacancy_counts_misses(db) -> None:
     vacancy_id = await _vacancy(db)
     run = await _refresh(db, vacancy_id, FakeConnector(None))
+    assert run.status == "success" and "недоступна (1 из 3)" in run.error
+    async with db() as s:
+        vacancy = await s.get_one(Vacancy, vacancy_id)
+        assert not vacancy.is_archived and vacancy.misses == 1
+    run = await _refresh(db, vacancy_id, FakeConnector(None))
+    assert "2 из 3" in run.error
+    run = await _refresh(db, vacancy_id, FakeConnector(None))
+    assert "архивной" in run.error
+    async with db() as s:
+        vacancy = await s.get_one(Vacancy, vacancy_id)
+        assert vacancy.is_archived and vacancy.misses == 0
+
+
+async def test_refresh_of_a_definitively_gone_vacancy_archives_it(db) -> None:
+    class Gone(FakeConnector):
+        async def fetch_one(self, ctx, vacancy):
+            raise GoneError("rvc: вакансия не найдена")
+
+    vacancy_id = await _vacancy(db)
+    run = await _refresh(db, vacancy_id, Gone(None))
     assert run.status == "success" and "архивной" in run.error
     async with db() as s:
         assert (await s.get_one(Vacancy, vacancy_id)).is_archived

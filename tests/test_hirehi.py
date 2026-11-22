@@ -123,3 +123,11 @@ def test_search_urls_per_preset() -> None:
     assert search_urls(source) == [
         ("level: senior", "https://hirehi.ru/vacancies/python?level=senior")
     ]
+
+
+def test_archived_page() -> None:
+    html = (FIXTURES / "detail-257334.html").read_text(encoding="utf-8")
+    archived = html.replace("</body>", "<div>Вакансия в архиве</div></body>")
+    card = hirehi.Card("257334", "/development/x-257334", "")
+    item = hirehi.from_inputs(hirehi.web_inputs("hirehi", "257334", archived, card))
+    assert item is not None and item.is_archived

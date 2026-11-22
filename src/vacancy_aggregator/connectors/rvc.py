@@ -25,6 +25,7 @@ from vacancy_aggregator.config.models import WebSource
 from vacancy_aggregator.connectors.base import (
     Connector,
     ConnectorError,
+    GoneError,
     NormalizedVacancy,
     RunContext,
     StoredVacancy,
@@ -190,7 +191,16 @@ def parse_detail(html: str, now: datetime) -> dict[str, Any] | None:
         "languages": (
             [re.sub(r"^\W+", "", p.text()).strip() for p in languages.css("p")] if languages else []
         ),
+        "archived": _archived(tree),
     }
+
+
+def _archived(tree: LexborHTMLParser) -> bool:
+    """An archived vacancy keeps its page with a banner (spec 036 §5.2)."""
+    text = tree.body.text().lower() if tree.body else ""
+    return "this posting may no longer be available" in text or (
+        "the vacancy was closed or removed" in text
+    )
 
 
 def _work_format(arrangement: str | None) -> list[str] | None:
@@ -230,6 +240,7 @@ def to_vacancy(card: Card, detail: dict[str, Any]) -> NormalizedVacancy:
         published_at=detail["published_at"] or card.published_at,  # both to the minute/hour
         metadata={k: v for k, v in metadata.items() if v is not None},
         raw={"masked_id": card.masked_id, **raw},
+        is_archived=detail["archived"],
     )
 
 
@@ -324,9 +335,7 @@ class RvcConnector(Connector):
                         visit = await ctx.visit(card.external_id, card.title, card.published_at)
                         if visit is Visit.KNOWN:
                             continue
-                        fresh += 1  # new or in the edit window: the page is not caught up yet
-                        if visit is Visit.WINDOW:
-                            continue
+                        fresh += 1  # new: the page is not caught up yet
                         seen.add(card.external_id)
                         vacancy = await self._open(page, card, ctx, recorder)
                         if vacancy is not None:
@@ -346,15 +355,24 @@ class RvcConnector(Connector):
         if not masked:
             raise ConnectorError("rvc: у вакансии нет идентификатора площадки")
         async with browser_context(ctx) as page:
-            await open_start(page, f"{BASE}/jobs?{urlencode({'job': masked})}", site="rvc")
+            url = f"{BASE}/jobs?{urlencode({'job': masked})}"
+            response = await open_start(page, url, site="rvc")
             await self._dismiss_cookies(page)
             try:
                 await page.locator(DETAIL_TITLE).first.wait_for(timeout=20_000)
             except PlaywrightTimeout:
+                if response is not None and response.status in (404, 410):
+                    raise GoneError(
+                        f"rvc: вакансия {vacancy.external_id} — HTTP {response.status}"
+                    ) from None
                 return None
             # The site redirects to the vacancy page `/vacancy/view/<maskedId>` (same markup) or,
             # for an unknown job, drops it and shows the list.
             if masked not in page.url:
+                if response is not None and response.status in (404, 410):
+                    raise GoneError(
+                        f"rvc: вакансия {vacancy.external_id} — HTTP {response.status}"
+                    ) from None
                 return None
             html = await page.content()
         card = Card(masked, vacancy.external_id, vacancy.title, None)

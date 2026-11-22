@@ -19,7 +19,7 @@ from telethon.tl.types import (
     User,
 )
 
-from vacancy_aggregator.config import EnvSettings, parse_window
+from vacancy_aggregator.config import EnvSettings
 from vacancy_aggregator.config.models import TelegramSource
 from vacancy_aggregator.connectors.base import (
     Connector,
@@ -302,8 +302,6 @@ class TelegramConnector(Connector):
         is_private = isinstance(entity, User)  # a bot chat: only the bot's messages are vacancies
 
         last_id = int((ctx.cursor or {}).get("last_id", 0))
-        now = datetime.now(UTC)
-        edit_cutoff = now - parse_window(source.edit_window)
         kwargs: dict[str, Any] = {}
         if target.topic_id not in (None, GENERAL_TOPIC_ID):
             kwargs["reply_to"] = target.topic_id
@@ -316,8 +314,8 @@ class TelegramConnector(Connector):
                     continue
                 if msg.date < ctx.since or seen >= ctx.max_items:
                     break  # older than max_age (every run, spec §6)
-                if ctx.cursor is not None and msg.id <= last_id and msg.date < edit_cutoff:
-                    break  # older than the cursor and outside the edit window
+                if ctx.cursor is not None and msg.id <= last_id:
+                    break  # only new posts: edits are found by rechecking (spec 036 §4.4)
                 seen += 1
                 max_id = max(max_id, msg.id)
                 post = TgPost.from_message(msg)

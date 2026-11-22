@@ -120,6 +120,8 @@ class Worker:
 
     def _plan(self, source_id: str, last_start: datetime | None) -> None:
         """(Re)place the source's single job at its next run time."""
+        if not self.settings.collection.scheduled:
+            return
         source = next((s for s in self.settings.sources if s.id == source_id), None)
         if source is None or not source.enabled:
             return
@@ -148,6 +150,9 @@ class Worker:
             await sync_sources(session, self.settings)
         self.scheduler.remove_all_jobs()
         self._planned_from.clear()
+        if not self.settings.collection.scheduled:
+            log.info("automatic collection is off: no source is scheduled")
+            return
         last_starts = await self._last_starts()
         for source in self.settings.sources:
             self._plan(source.id, last_starts.get(source.id))
@@ -171,6 +176,8 @@ class Worker:
     async def _flush_scheduled(self) -> None:
         await asyncio.sleep(BATCH_WINDOW_S)
         ids, self._pending_scheduled = sorted(self._pending_scheduled), set()
+        if not self.settings.collection.scheduled:
+            return
         enabled = {s.id for s in self.settings.sources if s.enabled}
         ids = [i for i in ids if i in enabled]
         if ids:

@@ -109,3 +109,12 @@ def test_parse_search_url_keeps_comma_values() -> None:
     params = parse_search_url("hirify", url)
     assert params == {"work_format": "remote,hybrid", "skills": "python"}
     assert search_url(params) == "https://hirify.me/?work_format=remote%2Chybrid&skills=python"
+
+
+def test_archived_page() -> None:
+    html = (FIXTURES / "archived-1281372.html").read_text(encoding="utf-8")
+    detail = parse_detail(html)
+    assert detail is not None and detail["archived"]
+    card = parse_cards(LIST, NOW)[0]
+    item = to_vacancy(card, detail)
+    assert item.is_archived and item.title == "Python-разработчик (AsyncIO/Kafka)"

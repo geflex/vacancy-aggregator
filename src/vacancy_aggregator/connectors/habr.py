@@ -27,6 +27,7 @@ from vacancy_aggregator.config.models import WebSource
 from vacancy_aggregator.connectors.base import (
     Connector,
     ConnectorError,
+    GoneError,
     NormalizedVacancy,
     OldIds,
     RunContext,
@@ -241,9 +242,7 @@ class HabrConnector(Connector):
                         visit = await ctx.visit(vid, card.title, card.published_at)
                         if visit is Visit.KNOWN:
                             continue
-                        fresh += 1  # new or in the edit window: the page is not caught up yet
-                        if visit is Visit.WINDOW:
-                            continue
+                        fresh += 1  # new: the page is not caught up yet
                         seen.add(vid)
                         vacancy = await self._open(page, card, ctx, recorder)
                         if vacancy is None:
@@ -264,9 +263,15 @@ class HabrConnector(Connector):
     async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
         url = vacancy.url or f"{BASE}/vacancies/{vacancy.external_id}"
         async with browser_context(ctx) as page:
-            await open_start(page, url, site="habr")
+            response = await open_start(page, url, site="habr")
             html = await page.content()
-        return from_inputs(web_inputs("habr", vacancy.external_id, html))
+        if response is not None and response.status == 410:
+            # An archived vacancy answers 410 (spec 036 §5.2).
+            raise GoneError(f"habr: вакансия {vacancy.external_id} в архиве (HTTP 410)")
+        item = from_inputs(web_inputs("habr", vacancy.external_id, html))
+        if item is None and response is not None and response.status == 404:
+            raise GoneError(f"habr: вакансия {vacancy.external_id} не найдена (HTTP 404)")
+        return item
 
     async def _open(
         self, page: Page, card: Card, ctx: RunContext, recorder: Recorder

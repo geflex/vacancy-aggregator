@@ -1,6 +1,6 @@
 """The feed, vacancies, links and bulk actions (spec 001 §5.3, §8; 004; 023)."""
 
-from datetime import date, datetime
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -8,80 +8,8 @@ from pydantic import BaseModel, Field
 from vacancy_aggregator.config.models import HideReason
 from vacancy_aggregator.cv.match import Match
 from vacancy_aggregator.domain.feed import (
-    ConfirmedField,
-    ExcludeField,
-    FeedFilters,
-    MissingField,
-    StrictField,
+    FeedQuery,
 )
-
-_ROUTE_RESOLVED = {"extra", "expired_on", "rank_by", "rank_document"}
-
-
-class FeedQuery(BaseModel):
-    """Feed filters as query parameters (spec §8.2). `extra` items are `key:value`."""
-
-    source_id: str | None = None
-    platform: str | None = None
-    dedup: bool | None = None
-    q: str | None = None
-    q_in: Literal["title", "text"] | None = None  # where `q` searches; none — everywhere (B73)
-    company: list[int] = []  # company ids (spec 021 §4.1)
-    salary_min: float | None = None
-    salary_max: float | None = None
-    currency: str | None = None
-    place: list[str] = []  # nodes of the places registry (spec 022 §4.1)
-    work_format: list[str] = []
-    employment: list[str] = []
-    seniority: list[str] = []
-    english_min: str | None = None
-    language: list[str] = []  # of the text (spec 030 §6.2)
-    experience_min: float | None = None
-    experience_max: float | None = None
-    specialization: list[str] = []
-    skills: list[str] = []
-    tags: list[str] = []
-    has_contacts: bool | None = None
-    priority: list[int] = []
-    has_application: bool | None = None
-    applied_to_company: bool | None = None
-    stage: list[str] = []
-    outcome: list[str] = []  # "none": no outcome yet
-    published_from: datetime | None = None
-    published_to: datetime | None = None
-    only_overrides: bool = False
-    edited: bool = False  # spec 028 §4.2
-    linked: bool | Literal["pending"] | None = None
-    missing: list[MissingField | Literal["match"]] = []  # "match": no score (spec 011 §6.7)
-    strict: list[StrictField] = []
-    exclude: list[ExcludeField] = []
-    confirmed: list[ConfirmedField] = []
-    # Spec 029 §6.1: `show_hidden=true` of old links and saved filters means `visibility=all`.
-    visibility: Literal["visible", "hidden", "all"] = "visible"
-    show_hidden: bool | None = None
-    returned: bool = False
-    hidden_auto: bool = False  # spec 030 §7
-    notes: Literal["has", "none"] | None = None
-    hide_reasons: list[HideReason] = []
-    show_archived: bool = True
-    show_outcome: bool = True  # false — without positions whose application has an outcome
-    extra: list[str] = []
-    expired_on: date | None = None  # positions expired that day (spec 014 §5.2)
-    match_min: int | None = Field(None, ge=0, le=100)  # the skill match range (spec 011 §6.7)
-    match_max: int | None = Field(None, ge=0, le=100)
-    rank_by: int | None = None  # a resume variant; none — the profile (spec 011 §6.3)
-    rank_document: int | None = None  # a TeX document, instead of a variant (spec 020 §5.1)
-
-    def to_filters(self) -> FeedFilters:
-        """Without what the route resolves: `expired_on` (it needs the settings) and «my
-        skills» the match range is scored by (spec 011 §6.8)."""
-        data = self.model_dump(include=set(FeedQuery.model_fields) - _ROUTE_RESOLVED)
-        if data.pop("show_hidden") and self.visibility == "visible":
-            data["visibility"] = "all"
-        data["missing"] = [m for m in self.missing if m != "match"]
-        data["match_none"] = "match" in self.missing
-        extra = dict(item.split(":", 1) for item in self.extra if ":" in item)
-        return FeedFilters(**data, extra=extra)
 
 
 class FeedPageQuery(FeedQuery):

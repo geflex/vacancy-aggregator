@@ -15,7 +15,7 @@ from vacancy_aggregator.config import EnvSettings, parse_config
 from vacancy_aggregator.config.models import HidingSettings
 from vacancy_aggregator.connectors.base import Connector, NormalizedVacancy, UnavailableError
 from vacancy_aggregator.connectors.browser import BlockedError
-from vacancy_aggregator.db.models import Vacancy, VacancyGroup, VacancyInput
+from vacancy_aggregator.db.models import Vacancy, VacancyGroup
 from vacancy_aggregator.domain import groups, hide_watch, position_sync
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.vacancies import UpsertResult, reextract, upsert_vacancy
@@ -160,7 +160,8 @@ async def test_hiding_again_drops_the_mark_and_keeps_the_reasons(db) -> None:
 
 RECHECK = parse_config(
     "keywords: [python]\nmax_age: 3650d\n"
-    "sources: [{id: hh, platform: hh, schedule: 2h, edit_window: '0'}]",
+    "collection: {archive_misses: 1}\n"
+    "sources: [{id: hh, platform: hh, schedule: 2h}]",
     Path("s.yaml"),
 ).settings
 
@@ -193,9 +194,9 @@ async def run(db, connector: Connector):
 async def opened_long_ago(db, vacancy_id: int) -> None:
     async with db.begin() as s:
         await s.execute(
-            update(VacancyInput)
-            .where(VacancyInput.vacancy_id == vacancy_id)
-            .values(fetched_at=datetime.now(UTC) - timedelta(days=2))
+            update(Vacancy)
+            .where(Vacancy.id == vacancy_id)
+            .values(checked_at=datetime.now(UTC) - timedelta(days=2))
         )
 
 
@@ -267,7 +268,7 @@ async def test_a_real_block_stops_the_recheck(db, monkeypatch) -> None:
     await opened_long_ago(db, vacancy_id)
     result = await run(db, Platform(None, BlockedError("hh: сайт показывает капчу")))
     assert result.status == "partial"
-    assert "перепроверка скрытых прервана" in (result.error or "")
+    assert "перепроверка вакансий прервана" in (result.error or "")
     async with db() as s:  # a block is not a gone vacancy: nothing is archived
         assert not (await s.get_one(Vacancy, vacancy_id)).is_archived
 

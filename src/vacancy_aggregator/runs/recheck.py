@@ -1,9 +1,9 @@
-"""Opening hidden vacancies again to see the employer's edits (spec 029 §4.4).
+"""Opening stored vacancies again by their own links (spec 036 §4, 029 §4.4).
 
-After a run has gone through the search, its vacancies in hidden positions with watched hiding
-reasons are opened by their own links, as «Обновить» does (001 §8.3): outside the edit window,
-at most once per `recheck_interval`, archived ones too. A revision with a watched change returns
-the position (§4.3).
+After a run has gone through the search, the vacancies selected by saved feed filter sets — and
+the hidden ones with watched hiding reasons — are opened as «Обновить» does, each at most once per
+the common recheck interval. An explicit archive page closes a vacancy at once; an uncertain miss
+closes it after `archive_misses` in a row.
 """
 
 import asyncio
@@ -16,18 +16,18 @@ from datetime import UTC, datetime
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.config import EnvSettings, Settings
-from vacancy_aggregator.config.models import SourceConfig, parse_duration
+from vacancy_aggregator.config.models import SourceConfig
 from vacancy_aggregator.connectors.base import (
     Connector,
     ConnectorError,
     FetchOptions,
+    GoneError,
     StoredVacancy,
     UnavailableError,
 )
 from vacancy_aggregator.db.models import Vacancy
-from vacancy_aggregator.domain import hide_watch, revisions
-from vacancy_aggregator.domain.vacancies import upsert_vacancy
-from vacancy_aggregator.extract import extract_metadata
+from vacancy_aggregator.domain import hide_watch, recheck
+from vacancy_aggregator.runs.checks import apply_gone, apply_item, apply_miss
 from vacancy_aggregator.runs.follow import Follower, one_vacancy_context, with_redirects
 
 log = logging.getLogger(__name__)
@@ -43,7 +43,7 @@ class RecheckResult:
     error: str | None = None  # the connector failed: the recheck stopped
 
 
-async def recheck_hidden(
+async def recheck_vacancies(
     source: SourceConfig,
     settings: Settings,
     env: EnvSettings,
@@ -56,29 +56,53 @@ async def recheck_hidden(
     follower: Follower | None = None,
 ) -> RecheckResult:
     result = RecheckResult()
-    interval = parse_duration(source.recheck_interval)
+    interval = settings.recheck_interval()
+    limit = settings.max_items_for(source, first_run=False)
     async with sessionmaker() as session:
-        due = await hide_watch.due_hidden(
+        hidden = await hide_watch.due_hidden(
             session,
             source.id,
             settings.hiding,
             now=now,
             max_age=settings.max_age_for(source),
             interval=interval,
-            limit=settings.max_items_for(source, first_run=False),
+            limit=limit,
         )
-        stored = [(v.id, StoredVacancy(v.external_id, v.url, v.title, v.raw)) for v in due]
+        selected = await recheck.due_by_sets(
+            session,
+            source.id,
+            settings,
+            now=now,
+            interval=interval,
+            limit=max(limit - len(hidden), 0),
+        )
+        seen: set[int] = set()
+        stored: list[tuple[int, StoredVacancy]] = []
+        for vacancy in [*hidden, *selected]:
+            if vacancy.id in seen:
+                continue
+            seen.add(vacancy.id)
+            stored.append(
+                (
+                    vacancy.id,
+                    StoredVacancy(vacancy.external_id, vacancy.url, vacancy.title, vacancy.raw),
+                )
+            )
     if not stored:
         return result
     platforms = list(getattr(source, "follow_links", []))
+    if follower is None and platforms:
+        follower = Follower(
+            settings, env, sessionmaker, connector_factory, log, options, source=source
+        )
     connector: Connector = connector_factory(source.platform)
     ctx = one_vacancy_context(source, settings, env, options)
     try:
-        for n, (vacancy_id, vacancy) in enumerate(stored):
+        for n, (vacancy_id, stored_item) in enumerate(stored):
             if n:
                 await asyncio.sleep(random.uniform(*settings.request_delay_for(source)))
             try:
-                item = await connector.fetch_one(ctx, vacancy)
+                item = await connector.fetch_one(ctx, stored_item)
                 if item is not None and follower is not None and platforms:  # spec 005
                     target, redirects = await follower.find(item, platforms)
                     if target is not None:
@@ -87,38 +111,53 @@ async def recheck_hidden(
                         item = with_redirects(item, redirects)
             except UnavailableError:
                 # Hidden from search on the platform (a 403 page, not a captcha): for us it is
-                # gone, like a vacancy that is no more — keep rechecking the rest.
+                # gone for now — an uncertain miss (spec 036 §5.3).
                 item = None
+            except GoneError:
+                result.opened += 1
+                try:
+                    async with sessionmaker.begin() as session:
+                        db_vacancy = await session.get(Vacancy, vacancy_id)
+                        if db_vacancy is None:  # deleted meanwhile
+                            continue
+                        checked = await apply_gone(session, db_vacancy, run_id, datetime.now(UTC))
+                        result.closed += int(checked.closed)
+                except Exception:
+                    result.item_errors += 1
+                    log.exception("source %s: failed to close vacancy %s", source.id, vacancy_id)
+                continue
             except ConnectorError as exc:  # blocked or the site changed: don't keep knocking
                 result.error = str(exc)
                 break
             result.opened += 1
             try:
                 async with sessionmaker.begin() as session:
-                    stored_vacancy = await session.get(Vacancy, vacancy_id)
-                    if stored_vacancy is None:  # deleted meanwhile
+                    db_vacancy = await session.get(Vacancy, vacancy_id)
+                    if db_vacancy is None:  # deleted meanwhile
                         continue
                     if item is None:
-                        await revisions.record_closed(
-                            session, stored_vacancy, run_id, datetime.now(UTC)
+                        checked = await apply_miss(
+                            session,
+                            db_vacancy,
+                            source,
+                            settings,
+                            run_id=run_id,
+                            now=datetime.now(UTC),
                         )
-                        result.closed += int(not stored_vacancy.is_archived)
-                        stored_vacancy.is_archived = True
+                        result.closed += int(checked.closed)
                         continue
-                    item.external_id = stored_vacancy.external_id
-                    own = [u for u in [item.metadata.get("tg.channel")] if u]
-                    text = f"{item.title}\n{item.description_text or ''}"
-                    upserted = await upsert_vacancy(
+                    checked = await apply_item(
                         session,
-                        source.id,
+                        db_vacancy,
                         item,
-                        extract_metadata(text, ignore_usernames=own),
-                        dedup=settings.dedup,
-                        revision=revisions.RevisionOrigin(run_id, "collect"),
-                        hiding=settings.hiding,
+                        source,
+                        settings,
+                        run_id=run_id,
+                        now=datetime.now(UTC),
                     )
-                    result.updated += int(upserted.status == "updated")
-                    result.returned += int(upserted.returned)
+                    result.updated += int(checked.updated)
+                    result.closed += int(checked.closed)
+                    result.returned += int(checked.returned)
             except Exception:
                 result.item_errors += 1
                 log.exception("source %s: failed to recheck vacancy %s", source.id, vacancy_id)

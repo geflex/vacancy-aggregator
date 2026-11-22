@@ -13,7 +13,7 @@ from sqlalchemy import delete, func, select
 
 from vacancy_aggregator.config import EnvSettings, parse_config
 from vacancy_aggregator.connectors import hh
-from vacancy_aggregator.connectors.base import Connector, NormalizedVacancy
+from vacancy_aggregator.connectors.base import Connector, GoneError, NormalizedVacancy
 from vacancy_aggregator.connectors.followed import Target, apply_followed, not_followed
 from vacancy_aggregator.connectors.telegram import TgPost
 from vacancy_aggregator.connectors.telegram import to_vacancy as post_vacancy
@@ -192,6 +192,8 @@ class Gone(Connector):
         yield
 
     async def fetch_one(self, ctx, vacancy):
+        if self.result is None:
+            raise GoneError("hh: вакансия не найдена")
         return self.result
 
 
@@ -242,3 +244,20 @@ async def test_input_data_are_stored_compressed(db) -> None:
         assert revisions.unpack(row.data)["detail"] == slim_html(page())
         count, edited_at = await revisions.summary(s, vacancy_id)
         assert (count, edited_at) == (0, None)
+
+
+async def test_an_archive_page_closes_without_rewriting_the_data(db) -> None:
+    vacancy_id = await store(db, item(page()))
+    async with db() as s:
+        before = await s.get_one(Vacancy, vacancy_id)
+        old_title, old_description = before.title, before.description_text
+    archived = item(page(salary="999"))
+    archived.is_archived = True
+    await store(db, archived)
+    await store(db, archived)  # still archived: no second revision
+    (closed,) = await history(db, vacancy_id)
+    assert closed.kind == "closed" and not closed.edited
+    async with db() as s:
+        vacancy = await s.get_one(Vacancy, vacancy_id)
+        assert vacancy.is_archived and vacancy.checked_at is not None
+        assert (vacancy.title, vacancy.description_text) == (old_title, old_description)

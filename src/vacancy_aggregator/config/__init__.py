@@ -7,7 +7,6 @@ from vacancy_aggregator.config.models import (
     Settings,
     SourceConfig,
     parse_duration,
-    parse_window,
 )
 
 __all__ = [
@@ -21,5 +20,4 @@ __all__ = [
     "load_config",
     "parse_config",
     "parse_duration",
-    "parse_window",
 ]
