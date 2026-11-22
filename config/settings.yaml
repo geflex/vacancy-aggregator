@@ -110,6 +110,12 @@ sources:
     params:
       sp: python
       pa: 7d
+  # HireHi: robots.txt запрещает ?search= и ?sort=, поэтому сбор идёт по каталогу профессии.
+  - id: hirehi
+    platform: hirehi
+    name: HireHi
+    params:
+      profession: python
 
   - platform: telegram
     url: https://t.me/job_python

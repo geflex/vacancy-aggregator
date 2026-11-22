@@ -1,12 +1,14 @@
 """hh.ru via the website (plan §4.4, spec §3.1, spec 003 §4-§5).
 
 The API's vacancy search needs an application token, so we use the site like a person: open the
-search page of a preset (`/search/vacancy?<params>&order_by=publication_time`, 50 cards per page),
+search page of a preset (`/search/vacancy?<params>&order_by=publication_time`, 20 cards per page),
 click a vacancy title — hh opens it in a new tab — read it, close the tab, turn pages with
 "дальше". Two popups are answered on the way (cookies, "Ваш регион — Москва?").
 
 Cards carry no date; the vacancy page has a JSON-LD `JobPosting` (publication date, description,
-employer, place) and `data-qa` fields (salary, experience, employment, formats, skills). Premium
+employer, place) and `data-qa` fields. The Magritte layout keeps experience, employment, formats,
+schedule and hiring formats in the "Условия" and "График" rows (`vacancy-header-terms`,
+`vacancy-header-schedule`); the older `data-qa` fields are a fallback for saved pages. Premium
 vacancies may sit on top regardless of the date, so the date does not end the paging: a page
 without new cards does; keep the feed short with the site's `period` (days). Vacancies older than
 `max_age` are remembered in the cursor so they are not reopened.
@@ -47,7 +49,7 @@ from vacancy_aggregator.connectors.web_inputs import card_from_input, web_inputs
 from vacancy_aggregator.fields import seniority_from_title, skill_list
 
 BASE = "https://hh.ru"
-MAX_PAGES = 10  # per preset, 50 cards each
+MAX_PAGES = 25  # per preset, 20 cards each (the layout used to show 50)
 # The API calls it `period`, the site `search_period`; config uses the API name.
 PARAM_ALIASES = {"period": "search_period"}
 # Set by the collector itself or analytics: dropped when a pasted search URL is parsed.
@@ -62,17 +64,15 @@ _ID_RE = re.compile(r"/vacancy/(\d+)")
 
 _WORK_FORMAT = {"удал": "remote", "гибрид": "hybrid", "на месте работодателя": "office",
                 "офис": "office"}  # fmt: skip
-_EMPLOYMENT = {"полная": "full", "частичная": "part", "проект": "project",
+_EMPLOYMENT = {"неполная": "part", "полная": "full", "частичная": "part", "проект": "project",
                "стажировка": "internship", "подработка": "part"}  # fmt: skip
 _LD_EMPLOYMENT = {"FULL_TIME": "full", "PART_TIME": "part", "CONTRACTOR": "project",
                   "TEMPORARY": "project", "INTERN": "internship"}  # fmt: skip
 _CURRENCY = {"₽": "RUB", "$": "USD", "€": "EUR", "₸": "KZT", "Br": "BYN", "₴": "UAH",
              "сум": "UZS", "₾": "GEL", "֏": "AMD", "₼": "AZN", "сом": "KGS"}  # fmt: skip
 _PERIOD = {"месяц": "month", "год": "year", "час": "hour"}
-_SALARY_RE = re.compile(
-    r"(?:от\s*(?P<from>\d[\d\s]*))?\s*(?:до\s*(?P<to>\d[\d\s]*))?\s*(?P<cur>₽|\$|€|₸|Br|₴|сум|₾|֏|₼|сом)",
-    re.I,
-)
+_CURRENCY_RE = re.compile(r"(?P<cur>₽|\$|€|₸|Br|₴|сум|₾|֏|₼|сом)")
+_AMOUNT_RE = re.compile(r"(?P<from>\d[\d\s]*?)(?:\s*(?:до|[-–—])\s*(?P<to>\d[\d\s]*?))?\s*$")
 
 
 _VACANCY_PATH_RE = re.compile(r"^/vacancy/(\d+)/?$")
@@ -125,21 +125,43 @@ def _after_colon(text: str | None) -> str:
     return text.split(":", 1)[1].strip() if text and ":" in text else (text or "")
 
 
+def _header_parts(tree: LexborHTMLParser, name: str) -> list[str]:
+    """Items of a Magritte header row: `Полная занятость · График 5 / 2 · Рабочие часы 8`."""
+    node = tree.css_first(f"[data-qa='{name}'] p")
+    if node is None:
+        return []
+    text = re.sub(r"\s+", " ", node.text(separator=" ")).strip()
+    return [part.strip() for part in text.split("·") if part.strip()]
+
+
 def parse_salary(text: str | None) -> dict[str, Any]:
-    """`от 400 000 ₽ за месяц, на руки`, `до 5 000 $ за месяц, до вычета налогов`."""
+    """`от 400 000 ₽ за месяц, на руки`, `2 500 – 4 000 Br`, `200 000 ₽`."""
     if not text:
         return {}
-    text = text.replace(" ", " ").replace(" ", " ")
-    m = _SALARY_RE.search(text)
-    if not m or not (m["from"] or m["to"]):
+    text = re.sub(r"\s+", " ", text.replace("\u00a0", " ").replace("\u2009", " ")).strip()
+    currency = _CURRENCY_RE.search(text)
+    amount = _AMOUNT_RE.search(text[: currency.start()]) if currency else None
+    if currency is None or amount is None:
         return {}
     number = lambda s: int(re.sub(r"\s", "", s)) if s else None  # noqa: E731
+    before = text[: amount.start()].lower().strip()
+    low, high = number(amount["from"]), number(amount["to"])
+    salary_from: int | None
+    salary_to: int | None
+    if high is not None:
+        salary_from, salary_to = low, high
+    elif before.endswith("до"):
+        salary_from, salary_to = None, low
+    elif before.endswith("от"):
+        salary_from, salary_to = low, None
+    else:  # one amount without "от/до": a fixed salary
+        salary_from, salary_to = low, low
     period = next((p for word, p in _PERIOD.items() if f"за {word}" in text.lower()), "month")
     gross = True if "до вычета" in text else False if "на руки" in text else None
     return {
-        "salary_from": number(m["from"]),
-        "salary_to": number(m["to"]),
-        "salary_currency": _CURRENCY.get(m["cur"], m["cur"]),
+        "salary_from": salary_from,
+        "salary_to": salary_to,
+        "salary_currency": _CURRENCY.get(currency["cur"], currency["cur"]),
         "salary_period": period,
         "salary_gross": gross,
     }
@@ -152,6 +174,33 @@ def _experience_min(text: str) -> int | None:
         return 0
     m = re.search(r"\d+", text)
     return int(m.group()) if m else None
+
+
+def _employment(text: str) -> str | None:
+    """`Полная занятость` -> full, `Проект или разовое задание` -> project."""
+    low = text.lower()
+    return next((value for word, value in _EMPLOYMENT.items() if word in low), None)
+
+
+def _header_fields(tree: LexborHTMLParser) -> dict[str, str | None]:
+    """Terms and schedule of the Magritte vacancy header (spec 035 §3.2)."""
+    schedule = _header_parts(tree, "vacancy-header-schedule")
+    terms = _header_parts(tree, "vacancy-header-terms")
+    experience = next((p for p in terms if p.lower().startswith("опыт")), None)
+    formats = [p for p in terms if any(word in p.lower() for word in _WORK_FORMAT)]
+    hiring = [p for p in terms if p != experience and p not in formats]
+    schedule_value = next((p for p in schedule if p.lower().startswith("график ")), None)
+    working_hours = next((p for p in schedule if p.lower().startswith("рабочие часы ")), None)
+    return {
+        "experience": experience.removeprefix("Опыт ").strip() if experience else None,
+        "employment": next((p for p in schedule if _employment(p)), None),
+        "work_formats": ", ".join(formats) or None,
+        "schedule": schedule_value.removeprefix("График ").strip() if schedule_value else None,
+        "working_hours": (
+            working_hours.removeprefix("Рабочие часы ").strip() if working_hours else None
+        ),
+        "hiring_formats": ", ".join(hiring) or None,
+    }
 
 
 def _job_posting(tree: LexborHTMLParser) -> dict[str, Any]:
@@ -172,17 +221,24 @@ def parse_detail(html: str) -> dict[str, Any] | None:
     if not title:
         return None
     description = tree.css_first("[data-qa='vacancy-description']")
+    header = _header_fields(tree)
     return {
         "title": title,
         "posting": _job_posting(tree),
         "company": _qa(tree, "vacancy-company-name"),
         "salary": _qa(tree, "vacancy-salary"),
-        "experience": _after_colon(_qa(tree, "work-experience-text")),
-        "employment": _qa(tree, "common-employment-text") or "",
-        "work_formats": _after_colon(_qa(tree, "work-formats-text")),
-        "schedule": _after_colon(_qa(tree, "work-schedule-by-days-text")) or None,
-        "working_hours": _after_colon(_qa(tree, "working-hours-text")) or None,
-        "hiring_formats": _after_colon(_qa(tree, "vacancy-hiring-formats")) or None,
+        "experience": header["experience"] or _after_colon(_qa(tree, "work-experience-text")),
+        "employment": header["employment"] or _qa(tree, "common-employment-text") or "",
+        "work_formats": header["work_formats"] or _after_colon(_qa(tree, "work-formats-text")),
+        "schedule": header["schedule"]
+        or _after_colon(_qa(tree, "work-schedule-by-days-text"))
+        or None,
+        "working_hours": header["working_hours"]
+        or _after_colon(_qa(tree, "working-hours-text"))
+        or None,
+        "hiring_formats": header["hiring_formats"]
+        or _after_colon(_qa(tree, "vacancy-hiring-formats"))
+        or None,
         "address": _qa(tree, "vacancy-view-raw-address"),
         "skills": [n.text().strip() for n in tree.css("[data-qa='skills-element']")],
         "description_html": description.html if description else None,

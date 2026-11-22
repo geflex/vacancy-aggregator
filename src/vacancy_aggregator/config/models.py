@@ -349,9 +349,13 @@ class GetmatchSource(WebSource):
     platform: Literal["getmatch"]
 
 
+class HirehiSource(WebSource):
+    platform: Literal["hirehi"]
+
+
 # `telegraph`: telegra.ph articles (spec 005 §3.1), not a platform of a source.
 FollowPlatform = Literal[
-    "hh", "talanto", "hirify", "rvc", "habr", "geekjob", "getmatch", "telegraph"
+    "hh", "talanto", "hirify", "rvc", "habr", "geekjob", "getmatch", "hirehi", "telegraph"
 ]
 
 
@@ -381,11 +385,12 @@ SourceConfig = Annotated[
     | HabrSource
     | GeekjobSource
     | GetmatchSource
+    | HirehiSource
     | TelegramSource,
     Field(discriminator="platform"),
 ]
 
-PLATFORMS = ("hh", "talanto", "hirify", "rvc", "habr", "geekjob", "getmatch", "telegram")
+PLATFORMS = ("hh", "talanto", "hirify", "rvc", "habr", "geekjob", "getmatch", "hirehi", "telegram")
 
 
 class Settings(_Model):

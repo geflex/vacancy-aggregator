@@ -114,7 +114,7 @@ export function CreateVacancyModal({ opened, onClose }: { opened: boolean; onClo
     )
 
   const recognized = checked?.platform != null && checked.existing === null
-  let hint: ReactNode = 'hh.ru, Хабр Карьера, Talanto, Hirify, RVC, GeekJob, getmatch, telegra.ph или пост t.me/…'
+  let hint: ReactNode = 'hh.ru, Хабр Карьера, Talanto, Hirify, RVC, GeekJob, getmatch, HireHi, telegra.ph или пост t.me/…'
   if (link.trim() && !checked) hint = 'Проверяем ссылку…'
   else if (checked?.error) hint = <Text span c="red" size="xs">{checked.error}</Text>
   else if (checked && checked.platform === null)
