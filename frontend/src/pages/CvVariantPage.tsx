@@ -25,6 +25,7 @@ import {
   IconFileTypography,
   IconHistory,
   IconLinkOff,
+  IconSparkles,
 } from '@tabler/icons-react'
 import { type ReactNode, useState } from 'react'
 import { Link, useParams } from 'react-router'
@@ -232,6 +233,12 @@ function PinnedBanner({ variant }: { variant: CvVariantDetail }) {
 
 function VariantHeader({ ctx, onOnlyEdits, viewLang }: { ctx: Ctx; onOnlyEdits: (on: boolean) => void; viewLang: CvLang }) {
   const v = ctx.variant
+  // Spec 037 §8: the tailoring page needs a vacancy and a resume without errors.
+  const tailorReason = !v.vacancy
+    ? 'Сначала привяжите вакансию'
+    : v.errors > 0
+      ? 'В варианте есть ошибки: исправьте их'
+      : null
   const patch = usePatchCvVariant(v.id)
   const variants = useCvVariants().data ?? []
   const [copying, setCopying] = useState(false)
@@ -318,6 +325,12 @@ function VariantHeader({ ctx, onOnlyEdits, viewLang }: { ctx: Ctx; onOnlyEdits: 
           )}
           <Button size="compact-xs" variant="subtle" leftSection={<IconArrowsLeftRight size={12} />} component={Link}
             to={`/cv/compare?left=${v.id}&right=base`}>Сравнить</Button>
+          <Tooltip label={tailorReason ?? ''} disabled={!tailorReason}>
+            <span>
+              <Button size="compact-xs" variant="subtle" leftSection={<IconSparkles size={12} />} component={Link}
+                to={`/cv/${v.id}/tailor`} disabled={!!tailorReason}>Подстроить под вакансию</Button>
+            </span>
+          </Tooltip>
           <Button size="compact-xs" variant="subtle" leftSection={<IconCopy size={12} />} onClick={() => setCopying(true)}>Копировать</Button>
           <Button size="compact-xs" variant="subtle" color="violet" leftSection={<IconFileTypography size={12} />}
             disabled={v.errors > 0} onClick={() => setTex(true)}>Править как TeX</Button>

@@ -3,6 +3,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../client'
 import type {
+  CvAdaptationApplied,
+  CvAdaptationDetail,
+  CvAdaptation,
   CvCompare,
   CvProfileUsage,
   CvMatches,
@@ -156,6 +159,57 @@ export function useDeleteCvVariant() {
   })
 }
 
+
+/** The variant's tailoring history, newest first (spec 037 §7). */
+export function useCvAdaptations(variantId: number) {
+  return useQuery({
+    queryKey: cvKeys.adaptations(variantId),
+    queryFn: () => api<CvAdaptation[]>(`/cv/variants/${variantId}/adaptations`),
+  })
+}
+
+/** One adaptation with the prompts and the discarded suggestions (spec 037 §7). */
+export function useCvAdaptation(id: number | null) {
+  return useQuery({
+    queryKey: cvKeys.adaptation(id ?? 0),
+    queryFn: () => api<CvAdaptationDetail>(`/cv/adaptations/${id}`),
+    enabled: id !== null,
+  })
+}
+
+export function useGenerateCvAdaptation(variantId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: (presetId: string | null) =>
+      api<CvAdaptationDetail>(`/cv/variants/${variantId}/adaptations`, {
+        method: 'POST',
+        json: { preset_id: presetId },
+      }),
+    onSuccess: (data) => {
+      qc.setQueryData(cvKeys.adaptation(data.id), data)
+      qc.invalidateQueries({ queryKey: cvKeys.adaptations(variantId) })
+    },
+  })
+}
+
+/** Writes the accepted suggestions and closes the adaptation (spec 037 §5.2). */
+export function useApplyCvAdaptation(variantId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: ({ id, accepted, baseHash }: { id: number; accepted: string[]; baseHash: string }) =>
+      api<CvAdaptationApplied>(`/cv/adaptations/${id}/apply`, {
+        method: 'POST',
+        json: { accepted, base_hash: baseHash },
+      }),
+    onSuccess: (data) => {
+      qc.setQueryData(cvKeys.variant(variantId), data.variant)
+      qc.setQueryData(cvKeys.adaptation(data.adaptation.id), data.adaptation)
+      qc.invalidateQueries({ queryKey: ['cv'], predicate: (q) => q.queryKey[1] !== 'adaptation' && q.queryKey[1] !== 'adaptations' })
+    },
+  })
+}
 
 export function useCvTemplates() {
   return useQuery({ queryKey: cvTemplateKeys.all, queryFn: () => api<CvTemplate[]>('/cv/templates') })

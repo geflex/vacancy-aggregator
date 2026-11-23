@@ -9,7 +9,7 @@ import { useLlmConfig, useSaveLlmConfig, useSetLlmKey } from '../../api/llm'
 import type { LlmConfig, LlmPreset, LlmProvider } from '../../api/types'
 import { draftOf, paramsLine, type PresetDraft, presetTitle } from '../../lib/llm'
 import { SaveErrors } from '../SettingsForm'
-import { AnalystPresets, InterviewPresets } from './AnalystPresets'
+import { AnalystPresets, InterviewPresets, TailorPresets } from './AnalystPresets'
 import { PresetFields } from './PresetFields'
 import { QueryStatus } from '../QueryStatus'
 
@@ -178,6 +178,7 @@ export function LlmTab() {
 
       <AnalystPresets config={data} />
       <InterviewPresets config={data} />
+      <TailorPresets config={data} />
 
       <ProviderModal state={provider} onClose={() => setProvider(null)} saving={save.isPending} existing={data.providers}
         onSave={(p, original) => {
