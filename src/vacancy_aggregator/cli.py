@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import logging
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
@@ -547,6 +548,11 @@ def api(
 ) -> None:
     """Serve the HTTP API (and the built frontend)."""
     import uvicorn
+
+    if reload and "/.stand/" in os.environ.get("VA_CONFIG_PATH", ""):
+        # A stand runs next to an IDE that may have used up the inotify watches: polling is slower
+        # but keeps `--reload` alive (the API of a stand, not the main dev server).
+        os.environ.setdefault("WATCHFILES_FORCE_POLLING", "1")
 
     # Watch only the package: the worktree also holds `.venv` and `node_modules`, and a recursive
     # watch of them exhausts the inotify limit — Vite then cannot watch its sources at all.
