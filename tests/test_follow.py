@@ -374,6 +374,33 @@ def api(status: int = 200, body: dict | None = None, asked: list[str] | None = N
     return httpx.MockTransport(respond)
 
 
+def mirror_api(asked: list[str] | None = None) -> httpx.MockTransport:
+    """`api.telegra.ph` is blocked by the provider (a TLS error), `api.graph.org` answers."""
+    body = json.loads(FIXTURE.read_text())
+    body["result"]["url"] = f"https://graph.org/{PATH}"
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if asked is not None:
+            asked.append(str(request.url))
+        if request.url.host == "api.telegra.ph":
+            raise httpx.ConnectError("certificate verify failed: hostname mismatch")
+        return httpx.Response(200, json=body)
+
+    return httpx.MockTransport(respond)
+
+
+async def test_fetch_one_falls_back_to_the_mirror() -> None:
+    asked: list[str] = []
+    stored = StoredVacancy(PATH, ARTICLE, "Пост", None)
+    data = await TelegraphConnector(mirror_api(asked)).fetch_one(None, stored)  # type: ignore[arg-type]
+    assert data is not None and data.title == "AI Engineer Python Developer"
+    assert data.url == f"https://graph.org/{PATH}"
+    assert asked == [
+        f"https://api.telegra.ph/getPage/{PATH}?return_content=true",
+        f"https://api.graph.org/getPage/{PATH}?return_content=true",
+    ]
+
+
 async def test_fetch_one() -> None:
     asked: list[str] = []
     stored = StoredVacancy(PATH, ARTICLE, "Пост", None)
@@ -382,7 +409,8 @@ async def test_fetch_one() -> None:
     assert asked == [f"https://api.telegra.ph/getPage/{PATH}?return_content=true"]
     gone = TelegraphConnector(api(body={"ok": False, "error": "PAGE_NOT_FOUND"}))
     assert await gone.fetch_one(None, stored) is None  # type: ignore[arg-type]
-    with pytest.raises(ConnectorError, match=r"telegra\.ph"):
+    with pytest.raises(ConnectorError, match=r"api\.graph\.org"):
+        # Both hosts answer 5xx: a platform error, not a gone article.
         await TelegraphConnector(api(502, {})).fetch_one(None, stored)  # type: ignore[arg-type]
 
 
@@ -425,6 +453,16 @@ async def test_post_takes_the_article(db) -> None:
 
     await run_tg(db, tg, TelegraphConnector(api(asked=asked)))  # not loaded again
     assert len(asked) == 1
+
+
+@pytest.mark.db
+async def test_post_takes_the_article_from_the_mirror(db) -> None:
+    tg = FakeTelegram([post(ANNOUNCEMENT, [ARTICLE])])
+    result = await run_tg(db, tg, TelegraphConnector(mirror_api()))
+    assert result.status == "success" and result.created == 1
+    v = (await stored(db))["1"]
+    assert "Основные задачи" in (v.description_text or "")
+    assert v.followed_url == f"https://graph.org/{PATH}"  # the domain that served it
 
 
 @pytest.mark.db

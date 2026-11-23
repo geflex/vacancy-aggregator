@@ -132,8 +132,30 @@ def test_search_url() -> None:
     assert search_url({}) == "https://app.rvc.global/jobs"
 
 
-def test_archived_page() -> None:
-    html = (FIXTURES / "archived-565368.html").read_text(encoding="utf-8")
+def test_a_live_page_with_the_warning_banner_is_not_archived() -> None:
+    # RVC shows «This posting may no longer be available.» above a full live vacancy (614446).
+    html = (FIXTURES / "live-warning-565368.html").read_text(encoding="utf-8")
+    detail = parse_detail(html, NOW)
+    assert detail is not None and detail["archived"] is False
+    assert detail["description_html"] and "GoodData" in detail["description_html"]
+    card = parse_cards(PYTHON, NOW)[0]
+    assert not to_vacancy(card, detail).is_archived
+
+
+def test_a_gone_page_has_no_vacancy() -> None:
+    # «Job no longer available» (HTTP 404): the panel is gone, so the status closes the vacancy.
+    html = (FIXTURES / "gone-565368.html").read_text(encoding="utf-8")
+    assert parse_detail(html, NOW) is None
+
+
+def test_an_archived_page_without_vacancy_text_is_closed() -> None:
+    # A 200 page of the same state: no description, only the message (no rendered sample yet).
+    html = (
+        '<div data-testid="desktop-job-detail">'
+        '<h1 data-testid="detail-title">Job no longer available</h1>'
+        "<p>The vacancy was closed or removed. New remote jobs are added every day.</p>"
+        "</div>"
+    )
     detail = parse_detail(html, NOW)
     assert detail is not None and detail["archived"]
     card = parse_cards(PYTHON, NOW)[0]

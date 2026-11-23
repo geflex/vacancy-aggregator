@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 from patchright.async_api import Locator, Page, Response
 from patchright.async_api import TimeoutError as PlaywrightTimeout
 
-from vacancy_aggregator.connectors.browser import current_throttle, goto
+from vacancy_aggregator.connectors.browser import check_not_blocked, current_throttle, goto
 
 # Upper bound of a "reading" pause on a vacancy, seconds.
 READ_MAX_S = 12.0
@@ -25,6 +25,8 @@ async def open_start(page: Page, url: str, *, site: str) -> Response | None:
     with contextlib.suppress(PlaywrightTimeout):
         await page.wait_for_load_state("networkidle", timeout=15_000)
     await asyncio.sleep(random.uniform(0.8, 2.0))
+    # A shield/proxy may show its page after the navigation response (spec 036 §5.3).
+    await check_not_blocked(page, site)
     return response
 
 
