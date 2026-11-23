@@ -14,7 +14,13 @@ from vacancy_aggregator.domain.notification_context import (
     SetBlock,
     Totals,
 )
-from vacancy_aggregator.notify.template import is_empty, render, split_message, synthetic_context
+from vacancy_aggregator.notify.template import (
+    SyntheticSample,
+    is_empty,
+    render,
+    split_message,
+    synthetic_context,
+)
 
 NOW = datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
 
@@ -192,7 +198,65 @@ def test_tags_are_closed_and_reopened_between_parts() -> None:
 
 
 def test_synthetic_context_renders_for_preview() -> None:
-    for kind in ("run", "digest"):
-        text = render(DEFAULT_TEMPLATE, synthetic_context(kind))
-        assert not is_empty(text)
-        assert "Python-разработчик" in text
+    for sample in SyntheticSample:
+        text = render(DEFAULT_TEMPLATE, synthetic_context("run", sample))
+        if sample is SyntheticSample.empty:
+            assert is_empty(text)
+        else:
+            assert not is_empty(text)
+    for sample in SyntheticSample:
+        # The digest header and its placeholder are visible text even without data (041 §3).
+        assert not is_empty(render(DEFAULT_TEMPLATE, synthetic_context("digest", sample)))
+
+
+def test_full_sample_covers_every_event_and_none_value() -> None:
+    ctx = synthetic_context("run", SyntheticSample.full)
+    assert ctx.warnings and ctx.errors
+    assert {item.reason for item in ctx.not_in_sets} == {"deleted", "hidden", "linked", "filtered"}
+    assert any(item.vacancy_id is None for item in ctx.not_in_sets)
+    assert any(item.auto_linked for item in ctx.not_in_sets)
+    items = [item for block in ctx.new_sets for item in block.items]
+    optional = (
+        [item.company for item in items]
+        + [item.salary for item in items]
+        + [item.url for item in items]
+        + [item.published_at for item in items]
+        + [item.first_seen_at for item in items]
+    )
+    assert None in optional
+    assert any(item.score is None for item in items)
+    assert any(run.finished_at is None for run in ctx.runs)
+    text = render(DEFAULT_TEMPLATE, ctx)
+    assert "<b>Предупреждения</b>" in text and "<b>Ошибки</b>" in text
+    assert "🔗 Автоматически слинковано" in text and "Не в наборах: 4" in text
+
+
+def test_failures_sample_makes_the_failures_preset_non_empty() -> None:
+    ctx = synthetic_context("run", SyntheticSample.failures)
+    assert not ctx.new_sets and not ctx.updated and not ctx.returned
+    text = render(DEFAULT_TEMPLATE, ctx)
+    assert "<b>Предупреждения</b>" in text and "<b>Ошибки</b>" in text
+    assert not is_empty(text)
+
+
+def test_many_sample_is_large() -> None:
+    ctx = synthetic_context("run", SyntheticSample.many)
+    assert ctx.totals.new >= 50
+    assert sum(len(block.items) for block in ctx.new_sets) >= 50
+    assert sum(block.count for block in ctx.new_sets) > sum(
+        len(block.items) for block in ctx.new_sets
+    )
+
+
+def test_the_digest_header_is_rendered_without_data_but_a_quiet_run_is_empty() -> None:
+    digest = render(DEFAULT_TEMPLATE, context(kind="digest", period_start=NOW, period_end=NOW))
+    assert "<b>Дайджест вакансий</b>" in digest
+    assert "Никаких изменений." in digest
+    assert not is_empty(digest)
+    assert is_empty(render(DEFAULT_TEMPLATE, context()))
+
+
+def test_the_default_template_has_no_blank_lines() -> None:
+    text = render(DEFAULT_TEMPLATE, synthetic_context("run", SyntheticSample.full))
+    assert not text.startswith("\n")
+    assert "\n\n" not in text

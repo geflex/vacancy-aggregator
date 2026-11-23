@@ -1,8 +1,10 @@
-"""Run lists, notification preview and test sending (spec 039 §8)."""
+"""Run lists, notification preview and test sending (spec 039 §8, 041 §5)."""
 
 from typing import Literal
 
 from pydantic import BaseModel
+
+from vacancy_aggregator.notify.template import DEFAULT_SAMPLE, SyntheticSample
 
 
 class RunVacancyOut(BaseModel):
@@ -30,6 +32,7 @@ class NotificationPreviewRequest(BaseModel):
     template: str  # the draft, not the saved settings
     run_id: int | None = None
     kind: Literal["run", "digest"] = "run"
+    sample: SyntheticSample = DEFAULT_SAMPLE  # used without a run (spec 041 §5)
 
 
 class NotificationPreviewOut(BaseModel):

@@ -66,9 +66,11 @@ async def test_the_digest_is_sent_and_the_state_moves(db, monkeypatch) -> None:
     assert saved is not None and saved.last_sent_at == until
 
 
-async def test_an_empty_period_moves_the_state_without_a_message(db, monkeypatch) -> None:
-    async def fake(*args, **kw):
-        raise AssertionError("must not send")
+async def test_an_empty_period_sends_the_digest_placeholder(db, monkeypatch) -> None:
+    sent: list[str] = []
+
+    async def fake(token, chat_id, text, **kw):
+        sent.append(text)
 
     monkeypatch.setattr(telegram_bot, "send_message", fake)
     settings_ = settings()
@@ -76,7 +78,8 @@ async def test_an_empty_period_moves_the_state_without_a_message(db, monkeypatch
 
     result = await digest.run_digest(settings_, env(), db, now=until)
 
-    assert result.empty and not result.sent
+    assert result.sent and not result.empty
+    assert sent and "Дайджест вакансий" in sent[0] and "Никаких изменений" in sent[0]
     saved = await state(db)
     assert saved is not None and saved.last_sent_at == until
 
