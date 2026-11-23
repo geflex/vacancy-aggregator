@@ -9,7 +9,8 @@ The feed is sorted by date (`sort=date`, set by the collector) and every card ha
 (`time[datetime]`), so the first card older than `max_age` ends the preset without opening it.
 The vacancy page has chips "Требования" (specialization, grade, skills) and "Условия" (cities,
 "Можно удалённо"), the description and a JSON-LD `JobPosting` (salary, employment type).
-An archived vacancy answers HTTP 410 without vacancy data.
+An archived vacancy answers HTTP 200 with the «Вакансия в архиве» block instead of vacancy data
+(HTTP 410 too).
 """
 
 import re
@@ -109,6 +110,16 @@ def _section(tree: LexborHTMLParser, name: str):
         if heading is not None and heading.text().strip() == name:
             return section
     return None
+
+
+def archived_page(html: str) -> bool:
+    """The page says the vacancy is in the archive (HTTP 200, no vacancy data).
+
+    The server-rendered page has the block inside `article.vacancy-show`, the browser-rendered
+    one inside `.archived-section`, so the block itself is matched.
+    """
+    title = LexborHTMLParser(html).css_first(".no-content__title")
+    return title is not None and "архив" in title.text().lower()
 
 
 def parse_detail(html: str) -> dict[str, Any] | None:
@@ -268,6 +279,9 @@ class HabrConnector(Connector):
         if response is not None and response.status == 410:
             # An archived vacancy answers 410 (spec 036 §5.2).
             raise GoneError(f"habr: вакансия {vacancy.external_id} в архиве (HTTP 410)")
+        if archived_page(html):
+            # The usual archived page: HTTP 200 with the «Вакансия в архиве» block.
+            raise GoneError(f"habr: вакансия {vacancy.external_id} в архиве")
         item = from_inputs(web_inputs("habr", vacancy.external_id, html))
         if item is None and response is not None and response.status == 404:
             raise GoneError(f"habr: вакансия {vacancy.external_id} не найдена (HTTP 404)")
