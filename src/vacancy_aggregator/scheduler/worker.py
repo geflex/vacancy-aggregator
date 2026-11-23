@@ -12,6 +12,7 @@ import asyncpg
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from watchfiles import awatch
@@ -103,6 +104,7 @@ class Worker:
         self._dedup_wakeup = asyncio.Event()
         self._skills_wakeup = asyncio.Event()
         self._tasks: set[asyncio.Task[object]] = set()
+        self._digesting = False
 
     # --- scheduling ---------------------------------------------------------------------------
 
@@ -150,13 +152,53 @@ class Worker:
             await sync_sources(session, self.settings)
         self.scheduler.remove_all_jobs()
         self._planned_from.clear()
-        if not self.settings.collection.scheduled:
+        if self.settings.collection.scheduled:
+            last_starts = await self._last_starts()
+            for source in self.settings.sources:
+                self._plan(source.id, last_starts.get(source.id))
+            log.info("scheduled %d sources", len(self.scheduler.get_jobs()))
+        else:
             log.info("automatic collection is off: no source is scheduled")
+        self._plan_digest()
+
+    def _plan_digest(self) -> None:
+        """The digest job, independent of `collection.scheduled` (spec 039 §6)."""
+        cfg = self.settings.notifications
+        if not cfg.enabled or not cfg.digest.enabled:
             return
-        last_starts = await self._last_starts()
-        for source in self.settings.sources:
-            self._plan(source.id, last_starts.get(source.id))
-        log.info("scheduled %d sources", len(self.scheduler.get_jobs()))
+        interval = schedule_interval(cfg.digest.schedule)
+        trigger = (
+            IntervalTrigger(seconds=interval.total_seconds(), timezone=UTC)
+            if interval is not None
+            else CronTrigger.from_crontab(cfg.digest.schedule, timezone=UTC)
+        )
+        self.scheduler.add_job(
+            self._digest,
+            trigger,
+            id="digest",
+            replace_existing=True,
+            misfire_grace_time=None,
+            coalesce=True,
+        )
+        log.info("notification digest scheduled: %s", cfg.digest.schedule)
+
+    async def _digest(self) -> None:
+        from vacancy_aggregator.notify.digest import run_digest
+
+        if self._digesting:  # a slow send must not overlap the next firing
+            log.warning("digest is still running, skipping this firing")
+            return
+        self._digesting = True
+        try:
+            result = await run_digest(self.settings, self.env, self.sessionmaker)
+            if result.error:
+                log.warning("digest failed: %s", result.error)
+            elif result.sent:
+                log.info("digest sent")
+        except Exception:
+            log.exception("digest failed")
+        finally:
+            self._digesting = False
 
     async def replan(self, source_ids: list[str]) -> None:
         """After runs (any trigger): count the next ones from their start."""

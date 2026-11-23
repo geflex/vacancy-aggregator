@@ -428,6 +428,46 @@ class Run(Base):
         return or_(cls.vacancy_id.is_not(None), cls.link.is_not(None))
 
 
+class RunVacancy(Base):
+    """A vacancy a run saw as new, updated or returned: the snapshot of the run's lists.
+
+    Saved in the run's final transaction (spec 039 §4); the filters sets and the skill match are
+    not stored: they are computed at render time from `vacancy_id`.
+    """
+
+    __tablename__ = "run_vacancies"
+    __table_args__ = (
+        UniqueConstraint("run_id", "vacancy_id", name="uq_run_vacancies_run_vacancy"),
+        Index("ix_run_vacancies_run_position", "run_id", "position"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"))
+    # Null after the vacancy itself was deleted: the snapshot stays (spec 039 §4.1).
+    vacancy_id: Mapped[int | None] = mapped_column(ForeignKey("vacancies.id", ondelete="SET NULL"))
+    title: Mapped[str] = mapped_column(Text)
+    url: Mapped[str | None] = mapped_column(Text)
+    company: Mapped[str | None] = mapped_column(Text)
+    salary: Mapped[str | None] = mapped_column(Text)
+    published_at: Mapped[datetime | None]
+    first_seen_at: Mapped[datetime | None]
+    changed_at: Mapped[datetime | None]
+    is_new: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    is_updated: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    is_returned: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    auto_linked: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    position: Mapped[int] = mapped_column(Integer)
+
+
+class NotificationDigestState(Base):
+    """The digest's last successful send (spec 039 §6)."""
+
+    __tablename__ = "notification_digest_state"
+
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    last_sent_at: Mapped[datetime | None]
+
+
 class FeedView(Base):
     """Last time a feed was opened, for "new" badges (spec §8.1)."""
 

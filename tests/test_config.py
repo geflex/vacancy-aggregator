@@ -82,27 +82,39 @@ sources:
     ]  # fmt: skip
 
 
-def test_notification_events_sets_and_defaults() -> None:
+def test_notification_template_run_digest_and_sets() -> None:
     settings = _parse("""
 keywords: [x]
 notifications:
   enabled: true
   chat_id: 1
-  events: [summary, errors, summary]
+  template: "{{ totals.new }}"
+  run: {enabled: false, manual: false}
+  digest: {enabled: true, schedule: "2h"}
   all_max_items: 3
   sets: [{id: 2, max_items: 5}, {id: 4}]
   dedupe_sets: false
 """).settings.notifications
-    assert settings.events == ["summary", "errors"]  # no repeats
+    assert settings.template == "{{ totals.new }}"
+    assert settings.run.enabled is False and settings.run.manual is False
+    assert settings.digest.enabled is True and settings.digest.schedule == "2h"
     assert settings.all_max_items == 3
     assert [(s.id, s.max_items) for s in settings.sets] == [(2, 5), (4, 10)]
     assert settings.dedupe_sets is False
 
     defaults = _parse("keywords: [x]").settings.notifications
-    assert defaults.events == ["summary", "manual", "warnings", "errors"]
+    assert "{{ v.line }}" in defaults.template  # the built-in compact template
+    assert defaults.run.enabled is True and defaults.run.manual is True
+    assert defaults.digest.enabled is False and defaults.digest.schedule == "0 9 * * *"
     assert defaults.all_max_items == 10
     assert defaults.sets == []
     assert defaults.dedupe_sets is True
+
+
+def test_a_broken_template_is_a_config_error() -> None:
+    with pytest.raises(ConfigError) as exc_info:
+        _parse("keywords: [x]\nnotifications: {template: '{{ totals.new '}")
+    assert "invalid notification template" in exc_info.value.errors[0]
 
 
 def test_old_notification_keys_are_warnings() -> None:
@@ -111,16 +123,18 @@ keywords: [x]
 notifications:
   enabled: true
   chat_id: 1
+  events: [summary, errors]
   mode: changes
   max_items: 10
   notify_manual_runs: true
 """)
     assert sorted(loaded.warnings) == [
+        "notifications.events: неизвестный ключ, игнорируется",
         "notifications.max_items: неизвестный ключ, игнорируется",
         "notifications.mode: неизвестный ключ, игнорируется",
         "notifications.notify_manual_runs: неизвестный ключ, игнорируется",
     ]
-    assert loaded.settings.notifications.events == ["summary", "manual", "warnings", "errors"]
+    assert loaded.settings.notifications.run.manual is True
 
 
 def test_notification_set_twice_is_an_error() -> None:

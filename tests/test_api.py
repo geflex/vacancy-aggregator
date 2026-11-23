@@ -1075,3 +1075,29 @@ async def test_shared_data_lives_on_the_position(client) -> None:
     assert (d["priority"], d["notes"], d["hidden"]) == (4, "tg", True)  # a copy
     await client.patch(f"/api/vacancies/{tg}", json={"hidden": False})
     assert (await client.get(f"/api/vacancies/{hh}")).json()["hidden"] is True
+
+
+async def test_notification_preview_and_test(client) -> None:
+    # Without a run the preview uses the built-in data (spec 039 §8).
+    r = await client.post(
+        "/api/notifications/preview",
+        json={"template": "{{ totals.new }}:{{ new_sets[0].name }}", "kind": "run"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json() == {"text": "3:Все", "error": None}
+
+    r = await client.post(
+        "/api/notifications/preview", json={"template": "{{ no_such }}", "kind": "digest"}
+    )
+    assert r.status_code == 200
+    assert "no_such" in r.json()["error"]
+
+    # An empty render is not sent at all; no token or chat is needed to answer that.
+    r = await client.post("/api/notifications/test", json={"template": "", "kind": "run"})
+    assert r.status_code == 200 and r.json()["empty"] is True
+
+    r = await client.get("/api/notifications/default-template")
+    assert r.status_code == 200 and "{{ v.line }}" in r.json()["template"]
+
+    r = await client.get("/api/runs/999999/vacancies")
+    assert r.status_code == 404

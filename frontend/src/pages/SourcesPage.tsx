@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   Card,
+  Drawer,
   Group,
   Modal,
   NavLink,
@@ -25,8 +26,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 
-import { keys, useRunSources, useRuns, useSaveSettings, useSettings, useSources } from '../api/hooks'
-import type { EnqueueResult, RunOut, SettingsDocument, SourceDocument, SourceOut } from '../api/types'
+import { keys, useRunSources, useRuns, useRunVacancies, useSaveSettings, useSettings, useSources } from '../api/hooks'
+import type { EnqueueResult, RunOut, RunVacancyOut, RunVacanciesOut, SettingsDocument, SourceDocument, SourceOut } from '../api/types'
 import { PageHeader } from '../components/PageHeader'
 import { QueryErrorAlert, QueryStatus } from '../components/QueryStatus'
 import { SaveButtons, SaveErrors, SourceForm, Sticky } from '../components/SettingsForm'
@@ -65,45 +66,105 @@ function useReport() {
     })
 }
 
+const LISTS = [
+  { key: 'new', title: 'Новые' },
+  { key: 'updated', title: 'Обновлённые' },
+  { key: 'returned', title: 'Вернувшиеся' },
+] as const
+
+function VacancyList({ title, items }: { title: string; items: RunVacancyOut[] }) {
+  if (!items.length) return null
+  return (
+    <Stack gap={4}>
+      <Title order={6}>{title} — {items.length}</Title>
+      {items.map((v) => (
+        <Box key={`${title}-${v.vacancy_id ?? v.position}`} py={4} style={{ borderBottom: '1px solid var(--mantine-color-default-border)' }}>
+          <Group gap="xs" wrap="nowrap" align="flex-start">
+            <Box style={{ flex: 1, minWidth: 0 }}>
+              {v.url ? (
+                <Anchor href={v.url} target="_blank" rel="noreferrer" size="sm" style={{ overflowWrap: 'anywhere' }}>
+                  {v.title}
+                </Anchor>
+              ) : (
+                <Text size="sm">{v.title}</Text>
+              )}
+              {(v.company || v.salary) && (
+                <Text size="xs" c="dimmed">{[v.company, v.salary].filter(Boolean).join(' — ')}</Text>
+              )}
+            </Box>
+            {v.auto_linked && <Badge size="sm" variant="light" color="yellow">🔗 автослинк</Badge>}
+            {v.deleted && <Badge size="sm" variant="light" color="gray">удалена из базы</Badge>}
+          </Group>
+        </Box>
+      ))}
+    </Stack>
+  )
+}
+
+/** The full lists of one run (spec 039 §7.2); old runs have none saved. */
+function RunListsDrawer({ run, onClose }: { run: RunOut | null; onClose: () => void }) {
+  const lists = useRunVacancies(run?.id ?? 0, !!run)
+  const data: RunVacanciesOut | undefined = lists.data
+  const empty = data && LISTS.every((s) => data[s.key].length === 0)
+  const sections = LISTS.map((s) => ({ title: s.title, items: data?.[s.key] ?? [] }))
+  return (
+    <Drawer opened={!!run} onClose={onClose} position="right" size="xl"
+      title={run ? `Прогон ${formatDate(run.started_at ?? run.requested_at)} — ${run.source_id}` : ''}>
+      {!run ? null : lists.data === undefined ? <QueryStatus query={lists} /> : data && empty ? (
+        <Text size="sm" c="dimmed">Списки не сохранены</Text>
+      ) : (
+        <Stack gap="md">
+          {sections.map((s) => <VacancyList key={s.title} title={s.title} items={s.items} />)}
+        </Stack>
+      )}
+    </Drawer>
+  )
+}
+
 /** Runs with fixed column widths: a long error wraps instead of squeezing the date, source and status. */
 function RunsTable({ runs, showSource = true }: { runs: RunOut[]; showSource?: boolean }) {
+  const [selected, setSelected] = useState<RunOut | null>(null)
   return (
-    <Table.ScrollContainer minWidth={720}>
-      <Table verticalSpacing={6} layout="fixed">
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th w={160}>Время</Table.Th>
-            <Table.Th w={110}>Длительность</Table.Th>
-            {showSource && <Table.Th w={180}>Источник</Table.Th>}
-            <Table.Th w={150}>Запуск</Table.Th>
-            <Table.Th w={130}>Статус</Table.Th>
-            <Table.Th>Результат</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {runs.map((r) => (
-            <Table.Tr key={r.id}>
-              <Table.Td><Text size="sm">{formatDate(r.started_at ?? r.requested_at)}</Text></Table.Td>
-              <Table.Td><Text size="sm">{formatDuration(r.started_at, r.finished_at)}</Text></Table.Td>
-              {showSource && (
-                <Table.Td>
-                  <Anchor component={Link} to={`/sources/${r.source_id}`} size="sm" display="block" truncate>{r.source_id}</Anchor>
-                </Table.Td>
-              )}
-              <Table.Td><Text size="sm">{TRIGGERS[r.trigger] ?? r.trigger}</Text></Table.Td>
-              <Table.Td><StatusBadge run={r} /></Table.Td>
-              <Table.Td>
-                <Text size="xs">{counters(r)}</Text>
-                {r.error && <Text size="xs" c="red" style={{ overflowWrap: 'anywhere' }}>{r.error}</Text>}
-              </Table.Td>
+    <>
+      <Table.ScrollContainer minWidth={720}>
+        <Table verticalSpacing={6} layout="fixed">
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th w={160}>Время</Table.Th>
+              <Table.Th w={110}>Длительность</Table.Th>
+              {showSource && <Table.Th w={180}>Источник</Table.Th>}
+              <Table.Th w={150}>Запуск</Table.Th>
+              <Table.Th w={130}>Статус</Table.Th>
+              <Table.Th>Результат</Table.Th>
             </Table.Tr>
-          ))}
-          {!runs.length && (
-            <Table.Tr><Table.Td colSpan={showSource ? 6 : 5}><Text size="sm" c="dimmed" ta="center" py="md">Прогонов нет</Text></Table.Td></Table.Tr>
-          )}
-        </Table.Tbody>
-      </Table>
-    </Table.ScrollContainer>
+          </Table.Thead>
+          <Table.Tbody>
+            {runs.map((r) => (
+              <Table.Tr key={r.id} onClick={() => setSelected(r)} style={{ cursor: 'pointer' }}>
+                <Table.Td><Text size="sm">{formatDate(r.started_at ?? r.requested_at)}</Text></Table.Td>
+                <Table.Td><Text size="sm">{formatDuration(r.started_at, r.finished_at)}</Text></Table.Td>
+                {showSource && (
+                  <Table.Td>
+                    <Anchor component={Link} to={`/sources/${r.source_id}`} size="sm" display="block" truncate
+                      onClick={(e) => e.stopPropagation()}>{r.source_id}</Anchor>
+                  </Table.Td>
+                )}
+                <Table.Td><Text size="sm">{TRIGGERS[r.trigger] ?? r.trigger}</Text></Table.Td>
+                <Table.Td><StatusBadge run={r} /></Table.Td>
+                <Table.Td>
+                  <Text size="xs">{counters(r)}</Text>
+                  {r.error && <Text size="xs" c="red" style={{ overflowWrap: 'anywhere' }}>{r.error}</Text>}
+                </Table.Td>
+              </Table.Tr>
+            ))}
+            {!runs.length && (
+              <Table.Tr><Table.Td colSpan={showSource ? 6 : 5}><Text size="sm" c="dimmed" ta="center" py="md">Прогонов нет</Text></Table.Td></Table.Tr>
+            )}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
+      <RunListsDrawer run={selected} onClose={() => setSelected(null)} />
+    </>
   )
 }
 

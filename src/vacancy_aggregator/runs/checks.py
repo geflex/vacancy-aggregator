@@ -8,6 +8,7 @@ uncertain miss closes only after the source's threshold.
 import logging
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +31,7 @@ class CheckResult:
     returned: bool = False
     miss: int = 0  # the miss number, when the check did not confirm the vacancy
     archived: bool = False  # archived by this check
+    extracted: dict[str, Any] | None = None  # the metadata of the page (spec 039 §4.2)
 
 
 async def apply_item(
@@ -48,11 +50,12 @@ async def apply_item(
     item.external_id = vacancy.external_id
     own = [u for u in [item.metadata.get("tg.channel")] if u]
     text = f"{item.title}\n{item.description_text or ''}"
+    extracted = extract_metadata(text, ignore_usernames=own)
     upserted = await upsert_vacancy(
         session,
         source.id,
         item,
-        extract_metadata(text, ignore_usernames=own),
+        extracted,
         dedup=settings.dedup,
         revision=RevisionOrigin(run_id, kind),
         hiding=settings.hiding,
@@ -62,6 +65,7 @@ async def apply_item(
         updated=upserted.status == "updated",
         closed=closed,
         returned=upserted.returned,
+        extracted=extracted,
     )
 
 

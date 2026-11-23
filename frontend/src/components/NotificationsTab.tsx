@@ -6,33 +6,38 @@ import {
   ActionIcon,
   Alert,
   Box,
+  Button,
   Card,
   Checkbox,
+  Code,
   Group,
-  MultiSelect,
   NumberInput,
+  SegmentedControl,
   Select,
   SimpleGrid,
   Stack,
+  Switch,
   Text,
+  Textarea,
   TextInput,
   Title,
   Tooltip,
 } from '@mantine/core'
-import { IconGripVertical, IconLock, IconTrash } from '@tabler/icons-react'
-import { useSavedFilters } from '../api/hooks'
+import { IconGripVertical, IconLock, IconPlayerPlay, IconRefresh, IconTrash } from '@tabler/icons-react'
+import { useState } from 'react'
+import {
+  useDefaultTemplate,
+  useNotificationPreview,
+  useNotificationTest,
+  useRuns,
+  useSavedFilters,
+} from '../api/hooks'
 import type { SavedFilter } from '../api/types'
+import { formatDate } from '../lib/format'
+import { TEMPLATE_PRESETS } from '../lib/notificationTemplates'
 import { type Doc, setPath } from '../lib/settings'
 import { QueryStatus } from './QueryStatus'
 import { SwitchField } from './SettingsForm'
-
-const EVENTS = [
-  { value: 'summary', label: 'Сводка по прогону' },
-  { value: 'manual', label: 'Ручные запуски' },
-  { value: 'warnings', label: 'Предупреждения' },
-  { value: 'errors', label: 'Ошибки' },
-]
-const EVENT_VALUES = EVENTS.map((e) => e.value)
 
 type SetEntry = { id: number; max_items?: number }
 
@@ -78,20 +83,39 @@ function SetRow({ entry, name, missing, onChange, onRemove }: {
   )
 }
 
-/** Notifications: what to send and the per-set summary of new vacancies (spec 038). */
+/** Notifications: the one template, run and digest messages, per-set summary (spec 039 §7.1). */
 export function NotificationsTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
   const set = (path: string, value: unknown, keepNull = false) =>
     setDoc(setPath(doc, path.split('.'), value, keepNull))
   const n = doc.notifications ?? {}
-  const events: string[] = n.events ?? EVENT_VALUES
   const sets: SetEntry[] = n.sets ?? []
   const saved = useSavedFilters()
+  const runs = useRuns(undefined, false, 20)
+  const defaultTemplate = useDefaultTemplate()
+  const preview = useNotificationPreview()
+  const test = useNotificationTest()
+  const [kind, setKind] = useState<'run' | 'digest'>('run')
+  const [runId, setRunId] = useState<string>('synthetic')
+  const [result, setResult] = useState<{ text?: string | null; error?: string | null; sent?: boolean; empty?: boolean } | null>(null)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
   const items = saved.data ?? []
   const remaining = items.filter((s: SavedFilter) => !sets.some((e) => e.id === s.id))
   const nameOf = (id: number) => items.find((s) => s.id === id)?.name ?? `#${id} — набор удалён`
 
+  const template: string = n.template ?? defaultTemplate.data?.template ?? ''
   const update = (next: SetEntry[]) => set('notifications.sets', next)
+  const body = () => ({
+    template,
+    kind,
+    run_id: kind === 'run' && runId !== 'synthetic' ? Number(runId) : null,
+  })
+  const runOptions = [
+    { value: 'synthetic', label: 'Синтетические данные' },
+    ...(runs.data ?? []).map((r) => ({
+      value: String(r.id),
+      label: `${formatDate(r.started_at ?? r.requested_at)} — ${r.source_id}`,
+    })),
+  ]
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return
     const from = sets.findIndex((s) => String(s.id) === String(active.id))
@@ -117,19 +141,91 @@ export function NotificationsTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) =
       </Card>
 
       <Card withBorder>
-        <Title order={5} mb="sm">Что присылать</Title>
-        <MultiSelect
-          label="Что присылать"
-          description="Сводка — после каждого прогона, даже без новых вакансий; ручные запуски — разрешение уведомлять о запусках из UI и CLI; предупреждения — частичные сбои и «источник уже выполняется»; ошибки — прогон завершился с ошибкой"
-          data={EVENTS}
-          value={events}
-          onChange={(v) => set('notifications.events', v)}
+        <Title order={5} mb="xs">Шаблон</Title>
+        <Text size="xs" c="dimmed" mb="sm">
+          Один Jinja-шаблон для сообщений о прогонах и дайджеста. Пустой шаблон или шаблон без
+          видимого текста — ничего не отправляется.
+          {' '}Доступные переменные: <Code>runs</Code>, <Code>new_sets</Code>, <Code>updated</Code>,{' '}
+          <Code>returned</Code>, <Code>not_in_sets</Code>, <Code>totals</Code>, <Code>warnings</Code>,{' '}
+          <Code>errors</Code>, <Code>period_start</Code>, <Code>period_end</Code>. Фильтры:{' '}
+          <Code>limit(n)</Code>, <Code>sort_by('published_at', reverse=True)</Code>, <Code>fmt_dt</Code>.
+        </Text>
+        <Textarea
+          value={template}
+          onChange={(e) => set('notifications.template', e.currentTarget.value)}
+          autosize minRows={8} maxRows={24} ff="monospace" size="xs"
+          aria-label="Шаблон сообщения"
         />
-        {!events.includes('summary') && (
-          <Alert color="yellow" mt="sm">
-            Без сводки по прогону списки новых вакансий по наборам не отправляются: сводка по фильтрам — её часть.
-          </Alert>
+        <Group mt="sm" gap="xs">
+          <Select
+            size="xs" w={230} placeholder="Готовый шаблон"
+            data={TEMPLATE_PRESETS.map((p) => p.label)}
+            value={null}
+            onChange={(label) => {
+              const preset = TEMPLATE_PRESETS.find((p) => p.label === label)
+              if (preset) set('notifications.template', preset.template)
+            }}
+          />
+          <Button size="xs" variant="default" leftSection={<IconRefresh size={14} />}
+            disabled={!defaultTemplate.data}
+            onClick={() => defaultTemplate.data && set('notifications.template', defaultTemplate.data.template)}>
+            Сбросить к шаблону по умолчанию
+          </Button>
+        </Group>
+
+        <Group mt="md" gap="xs" align="flex-end">
+          <SegmentedControl size="xs" value={kind} onChange={(v) => setKind(v as 'run' | 'digest')}
+            data={[{ value: 'run', label: 'Прогон' }, { value: 'digest', label: 'Дайджест' }]} />
+          <Select
+            size="xs" w={280} label="Данные для предпросмотра"
+            data={runOptions} value={runId} onChange={(v) => setRunId(v ?? 'synthetic')}
+            disabled={kind === 'digest'}
+            description={kind === 'digest' ? 'для дайджеста — только синтетика' : undefined}
+          />
+          <Button size="xs" variant="default" leftSection={<IconPlayerPlay size={14} />}
+            loading={preview.isPending}
+            onClick={() => preview.mutate(body(), { onSuccess: setResult })}>
+            Предпросмотр
+          </Button>
+          <Button size="xs" loading={test.isPending}
+            onClick={() => test.mutate(body(), { onSuccess: setResult })}>
+            Отправить тест
+          </Button>
+        </Group>
+
+        {result?.error && <Alert color="red" mt="sm" title="Ошибка шаблона">{result.error}</Alert>}
+        {result?.empty && <Alert color="yellow" mt="sm">Пустой рендер: сообщение не отправляется.</Alert>}
+        {result?.sent && <Alert color="green" mt="sm">Тестовое сообщение отправлено.</Alert>}
+        {result?.text !== undefined && result?.text !== null && (
+          <Box mt="sm" p="sm" style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 'var(--mantine-radius-sm)' }}>
+            <Text size="xs" c="dimmed" mb={4}>Предпросмотр</Text>
+            <Box component="pre" style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 'var(--mantine-font-size-xs)' }}>
+              {result.text}
+            </Box>
+          </Box>
         )}
+      </Card>
+
+      <Card withBorder>
+        <Title order={5} mb="sm">Прогоны</Title>
+        <Stack gap="xs">
+          <Switch label="Отправлять сообщение после прогона" description="Одно сообщение на батч; пустой рендер не отправляется"
+            checked={n.run?.enabled !== false}
+            onChange={(e) => set('notifications.run.enabled', e.currentTarget.checked)} />
+          <Switch label="Ручные запуски и CLI" description="Если выключено, батч, где все источники запущены вручную или из CLI, молчит; плановый — нет"
+            checked={n.run?.manual !== false}
+            onChange={(e) => set('notifications.run.manual', e.currentTarget.checked)} />
+        </Stack>
+      </Card>
+
+      <Card withBorder>
+        <Title order={5} mb="sm">Дайджест</Title>
+        <Switch label="Отправлять дайджест по расписанию" description="Одно сообщение по всей ленте за период с прошлой отправки; не зависит от сообщений о прогонах"
+          checked={!!n.digest?.enabled}
+          onChange={(e) => set('notifications.digest.enabled', e.currentTarget.checked)} />
+        <TextInput mt="sm" label="Расписание" description="Интервал (1d, 12h) или cron (0 9 * * *), UTC"
+          placeholder="0 9 * * *" value={n.digest?.schedule ?? ''}
+          onChange={(e) => set('notifications.digest.schedule', e.currentTarget.value.trim())} />
       </Card>
 
       <Card withBorder>
@@ -138,8 +234,8 @@ export function NotificationsTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) =
           description="Вакансия из предыдущего набора не появится в следующих, но число подходящих под набор не уменьшится"
           onChange={(e) => set('notifications.dedupe_sets', e.currentTarget.checked ? undefined : false)} />
         <Text size="xs" c="dimmed" mt="xs">
-          После прогона новые вакансии, подошедшие под набор, приходят списком: в каждом — до своего числа,
-          по убыванию совпадения навыков. Встроенный набор «Все» идёт последним и не перемещается.
+          Новые вакансии, подошедшие под набор, попадают в шаблон как блок набора: «Вакансий в сообщении» —
+          лимит по умолчанию для шаблона; 0 — набор не выводится. Встроенный набор «Все» идёт последним.
         </Text>
         {saved.data === undefined ? <QueryStatus query={saved} /> : (
           <Stack gap={0} mt="sm">
@@ -156,7 +252,7 @@ export function NotificationsTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) =
               <Box w={18} style={{ display: 'flex' }}><IconLock size={15} color="var(--mantine-color-dimmed)" /></Box>
               <Box style={{ flex: 1, minWidth: 0 }}>
                 <Text size="sm">Все</Text>
-                <Text size="xs" c="dimmed">встроенный набор, всегда последний</Text>
+                <Text size="xs" c="dimmed">встроенный набор, всегда последний; 0 — не выводится</Text>
               </Box>
               <NumberInput size="xs" w={110} min={0} max={50} value={n.all_max_items ?? 10} aria-label="Вакансий в сообщении для набора «Все»"
                 onChange={(v) => set('notifications.all_max_items', v === '' ? 10 : Number(v))} />

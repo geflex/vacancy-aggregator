@@ -10,6 +10,8 @@ export const keys = {
   similar: (id: number, threshold?: number) => ['similar', id, threshold] as const,
   sources: ['sources'] as const,
   runs: (sourceId?: string, limit?: number) => ['runs', sourceId, limit] as const,
+  runVacancies: (runId: number) => ['runs', runId, 'vacancies'] as const,
+  defaultTemplate: ['notifications', 'default-template'] as const,
   settings: ['settings'] as const,
   yamlFiles: ['yaml-files'] as const,
   fields: ['fields'] as const,
