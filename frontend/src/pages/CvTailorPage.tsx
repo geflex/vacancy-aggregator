@@ -45,13 +45,12 @@ import { ItemAccordion } from '../components/ItemAccordion'
 import { PageHeader } from '../components/PageHeader'
 import { QueryErrorAlert, QueryStatus } from '../components/QueryStatus'
 import { SplitView } from '../components/SplitView'
-import { DivergenceReport } from '../components/cv/Divergence'
+import { AlignedDiff } from '../components/AlignedDiff'
 import { CvPreview } from '../components/cv/Preview'
 import { TailorDiff } from '../components/cv/TailorDiff'
 import { OrderedComparison } from '../components/cv/compare/OrderedComparison'
 import { PdfPair } from '../components/cv/compare/PdfPair'
-import { ResumeTextDiff } from '../components/cv/compare/ResumeTextDiff'
-import { SideIssues, SideSummary } from '../components/cv/compare/Sides'
+import { SideSummary } from '../components/cv/compare/Sides'
 import { formatDate } from '../lib/format'
 
 const STATUS: Record<CvAdaptationStatus, { label: string; color: string }> = {
@@ -83,10 +82,10 @@ const REASONS: Record<string, string> = {
 
 const NO_ACCEPTED: Set<string> = new Set()
 
-type Tab = 'summary' | 'side' | 'edits' | 'pdf'
+type Tab = 'text' | 'side' | 'edits' | 'pdf'
 
 const TABS: { value: Tab; label: string }[] = [
-  { value: 'summary', label: 'Сводка' },
+  { value: 'text', label: 'Текст' },
   { value: 'side', label: 'Рядом' },
   { value: 'edits', label: 'Правки' },
   { value: 'pdf', label: 'PDF' },
@@ -294,7 +293,7 @@ export function CvTailorPage() {
     : NO_ACCEPTED
   const acceptedIds = loaded ? loaded.suggestions.filter((s) => accepted.has(s.id)).map((s) => s.id) : []
   const compare = useCvAdaptationCompare(wait && loaded ? loaded.id : null, acceptedIds)
-  const [tab, setTab] = useState<Tab>('summary')
+  const [tab, setTab] = useState<Tab>('text')
   // The tailor screen starts with only the differences, as its comparison is the main content.
   const [onlyDiff, setOnlyDiff] = useState(true)
   const [aligned, setAligned] = useState(false)
@@ -530,23 +529,13 @@ export function CvTailorPage() {
                     />
                   ) : data === undefined ? (
                     <QueryStatus query={compare} size="sm" py="md" />
-                  ) : tab === 'summary' ? (
-                    <Stack gap="sm">
-                      <SideIssues side={data.left} />
-                      <SideIssues side={data.right} />
-                      <DivergenceReport
-                        report={data.report}
-                        emptyText="Отмеченные правки не меняют резюме."
-                        textDiff={
-                          <ResumeTextDiff
-                            left={data.text_neutral.left}
-                            right={data.text_neutral.right}
-                            onlyDiff={onlyDiff}
-                            defaultOpen
-                          />
-                        }
-                      />
-                    </Stack>
+                  ) : tab === 'text' ? (
+                    <AlignedDiff
+                      left={data.text_neutral.left}
+                      right={data.text_neutral.right}
+                      onlyDiff={onlyDiff}
+                      headers={['Было', 'Стало']}
+                    />
                   ) : tab === 'side' ? (
                     <Stack gap="sm">
                       <Text size="sm" c="dimmed">

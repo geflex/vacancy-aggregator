@@ -199,6 +199,7 @@ export function CvComparePage() {
             <DivergenceReport
               report={data.report}
               textDiff={<ResumeTextDiff left={texts.left} right={texts.right} onlyDiff={onlyDiff} />}
+              columns
             />
           </Stack>
         )}
