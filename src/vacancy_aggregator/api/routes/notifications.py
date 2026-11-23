@@ -35,7 +35,7 @@ async def _context(
     body: NotificationPreviewRequest,
 ) -> NotificationContext:
     if body.kind == "digest" or body.run_id is None:
-        return synthetic_context(body.kind)
+        return synthetic_context(body.kind, body.sample)
     context = await notification_context.build_single_run_context(session, settings, body.run_id)
     if context is None:
         raise HTTPException(404, "run not found")

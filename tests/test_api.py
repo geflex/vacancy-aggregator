@@ -1078,13 +1078,43 @@ async def test_shared_data_lives_on_the_position(client) -> None:
 
 
 async def test_notification_preview_and_test(client) -> None:
-    # Without a run the preview uses the built-in data (spec 039 §8).
+    # Without a run the preview uses the built-in data (spec 039 §8, 041 §5).
     r = await client.post(
         "/api/notifications/preview",
-        json={"template": "{{ totals.new }}:{{ new_sets[0].name }}", "kind": "run"},
+        json={
+            "template": "{{ totals.new }}:{{ new_sets[0].name }}",
+            "kind": "run",
+            "sample": "full",
+        },
     )
     assert r.status_code == 200, r.text
-    assert r.json() == {"text": "3:Все", "error": None}
+    assert r.json() == {"text": "11:Python", "error": None}
+
+    r = await client.post(
+        "/api/notifications/preview",
+        json={
+            "template": "{{ totals.new }}:{{ warnings|length }}",
+            "kind": "run",
+            "sample": "empty",
+        },
+    )
+    assert r.status_code == 200 and r.json()["text"] == "0:0"
+
+    r = await client.post(
+        "/api/notifications/preview",
+        json={
+            "template": "{{ warnings|length }}:{{ errors|length }}",
+            "kind": "digest",
+            "sample": "failures",
+        },
+    )
+    assert r.status_code == 200 and r.json()["text"] == "2:2"
+
+    r = await client.post(
+        "/api/notifications/preview",
+        json={"template": "x", "kind": "run", "sample": "no-such-sample"},
+    )
+    assert r.status_code == 422
 
     r = await client.post(
         "/api/notifications/preview", json={"template": "{{ no_such }}", "kind": "digest"}

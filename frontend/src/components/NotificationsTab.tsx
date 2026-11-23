@@ -9,7 +9,6 @@ import {
   Button,
   Card,
   Checkbox,
-  Code,
   Group,
   NumberInput,
   SegmentedControl,
@@ -23,7 +22,7 @@ import {
   Title,
   Tooltip,
 } from '@mantine/core'
-import { IconGripVertical, IconLock, IconPlayerPlay, IconRefresh, IconTrash } from '@tabler/icons-react'
+import { IconGripVertical, IconHelp, IconLock, IconPlayerPlay, IconRefresh, IconTrash } from '@tabler/icons-react'
 import { useState } from 'react'
 import {
   useDefaultTemplate,
@@ -32,10 +31,12 @@ import {
   useRuns,
   useSavedFilters,
 } from '../api/hooks'
-import type { SavedFilter } from '../api/types'
+import type { SavedFilter, SyntheticSample } from '../api/types'
 import { formatDate } from '../lib/format'
+import { SYNTHETIC_SAMPLES } from '../lib/notificationSamples'
 import { TEMPLATE_PRESETS } from '../lib/notificationTemplates'
 import { type Doc, setPath } from '../lib/settings'
+import { NotificationTemplateHelp } from './NotificationTemplateHelp'
 import { QueryStatus } from './QueryStatus'
 import { SwitchField } from './SettingsForm'
 
@@ -95,7 +96,8 @@ export function NotificationsTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) =
   const preview = useNotificationPreview()
   const test = useNotificationTest()
   const [kind, setKind] = useState<'run' | 'digest'>('run')
-  const [runId, setRunId] = useState<string>('synthetic')
+  const [source, setSource] = useState<string>('synthetic:full')
+  const [helpOpened, setHelpOpened] = useState(false)
   const [result, setResult] = useState<{ text?: string | null; error?: string | null; sent?: boolean; empty?: boolean } | null>(null)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
   const items = saved.data ?? []
@@ -104,18 +106,35 @@ export function NotificationsTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) =
 
   const template: string = n.template ?? defaultTemplate.data?.template ?? ''
   const update = (next: SetEntry[]) => set('notifications.sets', next)
+  const sample: SyntheticSample = source.startsWith('synthetic:')
+    ? (source.slice('synthetic:'.length) as SyntheticSample)
+    : 'full'
+  const selectedSample = SYNTHETIC_SAMPLES.find((s) => s.value === sample)
   const body = () => ({
     template,
     kind,
-    run_id: kind === 'run' && runId !== 'synthetic' ? Number(runId) : null,
+    sample,
+    run_id: kind === 'run' && source.startsWith('run:') ? Number(source.slice(4)) : null,
   })
-  const runOptions = [
-    { value: 'synthetic', label: 'Синтетические данные' },
-    ...(runs.data ?? []).map((r) => ({
-      value: String(r.id),
-      label: `${formatDate(r.started_at ?? r.requested_at)} — ${r.source_id}`,
-    })),
+  const sourceOptions = [
+    {
+      group: 'Синтетические данные',
+      items: SYNTHETIC_SAMPLES.map((s) => ({ value: `synthetic:${s.value}`, label: s.label })),
+    },
+    ...(kind === 'run' && runs.data?.length
+      ? [{
+          group: 'Сохранённые прогоны',
+          items: runs.data.map((r) => ({
+            value: `run:${r.id}`,
+            label: `${formatDate(r.started_at ?? r.requested_at)} — ${r.source_id}`,
+          })),
+        }]
+      : []),
   ]
+  const changeKind = (value: string) => {
+    setKind(value as 'run' | 'digest')
+    if (value === 'digest' && source.startsWith('run:')) setSource('synthetic:full')
+  }
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return
     const from = sets.findIndex((s) => String(s.id) === String(active.id))
@@ -141,14 +160,19 @@ export function NotificationsTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) =
       </Card>
 
       <Card withBorder>
-        <Title order={5} mb="xs">Шаблон</Title>
+        <Group gap="xs" align="center" mb="xs">
+          <Title order={5}>Шаблон</Title>
+          <Tooltip label="Справка по переменным">
+            <ActionIcon variant="subtle" color="gray" size="sm" aria-label="Справка по переменным"
+              onClick={() => setHelpOpened(true)}>
+              <IconHelp size={17} />
+            </ActionIcon>
+          </Tooltip>
+        </Group>
         <Text size="xs" c="dimmed" mb="sm">
-          Один Jinja-шаблон для сообщений о прогонах и дайджеста. Пустой шаблон или шаблон без
-          видимого текста — ничего не отправляется.
-          {' '}Доступные переменные: <Code>runs</Code>, <Code>new_sets</Code>, <Code>updated</Code>,{' '}
-          <Code>returned</Code>, <Code>not_in_sets</Code>, <Code>totals</Code>, <Code>warnings</Code>,{' '}
-          <Code>errors</Code>, <Code>period_start</Code>, <Code>period_end</Code>. Фильтры:{' '}
-          <Code>limit(n)</Code>, <Code>sort_by('published_at', reverse=True)</Code>, <Code>fmt_dt</Code>.
+          Один Jinja-шаблон для сообщений о прогонах и дайджеста, HTML-разметка. Пустой шаблон
+          или шаблон без видимого текста — ничего не отправляется. Полный список переменных,
+          порядок списков и примеры — по кнопке «?» рядом с заголовком.
         </Text>
         <Textarea
           value={template}
@@ -174,13 +198,15 @@ export function NotificationsTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) =
         </Group>
 
         <Group mt="md" gap="xs" align="flex-end">
-          <SegmentedControl size="xs" value={kind} onChange={(v) => setKind(v as 'run' | 'digest')}
+          <SegmentedControl size="xs" value={kind} onChange={changeKind}
             data={[{ value: 'run', label: 'Прогон' }, { value: 'digest', label: 'Дайджест' }]} />
           <Select
-            size="xs" w={280} label="Данные для предпросмотра"
-            data={runOptions} value={runId} onChange={(v) => setRunId(v ?? 'synthetic')}
-            disabled={kind === 'digest'}
-            description={kind === 'digest' ? 'для дайджеста — только синтетика' : undefined}
+            size="xs" w={300} label="Данные для предпросмотра"
+            data={sourceOptions} value={source} onChange={(v) => setSource(v ?? 'synthetic:full')}
+            allowDeselect={false}
+            description={source.startsWith('synthetic:')
+              ? selectedSample?.hint
+              : 'Сохранённый прогон: списки и текущие проценты совпадения.'}
           />
           <Button size="xs" variant="default" leftSection={<IconPlayerPlay size={14} />}
             loading={preview.isPending}
@@ -272,6 +298,8 @@ export function NotificationsTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) =
           <Text size="xs" c="dimmed" mt="xs">Сохранённых наборов нет — сохраните набор в фильтрах ленты.</Text>
         )}
       </Card>
+
+      <NotificationTemplateHelp opened={helpOpened} onClose={() => setHelpOpened(false)} />
     </Stack>
   )
 }

@@ -17,10 +17,13 @@ export interface RunVacanciesOut {
   returned: RunVacancyOut[]
 }
 
+export type SyntheticSample = 'full' | 'many' | 'failures' | 'empty'
+
 export interface NotificationPreviewRequest {
   template: string
   run_id?: number | null
   kind?: 'run' | 'digest'
+  sample?: SyntheticSample
 }
 
 export interface NotificationPreviewOut {
