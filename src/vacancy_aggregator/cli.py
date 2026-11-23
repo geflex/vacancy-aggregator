@@ -602,6 +602,22 @@ def notify_test(path: ConfigPath = None) -> None:
     typer.secho("✓ sent", fg=typer.colors.GREEN)
 
 
+@notify_app.command("digest")
+def notify_digest(path: ConfigPath = None) -> None:
+    """Render and send the digest for the current period (spec 039 §6)."""
+    from vacancy_aggregator.notify.digest import run_digest
+
+    settings = _load(path).settings
+    result = asyncio.run(run_digest(settings, get_env(), manual=True))
+    if result.error:
+        typer.secho(f"✗ {result.error}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
+    if result.empty:
+        typer.echo("empty: nothing to send")
+    elif result.sent:
+        typer.secho("✓ sent", fg=typer.colors.GREEN)
+
+
 @notify_app.command("chat-id")
 def notify_chat_id() -> None:
     """Show chat ids that recently wrote to the bot (send /start to the bot first)."""

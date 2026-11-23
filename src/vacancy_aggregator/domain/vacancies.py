@@ -61,6 +61,7 @@ class UpsertResult:
     auto_linked: bool = False  # spec 004 §3.2
     returned: bool = False  # its hidden position returned (spec 029 §4.3)
     auto_hidden: bool = False  # hidden for its language (spec 030 §7)
+    first_seen_at: datetime | None = None  # the vacancy's snapshot field (spec 039 §4)
 
 
 async def _hide_for_language(session: AsyncSession, vacancy: Vacancy) -> None:
@@ -147,7 +148,9 @@ async def upsert_vacancy(
         if auto_hidden:
             await _hide_for_language(session, vacancy)
         await position_sync.apply(session)
-        return UpsertResult("created", vacancy.id, linked, auto_hidden=auto_hidden)
+        return UpsertResult(
+            "created", vacancy.id, linked, auto_hidden=auto_hidden, first_seen_at=now
+        )
 
     if item.is_archived:
         # The platform's archive page: close the vacancy, keep the data we have (spec 036 §5.1).
@@ -161,8 +164,8 @@ async def upsert_vacancy(
             existing.updated_at = now
             position_sync.touch(session, existing)
             await position_sync.apply(session)
-            return UpsertResult("updated", existing.id)
-        return UpsertResult("unchanged", existing.id)
+            return UpsertResult("updated", existing.id, first_seen_at=existing.first_seen_at)
+        return UpsertResult("unchanged", existing.id, first_seen_at=existing.first_seen_at)
 
     changed = any(getattr(existing, f) != new_values[f] for f in _CONTENT_FIELDS)
     text_changed = (existing.title, existing.description_text) != (
@@ -196,7 +199,12 @@ async def upsert_vacancy(
         await index_vacancy(session, existing.id)
         if dedup is not None:
             await store_similar(session, existing.id, dedup)
-    return UpsertResult("updated" if changed else "unchanged", existing.id, returned=returned)
+    return UpsertResult(
+        "updated" if changed else "unchanged",
+        existing.id,
+        returned=returned,
+        first_seen_at=existing.first_seen_at,
+    )
 
 
 async def find(session: AsyncSession, vacancy_id: int) -> Vacancy | None:

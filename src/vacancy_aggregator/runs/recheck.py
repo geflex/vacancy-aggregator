@@ -10,7 +10,7 @@ import asyncio
 import logging
 import random
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -29,6 +29,7 @@ from vacancy_aggregator.db.models import Vacancy
 from vacancy_aggregator.domain import hide_watch, recheck
 from vacancy_aggregator.runs.checks import apply_gone, apply_item, apply_miss
 from vacancy_aggregator.runs.follow import Follower, one_vacancy_context, with_redirects
+from vacancy_aggregator.runs.results import NewVacancy, snapshot
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +42,10 @@ class RecheckResult:
     returned: int = 0
     item_errors: int = 0
     error: str | None = None  # the connector failed: the recheck stopped
+    # The run's lists (spec 039 §4.2); companies are resolved by the run.
+    updated_items: list[NewVacancy] = field(default_factory=list)
+    returned_items: list[NewVacancy] = field(default_factory=list)
+    events: list[NewVacancy] = field(default_factory=list)
 
 
 async def recheck_vacancies(
@@ -158,6 +163,25 @@ async def recheck_vacancies(
                     result.updated += int(checked.updated)
                     result.closed += int(checked.closed)
                     result.returned += int(checked.returned)
+                    if checked.updated or checked.returned:
+                        metadata = {**item.metadata, **(checked.extracted or {})}
+                        event = snapshot(
+                            vacancy_id,
+                            item.title,
+                            url=item.url,
+                            company=metadata.get("company"),
+                            metadata=metadata,
+                            published_at=item.published_at,
+                            first_seen_at=db_vacancy.first_seen_at,
+                            changed_at=datetime.now(UTC),
+                            is_updated=checked.updated,
+                            is_returned=checked.returned,
+                        )
+                        if checked.updated:
+                            result.updated_items.append(event)
+                        if checked.returned:
+                            result.returned_items.append(event)
+                        result.events.append(event)
             except Exception:
                 result.item_errors += 1
                 log.exception("source %s: failed to recheck vacancy %s", source.id, vacancy_id)

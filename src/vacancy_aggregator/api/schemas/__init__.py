@@ -90,6 +90,14 @@ from vacancy_aggregator.api.schemas.llm import (
     LlmProviderIO,
     TailorPresetIO,
 )
+from vacancy_aggregator.api.schemas.notifications import (
+    NotificationPreviewOut,
+    NotificationPreviewRequest,
+    NotificationTemplateOut,
+    NotificationTestOut,
+    RunVacanciesOut,
+    RunVacancyOut,
+)
 from vacancy_aggregator.api.schemas.positions import (
     CompareField,
     CompareOut,
@@ -301,6 +309,10 @@ __all__ = [
     "LlmProviderIO",
     "MentionOut",
     "MetadataPatch",
+    "NotificationPreviewOut",
+    "NotificationPreviewRequest",
+    "NotificationTemplateOut",
+    "NotificationTestOut",
     "OutcomeChange",
     "PendingNext",
     "PlaceCityOut",
@@ -318,6 +330,8 @@ __all__ = [
     "ReturnedChange",
     "RunOut",
     "RunRequest",
+    "RunVacanciesOut",
+    "RunVacancyOut",
     "SavedFilterIn",
     "SavedFilterOut",
     "SavedFilterPatch",

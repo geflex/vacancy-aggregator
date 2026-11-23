@@ -216,3 +216,33 @@ async def test_automatic_collection_off_keeps_manual_runs(db) -> None:
     worker.settings = SETTINGS  # turned back on: the schedule is restored
     await worker.apply_schedules()
     assert sorted(j.id for j in worker.scheduler.get_jobs()) == ["source:a", "source:b"]
+
+
+DIGEST = parse_config(
+    """
+keywords: [python]
+collection: {scheduled: false}
+notifications:
+  enabled: true
+  chat_id: 1
+  digest: {enabled: true, schedule: 1d}
+sources: [{id: a, platform: talanto}]
+""",
+    Path("settings.yaml"),
+).settings
+
+
+@pytest.mark.db
+async def test_the_digest_is_scheduled_without_collection(db) -> None:
+    worker = Worker(EnvSettings(), db, DIGEST)
+    await worker.apply_schedules()
+    # Collection is off, the digest is not (spec 039 §6).
+    assert [job.id for job in worker.scheduler.get_jobs()] == ["digest"]
+    assert worker.scheduler.get_job("digest").trigger.interval == timedelta(days=1)
+
+
+@pytest.mark.db
+async def test_no_digest_job_when_disabled(db) -> None:
+    worker = Worker(EnvSettings(), db, SETTINGS)
+    await worker.apply_schedules()
+    assert worker.scheduler.get_job("digest") is None

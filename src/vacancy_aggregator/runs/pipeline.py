@@ -10,7 +10,6 @@ from typing import Any
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from vacancy_aggregator.companies import registry
 from vacancy_aggregator.config import EnvSettings, Settings, get_env
 from vacancy_aggregator.connectors.base import (
     DEFAULT_OPTIONS,
@@ -24,6 +23,7 @@ from vacancy_aggregator.db.models import Run, Source
 from vacancy_aggregator.db.session import get_sessionmaker
 from vacancy_aggregator.domain.deletion import exclude_new
 from vacancy_aggregator.domain.revisions import RevisionOrigin
+from vacancy_aggregator.domain.run_lists import save_run_lists
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.vacancies import excluded_ids, is_known, is_stored, upsert_vacancy
 from vacancy_aggregator.extract import extract_metadata
@@ -31,6 +31,7 @@ from vacancy_aggregator.language import allowed as language_allowed
 from vacancy_aggregator.matching.keywords import match_keywords
 from vacancy_aggregator.runs.follow import Follower, keyword_text
 from vacancy_aggregator.runs.recheck import recheck_vacancies
+from vacancy_aggregator.runs.results import NewVacancy, snapshot
 
 log = logging.getLogger(__name__)
 
@@ -39,15 +40,6 @@ BATCH_SIZE = 20
 
 class RunInProgress(Exception):
     """Another run of this source holds the lock."""
-
-
-@dataclass(frozen=True)
-class NewVacancy:
-    id: int
-    title: str
-    company: str | None
-    salary: str | None
-    url: str | None
 
 
 @dataclass
@@ -69,7 +61,12 @@ class RunResult:
     hidden_language: int = 0
     deleted_language: int = 0
     error: str | None = None
+    # The run's lists (spec 039 §4): snapshots in the order the run saw them.
     new: list[NewVacancy] = field(default_factory=list)
+    updated_items: list[NewVacancy] = field(default_factory=list)
+    returned_items: list[NewVacancy] = field(default_factory=list)
+    # Every event once, in the order the run saw it (the lists above are by kind).
+    events: list[NewVacancy] = field(default_factory=list)
 
 
 ConnectorFactory = Callable[[str], Connector]
@@ -79,22 +76,6 @@ def default_connector_factory(platform: str) -> Connector:
     from vacancy_aggregator.connectors.registry import get_connector
 
     return get_connector(platform)
-
-
-def format_salary(metadata: dict[str, Any]) -> str | None:
-    low, high = metadata.get("salary_from"), metadata.get("salary_to")
-    if low is None and high is None:
-        return None
-    currency = metadata.get("salary_currency") or ""
-    periods = {"hour": "/час", "year": "/год", "unit": " за единицу"}
-    period = periods.get(metadata.get("salary_period") or "", "")
-    if low is not None and high is not None and low != high:
-        amount = f"{low:,}–{high:,}"
-    elif low is not None:
-        amount = f"от {low:,}" if high is None else f"{low:,}"
-    else:
-        amount = f"до {high:,}"
-    return f"{amount} {currency}{period}".replace(",", " ").strip()
 
 
 def _text_of(item: NormalizedVacancy) -> str:
@@ -185,22 +166,42 @@ async def _process_batch(
         elif upserted.status == "created":
             result.created += 1
             metadata = {**extracted, **item.metadata}
-            company = metadata.get("company")
-            if isinstance(company, str) and (
-                ref := (await registry.refs_of(session, [company])).get(company)
-            ):
-                company = ref.name  # the canonical name (spec 021 §4.1)
-            result.new.append(
-                NewVacancy(
-                    id=upserted.vacancy_id,
-                    title=item.title,
-                    company=company,
-                    salary=format_salary(metadata),
-                    url=item.url,
-                )
+            event = snapshot(
+                upserted.vacancy_id,
+                item.title,
+                url=item.url,
+                company=metadata.get("company"),
+                metadata=metadata,
+                published_at=item.published_at,
+                first_seen_at=upserted.first_seen_at,
+                changed_at=upserted.first_seen_at,
+                auto_linked=upserted.auto_linked,
+                is_new=True,
             )
-        elif upserted.status == "updated":
-            result.updated += 1
+            result.new.append(event)
+            result.events.append(event)
+        else:
+            if upserted.status == "updated":
+                result.updated += 1
+            if upserted.status == "updated" or upserted.returned:
+                metadata = {**extracted, **item.metadata}
+                event = snapshot(
+                    upserted.vacancy_id,
+                    item.title,
+                    url=item.url,
+                    company=metadata.get("company"),
+                    metadata=metadata,
+                    published_at=item.published_at,
+                    first_seen_at=upserted.first_seen_at,
+                    changed_at=datetime.now(UTC),
+                    is_updated=upserted.status == "updated",
+                    is_returned=upserted.returned,
+                )
+                result.events.append(event)
+                if event.is_updated:
+                    result.updated_items.append(event)
+                if event.is_returned:
+                    result.returned_items.append(event)
 
 
 async def run_source(
@@ -375,6 +376,9 @@ async def _run_locked(
             result.updated += rechecked.updated
             result.returned += rechecked.returned
             result.item_errors += rechecked.item_errors
+            result.updated_items += rechecked.updated_items
+            result.returned_items += rechecked.returned_items
+            result.events += rechecked.events
             recheck_error = rechecked.error
         except Exception as exc:
             log.exception("source %s: rechecking hidden vacancies failed", source_id)
@@ -404,4 +408,7 @@ async def _run_locked(
         # A failed run may have stopped half-way: keep the old cursor so nothing is skipped.
         if result.status != "failed" and ctx.new_cursor is not None:
             db_source.cursor = ctx.new_cursor
+        if run.notify:
+            # The run's lists in the same transaction as its counters (spec 039 §4.2).
+            await save_run_lists(session, run_id, result)
     return result

@@ -13,7 +13,7 @@ from vacancy_aggregator.domain.sources import sync_sources
 pytestmark = pytest.mark.db
 
 
-def settings(sets: list[tuple[int, int]] | None = None, *, dedupe: bool = True):
+def settings(sets: list[tuple[int, int]] | None = None, *, dedupe: bool = True, all_max: int = 10):
     if sets:
         body = "  sets:\n" + "\n".join(
             f"    - {{id: {filter_id}, max_items: {limit}}}" for filter_id, limit in sets
@@ -23,8 +23,7 @@ def settings(sets: list[tuple[int, int]] | None = None, *, dedupe: bool = True):
     text = f"""\
 keywords: [python]
 notifications:
-  events: [summary]
-  all_max_items: 10
+  all_max_items: {all_max}
   dedupe_sets: {str(dedupe).lower()}
 {body}
 sources:
@@ -60,13 +59,14 @@ async def test_sets_counts_dedup_and_all_last(session) -> None:
 
     assert [s.name for s in summaries] == ["Backend", "Python", "Все"]
     by_name = {s.name: s for s in summaries}
-    # Counts are full; only the lists obey dedup of the earlier sets.
+    # Counts are full; the lists carry everything after dedup, the template limits it (039 §5.2).
     assert (by_name["Backend"].count, by_name["Backend"].available) == (2, 2)
     assert {i.vacancy_id for i in by_name["Backend"].items} == {v1.id, v3.id}
     assert (by_name["Python"].count, by_name["Python"].available) == (2, 1)
     assert [i.vacancy_id for i in by_name["Python"].items] == [v2.id]
     assert (by_name["Все"].count, by_name["Все"].available) == (3, 0)
     assert by_name["Все"].items == []
+    assert [s.max_items for s in summaries] == [10, 10, 10]
 
 
 async def test_dedupe_can_be_turned_off(session) -> None:
@@ -122,3 +122,30 @@ def test_items_are_ordered_by_match() -> None:
 
 async def test_empty_new_ids_mean_no_summaries(session) -> None:
     assert await notification_sets.set_summaries(session, settings(), []) == []
+
+
+async def test_max_items_zero_drops_the_set_and_its_dedup(session) -> None:
+    await sync_sources(session, settings())
+    backend = await saved_filters.create(session, "Backend", "skills=Backend")
+    python = await saved_filters.create(session, "Python", "skills=Python")
+    cfg = settings([(backend.id, 0), (python.id, 10)])
+    v1 = add(session, "1", "Both", {"skills": [{"name": "Python"}, {"name": "Backend"}]})
+    await position_sync.apply(session)
+
+    summaries = await notification_sets.set_summaries(session, cfg, [v1.id])
+
+    # The zero-limit set has no block and does not hide its vacancies from the next ones.
+    assert [s.name for s in summaries] == ["Python", "Все"]
+    assert [i.vacancy_id for i in summaries[0].items] == [v1.id]
+
+
+async def test_all_set_can_be_turned_off(session) -> None:
+    await sync_sources(session, settings())
+    backend = await saved_filters.create(session, "Backend", "skills=Backend")
+    cfg = settings([(backend.id, 10)], all_max=0)
+    v1 = add(session, "1", "Backend", {"skills": [{"name": "Backend"}]})
+    await position_sync.apply(session)
+
+    assert [s.name for s in await notification_sets.set_summaries(session, cfg, [v1.id])] == [
+        "Backend"
+    ]

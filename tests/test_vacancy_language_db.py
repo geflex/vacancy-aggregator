@@ -1,6 +1,5 @@
 """Spec 030 §7, §8: new vacancies not in an allowed language are hidden or excluded."""
 
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -13,7 +12,8 @@ from vacancy_aggregator.db.models import Exclusion, Run, Vacancy, VacancyGroup
 from vacancy_aggregator.domain import groups, stats
 from vacancy_aggregator.domain.deletion import exclusions, remove_exclusions
 from vacancy_aggregator.domain.feed import FeedFilters, base_select
-from vacancy_aggregator.notify.telegram_bot import format_message, should_notify
+from vacancy_aggregator.domain.notification_context import build_run_context
+from vacancy_aggregator.notify.template import is_empty, render
 from vacancy_aggregator.runs.pipeline import run_source
 
 pytestmark = pytest.mark.db
@@ -83,14 +83,14 @@ async def test_hide_mode_hides_a_new_polish_vacancy(db) -> None:
 
 async def test_the_summary_has_the_number_only(db) -> None:
     result = await run(db, "hide", polish())
-    cfg = settings("hide").notifications
-    message = format_message([result], cfg)
-    assert "🈳 Скрыто по языку: 1" in message and "Python Developer" not in message
-    # The number alone is not a reason to send a message without the summary (spec 038 §3.2);
-    # a summary, once selected, goes after every run. (The fake connector cannot open one
-    # vacancy, so the recheck of hidden ones fails here: that error is a reason of its own.)
-    quiet = cfg.model_copy(update={"events": ["warnings", "errors"]})
-    assert not should_notify([replace(result, status="success", error=None)], quiet)
+    settings_ = settings("hide")
+    async with db() as s:
+        context = await build_run_context(s, settings_, [result])
+    # The compact template does not show the language counters; a custom one may (spec 039 §5.2).
+    message = render(settings_.notifications.template, context)
+    assert "Python Developer" not in message
+    assert is_empty(message)  # the number alone is not a reason to send a message
+    assert render("{{ totals.hidden_language }}", context) == "1"
 
 
 async def test_shown_again_it_stays_shown(db) -> None:

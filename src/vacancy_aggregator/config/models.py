@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from apscheduler.triggers.cron import CronTrigger
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from vacancy_aggregator.config.templates import DEFAULT_TEMPLATE, validate_template
 from vacancy_aggregator.language_names import LANGUAGE_CODES
 from vacancy_aggregator.telegram_links import parse_telegram_link
 
@@ -87,33 +88,47 @@ class DedupSettings(_Model):
         return self
 
 
-NotificationEvent = Literal["summary", "manual", "warnings", "errors"]
-NOTIFICATION_EVENTS: tuple[NotificationEvent, ...] = ("summary", "manual", "warnings", "errors")
-
-
 class NotificationSet(_Model):
     """A saved feed filter set in the notification summary, in message order (spec 038 §3.1)."""
 
     id: int = Field(ge=1)
     # Vacancies of this set listed in one message; its count does not depend on it.
+    # 0: the set is not shown at all (spec 039 §3.1).
     max_items: int = Field(10, ge=0, le=50)
+
+
+class NotificationRun(_Model):
+    """The message right after a run or a batch of runs (spec 039 §3.1)."""
+
+    enabled: bool = True
+    # A permission for runs started by hand or from the CLI; scheduled batches always notify.
+    manual: bool = True
+
+
+class NotificationDigest(_Model):
+    """The scheduled message over the runs since the last one (spec 039 §6)."""
+
+    enabled: bool = False
+    schedule: Schedule = "0 9 * * *"
 
 
 class NotificationSettings(_Model):
     enabled: bool = False
     chat_id: int | str | None = None
-    # What to send (spec 038 §3.2): the summary after every run, manual runs, warnings, errors.
-    events: list[NotificationEvent] = Field(default_factory=lambda: list(NOTIFICATION_EVENTS))
+    # One Jinja template for run messages and the digest (spec 039 §3.2); empty — send nothing.
+    template: str = DEFAULT_TEMPLATE
+    run: NotificationRun = NotificationRun()
+    digest: NotificationDigest = NotificationDigest()
     # The built-in «Все» set goes last and is not reorderable; this is its items limit.
     all_max_items: int = Field(10, ge=0, le=50)
     sets: list[NotificationSet] = []
     # A vacancy of an earlier set is not listed in the next ones (its count stays).
     dedupe_sets: bool = True
 
-    @field_validator("events")
+    @field_validator("template")
     @classmethod
-    def _unique_events(cls, v: list[NotificationEvent]) -> list[NotificationEvent]:
-        return list(dict.fromkeys(v))
+    def _template_syntax(cls, v: str) -> str:
+        return validate_template(v)
 
     @field_validator("sets")
     @classmethod
