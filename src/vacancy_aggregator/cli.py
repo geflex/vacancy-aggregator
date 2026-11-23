@@ -548,8 +548,16 @@ def api(
     """Serve the HTTP API (and the built frontend)."""
     import uvicorn
 
+    # Watch only the package: the worktree also holds `.venv` and `node_modules`, and a recursive
+    # watch of them exhausts the inotify limit — Vite then cannot watch its sources at all.
+    package = Path(__file__).resolve().parent
     uvicorn.run(
-        "vacancy_aggregator.api.app:create_app", factory=True, host=host, port=port, reload=reload
+        "vacancy_aggregator.api.app:create_app",
+        factory=True,
+        host=host,
+        port=port,
+        reload=reload,
+        reload_dirs=[str(package)] if reload else None,
     )
 
 

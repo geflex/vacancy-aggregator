@@ -345,6 +345,8 @@ class Stand:
         env["VA_CONFIG_PATH"] = str(self.dir / "config" / "settings.yaml")
         env["VA_DATA_DIR"] = str(self.dir / "data")
         env["VA_DB_BACKUP"] = "0"  # спека 019: база стенда одноразовая
+        # IDE can use up the inotify watches of the user: polling keeps `--reload` working.
+        env["WATCHFILES_FORCE_POLLING"] = "1"
         if not notify:  # воркер стенда не должен дублировать уведомления в Telegram
             env.pop("TELEGRAM_BOT_TOKEN", None)
         return env
@@ -473,7 +475,12 @@ def cmd_up(stand: Stand, args: argparse.Namespace) -> int:
             api_cmd.append("--reload")
         procs["api"] = spawn(stand, "api", api_cmd, stand.root, env, foreground=fg)
         front_cmd = ["npm", "run", "dev", "--", "--port", str(front_port), "--strictPort"]
-        front_env = {**env, "VA_API_PROXY": f"http://127.0.0.1:{api_port}"}
+        front_env = {
+            **env,
+            "VA_API_PROXY": f"http://127.0.0.1:{api_port}",
+            # The IDE may have exhausted inotify watches; polling is slower but always works.
+            "VITE_USE_POLLING": "1",
+        }
         procs["front"] = spawn(stand, "front", front_cmd, frontend, front_env, foreground=fg)
         if args.worker:
             procs["worker"] = spawn(
