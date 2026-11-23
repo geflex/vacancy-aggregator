@@ -26,6 +26,7 @@ from vacancy_aggregator.db.models import Run, Vacancy
 from vacancy_aggregator.runs.by_link import add_by_link, refresh_link
 from vacancy_aggregator.runs.checks import apply_gone, apply_item, apply_miss
 from vacancy_aggregator.runs.follow import Follower, one_vacancy_context, with_redirects
+from vacancy_aggregator.runs.locks import hold, vacancy_key
 from vacancy_aggregator.runs.pipeline import ConnectorFactory, default_connector_factory
 from vacancy_aggregator.runs.queue import CHANNEL
 
@@ -79,7 +80,27 @@ async def refresh_vacancy(
     connector_factory: ConnectorFactory = default_connector_factory,
     options: FetchOptions = DEFAULT_OPTIONS,
 ) -> str:
-    """Execute a queued refresh run; returns its final status."""
+    """Execute a queued one-vacancy run under its own lock (spec 040 §5.1)."""
+    async with hold(sessionmaker, vacancy_key(run_id)):
+        return await _refresh_locked(
+            run_id,
+            settings,
+            env,
+            sessionmaker,
+            connector_factory=connector_factory,
+            options=options,
+        )
+
+
+async def _refresh_locked(
+    run_id: int,
+    settings: Settings,
+    env: EnvSettings,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    *,
+    connector_factory: ConnectorFactory = default_connector_factory,
+    options: FetchOptions = DEFAULT_OPTIONS,
+) -> str:
     async with sessionmaker() as session:
         link = await session.scalar(select(Run.link).where(Run.id == run_id))
     if link is not None:  # adding by a link, or refreshing a vacancy added so (spec 023)
@@ -179,7 +200,9 @@ async def refresh_vacancy(
 
     async with sessionmaker.begin() as session:
         run = await session.get_one(Run, run_id)
-        run.status, run.finished_at, run.error = status, datetime.now(UTC), error
+        finished = datetime.now(UTC)
+        run.status, run.finished_at, run.error = status, finished, error
         run.fetched = run.matched = fetched
         run.updated = updated
+        run.notified_at = finished  # one-vacancy runs never notify (spec 040 §4.2)
     return status

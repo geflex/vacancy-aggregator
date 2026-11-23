@@ -395,6 +395,17 @@ class Run(Base):
     __table_args__ = (
         Index("ix_runs_source_requested", "source_id", text("requested_at DESC")),
         Index("ix_runs_queued", "status", postgresql_where=text("status = 'queued'")),
+        # Spec 040 §4.3, §7: the notifications still to be delivered and the runs to recover.
+        Index(
+            "ix_runs_pending_notify",
+            "finished_at",
+            postgresql_where=text("notified_at IS NULL AND notify AND finished_at IS NOT NULL"),
+        ),
+        Index(
+            "ix_runs_recovery",
+            "interrupted_at",
+            postgresql_where=text("interrupted_at IS NOT NULL AND recovery_of_id IS NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -421,6 +432,12 @@ class Run(Base):
     # settings it is loaded with (§4.1; null: the default one).
     link: Mapped[str | None] = mapped_column(Text)
     link_source: Mapped[str | None] = mapped_column(Text)
+    # Spec 040: the notification flow handled this run (sent or deliberately skipped).
+    notified_at: Mapped[datetime | None]
+    # Spec 040 §5.1: the process died or the shutdown grace ran out (`status` is failed).
+    interrupted_at: Mapped[datetime | None]
+    # Spec 040 §5.2: the recovery run continuing this interrupted one.
+    recovery_of_id: Mapped[int | None] = mapped_column(ForeignKey("runs.id", ondelete="SET NULL"))
 
     @classmethod
     def one_vacancy(cls) -> ColumnElement[bool]:

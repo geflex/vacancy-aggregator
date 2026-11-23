@@ -10,8 +10,9 @@ import asyncio
 import logging
 import random
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -27,25 +28,22 @@ from vacancy_aggregator.connectors.base import (
 )
 from vacancy_aggregator.db.models import Vacancy
 from vacancy_aggregator.domain import hide_watch, recheck
+from vacancy_aggregator.domain.run_lists import save_progress
 from vacancy_aggregator.runs.checks import apply_gone, apply_item, apply_miss
 from vacancy_aggregator.runs.follow import Follower, one_vacancy_context, with_redirects
-from vacancy_aggregator.runs.results import NewVacancy, snapshot
+from vacancy_aggregator.runs.results import snapshot
 
 log = logging.getLogger(__name__)
 
 
 @dataclass
 class RecheckResult:
+    """What the recheck did beyond the run's own counters: `run` is updated as it goes."""
+
     opened: int = 0
-    updated: int = 0
     closed: int = 0
-    returned: int = 0
     item_errors: int = 0
     error: str | None = None  # the connector failed: the recheck stopped
-    # The run's lists (spec 039 §4.2); companies are resolved by the run.
-    updated_items: list[NewVacancy] = field(default_factory=list)
-    returned_items: list[NewVacancy] = field(default_factory=list)
-    events: list[NewVacancy] = field(default_factory=list)
 
 
 async def recheck_vacancies(
@@ -58,8 +56,11 @@ async def recheck_vacancies(
     *,
     run_id: int,
     now: datetime,
+    run: Any,
     follower: Follower | None = None,
 ) -> RecheckResult:
+    """Open the selected vacancies; the run's counters and lists grow inside each transaction
+    (spec 040 §3.1)."""
     result = RecheckResult()
     interval = settings.recheck_interval()
     limit = settings.max_items_for(source, first_run=False)
@@ -160,9 +161,10 @@ async def recheck_vacancies(
                         run_id=run_id,
                         now=datetime.now(UTC),
                     )
-                    result.updated += int(checked.updated)
+                    run.updated += int(checked.updated)
                     result.closed += int(checked.closed)
-                    result.returned += int(checked.returned)
+                    run.returned += int(checked.returned)
+                    events = []
                     if checked.updated or checked.returned:
                         metadata = {**item.metadata, **(checked.extracted or {})}
                         event = snapshot(
@@ -178,10 +180,12 @@ async def recheck_vacancies(
                             is_returned=checked.returned,
                         )
                         if checked.updated:
-                            result.updated_items.append(event)
+                            run.updated_items.append(event)
                         if checked.returned:
-                            result.returned_items.append(event)
-                        result.events.append(event)
+                            run.returned_items.append(event)
+                        run.events.append(event)
+                        events.append(event)
+                    await save_progress(session, run_id, run, events)
             except Exception:
                 result.item_errors += 1
                 log.exception("source %s: failed to recheck vacancy %s", source.id, vacancy_id)

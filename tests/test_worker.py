@@ -10,7 +10,8 @@ from sqlalchemy import func, select
 from vacancy_aggregator.config import EnvSettings, parse_config
 from vacancy_aggregator.db.models import Run
 from vacancy_aggregator.domain.sources import sync_sources
-from vacancy_aggregator.runs.queue import enqueue_runs, fail_interrupted_runs
+from vacancy_aggregator.runs.maintenance import mark_interrupted
+from vacancy_aggregator.runs.queue import enqueue_runs
 from vacancy_aggregator.scheduler.worker import Worker, next_run_time
 
 SETTINGS = parse_config(
@@ -119,11 +120,12 @@ async def test_interrupted_runs_are_failed_but_live_ones_kept(db, engine) -> Non
     async with engine.connect() as holder:
         await holder.scalar(select(func.pg_advisory_lock(func.hashtext("run:b"))))
         async with db.begin() as s:
-            assert await fail_interrupted_runs(s) == 1
+            assert len(await mark_interrupted(s)) == 1
         await holder.scalar(select(func.pg_advisory_unlock(func.hashtext("run:b"))))
     async with db() as s:
-        statuses = dict((await s.execute(select(Run.source_id, Run.status))).all())
-    assert statuses == {"a": "failed", "b": "running"}
+        runs = list(await s.scalars(select(Run).order_by(Run.source_id)))
+    assert [(r.source_id, r.status) for r in runs] == [("a", "failed"), ("b", "running")]
+    assert runs[0].interrupted_at is not None and runs[1].interrupted_at is None
 
 
 @pytest.mark.db
@@ -246,3 +248,34 @@ async def test_no_digest_job_when_disabled(db) -> None:
     worker = Worker(EnvSettings(), db, SETTINGS)
     await worker.apply_schedules()
     assert worker.scheduler.get_job("digest") is None
+
+
+FAST_STOP = parse_config(
+    """
+keywords: [python]
+worker: {shutdown_grace_s: 0}
+sources: [{id: a, platform: talanto}]
+""",
+    Path("settings.yaml"),
+).settings
+
+
+@pytest.mark.db
+async def test_shutdown_cancels_runs_after_the_grace(db) -> None:
+    worker = Worker(EnvSettings(), db, FAST_STOP)
+    started, cancelled = asyncio.Event(), asyncio.Event()
+
+    async def long_run() -> None:
+        started.set()
+        try:
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    task = asyncio.ensure_future(long_run())
+    worker._tasks.add(task)
+    await started.wait()
+    worker._request_stop()
+    await worker._drain()
+    assert cancelled.is_set() and task.cancelled()

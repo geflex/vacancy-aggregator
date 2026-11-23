@@ -50,6 +50,7 @@ services:
     <<: *app
     command: va worker
     shm_size: 1gb  # Chromium needs more than the default 64 MB
+    stop_grace_period: 2m10s  # longer than worker.shutdown_grace_s (spec 040 §6.1)
     depends_on:
       api:
         condition: service_healthy  # migrations are applied by the api container

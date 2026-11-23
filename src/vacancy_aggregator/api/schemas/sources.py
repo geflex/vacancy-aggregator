@@ -39,6 +39,8 @@ class RunOut(BaseModel):
     deleted_language: int = 0
     error: str | None
     vacancy_id: int | None = None  # a one-vacancy refresh (spec §8.3)
+    interrupted_at: datetime | None = None  # spec 040: the process died mid-run
+    recovery_of_id: int | None = None  # spec 040: the recovery run of an interrupted one
 
     model_config = {"from_attributes": True}
 

@@ -55,7 +55,13 @@ function counters(r: RunOut) {
     (r.deleted_language ? ` · удалено по языку ${r.deleted_language}` : '')
 }
 
-const TRIGGERS: Record<string, string> = { schedule: 'по расписанию', manual: 'вручную', cli: 'CLI', refresh: 'обновление вакансии' }
+const TRIGGERS: Record<string, string> = {
+  schedule: 'по расписанию',
+  manual: 'вручную',
+  cli: 'CLI',
+  refresh: 'обновление вакансии',
+  recovery: 'добор после прерывания', // spec 040 §5.2
+}
 
 function useReport() {
   return (r: EnqueueResult) =>
