@@ -68,3 +68,4 @@ specs/
 | 035 | [Обновление hh и коннектор HireHi](035-hh-and-hirehi/spec.md) | Implemented |
 | 036 | [Сбор: глобальный выключатель, перепроверка по наборам, архив на всех площадках](036-collection-switch-recheck-archive/spec.md) | Implemented |
 | 037 | [Адаптация резюме под вакансию](037-cv-tailoring/spec.md) | Implemented |
+| 038 | [Настройки уведомлений: что присылать и сводка по наборам фильтров](038-notification-settings/spec.md) | Implemented |
