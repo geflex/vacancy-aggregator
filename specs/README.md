@@ -70,4 +70,4 @@ specs/
 | 037 | [Адаптация резюме под вакансию](037-cv-tailoring/spec.md) | Implemented |
 | 038 | [Настройки уведомлений: что присылать и сводка по наборам фильтров](038-notification-settings/spec.md) | Implemented |
 | 039 | [Шаблоны уведомлений, списки прогонов и дайджест](039-notification-templates/spec.md) | Implemented |
-| 040 | [Надёжность прогонов: промежуточные результаты и доставка уведомлений](040-run-reliability/spec.md) | Draft |
+| 040 | [Надёжность прогонов: промежуточные результаты и доставка уведомлений](040-run-reliability/spec.md) | Implemented |
