@@ -82,13 +82,12 @@ const REASONS: Record<string, string> = {
 
 const NO_ACCEPTED: Set<string> = new Set()
 
-type Tab = 'text' | 'side' | 'edits' | 'pdf'
+type Tab = 'edits' | 'text' | 'side'
 
 const TABS: { value: Tab; label: string }[] = [
+  { value: 'edits', label: 'Правки' },
   { value: 'text', label: 'Текст' },
   { value: 'side', label: 'Рядом' },
-  { value: 'edits', label: 'Правки' },
-  { value: 'pdf', label: 'PDF' },
 ]
 
 function count(adaptation: CvAdaptation) {
@@ -293,7 +292,7 @@ export function CvTailorPage() {
     : NO_ACCEPTED
   const acceptedIds = loaded ? loaded.suggestions.filter((s) => accepted.has(s.id)).map((s) => s.id) : []
   const compare = useCvAdaptationCompare(wait && loaded ? loaded.id : null, acceptedIds)
-  const [tab, setTab] = useState<Tab>('text')
+  const [tab, setTab] = useState<Tab>('edits')
   // The tailor screen starts with only the differences, as its comparison is the main content.
   const [onlyDiff, setOnlyDiff] = useState(true)
   const [aligned, setAligned] = useState(false)
@@ -358,7 +357,6 @@ export function CvTailorPage() {
   const groupNames = Object.fromEntries(v.resolution.cv.skills.map((g) => [g.category, g.name]))
   const applyError = apply.error
   const conflict = applyError instanceof ApiError && applyError.status === 409
-  const variantPdf = `/api/cv/variants/${v.id}/pdf?download=false`
   const previewVersion = `${loaded?.id ?? 'variant'}-${acceptedIds.join(',')}`
   const previewUrl = wait && loaded
     ? `/api/cv/adaptations/${loaded.id}/preview?accepted=${acceptedIds.join(',')}`
@@ -510,7 +508,7 @@ export function CvTailorPage() {
                           onChange={(e) => setAligned(e.currentTarget.checked)}
                         />
                       )}
-                      {tab !== 'pdf' && tab !== 'edits' && (
+                      {tab !== 'edits' && (
                         <Switch
                           size="xs"
                           label="Только различия"
@@ -541,7 +539,7 @@ export function CvTailorPage() {
                         headers={['Было', 'Стало']}
                       />
                     </Stack>
-                  ) : tab === 'side' ? (
+                  ) : (
                     <Stack gap="sm">
                       <Text size="sm" c="dimmed">
                         Одинаковые элементы соединены линией; выровнять их в одну строку — переключателем.
@@ -550,11 +548,6 @@ export function CvTailorPage() {
                         <OrderedComparison key={list.key} list={list} aligned={aligned} onlyDiff={onlyDiff} />
                       ))}
                     </Stack>
-                  ) : (
-                    <PdfPair
-                      left={{ name: v.name, url: variantPdf, version: 'before' }}
-                      right={{ name: 'После отмеченных правок', url: previewUrl ?? variantPdf, version: previewVersion }}
-                    />
                   )}
                 </Stack>
               </Card>
