@@ -50,7 +50,7 @@ import { CvPreview } from '../components/cv/Preview'
 import { TailorDiff } from '../components/cv/TailorDiff'
 import { OrderedComparison } from '../components/cv/compare/OrderedComparison'
 import { PdfPair } from '../components/cv/compare/PdfPair'
-import { SideSummary } from '../components/cv/compare/Sides'
+import { SideIssues, SideSummary } from '../components/cv/compare/Sides'
 import { formatDate } from '../lib/format'
 
 const STATUS: Record<CvAdaptationStatus, { label: string; color: string }> = {
@@ -530,12 +530,17 @@ export function CvTailorPage() {
                   ) : data === undefined ? (
                     <QueryStatus query={compare} size="sm" py="md" />
                   ) : tab === 'text' ? (
-                    <AlignedDiff
-                      left={data.text_neutral.left}
-                      right={data.text_neutral.right}
-                      onlyDiff={onlyDiff}
-                      headers={['Было', 'Стало']}
-                    />
+                    <Stack gap="sm">
+                      {/* Only the text diff, but errors are never hidden (001 §8.0). */}
+                      <SideIssues side={data.left} />
+                      <SideIssues side={data.right} />
+                      <AlignedDiff
+                        left={data.text_neutral.left}
+                        right={data.text_neutral.right}
+                        onlyDiff={onlyDiff}
+                        headers={['Было', 'Стало']}
+                      />
+                    </Stack>
                   ) : tab === 'side' ? (
                     <Stack gap="sm">
                       <Text size="sm" c="dimmed">
