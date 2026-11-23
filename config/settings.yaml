@@ -25,9 +25,12 @@ dedup:
 notifications:
   enabled: true
   chat_id: 353457618    # ID личного чата с ботом или группы
-  mode: changes         # always | changes | errors
-  max_items: 10         # сколько новых вакансий перечислять в сообщении
-  notify_manual_runs: true
+  # Что присылать: summary — сводка после каждого прогона (в т.ч. без новых вакансий),
+  # manual — ручные запуски, warnings — предупреждения, errors — ошибки.
+  events: [summary, manual, warnings, errors]
+  all_max_items: 10     # вакансий в сообщении для встроенного набора «Все»
+  sets: []              # выбранные наборы ленты: [{id: 3, max_items: 10}]
+  dedupe_sets: true     # не дублировать вакансии между наборами
 
 worker:
   concurrency: 2

@@ -9,7 +9,7 @@ export function setPath(doc: Doc, path: string[], value: unknown, keepNull = fal
   let node = copy
   for (const key of path.slice(0, -1)) node = node[key] ??= {}
   const last = path[path.length - 1]
-  const empty = value === undefined || (value === null && !keepNull) || value === '' || (Array.isArray(value) && !value.length && last !== 'keywords')
+  const empty = value === undefined || (value === null && !keepNull) || value === '' || (Array.isArray(value) && !value.length && last !== 'keywords' && last !== 'events')
   if (empty) delete node[last]
   else node[last] = value
   return copy
