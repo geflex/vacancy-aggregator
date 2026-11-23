@@ -2,7 +2,7 @@ import { Alert, Button, Code, Group, Loader, Text } from '@mantine/core'
 import { useElementSize } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
 import { IconCopy } from '@tabler/icons-react'
-import { useEffect, useState } from 'react'
+import { type CSSProperties, useEffect, useRef, useState } from 'react'
 
 import { request } from '../../api/client'
 
@@ -86,14 +86,32 @@ export function CvPreview({ url, body, version, text = false }: { url: string; b
       )}
       {shown && 'text' in shown && <TextOutput text={shown.text} />}
       {shown && 'url' in shown && (shown.pdf ? (
-        <iframe title="Предпросмотр" src={`${shown.url}#navpanes=0&view=FitH`}
+        <PreviewFrame url={`${shown.url}#navpanes=0&view=FitH`}
           style={{ display: 'block', width: '100%', height: Math.max(height, 600), border: 0, borderRadius: 8 }} />
       ) : (
-        <iframe title="Предпросмотр" src={shown.url}
+        <PreviewFrame url={shown.url}
           style={{ display: 'block', width: PAGE_WIDTH, height: Math.max(height, 600) / scale, border: 0, borderRadius: 8, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
       ))}
     </div>
   )
+}
+
+/** The preview document, replaced inside the frame instead of through `src`: a new `src` would
+ * add a browser history entry on every rebuild (every edit), so «Назад» would walk the preview's
+ * versions before leaving the page (spec 009 §10). */
+function PreviewFrame({ url, style }: { url: string; style: CSSProperties }) {
+  const ref = useRef<HTMLIFrameElement>(null)
+  useEffect(() => {
+    const frame = ref.current
+    if (!frame) return
+    try {
+      frame.contentWindow?.location.replace(url)
+    } catch {
+      // Another origin (not expected for a blob): a history entry is better than no preview.
+      frame.src = url
+    }
+  }, [url])
+  return <iframe ref={ref} title="Предпросмотр" style={style} />
 }
 
 function TextOutput({ text }: { text: string }) {
