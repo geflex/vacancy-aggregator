@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from vacancy_aggregator.connectors.habr import (
+    archived_page,
     parse_cards,
     parse_detail,
     search_url,
@@ -66,7 +67,13 @@ def test_remote_without_salary() -> None:
 
 
 def test_archived_page_is_no_vacancy() -> None:
-    assert parse_detail((FIXTURES / "archived.html").read_text(encoding="utf-8")) is None
+    for name in ("archived.html", "archived-rendered.html"):
+        html = (FIXTURES / name).read_text(encoding="utf-8")
+        assert parse_detail(html) is None
+        # HTTP 200 with the archive block is a definitive archive, not an uncertain miss.
+        assert archived_page(html), name
+    alive = (FIXTURES / "detail-1000169604.html").read_text(encoding="utf-8")
+    assert not archived_page(alive)
 
 
 def test_search_url_and_pasted_url() -> None:
