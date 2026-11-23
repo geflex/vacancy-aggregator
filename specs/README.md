@@ -67,3 +67,4 @@ specs/
 | 034 | [Генерация письма по снимку резюме и файлу из библиотеки](034-cover-letter-snapshot-files/spec.md) | Implemented |
 | 035 | [Обновление hh и коннектор HireHi](035-hh-and-hirehi/spec.md) | Implemented |
 | 036 | [Сбор: глобальный выключатель, перепроверка по наборам, архив на всех площадках](036-collection-switch-recheck-archive/spec.md) | Implemented |
+| 037 | [Адаптация резюме под вакансию](037-cv-tailoring/spec.md) | Approved |
