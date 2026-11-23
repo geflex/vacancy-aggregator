@@ -80,7 +80,9 @@
   - habr — `410` + fixture `archived.html` → архивная вакансия;
   - getmatch, hirehi — уже есть, покрыть фикстурами/тестами;
   - hirify — «Эта вакансия в архиве» → `is_archived=True`; снять фикстуру старой вакансии;
-  - rvc — «This posting may no longer be available.» → `is_archived=True`; снять фикстуру;
+  - rvc — страница «Job no longer available» без описания вакансии и с текстом
+    «The vacancy was closed or removed.» → `is_archived=True`; баннер «This posting may no longer
+    be available.» архивом не считается (он есть и на живых старых вакансиях);
   - geekjob — живая разведка самой старой вакансии; при отсутствии маркера оставить промах/`410`.
 - Telegram: убрать `edit_cutoff`; остановка на курсоре; удалённое сообщение → `None` (промах).
 

@@ -12,3 +12,7 @@
 - [x] T8 Статьи telegra.ph (§3.1, B36): `connectors/telegraph.py` (`vacancy_ref`, узлы → html,
   `fetch_one` через API), приоритет площадки в `find_target`, контекст перехода, фронт
   (бейдж, мультиселект), фикстура `tests/fixtures/telegraph/`; `tg-pythonrabota` в `settings.yaml`
+- [x] T9 Зеркало статьи и недоступная площадка (2026-11-24): `fetch_one` пробует `api.graph.org`,
+  если `api.telegra.ph` не отвечает; `followed_url` — домен, с которого загрузилось (критерий 11);
+  ложная архивная метка rvc и ошибки площадки (`5xx`, заглушка, сеть/TLS) не архивируют вакансию
+  (спека 036 §5.2–5.3)
