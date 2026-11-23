@@ -1,6 +1,6 @@
 // The resume profile, its history, variants and templates (specs 009, 010, 024).
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../client'
 import type {
   CvAdaptationApplied,
@@ -174,6 +174,17 @@ export function useCvAdaptation(id: number | null) {
     queryKey: cvKeys.adaptation(id ?? 0),
     queryFn: () => api<CvAdaptationDetail>(`/cv/adaptations/${id}`),
     enabled: id !== null,
+  })
+}
+
+/** The variant and the result of the accepted suggestions, without saving it (spec 037 §5.1). */
+export function useCvAdaptationCompare(id: number | null, accepted: string[]) {
+  const params = new URLSearchParams({ accepted: accepted.join(',') })
+  return useQuery({
+    queryKey: cvKeys.adaptationCompare(id ?? 0, accepted),
+    queryFn: () => api<CvCompare>(`/cv/adaptations/${id}/compare?${params}`),
+    enabled: id !== null,
+    placeholderData: keepPreviousData,
   })
 }
 

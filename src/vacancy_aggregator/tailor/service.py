@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.analyst.models import chat_model, structured
 from vacancy_aggregator.companies import registry as company_registry
-from vacancy_aggregator.cv.model import Lang
+from vacancy_aggregator.cv.model import Lang, merge
 from vacancy_aggregator.cv.resolve import resolve
 from vacancy_aggregator.cv.skills import vacancy_skills
 from vacancy_aggregator.db.models import CvAdaptation, CvVariant, Vacancy
@@ -214,6 +214,47 @@ async def generate(
     return await store.get(session, row.id)
 
 
+async def _decided(
+    session: AsyncSession,
+    row: CvAdaptation,
+    accepted: list[str],
+    registry: Registry,
+) -> tuple[CvVariant, cv_domain.Base, list[Suggestion], dict[str, Any]]:
+    """The variant, its base, all suggestions and the own overrides after the accepted ones.
+
+    Apply, the comparison and the preview share it, so all three read the same decisions
+    (spec 037 §5.2). The base is rebuilt: a change of the resume after the generation is a 409."""
+    try:
+        variant = await cv_domain.get_variant(session, row.variant_id)
+    except cv_domain.CvError as exc:
+        raise TailorError(409, "Вариант удалён.") from exc
+    bases = await cv_domain.Bases(session).load()
+    base = await bases.of(variant)
+    if material.base_hash(base.profile, base.merged) != row.base_hash:
+        raise TailorError(409, "Резюме изменилось после генерации: сгенерируйте заново.")
+    suggestions = [Suggestion.model_validate(item) for item in row.suggestions or []]
+    known = {s.id for s in suggestions if s.status == "pending"}
+    unknown = sorted(set(accepted) - known)
+    if unknown:
+        raise TailorError(409, f"Неизвестные предложения: {', '.join(unknown)}.")
+    accepted_set = set(accepted)
+    chosen = [s for s in suggestions if s.id in accepted_set]
+    lang = cast(Lang, row.lang)
+    resolution = resolve(base.profile, base.merged, registry, date.today(), lang=lang)
+    ctx = material.Context(
+        profile=base.profile,
+        overrides=base.merged,
+        own=variant.overrides or {},
+        inherited=base.inherited,
+        resolution=resolution,
+        registry=registry,
+        lang=lang,
+        today=date.today(),
+        adaptation_id=row.id,
+    )
+    return variant, base, suggestions, material.apply_values(ctx, chosen)
+
+
 async def apply(
     session: AsyncSession,
     adaptation_id: int,
@@ -228,40 +269,11 @@ async def apply(
     row = await store.get(session, adaptation_id)
     if row.status != "pending":
         raise TailorError(409, "Адаптация уже закрыта: сгенерируйте новую.")
-    try:
-        variant = await cv_domain.get_variant(session, row.variant_id)
-    except cv_domain.CvError as exc:
-        raise TailorError(409, "Вариант удалён.") from exc
-    bases = await cv_domain.Bases(session).load()
-    base = await bases.of(variant)
-    current = material.base_hash(base.profile, base.merged)
     if base_hash and base_hash != row.base_hash:
         raise TailorError(409, "Резюме изменилось после генерации: сгенерируйте заново.")
-    if current != row.base_hash:
-        raise TailorError(409, "Резюме изменилось после генерации: сгенерируйте заново.")
-    suggestions = [Suggestion.model_validate(item) for item in row.suggestions or []]
-    known = {s.id for s in suggestions if s.status == "pending"}
-    unknown = sorted(set(accepted) - known)
-    if unknown:
-        raise TailorError(409, f"Неизвестные предложения: {', '.join(unknown)}.")
-    accepted_set = set(accepted)
-    chosen = [s for s in suggestions if s.id in accepted_set]
-    resolution = resolve(
-        base.profile, base.merged, registry, date.today(), lang=cast(Lang, row.lang)
-    )
-    ctx = material.Context(
-        profile=base.profile,
-        overrides=base.merged,
-        own=variant.overrides or {},
-        inherited=base.inherited,
-        resolution=resolution,
-        registry=registry,
-        lang=cast(Lang, row.lang),
-        today=date.today(),
-        adaptation_id=row.id,
-    )
-    overrides = material.apply_values(ctx, chosen)
+    variant, _, suggestions, overrides = await _decided(session, row, accepted, registry)
     variant = await cv_domain.update_variant(session, variant.id, overrides=overrides)
+    accepted_set = set(accepted)
     for suggestion in suggestions:
         suggestion.status = "applied" if suggestion.id in accepted_set else "rejected"
     row.suggestions = [s.model_dump() for s in suggestions]
@@ -270,6 +282,38 @@ async def apply(
     row.decided_at = datetime.now(UTC)
     await session.flush()
     return variant, row
+
+
+async def compare(
+    session: AsyncSession, adaptation_id: int, accepted: list[str], registry: Registry
+) -> cv_domain.CvCompare:
+    """The variant and the result of the accepted suggestions, without saving it (spec §5.1)."""
+    row = await store.get(session, adaptation_id)
+    if row.status != "pending":
+        raise TailorError(409, "Адаптация уже закрыта: сравнение доступно только до решения.")
+    variant, _, _, overrides = await _decided(session, row, accepted, registry)
+    return await cv_domain.compare_with_overrides(
+        session, variant, overrides, registry, "После правок", lang=cast(Lang, row.lang)
+    )
+
+
+async def preview(
+    session: AsyncSession, adaptation_id: int, accepted: list[str], registry: Registry
+) -> cv_domain.Built:
+    """The resume of the accepted suggestions as HTML/PDF, without saving it (spec §5.1)."""
+    row = await store.get(session, adaptation_id)
+    if row.status != "pending":
+        raise TailorError(409, "Адаптация уже закрыта: предпросмотр доступен только до решения.")
+    _, base, _, overrides = await _decided(session, row, accepted, registry)
+    return await cv_domain.build_from_base(
+        session,
+        base.profile,
+        merge(base.inherited, overrides),
+        registry,
+        pdf=True,
+        strict=False,
+        lang=cast(Lang, row.lang),
+    )
 
 
 async def list_(session: AsyncSession, variant_id: int, limit: int) -> list[CvAdaptation]:

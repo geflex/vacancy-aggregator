@@ -56,6 +56,8 @@ export const cvKeys = {
   variantDivergence: (id: number) => ['cv', 'variant-divergence', id] as const,
   adaptations: (variantId: number) => ['cv', 'adaptations', variantId] as const,
   adaptation: (id: number) => ['cv', 'adaptation', id] as const,
+  adaptationCompare: (id: number, accepted: string[]) =>
+    ['cv', 'adaptation-compare', id, accepted.join(',')] as const,
 }
 
 

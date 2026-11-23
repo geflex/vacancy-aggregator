@@ -16,8 +16,9 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
 import { useCvCompare, useCvVariants } from '../api/hooks'
-import type { CvCompareSide } from '../api/types'
+import type { CvCompare, CvCompareSide } from '../api/types'
 import { DivergenceReport } from '../components/cv/Divergence'
+import { CvPreview } from '../components/cv/Preview'
 import { EditsCompare } from '../components/cv/compare/EditsCompare'
 import { OrderedComparison } from '../components/cv/compare/OrderedComparison'
 import { ResumeTextDiff } from '../components/cv/compare/ResumeTextDiff'
@@ -25,12 +26,13 @@ import { EditsBadge } from '../components/cv/EditsBadge'
 import { PageHeader } from '../components/PageHeader'
 import { QueryStatus } from '../components/QueryStatus'
 
-type Tab = 'summary' | 'side' | 'edits'
+type Tab = 'summary' | 'side' | 'edits' | 'pdf'
 
 const TABS: { value: Tab; label: string }[] = [
   { value: 'summary', label: 'Сводка' },
   { value: 'side', label: 'Рядом' },
   { value: 'edits', label: 'Правки' },
+  { value: 'pdf', label: 'PDF' },
 ]
 
 function SideSummary({ side }: { side: CvCompareSide }) {
@@ -71,6 +73,30 @@ function SideIssues({ side }: { side: CvCompareSide }) {
         </Alert>
       )}
     </Stack>
+  )
+}
+
+/** Both sides' PDFs side by side (spec 032 §5); for the base — its own file, not the variant's. */
+function PdfCompare({ data }: { data: CvCompare }) {
+  const leftId = data.left.id
+  if (leftId === null) return null
+  const leftUrl = `/api/cv/variants/${leftId}/pdf?download=false`
+  const rightUrl = data.right.kind === 'base'
+    ? `/api/cv/variants/${leftId}/base/pdf?download=false`
+    : `/api/cv/variants/${data.right.id}/pdf?download=false`
+  return (
+    <SimpleGrid cols={{ base: 1, xl: 2 }} spacing="md">
+      <Stack gap={4}>
+        <Text size="sm" fw={500}>{data.left.name}</Text>
+        <div className="pdf-compare"><CvPreview url={leftUrl} version={`${leftId}-${data.left.lang}`} /></div>
+      </Stack>
+      <Stack gap={4}>
+        <Text size="sm" fw={500}>{data.right.name}</Text>
+        <div className="pdf-compare">
+          <CvPreview url={rightUrl} version={`${leftId}-${data.right.id ?? 'base'}-${data.right.lang}`} />
+        </div>
+      </Stack>
+    </SimpleGrid>
   )
 }
 
@@ -191,12 +217,14 @@ export function CvComparePage() {
           data={TABS}
           style={{ alignSelf: 'flex-start' }}
         />
-        <Switch
-          size="xs"
-          label="Только различия"
-          checked={onlyDiff}
-          onChange={(e) => setOnlyDiff(e.currentTarget.checked)}
-        />
+        {tab !== 'pdf' && (
+          <Switch
+            size="xs"
+            label="Только различия"
+            checked={onlyDiff}
+            onChange={(e) => setOnlyDiff(e.currentTarget.checked)}
+          />
+        )}
       </Group>
 
       <Card withBorder>
@@ -240,6 +268,8 @@ export function CvComparePage() {
         )}
 
         {tab === 'edits' && <EditsCompare left={data.left} right={data.right} onlyDiff={onlyDiff} />}
+
+        {tab === 'pdf' && <PdfCompare data={data} />}
       </Card>
     </Stack>
   )

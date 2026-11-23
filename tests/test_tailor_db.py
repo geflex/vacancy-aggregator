@@ -232,6 +232,62 @@ async def test_apply_refuses_a_changed_base(client) -> None:
     assert "изменилось" in r.json()["detail"]
 
 
+async def test_compare_and_preview_of_accepted(client, monkeypatch) -> None:
+    """The accepted suggestions as an unsaved side: the compare payload and the PDF (§5.1)."""
+    from vacancy_aggregator.cv import latex
+
+    async def build(source: str, timeout_s: float = 0) -> bytes:
+        return b"%PDF-1.5\n/Type /Page\n"
+
+    monkeypatch.setattr(latex, "build", build)
+    v = await variant(client)
+    row = await generate(client, v["id"])
+    ids = [s["id"] for s in row["suggestions"]]
+
+    # Nothing accepted — the candidate is the variant itself, the comparison is empty.
+    empty = await client.get(f"/api/cv/adaptations/{row['id']}/compare", params={"accepted": ""})
+    assert empty.status_code == 200, empty.text
+    data = empty.json()
+    assert data["right"]["kind"] == "variant" and data["right"]["id"] is None
+    assert data["right"]["name"] == "После правок"
+    assert data["report"]["changes"] == []
+    assert data["text_neutral"]["left"] == data["text_neutral"]["right"]
+
+    # Everything accepted — the title and the achievement text are the differences.
+    full = await client.get(
+        f"/api/cv/adaptations/{row['id']}/compare", params={"accepted": ",".join(ids)}
+    )
+    assert full.status_code == 200, full.text
+    changes = {(c["kind"], c["what"]) for c in full.json()["report"]["changes"]}
+    assert ("changed", "заголовок") in changes
+    assert full.json()["text_neutral"]["left"] != full.json()["text_neutral"]["right"]
+    assert full.json()["left"]["own"]["count"] == 0  # the variant itself had no edits yet
+
+    preview = await client.get(
+        f"/api/cv/adaptations/{row['id']}/preview", params={"accepted": ids[0]}
+    )
+    assert preview.status_code == 200, preview.text
+    assert preview.headers["content-type"].startswith("application/pdf")
+    assert preview.content.startswith(b"%PDF")
+
+    # The base of a variant has its own PDF (spec 032 §4).
+    base = await client.get(f"/api/cv/variants/{v['id']}/base/pdf", params={"download": "false"})
+    assert base.status_code == 200 and base.content.startswith(b"%PDF")
+
+    # Unknown suggestions and a closed adaptation cannot be compared.
+    unknown = await client.get(
+        f"/api/cv/adaptations/{row['id']}/compare", params={"accepted": "s99"}
+    )
+    assert unknown.status_code == 409
+    applied = await client.post(
+        f"/api/cv/adaptations/{row['id']}/apply",
+        json={"accepted": ids, "base_hash": row["base_hash"]},
+    )
+    assert applied.status_code == 200
+    closed = await client.get(f"/api/cv/adaptations/{row['id']}/compare", params={"accepted": ids})
+    assert closed.status_code == 409
+
+
 async def test_provider_and_schema_errors_are_rows(client) -> None:
     v = await variant(client)
     client.writer.error = RuntimeError("provider is down")

@@ -170,6 +170,24 @@ async def pdf(
     return response
 
 
+@router.get("/variants/{variant_id}/base/pdf")
+async def base_pdf(
+    session: SessionDep,
+    store: SkillStoreDep,
+    variant_id: int,
+    download: bool = True,
+) -> Response:
+    """The PDF of the variant's base, without its own overrides (spec 032 §4, §5)."""
+    variant = await _variant(session, variant_id)
+    base = await (await domain.Bases(session).load()).of(variant)
+    built = await domain.build_from_base(
+        session, base.profile, base.inherited, store.load(), pdf=True, strict=False
+    )
+    response = _file(built.pdf, "application/pdf", built.pdf_name, download=download)
+    response.headers["X-Cv-Warnings"] = _warnings(built)
+    return response
+
+
 @router.get("/variants/{variant_id}/source")
 async def source(
     session: SessionDep,

@@ -6,8 +6,13 @@ import {
   Card,
   Checkbox,
   Group,
+  Loader,
+  Modal,
+  SegmentedControl,
   Select,
+  SimpleGrid,
   Stack,
+  Switch,
   Text,
   Tooltip,
 } from '@mantine/core'
@@ -21,6 +26,7 @@ import { ApiError } from '../api/client'
 import {
   useApplyCvAdaptation,
   useCvAdaptation,
+  useCvAdaptationCompare,
   useCvAdaptations,
   useCvVacancySkills,
   useCvVariant,
@@ -33,13 +39,18 @@ import type {
   CvAdaptationDetail,
   CvAdaptationStatus,
   CvVacancySkill,
+  CvVariantDetail,
   VacancyDetail,
 } from '../api/types'
 import { ItemAccordion } from '../components/ItemAccordion'
 import { PageHeader } from '../components/PageHeader'
 import { QueryErrorAlert, QueryStatus } from '../components/QueryStatus'
 import { SplitView } from '../components/SplitView'
+import { DivergenceReport } from '../components/cv/Divergence'
+import { CvPreview } from '../components/cv/Preview'
 import { TailorDiff } from '../components/cv/TailorDiff'
+import { OrderedComparison } from '../components/cv/compare/OrderedComparison'
+import { ResumeTextDiff } from '../components/cv/compare/ResumeTextDiff'
 import { formatDate } from '../lib/format'
 
 const STATUS: Record<CvAdaptationStatus, { label: string; color: string }> = {
@@ -69,6 +80,8 @@ const REASONS: Record<string, string> = {
   excluded: 'исключён полностью',
 }
 
+const NO_ACCEPTED: Set<string> = new Set()
+
 function count(adaptation: CvAdaptation) {
   const applied = adaptation.suggestions.filter((s) => s.status === 'applied').length
   return { proposed: adaptation.suggestions.length, applied }
@@ -85,29 +98,26 @@ function adaptationLabel(adaptation: CvAdaptation) {
   ].join(' · ')
 }
 
+/** The suggestions a waiting adaptation starts with: everything the model did not drop (spec 037 §5.1). */
+function defaultAccepted(adaptation: CvAdaptationDetail): Set<string> {
+  return new Set(adaptation.suggestions.filter((s) => s.status !== 'rejected').map((s) => s.id))
+}
+
 /** Suggestion rows with their checkboxes: one decision per edit (spec 037 §5.1). */
-function Suggestions({ adaptation, onApply, applying, groupNames }: {
+function Suggestions({ adaptation, accepted, onToggle, onApply, applying, groupNames }: {
   adaptation: CvAdaptationDetail
+  accepted: Set<string>
+  onToggle: (id: string, on: boolean) => void
   onApply: (accepted: string[]) => void
   applying: boolean
   groupNames: Record<string, string>
 }) {
   const wait = adaptation.status === 'pending'
-  const [accepted, setAccepted] = useState<Set<string>>(
-    () => new Set(adaptation.suggestions.filter((s) => s.status !== 'rejected').map((s) => s.id)),
-  )
   const [open, setOpen] = useState<string | null>(null)
   const chosen = adaptation.suggestions.filter((s) => accepted.has(s.id)).map((s) => s.id)
   const sections = [...new Set(adaptation.suggestions.map((s) => s.section))].sort(
     (a, b) => SECTION_ORDER.indexOf(a) - SECTION_ORDER.indexOf(b),
   )
-  const toggle = (id: string, on: boolean) =>
-    setAccepted((current) => {
-      const next = new Set(current)
-      if (on) next.add(id)
-      else next.delete(id)
-      return next
-    })
   const apply = () =>
     modals.openConfirmModal({
       title: 'Применить правки?',
@@ -140,7 +150,7 @@ function Suggestions({ adaptation, onApply, applying, groupNames }: {
                   aria-label={wait ? 'Принять правку' : s.status === 'applied' ? 'Применена' : 'Отклонена'}
                   checked={wait ? accepted.has(s.id) : s.status === 'applied'}
                   disabled={!wait}
-                  onChange={(e) => toggle(s.id, e.currentTarget.checked)}
+                  onChange={(e) => onToggle(s.id, e.currentTarget.checked)}
                 />
               )}
               title={(s) => `${s.ref} — ${s.target}`}
@@ -181,6 +191,71 @@ function Suggestions({ adaptation, onApply, applying, groupNames }: {
         </Group>
       )}
     </Stack>
+  )
+}
+
+/** The current resume and the accepted suggestions' result, through the compare engine (032):
+ * the report, the two-column text diff and the ordered lists (spec 037 §5.1). */
+function Comparison({ adaptationId, accepted }: { adaptationId: number; accepted: string[] }) {
+  const compare = useCvAdaptationCompare(adaptationId, accepted)
+  const [tab, setTab] = useState<'summary' | 'side'>('summary')
+  // The tailor page starts with only the differences: decisions are what one looks at here.
+  const [onlyDiff, setOnlyDiff] = useState(true)
+  const [aligned, setAligned] = useState(false)
+  const data = compare.data
+  return (
+    <Card withBorder>
+      <Stack gap="sm">
+        <Group justify="space-between">
+          <Group gap="xs">
+            <SegmentedControl
+              size="xs"
+              value={tab}
+              onChange={(value) => setTab(value as 'summary' | 'side')}
+              data={[{ value: 'summary', label: 'Сводка' }, { value: 'side', label: 'Рядом' }]}
+            />
+            {compare.isFetching && <Loader size="xs" />}
+          </Group>
+          <Group gap="md">
+            {tab === 'side' && (
+              <Switch
+                size="xs"
+                label="Выровнять порядок"
+                checked={aligned}
+                onChange={(e) => setAligned(e.currentTarget.checked)}
+              />
+            )}
+            <Switch
+              size="xs"
+              label="Только различия"
+              checked={onlyDiff}
+              onChange={(e) => setOnlyDiff(e.currentTarget.checked)}
+            />
+          </Group>
+        </Group>
+        {data === undefined ? (
+          <QueryStatus query={compare} size="sm" py="md" />
+        ) : tab === 'summary' ? (
+          <DivergenceReport
+            report={data.report}
+            emptyText="Отмеченные правки не меняют резюме."
+            textDiff={
+              <ResumeTextDiff
+                left={data.text_neutral.left}
+                right={data.text_neutral.right}
+                onlyDiff={onlyDiff}
+              />
+            }
+          />
+        ) : (
+          <Stack gap="md">
+            {data.lists.map((list) => (
+              <OrderedComparison key={list.key} list={list} aligned={aligned} onlyDiff={onlyDiff} />
+            ))}
+          </Stack>
+        )}
+      </Stack>
+    </Card>
   )
 }
 
@@ -228,7 +303,68 @@ function VacancyPanel({ vacancy, variantId }: { vacancy: VacancyDetail; variantI
   )
 }
 
-/** Tailoring a variant to its vacancy: suggestions, the vacancy and the history (spec 037 §5.1). */
+/** The right column: the vacancy or the PDF of the accepted suggestions, and both PDFs side by
+ * side in a full-screen window (spec 037 §5.1). */
+function RightPanel({ variant, vacancyId, adaptation, accepted }: {
+  variant: CvVariantDetail
+  vacancyId: number | null
+  adaptation: CvAdaptationDetail | null
+  accepted: string[]
+}) {
+  const [mode, setMode] = useState<'vacancy' | 'pdf'>('vacancy')
+  const [pdfOpen, setPdfOpen] = useState(false)
+  const variantPdf = `/api/cv/variants/${variant.id}/pdf?download=false`
+  const preview = adaptation && adaptation.status === 'pending'
+    ? `/api/cv/adaptations/${adaptation.id}/preview?accepted=${accepted.join(',')}`
+    : null
+  const version = `${adaptation?.id ?? 'variant'}-${accepted.join(',')}`
+  return (
+    <div className="vacancy-split-side" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <Group gap="xs" justify="space-between">
+        <Group gap="xs">
+          <SegmentedControl
+            size="xs"
+            value={mode}
+            onChange={(value) => setMode(value as 'vacancy' | 'pdf')}
+            data={[{ value: 'vacancy', label: 'Вакансия' }, { value: 'pdf', label: 'PDF' }]}
+          />
+          {mode === 'pdf' && !preview && <Text size="xs" c="dimmed">Правок нет — PDF варианта.</Text>}
+        </Group>
+        <Tooltip label="Появятся после генерации правок" disabled={preview !== null}>
+          <span>
+            <Button size="compact-xs" variant="subtle" disabled={preview === null} onClick={() => setPdfOpen(true)}>
+              Сравнить PDF
+            </Button>
+          </span>
+        </Tooltip>
+      </Group>
+      {mode === 'vacancy' ? (
+        vacancyId === null ? (
+          <Card withBorder><Text size="sm" c="dimmed">Вакансия не привязана.</Text></Card>
+        ) : (
+          <VacancySide vacancyId={vacancyId} variantId={variant.id} />
+        )
+      ) : (
+        <CvPreview url={preview ?? variantPdf} version={version} />
+      )}
+      <Modal opened={pdfOpen} onClose={() => setPdfOpen(false)} fullScreen title="PDF: было и стало" padding="md">
+        <SimpleGrid cols={{ base: 1, xl: 2 }} spacing="md">
+          <Stack gap={4}>
+            <Text size="sm" fw={500}>{variant.name}</Text>
+            <div className="pdf-compare"><CvPreview url={variantPdf} version="before" /></div>
+          </Stack>
+          <Stack gap={4}>
+            <Text size="sm" fw={500}>После отмеченных правок</Text>
+            {preview && <div className="pdf-compare"><CvPreview url={preview} version={version} /></div>}
+          </Stack>
+        </SimpleGrid>
+      </Modal>
+    </div>
+  )
+}
+
+/** Tailoring a variant to its vacancy: suggestions, their result, the vacancy and the history
+ * (spec 037 §5.1). */
 export function CvTailorPage() {
   const variantId = Number(useParams().id)
   const variant = useCvVariant(variantId)
@@ -239,9 +375,24 @@ export function CvTailorPage() {
   const preset = presetChoice ?? llm.data?.default_tailor_preset ?? llm.data?.tailor_presets[0]?.id ?? null
   const currentId = picked ?? history.data?.[0]?.id ?? null
   const detail = useCvAdaptation(currentId)
+  // The decisions live above the rows: the comparison and the PDF are built from them (spec §5.1).
+  const [decisions, setDecisions] = useState<{ id: number; accepted: Set<string> } | null>(null)
+  const loaded = detail.data
+  const wait = loaded?.status === 'pending'
+  const accepted = wait && loaded
+    ? (decisions?.id === loaded.id ? decisions.accepted : defaultAccepted(loaded))
+    : NO_ACCEPTED
+  const acceptedIds = loaded ? loaded.suggestions.filter((s) => accepted.has(s.id)).map((s) => s.id) : []
   const generate = useGenerateCvAdaptation(variantId)
   const apply = useApplyCvAdaptation(variantId)
   const navigate = useNavigate()
+  const toggle = (id: string, on: boolean) => {
+    if (!loaded) return
+    const next = new Set(decisions?.id === loaded.id ? decisions.accepted : defaultAccepted(loaded))
+    if (on) next.add(id)
+    else next.delete(id)
+    setDecisions({ id: loaded.id, accepted: next })
+  }
   if (variant.data === undefined) return <QueryStatus query={variant} />
   if (!variant.data) return <Alert color="red">Вариант не найден</Alert>
   if (llm.data === undefined) return <QueryStatus query={llm} />
@@ -260,7 +411,6 @@ export function CvTailorPage() {
           : !llm.data.keys[chosenPreset.provider]?.set
             ? `Не задан ключ API провайдера ${chosenPreset.provider}`
             : null
-  const loaded = detail.data
   const current = loaded ?? history.data.find((a) => a.id === currentId) ?? null
   const groupNames = Object.fromEntries(v.resolution.cv.skills.map((g) => [g.category, g.name]))
   const applyError = apply.error
@@ -367,15 +517,17 @@ export function CvTailorPage() {
                 <Suggestions
                   key={loaded.id}
                   adaptation={loaded}
+                  accepted={accepted}
+                  onToggle={toggle}
                   applying={apply.isPending}
                   groupNames={groupNames}
-                  onApply={(accepted) =>
+                  onApply={(chosen) =>
                     apply.mutate(
-                      { id: loaded.id, accepted, baseHash: loaded.base_hash },
+                      { id: loaded.id, accepted: chosen, baseHash: loaded.base_hash },
                       {
                         onSuccess: (data) => {
                           notifications.show({
-                            message: accepted.length ? `Применено правок: ${accepted.length}` : 'Адаптация отклонена',
+                            message: chosen.length ? `Применено правок: ${chosen.length}` : 'Адаптация отклонена',
                           })
                           navigate(`/cv/${data.variant.id}`)
                         },
@@ -385,13 +537,17 @@ export function CvTailorPage() {
                 />
               )}
             </Card>
+            {wait && loaded && (
+              <Comparison key={loaded.id} adaptationId={loaded.id} accepted={acceptedIds} />
+            )}
           </Stack>
         </div>
-        <div className="vacancy-split-side">
-          {v.vacancy ? <VacancySide vacancyId={v.vacancy.id} variantId={v.id} /> : (
-            <Card withBorder><Text size="sm" c="dimmed">Вакансия не привязана.</Text></Card>
-          )}
-        </div>
+        <RightPanel
+          variant={v}
+          vacancyId={v.vacancy?.id ?? null}
+          adaptation={wait ? loaded : null}
+          accepted={acceptedIds}
+        />
       </SplitView>
     </>
   )

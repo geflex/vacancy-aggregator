@@ -2,10 +2,11 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response
 
 from vacancy_aggregator.api.deps import LlmStoreDep, SecretStoreDep, SessionDep, SkillStoreDep
 from vacancy_aggregator.api.routes.cv._common import _detail, _variant
+from vacancy_aggregator.api.routes.cv.variants import _preview
 from vacancy_aggregator.api.schemas import (
     CvAdaptationApplied,
     CvAdaptationApplyIn,
@@ -15,6 +16,7 @@ from vacancy_aggregator.api.schemas import (
     CvSuggestionOut,
 )
 from vacancy_aggregator.db.models import CvAdaptation
+from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.tailor import service as tailor
 from vacancy_aggregator.tailor import store as tailor_store
 from vacancy_aggregator.tailor.service import TailorError, TailorUnavailable
@@ -102,6 +104,44 @@ async def get_adaptation(session: SessionDep, adaptation_id: int) -> CvAdaptatio
     except tailor_store.AdaptationNotFound as exc:
         raise HTTPException(404, "адаптация не найдена") from exc
     return _row_detail(row)
+
+
+def _accepted(value: str | None) -> list[str]:
+    """`accepted=s1,s2` — the suggestions whose result is shown (spec 037 §5.1)."""
+    return [item for item in (value or "").split(",") if item]
+
+
+@router.get("/adaptations/{adaptation_id}/compare", response_model=cv_domain.CvCompare)
+async def compare_adaptation(
+    session: SessionDep,
+    store: SkillStoreDep,
+    adaptation_id: int,
+    accepted: Annotated[str | None, Query()] = None,
+) -> cv_domain.CvCompare:
+    """The variant and the result of the accepted suggestions: the compare screen's payload."""
+    try:
+        return await tailor.compare(session, adaptation_id, _accepted(accepted), store.load())
+    except tailor_store.AdaptationNotFound as exc:
+        raise HTTPException(404, "адаптация не найдена") from exc
+    except TailorError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+
+
+@router.get("/adaptations/{adaptation_id}/preview")
+async def preview_adaptation(
+    session: SessionDep,
+    store: SkillStoreDep,
+    adaptation_id: int,
+    accepted: Annotated[str | None, Query()] = None,
+) -> Response:
+    """HTML or PDF of the accepted suggestions, like the variant's own preview (spec 037 §5.1)."""
+    try:
+        built = await tailor.preview(session, adaptation_id, _accepted(accepted), store.load())
+    except tailor_store.AdaptationNotFound as exc:
+        raise HTTPException(404, "адаптация не найдена") from exc
+    except TailorError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return _preview(built)
 
 
 @router.post("/adaptations/{adaptation_id}/apply", response_model=CvAdaptationApplied)
