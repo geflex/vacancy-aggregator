@@ -239,6 +239,49 @@ def test_interview_presets_parse_save_and_check(tmp_path: Path) -> None:
         parse_config({**data, "interview_presets": [wrong]})
 
 
+# --- tailor presets (spec 037 §4.1) --------------------------------------------------------------
+
+
+def test_tailor_presets_parse_save_and_check(tmp_path: Path) -> None:
+    data = {
+        "providers": [{"id": "anthropic", "protocol": "anthropic"}],
+        "tailor_presets": [
+            {"id": "t", "provider": "anthropic", "model": "m", "prompts": {"suggest": "строго"}}
+        ],
+        "default_tailor_preset": "t",
+    }
+    config = parse_config(data)
+    preset = config.tailor_preset("t")
+    assert preset is not None and preset.prompts == {"suggest": "строго"}
+    assert config.interview_preset("t") is None  # the kinds do not mix
+
+    path = tmp_path / "llm.yaml"
+    path.write_text("providers: []\n", encoding="utf-8")
+    store = LlmStore(path)
+    store.save(config_data(config))
+    assert "default_tailor_preset: t" in path.read_text(encoding="utf-8")
+    assert store.load().tailor_preset("t") == preset
+
+    bad = {
+        **data,
+        "tailor_presets": [
+            {"id": "x", "provider": "nope", "model": "m"},
+            {"id": "x", "provider": "anthropic", "model": "m"},
+        ],
+        "default_tailor_preset": "zzz",
+    }
+    with pytest.raises(LlmConfigError) as exc:
+        parse_config(bad)
+    text = "\n".join(exc.value.errors)
+    assert "tailor_presets: повторяется id 'x'" in text
+    assert "tailor_presets.x: нет провайдера 'nope'" in text
+    assert "нет пресета адаптации 'zzz'" in text
+    # The interview's step is not the tailoring's.
+    wrong = {"id": "y", "provider": "anthropic", "model": "m", "prompts": {"ask": "x"}}
+    with pytest.raises(LlmConfigError):
+        parse_config({**data, "tailor_presets": [wrong]})
+
+
 # --- secrets -------------------------------------------------------------------------------------
 
 

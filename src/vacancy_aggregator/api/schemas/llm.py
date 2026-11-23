@@ -42,8 +42,10 @@ class AnalystPresetIO(BaseModel):
     prompts: dict[str, str] = Field(default_factory=dict)
 
 
-# A preset of the interview preparation (spec 026 §9): the same shape, its own steps.
+# Presets of the interview preparation (spec 026 §9) and of resume tailoring (spec 037 §4.1):
+# the same shape, their own steps.
 InterviewPresetIO = AnalystPresetIO
+TailorPresetIO = AnalystPresetIO
 
 
 class LlmConfigOut(BaseModel):
@@ -61,6 +63,9 @@ class LlmConfigOut(BaseModel):
     interview_presets: list[InterviewPresetIO] = Field(default_factory=list)
     default_interview_preset: str | None = None
     default_interview_prompts: dict[str, str] = Field(default_factory=dict)
+    tailor_presets: list[TailorPresetIO] = Field(default_factory=list)
+    default_tailor_preset: str | None = None
+    default_tailor_prompts: dict[str, str] = Field(default_factory=dict)
 
 
 class LlmConfigWrite(BaseModel):
@@ -73,6 +78,8 @@ class LlmConfigWrite(BaseModel):
     default_analyst_preset: str | None = None
     interview_presets: list[InterviewPresetIO] | None = None
     default_interview_preset: str | None = None
+    tailor_presets: list[TailorPresetIO] | None = None
+    default_tailor_preset: str | None = None
 
 
 class LlmKeyWrite(BaseModel):

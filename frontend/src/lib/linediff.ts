@@ -277,3 +277,12 @@ export function sideBySide(leftText: string, rightText: string): Row[] {
   flush()
   return rows
 }
+
+/** A changed field's words, one line per side: what differs is marked, the rest reads as text
+ * (spec 032 §3.2). The same tokenizer as the line diff above, so Cyrillic words do not fall apart. */
+export function inlineDiff(leftText: string, rightText: string): { left: Segment[]; right: Segment[] } {
+  const [left, right] = blockDiff([leftText], [rightText])
+  const join = (lines: Segment[][]): Segment[] =>
+    lines.flatMap((segments, i) => (i ? [{ text: '\n', changed: false }, ...segments] : segments))
+  return { left: join(left), right: join(right) }
+}

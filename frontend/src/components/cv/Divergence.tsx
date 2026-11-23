@@ -6,8 +6,10 @@ import { useNavigate } from 'react-router'
 import { useCopyCvSnapshot, useRebaseCvVariant, useSnapshotDivergence, useVariantDivergence } from '../../api/hooks'
 import type { CvChange, CvDivergence } from '../../api/types'
 import { formatDate } from '../../lib/format'
+import { AlignedDiff } from '../AlignedDiff'
 import { SubmitButton } from '../SubmitButton'
 import { QueryStatus } from '../QueryStatus'
+import { InlineTextDiff } from './TextDiff'
 
 const KIND: Record<CvChange['kind'], { label: string; color: string }> = {
   added: { label: 'добавлено', color: 'green' },
@@ -16,11 +18,13 @@ const KIND: Record<CvChange['kind'], { label: string; color: string }> = {
 }
 
 /** What changes in the resume between two profiles (spec 017 §7). `textDiff` replaces the built-in
- * compact diff of the text (spec 032 §3.2: the compare screen shows it in two columns). */
-export function DivergenceReport({ report, emptyText = 'Итог не изменится.', textDiff }: {
+ * compact diff of the text (spec 032 §3.2: the compare screen shows it in two columns). `columns` —
+ * a changed field's value is two columns too (the compare and tailoring screens, spec 032 §3.2). */
+export function DivergenceReport({ report, emptyText = 'Итог не изменится.', textDiff, columns = false }: {
   report: CvDivergence
   emptyText?: string
   textDiff?: ReactNode
+  columns?: boolean
 }) {
   const [diffOpen, setDiffOpen] = useState(false)
   const empty =
@@ -48,11 +52,12 @@ export function DivergenceReport({ report, emptyText = 'Итог не измен
               <Badge size="xs" variant="light" color={KIND[c.kind].color} style={{ flexShrink: 0, marginTop: 3 }}>{KIND[c.kind].label}</Badge>
               <Stack gap={0} style={{ minWidth: 0 }}>
                 <Text size="sm" fw={500}>{c.what}</Text>
-                {c.kind === 'changed' ? (
-                  <>
-                    <Text size="xs" c="red" td="line-through">{c.before}</Text>
-                    <Text size="xs" c="green">{c.after}</Text>
-                  </>
+                {c.kind === 'changed' && c.before !== null && c.after !== null ? (
+                  columns ? (
+                    <AlignedDiff left={c.before} right={c.after} headers={['Было', 'Стало']} />
+                  ) : (
+                    <InlineTextDiff before={c.before} after={c.after} />
+                  )
                 ) : (
                   c.what !== (c.after ?? c.before) && <Text size="xs" c="dimmed">{c.after ?? c.before}</Text>
                 )}

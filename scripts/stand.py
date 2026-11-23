@@ -345,6 +345,8 @@ class Stand:
         env["VA_CONFIG_PATH"] = str(self.dir / "config" / "settings.yaml")
         env["VA_DATA_DIR"] = str(self.dir / "data")
         env["VA_DB_BACKUP"] = "0"  # спека 019: база стенда одноразовая
+        # IDE can use up the inotify watches of the user: polling keeps `--reload` working.
+        env["WATCHFILES_FORCE_POLLING"] = "1"
         if not notify:  # воркер стенда не должен дублировать уведомления в Telegram
             env.pop("TELEGRAM_BOT_TOKEN", None)
         return env
@@ -473,7 +475,12 @@ def cmd_up(stand: Stand, args: argparse.Namespace) -> int:
             api_cmd.append("--reload")
         procs["api"] = spawn(stand, "api", api_cmd, stand.root, env, foreground=fg)
         front_cmd = ["npm", "run", "dev", "--", "--port", str(front_port), "--strictPort"]
-        front_env = {**env, "VA_API_PROXY": f"http://127.0.0.1:{api_port}"}
+        front_env = {
+            **env,
+            "VA_API_PROXY": f"http://127.0.0.1:{api_port}",
+            # The IDE may have exhausted inotify watches; polling is slower but always works.
+            "VITE_USE_POLLING": "1",
+        }
         procs["front"] = spawn(stand, "front", front_cmd, frontend, front_env, foreground=fg)
         if args.worker:
             procs["worker"] = spawn(
@@ -572,6 +579,72 @@ def cmd_cleanup(stand: Stand, _: argparse.Namespace) -> int:
     return 0
 
 
+def supervisor(pid: int) -> int | None:
+    """A foreground `stand.py up` that owns `pid`: it would drop the DB when its children die."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+        ppid = int(stat.rsplit(")", 1)[1].split()[1])
+    except (OSError, ValueError, IndexError):
+        return None
+    if ppid <= 1:
+        return None
+    try:
+        cmdline = Path(f"/proc/{ppid}/cmdline").read_bytes().replace(b"\0", b" ").decode()
+    except OSError:
+        return None
+    return ppid if "stand.py" in cmdline and " up" in cmdline else None
+
+
+def cmd_restart(stand: Stand, args: argparse.Namespace) -> int:
+    """Processes only: the stand's DB and `.stand/` stay as they are (unlike `up`/`cleanup`)."""
+    state = stand.load_state()
+    if not state or not state.get("pids"):
+        raise StandError(f"стенда в {stand.root} нет — подними: stand.py up -d {stand.root.name}")
+    if not (stand.dir / "config" / "settings.yaml").exists():
+        raise StandError(f"нет {stand.dir}/config — подними стенд заново (БД не трогаю)")
+    stand.check_postgres()
+    if not stand.db_exists():
+        raise StandError(f"БД {stand.db} нет — без неё стенд не поднять (данные потеряны)")
+    stand.check_revision()
+    # A foreground `up` cleans up — and drops the DB — when its children exit: stop it first.
+    for pid in state["pids"].values():
+        if (sup := supervisor(pid)) is not None:
+            say(f"останавливаю foreground-супервизор {sup} без cleanup (БД сохраняется)")
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(sup, signal.SIGKILL)
+    stop_groups(state["pids"])
+    env = stand.env(notify=args.notify)
+    env["WATCHFILES_FORCE_POLLING"] = "1"  # IDE may have used up the inotify watches
+    say("миграции ветки на ту же БД…")
+    run(["uv", "run", "va", "db", "upgrade"], cwd=stand.root, env=env)
+    api_port, front_port = state["api_port"], state["front_port"]
+    procs: dict[str, subprocess.Popen] = {}
+    api_cmd = ["uv", "run", "va", "api", "--port", str(api_port)]
+    if not args.no_reload:
+        api_cmd.append("--reload")
+    procs["api"] = spawn(stand, "api", api_cmd, stand.root, env, foreground=False)
+    front_cmd = ["npm", "run", "dev", "--", "--port", str(front_port), "--strictPort"]
+    front_env = {
+        **env,
+        "VA_API_PROXY": f"http://127.0.0.1:{api_port}",
+        "VITE_USE_POLLING": "1",
+    }
+    procs["front"] = spawn(
+        stand, "front", front_cmd, stand.root / "frontend", front_env, foreground=False
+    )
+    if state.get("worker"):
+        procs["worker"] = spawn(
+            stand, "worker", ["uv", "run", "va", "worker"], stand.root, env, foreground=False
+        )
+    state["pids"] = {name: proc.pid for name, proc in procs.items()}
+    stand.save_state(state)
+    if not wait_http(f"http://127.0.0.1:{api_port}/api/health", procs, timeout=90):
+        raise StandError("api не поднялся\n" + tail_logs(stand))
+    print_summary(stand, state, stand.dir / "config" / "settings.yaml")
+    say("работает в фоне; БД и .stand не менялись")
+    return 0
+
+
 def print_status(stand: Stand, state: dict) -> None:
     branch = git(stand.root, "rev-parse", "--abbrev-ref", "HEAD")
     print(f"{stand.root.name} ({branch})")
@@ -652,6 +725,18 @@ def main() -> int:
     )
     down.add_argument("target", nargs="?", help=target_help)
     down.set_defaults(func=cmd_cleanup)
+    restart = sub.add_parser(
+        "restart",
+        help="перезапустить процессы, сохранив копию БД и .stand/ (фоново)",
+    )
+    restart.add_argument("target", nargs="?", help=target_help)
+    restart.add_argument("--no-reload", action="store_true", help="api без автоперезагрузки")
+    restart.add_argument(
+        "--notify",
+        action="store_true",
+        help="оставить TELEGRAM_BOT_TOKEN (по умолчанию уведомления выключены)",
+    )
+    restart.set_defaults(func=cmd_restart)
     status = sub.add_parser("status", help="что запущено (без имени — все стенды)")
     status.add_argument("target", nargs="?", help="ветка, имя worktree или путь")
     status.set_defaults(func=cmd_status)

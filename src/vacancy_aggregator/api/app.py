@@ -47,6 +47,7 @@ from vacancy_aggregator.domain.generations import stop_stale
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.stats import record_history
 from vacancy_aggregator.skills import get_skill_store
+from vacancy_aggregator.tailor.store import stop_stale as stop_stale_adaptations
 
 log = logging.getLogger(__name__)
 
@@ -117,6 +118,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await sync_sources(session, settings)
         await record_history(session, settings)  # spec 014 §2.1
         await stop_stale(session)  # spec 015: streams cut off by a restart
+        await stop_stale_adaptations(session)  # spec 037: generations cut off by a restart
     env = get_env()
     backup = StartupBackup(env.database_url, env.data_dir, enabled=env.db_backup)
     await startup_migrations(get_sessionmaker(), backup)

@@ -1,7 +1,5 @@
 import {
   Alert,
-  Anchor,
-  Badge,
   Card,
   Divider,
   Group,
@@ -13,64 +11,47 @@ import {
   Text,
 } from '@mantine/core'
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 
 import { useCvCompare, useCvVariants } from '../api/hooks'
-import type { CvCompareSide } from '../api/types'
+import type { CvCompare } from '../api/types'
 import { DivergenceReport } from '../components/cv/Divergence'
 import { EditsCompare } from '../components/cv/compare/EditsCompare'
 import { OrderedComparison } from '../components/cv/compare/OrderedComparison'
+import { PdfPair } from '../components/cv/compare/PdfPair'
 import { ResumeTextDiff } from '../components/cv/compare/ResumeTextDiff'
-import { EditsBadge } from '../components/cv/EditsBadge'
+import { SideIssues, SideSummary } from '../components/cv/compare/Sides'
 import { PageHeader } from '../components/PageHeader'
 import { QueryStatus } from '../components/QueryStatus'
 
-type Tab = 'summary' | 'side' | 'edits'
+type Tab = 'summary' | 'side' | 'edits' | 'pdf'
 
 const TABS: { value: Tab; label: string }[] = [
   { value: 'summary', label: 'Сводка' },
   { value: 'side', label: 'Рядом' },
   { value: 'edits', label: 'Правки' },
+  { value: 'pdf', label: 'PDF' },
 ]
 
-function SideSummary({ side }: { side: CvCompareSide }) {
+/** Both sides' PDFs side by side (spec 032 §5); for the base — its own file, not the variant's. */
+function PdfCompare({ data }: { data: CvCompare }) {
+  const leftId = data.left.id
+  if (leftId === null) return null
   return (
-    <Stack gap={4} style={{ minWidth: 0 }}>
-      <Group gap="xs" wrap="nowrap">
-        <Text fw={600} truncate>{side.name}</Text>
-        <Badge size="sm" variant="light">{side.lang.toUpperCase()}</Badge>
-        <EditsBadge count={side.own.count} summary={side.own.summary} />
-      </Group>
-      <Group gap="xs">
-        {side.kind === 'variant' && side.id !== null && (
-          <Anchor component={Link} to={`/cv/${side.id}`} size="sm">Открыть</Anchor>
-        )}
-        {side.inherited.count > 0 && (
-          <Text size="xs" c="dimmed">унаследовано правок: {side.inherited.count}</Text>
-        )}
-        {side.errors.length > 0 && <Badge size="xs" color="red">ошибок: {side.errors.length}</Badge>}
-        {side.warnings.length > 0 && <Badge size="xs" color="yellow">предупреждений: {side.warnings.length}</Badge>}
-        {side.orphans.length > 0 && <Badge size="xs" color="orange">осиротевших: {side.orphans.length}</Badge>}
-      </Group>
-    </Stack>
-  )
-}
-
-function SideIssues({ side }: { side: CvCompareSide }) {
-  if (!side.errors.length && !side.orphans.length) return null
-  return (
-    <Stack gap={6}>
-      {side.errors.length > 0 && (
-        <Alert color="red" p="xs" title={`Ошибки — ${side.name}: PDF не соберётся`}>
-          {side.errors.map((e) => <Text key={e} size="sm">{e}</Text>)}
-        </Alert>
-      )}
-      {side.orphans.length > 0 && (
-        <Alert color="orange" p="xs" title={`Правки без элемента — ${side.name}`}>
-          {side.orphans.map((e) => <Text key={e} size="sm">{e}</Text>)}
-        </Alert>
-      )}
-    </Stack>
+    <PdfPair
+      left={{
+        name: data.left.name,
+        url: `/api/cv/variants/${leftId}/pdf?download=false`,
+        version: `${leftId}-${data.left.lang}`,
+      }}
+      right={{
+        name: data.right.name,
+        url: data.right.kind === 'base'
+          ? `/api/cv/variants/${leftId}/base/pdf?download=false`
+          : `/api/cv/variants/${data.right.id}/pdf?download=false`,
+        version: `${leftId}-${data.right.id ?? 'base'}-${data.right.lang}`,
+      }}
+    />
   )
 }
 
@@ -191,12 +172,14 @@ export function CvComparePage() {
           data={TABS}
           style={{ alignSelf: 'flex-start' }}
         />
-        <Switch
-          size="xs"
-          label="Только различия"
-          checked={onlyDiff}
-          onChange={(e) => setOnlyDiff(e.currentTarget.checked)}
-        />
+        {tab !== 'pdf' && (
+          <Switch
+            size="xs"
+            label="Только различия"
+            checked={onlyDiff}
+            onChange={(e) => setOnlyDiff(e.currentTarget.checked)}
+          />
+        )}
       </Group>
 
       <Card withBorder>
@@ -216,6 +199,7 @@ export function CvComparePage() {
             <DivergenceReport
               report={data.report}
               textDiff={<ResumeTextDiff left={texts.left} right={texts.right} onlyDiff={onlyDiff} />}
+              columns
             />
           </Stack>
         )}
@@ -240,6 +224,8 @@ export function CvComparePage() {
         )}
 
         {tab === 'edits' && <EditsCompare left={data.left} right={data.right} onlyDiff={onlyDiff} />}
+
+        {tab === 'pdf' && <PdfCompare data={data} />}
       </Card>
     </Stack>
   )

@@ -35,6 +35,11 @@ presets:
     provider: ds
     model: ds-chat
 default_preset: a
+tailor_presets:
+  - id: t
+    provider: anthropic
+    model: claude-haiku-5-5
+default_tailor_preset: t
 """
 
 
@@ -148,6 +153,9 @@ async def test_config_presets_and_keys(client) -> None:
     assert cfg["keys"]["anthropic"] == {"set": False, "last4": None, "source": None}
     assert "reasoning_effort" in cfg["known_params"]["openai"]
     assert cfg["default_system_prompt"]
+    assert [p["id"] for p in cfg["tailor_presets"]] == ["t"]
+    assert cfg["default_tailor_preset"] == "t"
+    assert "suggest" in cfg["default_tailor_prompts"]
 
     r = await client.put("/api/llm/keys/anthropic", json={"value": "sk-ant-secret-WXYZ"})
     assert r.json() == {"set": True, "last4": "WXYZ", "source": "settings"}
@@ -178,6 +186,8 @@ async def test_config_presets_and_keys(client) -> None:
     r = await client.put("/api/llm", json={**whole, "default_preset": "d"})
     assert r.status_code == 200, r.text
     assert r.json()["default_preset"] == "d"
+    # A group not sent with the form stays as it was.
+    assert [p["id"] for p in r.json()["tailor_presets"]] == ["t"]
     assert (await client.put("/api/llm", json={**whole, "default_preset": "d"})).status_code == 409
     r = await client.put("/api/llm", json={**whole, "version": None, "default_preset": "zzz"})
     assert r.status_code == 422

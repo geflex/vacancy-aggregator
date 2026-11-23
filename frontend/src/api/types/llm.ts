@@ -2,6 +2,7 @@
 
 import type { AnalystPreset, AnalystStep } from './analyst'
 import type { InterviewPreset, InterviewStep } from './interview'
+import type { TailorPreset, TailorStep } from './cvTailorLlm'
 
 export type LlmProtocol = 'anthropic' | 'openai'
 
@@ -49,6 +50,10 @@ export interface LlmConfig {
   default_interview_preset: string | null
   /** The built-in prompt of each interview step. */
   default_interview_prompts: Record<InterviewStep, string>
+  tailor_presets: TailorPreset[]
+  default_tailor_preset: string | null
+  /** The built-in prompt of the tailoring step. */
+  default_tailor_prompts: Record<TailorStep, string>
 }
 
 export type GenerationStatus = 'running' | 'done' | 'stopped' | 'error'

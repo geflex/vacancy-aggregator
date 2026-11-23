@@ -14,7 +14,7 @@ from .building import (
     build_text_from_base,
     build_text_resolution,
 )
-from .compare import CompareSide, CvCompare, compare
+from .compare import CompareSide, CvCompare, compare, compare_with_overrides
 from .errors import (
     CvError,
     _validation,
@@ -112,6 +112,7 @@ __all__ = [
     "clean",
     "clean_overrides",
     "compare",
+    "compare_with_overrides",
     "create_template",
     "create_variant",
     "cv_matches",

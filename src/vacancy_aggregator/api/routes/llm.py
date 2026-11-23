@@ -40,6 +40,7 @@ from vacancy_aggregator.api.schemas import (
     LlmKeyWrite,
     LlmPresetIO,
     LlmProviderIO,
+    TailorPresetIO,
 )
 from vacancy_aggregator.companies import registry
 from vacancy_aggregator.config.store import StaleConfigError
@@ -61,6 +62,7 @@ from vacancy_aggregator.llm.config import (
     LlmConfigError,
     Preset,
     Provider,
+    TailorPreset,
 )
 from vacancy_aggregator.llm.prompt import (
     DEFAULT_SYSTEM_PROMPT,
@@ -73,6 +75,7 @@ from vacancy_aggregator.llm.prompt import (
 from vacancy_aggregator.llm.protocols import Delta, Failure, PdfFile, Request, Usage, build_request
 from vacancy_aggregator.llm.secrets import SecretStore
 from vacancy_aggregator.llm.store import LlmStore, PresetNotFound, config_data
+from vacancy_aggregator.tailor.prompts import DEFAULT_PROMPTS as DEFAULT_TAILOR_PROMPTS
 
 router = APIRouter(tags=["llm"])
 
@@ -116,6 +119,9 @@ def _config_out(store: LlmStore, secrets: SecretStore) -> LlmConfigOut:
         interview_presets=[InterviewPresetIO(**p.model_dump()) for p in config.interview_presets],
         default_interview_preset=config.default_interview_preset,
         default_interview_prompts=DEFAULT_INTERVIEW_PROMPTS,
+        tailor_presets=[TailorPresetIO(**p.model_dump()) for p in config.tailor_presets],
+        default_tailor_preset=config.default_tailor_preset,
+        default_tailor_prompts=DEFAULT_TAILOR_PROMPTS,
     )
 
 
@@ -151,6 +157,16 @@ async def save_config(
             if "default_interview_preset" in body.model_fields_set
             else current.default_interview_preset
         )
+        tailor = (
+            [TailorPreset(**p.model_dump()) for p in body.tailor_presets]
+            if body.tailor_presets is not None
+            else current.tailor_presets
+        )
+        default_tailor = (
+            body.default_tailor_preset or None
+            if "default_tailor_preset" in body.model_fields_set
+            else current.default_tailor_preset
+        )
         config = LlmConfig(
             providers=[Provider(**p.model_dump()) for p in body.providers],
             presets=[Preset(**p.model_dump()) for p in body.presets],
@@ -159,6 +175,8 @@ async def save_config(
             default_analyst_preset=default_analyst,
             interview_presets=interview,
             default_interview_preset=default_interview,
+            tailor_presets=tailor,
+            default_tailor_preset=default_tailor,
         )
         store.save(config_data(config))
     except StaleConfigError as exc:

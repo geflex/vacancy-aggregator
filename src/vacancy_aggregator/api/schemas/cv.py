@@ -263,3 +263,59 @@ class CvTemplatePatch(BaseModel):
 class CvTemplateCheck(BaseModel):
     body: str  # unsaved text of the template
     variant_id: int  # the variant to build with it
+
+
+class CvSuggestionOut(BaseModel):
+    """One suggestion as the page sees it (spec 037 §7): `value` stays inside the adaptation."""
+
+    id: str
+    kind: str
+    section: str
+    ref: str
+    target: str
+    reason: str
+    note: str | None = None
+    before: Any = None
+    after: Any = None
+    status: str
+
+
+class CvAdaptationOut(BaseModel):
+    id: int
+    created_at: datetime
+    variant_id: int
+    vacancy_id: int | None
+    lang: str
+    preset_id: str | None
+    provider_id: str
+    protocol: str
+    model: str
+    params: dict[str, Any]
+    base_hash: str
+    status: str
+    error: str | None
+    suggestions: list[CvSuggestionOut] = []
+    input_tokens: int | None
+    output_tokens: int | None
+    duration_ms: int | None
+    decided_at: datetime | None
+
+
+class CvAdaptationDetail(CvAdaptationOut):
+    system_prompt: str
+    user_prompt: str
+    warnings: list[dict[str, Any]] = []
+
+
+class CvAdaptationGenerate(BaseModel):
+    preset_id: str | None = None
+
+
+class CvAdaptationApplyIn(BaseModel):
+    accepted: list[str] = []
+    base_hash: str | None = None
+
+
+class CvAdaptationApplied(BaseModel):
+    variant: CvVariantDetail
+    adaptation: CvAdaptationDetail

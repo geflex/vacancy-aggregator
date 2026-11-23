@@ -4,11 +4,13 @@ import { useMemo } from 'react'
 import { type Row, sideBySide } from '../lib/linediff'
 
 /** Lines aligned side by side, changes inside a line highlighted (like VS Code's diff, 006 §4). */
-export function AlignedDiff({ left, right, onlyDiff = false }: {
+export function AlignedDiff({ left, right, onlyDiff = false, headers }: {
   left: string
   right: string
   /** Only changed rows: no unchanged context (spec 032 §3.2). */
   onlyDiff?: boolean
+  /** Column captions («Было» / «Стало»), e.g. a single field's change (spec 037 §5.1). */
+  headers?: [string, string]
 }) {
   const rows = useMemo(() => {
     const all = sideBySide(left, right)
@@ -27,6 +29,16 @@ export function AlignedDiff({ left, right, onlyDiff = false }: {
   return (
     <table className="line-diff">
       <colgroup><col width={36} /><col /><col width={36} /><col /></colgroup>
+      {headers && (
+        <thead>
+          <tr>
+            <th className="ld-num" />
+            <th className="ld-head">{headers[0]}</th>
+            <th className="ld-num" />
+            <th className="ld-head">{headers[1]}</th>
+          </tr>
+        </thead>
+      )}
       <tbody>
         {rows.map((r, i) => (
           <tr key={i}>

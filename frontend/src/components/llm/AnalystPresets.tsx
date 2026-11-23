@@ -1,4 +1,4 @@
-import type { AnalystPreset, InterviewPreset, LlmConfig } from '../../api/types'
+import type { AnalystPreset, InterviewPreset, LlmConfig, TailorPreset } from '../../api/types'
 import { type StepPresetKind, StepPresets } from './StepPresets'
 
 const ANALYST: StepPresetKind = {
@@ -47,6 +47,23 @@ const INTERVIEW: StepPresetKind = {
   },
 }
 
+const TAILOR: StepPresetKind = {
+  title: 'Пресеты адаптации резюме',
+  defaultLabel: 'По умолчанию в «Адаптации»',
+  help: 'Шаг «Предложения» получает итоговое резюме без контактов и вакансию и возвращает структурированный список правок: заголовок, «О себе», компании, достижения, навыки и группы. Пустой промпт — встроенный.',
+  empty: 'Пресетов нет — адаптация недоступна.',
+  deleteNote: 'История адаптаций с этим пресетом останется.',
+  steps: [{ value: 'suggest', label: 'Предложения (suggest)' }],
+  newParams: { max_tokens: 4000, temperature: 0.3 },
+  presets: (c) => c.tailor_presets,
+  defaultId: (c) => c.default_tailor_preset,
+  builtIn: (c) => c.default_tailor_prompts,
+  body: (presets, defaultId) => ({ tailor_presets: presets as TailorPreset[], default_tailor_preset: defaultId }),
+  tools: {
+    suggest: { name: 'TailorReply', rule: 'Ответ — всегда вызов инструмента TailorReply (suggestions), без текста вокруг' },
+  },
+}
+
 /** Settings → «LLM» → presets of the analyst (spec 025 §6, §7.2). */
 export function AnalystPresets({ config }: { config: LlmConfig }) {
   return <StepPresets config={config} kind={ANALYST} />
@@ -55,4 +72,9 @@ export function AnalystPresets({ config }: { config: LlmConfig }) {
 /** Settings → «LLM» → presets of the interview preparation (spec 026 §9). */
 export function InterviewPresets({ config }: { config: LlmConfig }) {
   return <StepPresets config={config} kind={INTERVIEW} />
+}
+
+/** Settings → «LLM» → presets of resume tailoring (spec 037 §4.1). */
+export function TailorPresets({ config }: { config: LlmConfig }) {
+  return <StepPresets config={config} kind={TAILOR} />
 }
