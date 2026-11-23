@@ -45,6 +45,7 @@ import { HIDE_REASONS, type HidingSettings } from '../lib/hideReasons'
 import { LANGUAGE_DEFAULTS, LANGUAGE_NAMES, languageName, type LanguageMode, type VacancyLanguageSettings } from '../lib/languages'
 import { PageHeader } from '../components/PageHeader'
 import { DelayInput, SaveButtons, SaveErrors, Sticky, SwitchField } from '../components/SettingsForm'
+import { NotificationsTab } from '../components/NotificationsTab'
 import { SkillsTab } from '../components/SkillsTab'
 import { CompaniesTab } from '../components/CompaniesTab'
 import { PlacesTab } from '../components/PlacesTab'
@@ -99,7 +100,6 @@ function GeneralTab({ doc, setDoc, deadlineChanged, recalculate, setRecalculate 
   setRecalculate: (on: boolean) => void
 }) {
   const set = (path: string, value: unknown, keepNull = false) => setDoc(setPath(doc, path.split('.'), value, keepNull))
-  const n = doc.notifications ?? {}
   const sets = useSavedFilters()
   const collection = doc.collection ?? {}
   const selected: number[] = collection.recheck_sets ?? []
@@ -196,23 +196,6 @@ function GeneralTab({ doc, setDoc, deadlineChanged, recalculate, setRecalculate 
           <NumberInput label="Сколько похожих показывать" placeholder="20" min={1} max={200} value={doc.dedup?.max_candidates ?? ''}
             onChange={(v) => set('dedup.max_candidates', v === '' ? undefined : Number(v))} />
           <AutoLinkSettings dedup={doc.dedup ?? {}} set={set} />
-        </SimpleGrid>
-      </Card>
-      <Card withBorder>
-        <Title order={5} mb="sm">Уведомления в Telegram</Title>
-        <SimpleGrid cols={{ base: 1, md: 4 }}>
-          <SwitchField label="Включены" checked={!!n.enabled} onChange={(e) => set('notifications.enabled', e.currentTarget.checked)} />
-          <TextInput label="chat_id" description="va notify chat-id" value={n.chat_id ?? ''}
-            onChange={(e) => {
-              const v = e.currentTarget.value.trim()
-              set('notifications.chat_id', /^-?\d+$/.test(v) ? Number(v) : v)
-            }} />
-          <Select label="Когда" value={n.mode ?? 'changes'} onChange={(v) => set('notifications.mode', v)} allowDeselect={false}
-            data={[{ value: 'changes', label: 'новые, вернувшиеся, ошибки' }, { value: 'always', label: 'после каждого прогона' }, { value: 'errors', label: 'только ошибки' }]} />
-          <NumberInput label="Вакансий в сообщении" placeholder="10" min={0} max={50} value={n.max_items ?? ''}
-            onChange={(v) => set('notifications.max_items', v === '' ? undefined : Number(v))} />
-          <SwitchField label="Уведомлять о ручных запусках" checked={n.notify_manual_runs ?? true}
-            onChange={(e) => set('notifications.notify_manual_runs', e.currentTarget.checked)} />
         </SimpleGrid>
       </Card>
       <HidingSettingsCard hiding={(doc.hiding ?? {}) as HidingSettings} set={set} />
@@ -451,7 +434,7 @@ function ExclusionsTab() {
   )
 }
 
-const TABS = ['general', 'skills', 'specializations', 'places', 'companies', 'llm', 'ranking', 'exclusions', 'yaml']
+const TABS = ['general', 'notifications', 'skills', 'specializations', 'places', 'companies', 'llm', 'ranking', 'exclusions', 'yaml']
 
 export function SettingsPage() {
   const { tab: tabParam } = useParams()
@@ -502,7 +485,7 @@ export function SettingsPage() {
     saveFile.reset()
     setSearchParams(value === 'settings' ? {} : { file: value }, { replace: true })
   }
-  const editable = tab === 'general' || tab === 'ranking' || (tab === 'yaml' && (!otherFile || !!file))
+  const editable = tab === 'general' || tab === 'notifications' || tab === 'ranking' || (tab === 'yaml' && (!otherFile || !!file))
   const dirty = otherFile
     ? !!file && fileText !== file.raw
     : tab === 'yaml' ? text !== data.raw : JSON.stringify(doc) !== JSON.stringify(data.document)
@@ -543,6 +526,7 @@ export function SettingsPage() {
         <Sticky mb="md">
           <Tabs.List>
             <Tabs.Tab value="general">Основное</Tabs.Tab>
+            <Tabs.Tab value="notifications">Уведомления</Tabs.Tab>
             <Tabs.Tab value="skills">Навыки</Tabs.Tab>
             <Tabs.Tab value="specializations">Специализации</Tabs.Tab>
             <Tabs.Tab value="places">Локации</Tabs.Tab>
@@ -576,6 +560,7 @@ export function SettingsPage() {
           </Text>
           <GeneralTab doc={doc} setDoc={setDoc} deadlineChanged={deadlineChanged} recalculate={recalculate} setRecalculate={setRecalculate} />
         </Tabs.Panel>
+        <Tabs.Panel value="notifications"><NotificationsTab doc={doc} setDoc={setDoc} /></Tabs.Panel>
         <Tabs.Panel value="skills">{tab === 'skills' && <SkillsTab />}</Tabs.Panel>
         <Tabs.Panel value="specializations">{tab === 'specializations' && <SpecializationsTab />}</Tabs.Panel>
         <Tabs.Panel value="places">{tab === 'places' && <PlacesTab />}</Tabs.Panel>

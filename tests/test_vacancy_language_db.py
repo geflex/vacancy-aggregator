@@ -86,9 +86,11 @@ async def test_the_summary_has_the_number_only(db) -> None:
     cfg = settings("hide").notifications
     message = format_message([result], cfg)
     assert "🈳 Скрыто по языку: 1" in message and "Python Developer" not in message
-    # Alone, not a reason to send the summary. (The fake connector cannot open one vacancy, so
-    # the recheck of hidden ones fails here: the run's error is a reason of its own.)
-    assert not should_notify([replace(result, status="success", error=None)], cfg)
+    # The number alone is not a reason to send a message without the summary (spec 038 §3.2);
+    # a summary, once selected, goes after every run. (The fake connector cannot open one
+    # vacancy, so the recheck of hidden ones fails here: that error is a reason of its own.)
+    quiet = cfg.model_copy(update={"events": ["warnings", "errors"]})
+    assert not should_notify([replace(result, status="success", error=None)], quiet)
 
 
 async def test_shown_again_it_stays_shown(db) -> None:

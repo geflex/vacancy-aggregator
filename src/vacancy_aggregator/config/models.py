@@ -87,12 +87,43 @@ class DedupSettings(_Model):
         return self
 
 
+NotificationEvent = Literal["summary", "manual", "warnings", "errors"]
+NOTIFICATION_EVENTS: tuple[NotificationEvent, ...] = ("summary", "manual", "warnings", "errors")
+
+
+class NotificationSet(_Model):
+    """A saved feed filter set in the notification summary, in message order (spec 038 §3.1)."""
+
+    id: int = Field(ge=1)
+    # Vacancies of this set listed in one message; its count does not depend on it.
+    max_items: int = Field(10, ge=0, le=50)
+
+
 class NotificationSettings(_Model):
     enabled: bool = False
     chat_id: int | str | None = None
-    mode: Literal["always", "changes", "errors"] = "changes"
-    max_items: int = Field(10, ge=0, le=50)
-    notify_manual_runs: bool = True
+    # What to send (spec 038 §3.2): the summary after every run, manual runs, warnings, errors.
+    events: list[NotificationEvent] = Field(default_factory=lambda: list(NOTIFICATION_EVENTS))
+    # The built-in «Все» set goes last and is not reorderable; this is its items limit.
+    all_max_items: int = Field(10, ge=0, le=50)
+    sets: list[NotificationSet] = []
+    # A vacancy of an earlier set is not listed in the next ones (its count stays).
+    dedupe_sets: bool = True
+
+    @field_validator("events")
+    @classmethod
+    def _unique_events(cls, v: list[NotificationEvent]) -> list[NotificationEvent]:
+        return list(dict.fromkeys(v))
+
+    @field_validator("sets")
+    @classmethod
+    def _unique_sets(cls, v: list[NotificationSet]) -> list[NotificationSet]:
+        seen: set[int] = set()
+        for item in v:
+            if item.id in seen:
+                raise ValueError(f"notification set {item.id} is listed twice")
+            seen.add(item.id)
+        return v
 
     @model_validator(mode="after")
     def _chat_required(self) -> "NotificationSettings":

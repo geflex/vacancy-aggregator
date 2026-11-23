@@ -82,6 +82,53 @@ sources:
     ]  # fmt: skip
 
 
+def test_notification_events_sets_and_defaults() -> None:
+    settings = _parse("""
+keywords: [x]
+notifications:
+  enabled: true
+  chat_id: 1
+  events: [summary, errors, summary]
+  all_max_items: 3
+  sets: [{id: 2, max_items: 5}, {id: 4}]
+  dedupe_sets: false
+""").settings.notifications
+    assert settings.events == ["summary", "errors"]  # no repeats
+    assert settings.all_max_items == 3
+    assert [(s.id, s.max_items) for s in settings.sets] == [(2, 5), (4, 10)]
+    assert settings.dedupe_sets is False
+
+    defaults = _parse("keywords: [x]").settings.notifications
+    assert defaults.events == ["summary", "manual", "warnings", "errors"]
+    assert defaults.all_max_items == 10
+    assert defaults.sets == []
+    assert defaults.dedupe_sets is True
+
+
+def test_old_notification_keys_are_warnings() -> None:
+    loaded = _parse("""
+keywords: [x]
+notifications:
+  enabled: true
+  chat_id: 1
+  mode: changes
+  max_items: 10
+  notify_manual_runs: true
+""")
+    assert sorted(loaded.warnings) == [
+        "notifications.max_items: неизвестный ключ, игнорируется",
+        "notifications.mode: неизвестный ключ, игнорируется",
+        "notifications.notify_manual_runs: неизвестный ключ, игнорируется",
+    ]
+    assert loaded.settings.notifications.events == ["summary", "manual", "warnings", "errors"]
+
+
+def test_notification_set_twice_is_an_error() -> None:
+    with pytest.raises(ConfigError) as exc_info:
+        _parse("keywords: [x]\nnotifications: {sets: [{id: 1}, {id: 1}]}")
+    assert "listed twice" in exc_info.value.errors[0]
+
+
 def test_unknown_keys_are_warnings() -> None:
     loaded = _parse("""
 keywords: [x]
