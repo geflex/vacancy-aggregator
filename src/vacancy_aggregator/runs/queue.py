@@ -2,13 +2,11 @@
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.db.models import Run
-from vacancy_aggregator.db.session import rowcount
 
 CHANNEL = "runs"
 
@@ -42,16 +40,23 @@ async def enqueue_runs(
     return Enqueued(batch_id=batch_id, queued=queued, busy=[s for s in source_ids if s in active])
 
 
-async def queued_batches(session: AsyncSession) -> dict[uuid.UUID, dict[str, int]]:
-    """batch_id -> {source_id: run_id} for queued source runs, oldest first."""
+@dataclass(frozen=True)
+class QueuedBatch:
+    trigger: str
+    runs: dict[str, int]  # source_id -> run_id
+
+
+async def queued_batches(session: AsyncSession) -> dict[uuid.UUID, QueuedBatch]:
+    """batch_id -> its runs for queued source runs, oldest first."""
     rows = await session.execute(
-        select(Run.batch_id, Run.source_id, Run.id)
+        select(Run.batch_id, Run.source_id, Run.id, Run.trigger)
         .where(Run.status == "queued", ~Run.one_vacancy())
         .order_by(Run.requested_at)
     )
-    batches: dict[uuid.UUID, dict[str, int]] = {}
-    for batch_id, source_id, run_id in rows:
-        batches.setdefault(batch_id, {})[source_id] = run_id
+    batches: dict[uuid.UUID, QueuedBatch] = {}
+    for batch_id, source_id, run_id, trigger in rows:
+        batch = batches.setdefault(batch_id, QueuedBatch(trigger=trigger, runs={}))
+        batch.runs[source_id] = run_id
     return batches
 
 
@@ -64,41 +69,3 @@ async def queued_refreshes(session: AsyncSession) -> list[int]:
             .order_by(Run.requested_at)
         )
     )
-
-
-async def fail_interrupted_runs(session: AsyncSession) -> int:
-    """Mark `running` runs whose process died as failed.
-
-    A live run holds the advisory lock of its source (runs.pipeline), so a run is interrupted
-    exactly when that lock is free. This keeps a concurrent `va fetch` from the CLI intact.
-    """
-    # Refreshes run only in the worker: at its start a running one is dead.
-    result = await session.execute(
-        update(Run)
-        .where(Run.status == "running", Run.one_vacancy())
-        .values(status="failed", finished_at=datetime.now(UTC), error="прервано: перезапуск")
-    )
-    failed = rowcount(result)
-    source_ids = set(
-        await session.scalars(
-            select(Run.source_id).where(Run.status == "running", ~Run.one_vacancy())
-        )
-    )
-    for source_id in source_ids:
-        key = func.hashtext(f"run:{source_id}")
-        if not await session.scalar(select(func.pg_try_advisory_lock(key))):
-            continue  # really running
-        try:
-            result = await session.execute(
-                update(Run)
-                .where(Run.source_id == source_id, Run.status == "running", ~Run.one_vacancy())
-                .values(
-                    status="failed",
-                    finished_at=datetime.now(UTC),
-                    error="прервано: процесс сборщика был перезапущен",
-                )
-            )
-            failed += rowcount(result)
-        finally:
-            await session.scalar(select(func.pg_advisory_unlock(key)))
-    return failed

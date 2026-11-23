@@ -303,9 +303,11 @@ async def add_by_link(
 
     async with sessionmaker.begin() as session:
         run = await session.get_one(Run, run_id)
-        run.status, run.finished_at, run.error = status, datetime.now(UTC), error
+        finished = datetime.now(UTC)
+        run.status, run.finished_at, run.error = status, finished, error
         run.fetched = run.matched = fetched
         run.created, run.updated = created, updated
+        run.notified_at = finished  # one-vacancy runs never notify (spec 040 §4.2)
         if vacancy_id is not None and await session.get(Vacancy, vacancy_id) is not None:
             run.vacancy_id = vacancy_id
     return status

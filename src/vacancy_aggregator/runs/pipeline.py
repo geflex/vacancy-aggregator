@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.config import EnvSettings, Settings, get_env
@@ -23,13 +23,14 @@ from vacancy_aggregator.db.models import Run, Source
 from vacancy_aggregator.db.session import get_sessionmaker
 from vacancy_aggregator.domain.deletion import exclude_new
 from vacancy_aggregator.domain.revisions import RevisionOrigin
-from vacancy_aggregator.domain.run_lists import save_run_lists
+from vacancy_aggregator.domain.run_lists import save_progress
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.vacancies import excluded_ids, is_known, is_stored, upsert_vacancy
 from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.language import allowed as language_allowed
 from vacancy_aggregator.matching.keywords import match_keywords
 from vacancy_aggregator.runs.follow import Follower, keyword_text
+from vacancy_aggregator.runs.locks import LockBusy, hold, source_key
 from vacancy_aggregator.runs.recheck import recheck_vacancies
 from vacancy_aggregator.runs.results import NewVacancy, snapshot
 
@@ -130,6 +131,7 @@ async def _process_batch(
     matches = await match_keywords(
         session, [keyword_text(i) for i in candidates], keywords, exclude_keywords
     )
+    events: list[NewVacancy] = []  # this batch's snapshots, fixed with the vacancies (spec 040 §3)
     for item, match in zip(candidates, matches, strict=True):
         if not match.accepted:
             continue
@@ -180,6 +182,7 @@ async def _process_batch(
             )
             result.new.append(event)
             result.events.append(event)
+            events.append(event)
         else:
             if upserted.status == "updated":
                 result.updated += 1
@@ -198,10 +201,13 @@ async def _process_batch(
                     is_returned=upserted.returned,
                 )
                 result.events.append(event)
+                events.append(event)
                 if event.is_updated:
                     result.updated_items.append(event)
                 if event.is_returned:
                     result.returned_items.append(event)
+    # Counters and lists in the same transaction as the batch (spec 040 §3.1).
+    await save_progress(session, result.run_id, result, events)
 
 
 async def run_source(
@@ -221,18 +227,10 @@ async def run_source(
     sessionmaker = sessionmaker or get_sessionmaker()
     settings.source(source_id)  # KeyError for unknown sources
     batch_id = batch_id or uuid.uuid4()
-    lock_key = func.hashtext(f"run:{source_id}")
 
     # Session-level advisory lock on an autocommit connection held for the whole run.
-    async with sessionmaker() as lock_session:
-        conn = await lock_session.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
-        locked = await conn.scalar(select(func.pg_try_advisory_lock(lock_key)))
-        if not locked:
-            if run_id is not None:
-                async with sessionmaker.begin() as session:
-                    await session.execute(delete(Run).where(Run.id == run_id))
-            raise RunInProgress(source_id)
-        try:
+    try:
+        async with hold(sessionmaker, source_key(source_id)):
             return await _run_locked(
                 source_id,
                 settings,
@@ -244,8 +242,11 @@ async def run_source(
                 run_id=run_id,
                 options=options,
             )
-        finally:
-            await conn.scalar(select(func.pg_advisory_unlock(lock_key)))
+    except LockBusy:
+        if run_id is not None:
+            async with sessionmaker.begin() as session:
+                await session.execute(delete(Run).where(Run.id == run_id))
+        raise RunInProgress(source_id) from None
 
 
 async def _run_locked(
@@ -371,14 +372,9 @@ async def _run_locked(
         try:
             rechecked = await recheck_vacancies(
                 source, settings, env, sessionmaker, connector_factory, options,
-                run_id=run_id, now=now, follower=follower,
+                run_id=run_id, now=now, run=result, follower=follower,
             )  # fmt: skip
-            result.updated += rechecked.updated
-            result.returned += rechecked.returned
             result.item_errors += rechecked.item_errors
-            result.updated_items += rechecked.updated_items
-            result.returned_items += rechecked.returned_items
-            result.events += rechecked.events
             recheck_error = rechecked.error
         except Exception as exc:
             log.exception("source %s: rechecking hidden vacancies failed", source_id)
@@ -408,7 +404,4 @@ async def _run_locked(
         # A failed run may have stopped half-way: keep the old cursor so nothing is skipped.
         if result.status != "failed" and ctx.new_cursor is not None:
             db_source.cursor = ctx.new_cursor
-        if run.notify:
-            # The run's lists in the same transaction as its counters (spec 039 §4.2).
-            await save_run_lists(session, run_id, result)
     return result

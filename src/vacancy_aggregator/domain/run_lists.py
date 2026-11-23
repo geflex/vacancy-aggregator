@@ -1,10 +1,12 @@
 """The lists a run leaves behind (spec 039 §4): saving, the history and the digest input."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.companies import registry
@@ -133,42 +135,89 @@ def _merged(events: list[NewVacancy]) -> list[NewVacancy]:
     return [merged[vacancy_id] for vacancy_id in order]
 
 
-async def save_run_lists(session: AsyncSession, run_id: int, result: object) -> None:
-    """Write the run's snapshots in its final transaction (spec 039 §4.2).
+# The run counters written with every batch of vacancies (spec 040 §3.1).
+COUNTERS = (
+    "fetched",
+    "matched",
+    "created",
+    "updated",
+    "skipped",
+    "hidden_language",
+    "deleted_language",
+)
 
-    The companies get their canonical names here, once per run (spec 021 §4.1).
+
+async def save_events(session: AsyncSession, run_id: int, events: list[NewVacancy]) -> None:
+    """Upsert the batch's snapshots (spec 040 §3.2): one row per vacancy in the run.
+
+    A repeated vacancy updates the same row: the snapshot is the later one, the flags are united,
+    `position` keeps the first appearance. The companies get their canonical names here
+    (spec 021 §4.1), once per event.
     """
-    events = _merged(list(getattr(result, "events", [])))
-    if not events:
+    merged = _merged(events)
+    if not merged:
         return
-    companies = sorted({e.company for e in events if e.company})
+    companies = sorted({e.company for e in merged if e.company})
     refs = await registry.refs_of(session, companies) if companies else {}
 
     def canonical(name: str | None) -> str | None:
         ref = refs.get(name) if name is not None else None
         return ref.name if ref is not None else name
 
-    session.add_all(
-        [
-            RunVacancy(
-                run_id=run_id,
-                vacancy_id=event.id,
-                title=event.title,
-                url=event.url,
-                company=canonical(event.company),
-                salary=event.salary,
-                published_at=event.published_at,
-                first_seen_at=event.first_seen_at,
-                changed_at=event.changed_at,
-                is_new=event.is_new,
-                is_updated=event.is_updated,
-                is_returned=event.is_returned,
-                auto_linked=event.auto_linked,
-                position=position,
-            )
-            for position, event in enumerate(events)
-        ]
+    base = await session.scalar(
+        select(func.coalesce(func.max(RunVacancy.position), -1)).where(RunVacancy.run_id == run_id)
     )
+    start = int(base if base is not None else -1) + 1
+    rows = [
+        {
+            "run_id": run_id,
+            "vacancy_id": event.id,
+            "title": event.title,
+            "url": event.url,
+            "company": canonical(event.company),
+            "salary": event.salary,
+            "published_at": event.published_at,
+            "first_seen_at": event.first_seen_at,
+            "changed_at": event.changed_at,
+            "is_new": event.is_new,
+            "is_updated": event.is_updated,
+            "is_returned": event.is_returned,
+            "auto_linked": event.auto_linked,
+            "position": start + position,
+        }
+        for position, event in enumerate(merged)
+    ]
+    stmt = pg_insert(RunVacancy).values(rows)
+    await session.execute(
+        stmt.on_conflict_do_update(
+            constraint="uq_run_vacancies_run_vacancy",
+            set_={
+                "title": stmt.excluded.title,
+                "url": stmt.excluded.url,
+                "company": stmt.excluded.company,
+                "salary": stmt.excluded.salary,
+                "published_at": stmt.excluded.published_at,
+                "first_seen_at": stmt.excluded.first_seen_at,
+                "changed_at": stmt.excluded.changed_at,
+                "is_new": RunVacancy.is_new | stmt.excluded.is_new,
+                "is_updated": RunVacancy.is_updated | stmt.excluded.is_updated,
+                "is_returned": RunVacancy.is_returned | stmt.excluded.is_returned,
+                "auto_linked": RunVacancy.auto_linked | stmt.excluded.auto_linked,
+            },
+        )
+    )
+
+
+async def save_progress(
+    session: AsyncSession,
+    run_id: int,
+    result: object,
+    events: list[NewVacancy],
+) -> None:
+    """Fix the counters and the lists in the transaction of the batch (spec 040 §3.1)."""
+    counters: Mapping[str, Any] = {name: getattr(result, name) for name in COUNTERS}
+    await session.execute(update(Run).where(Run.id == run_id).values(**counters))
+    await save_events(session, run_id, events)
 
 
 async def rows_for_runs(session: AsyncSession, run_ids: list[int]) -> dict[int, list[RunVacancy]]:

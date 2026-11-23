@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import logging
 import random
+import signal
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
@@ -29,13 +30,14 @@ from vacancy_aggregator.domain.autolink import maintain
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.vacancies import reextract_stale
 from vacancy_aggregator.places import get_place_store
-from vacancy_aggregator.runs.pipeline import RunResult
-from vacancy_aggregator.runs.queue import (
-    CHANNEL,
-    fail_interrupted_runs,
-    queued_batches,
-    queued_refreshes,
+from vacancy_aggregator.runs.maintenance import (
+    INTERRUPTED_STOP,
+    SWEEP_INTERVAL_S,
+    enqueue_recoveries,
+    mark_interrupted,
 )
+from vacancy_aggregator.runs.pipeline import RunResult
+from vacancy_aggregator.runs.queue import CHANNEL, queued_batches, queued_refreshes
 from vacancy_aggregator.runs.refresh import refresh_vacancy
 from vacancy_aggregator.scheduler.batch import run_batch
 from vacancy_aggregator.skills import get_skill_store
@@ -105,6 +107,8 @@ class Worker:
         self._skills_wakeup = asyncio.Event()
         self._tasks: set[asyncio.Task[object]] = set()
         self._digesting = False
+        self._stopping = False
+        self._stop = asyncio.Event()
 
     # --- scheduling ---------------------------------------------------------------------------
 
@@ -218,7 +222,7 @@ class Worker:
     async def _flush_scheduled(self) -> None:
         await asyncio.sleep(BATCH_WINDOW_S)
         ids, self._pending_scheduled = sorted(self._pending_scheduled), set()
-        if not self.settings.collection.scheduled:
+        if self._stopping or not self.settings.collection.scheduled:
             return
         enabled = {s.id for s in self.settings.sources if s.enabled}
         ids = [i for i in ids if i in enabled]
@@ -229,6 +233,8 @@ class Worker:
     # --- manual queue -------------------------------------------------------------------------
 
     async def process_queue(self) -> None:
+        if self._stopping:
+            return
         async with self.sessionmaker() as session:
             batches = await queued_batches(session)
             refreshes = await queued_refreshes(session)
@@ -237,8 +243,8 @@ class Worker:
                 self._claimed_runs.add(run_id)
                 self._spawn(self._refresh(run_id))
         known = {s.id for s in self.settings.sources}
-        for batch_id, runs in batches.items():
-            runs = {sid: rid for sid, rid in runs.items() if rid not in self._claimed_runs}
+        for batch_id, batch in batches.items():
+            runs = {sid: rid for sid, rid in batch.runs.items() if rid not in self._claimed_runs}
             if not runs:
                 continue
             self._claimed_runs.update(runs.values())
@@ -248,7 +254,7 @@ class Worker:
             runs = {sid: rid for sid, rid in runs.items() if sid in known}
             if runs:
                 self._spawn(
-                    self._run(list(runs), trigger="manual", batch_id=batch_id, run_ids=runs)
+                    self._run(list(runs), trigger=batch.trigger, batch_id=batch_id, run_ids=runs)
                 )
 
     async def _listen(self) -> None:
@@ -392,24 +398,92 @@ class Worker:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    async def run_forever(self) -> None:
+    # --- upkeep -------------------------------------------------------------------------------
+
+    async def _maintain(self) -> None:
+        """Mark dead runs, recover them and deliver missed messages (spec 040 §5, §6.3)."""
         async with self.sessionmaker.begin() as session:
-            interrupted = await fail_interrupted_runs(session)
-        if interrupted:
-            log.warning("marked %d interrupted runs as failed", interrupted)
+            interrupted = await mark_interrupted(session)
+            if interrupted:
+                log.warning("marked %d interrupted runs as failed", len(interrupted))
+            await enqueue_recoveries(session, self.settings)
+        from vacancy_aggregator.notify.telegram_bot import send_pending
+
+        try:
+            sent = await send_pending(self.settings, self.env, self.sessionmaker)
+            if sent:
+                log.info("sent %d pending notifications", sent)
+        except Exception:
+            log.exception("failed to deliver pending notifications")
+
+    async def _maintenance_loop(self) -> None:
+        while not self._stopping:
+            try:
+                await self._maintain()
+            except Exception:
+                log.exception("run maintenance failed")
+            if self._stopping:
+                return
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._stop.wait(), SWEEP_INTERVAL_S)
+
+    def _request_stop(self) -> None:
+        self._stopping = True
+        self._stop.set()
+
+    async def _drain(self) -> None:
+        """Give the active runs the shutdown grace; cancel the rest (spec 040 §6.1)."""
+        tasks = {task for task in self._tasks if not task.done()}
+        if not tasks:
+            return
+        grace = self.settings.worker.shutdown_grace_s
+        log.info("waiting up to %ss for %d active runs", grace, len(tasks))
+        _, pending = await asyncio.wait(tasks, timeout=grace)
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+
+    async def run_forever(self) -> None:
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            with contextlib.suppress(NotImplementedError, ValueError):
+                loop.add_signal_handler(sig, self._request_stop)
         self.scheduler.start()  # before the jobs: replace_existing works on a started scheduler
         await self.apply_schedules()
         try:
-            await asyncio.gather(
+            await self._maintain()
+        except Exception:
+            log.exception("startup maintenance failed")
+        tasks = [
+            asyncio.create_task(coro)
+            for coro in (
                 self._listen(),
                 self._queue_loop(),
                 self._watch_config(),
                 self._dedup_loop(),
                 self._watch_skills(),
                 self._skills_loop(),
+                self._maintenance_loop(),
             )
+        ]
+        stop = asyncio.create_task(self._stop.wait())
+        try:
+            await asyncio.wait([stop, *tasks], return_when=asyncio.FIRST_COMPLETED)
+            if not self._stop.is_set():
+                log.error("a worker loop stopped unexpectedly")
         finally:
+            self._request_stop()
             self.scheduler.shutdown(wait=False)
+            await self._drain()
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            stop.cancel()
+            async with self.sessionmaker.begin() as session:
+                interrupted = await mark_interrupted(session, error=INTERRUPTED_STOP)
+            if interrupted:
+                log.warning("marked %d runs as failed on shutdown", len(interrupted))
             from vacancy_aggregator.connectors.browser import runtime
 
             await runtime.shutdown()

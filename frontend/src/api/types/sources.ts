@@ -18,6 +18,8 @@ export interface RunOut {
   deleted_language: number
   error: string | null
   vacancy_id: number | null // a one-vacancy refresh; the vacancy added by a link (spec 023)
+  interrupted_at: string | null // spec 040: the process died mid-run
+  recovery_of_id: number | null // spec 040: the recovery run of an interrupted one
 }
 
 export interface SourceOut {

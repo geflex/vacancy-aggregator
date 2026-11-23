@@ -149,6 +149,8 @@ class NotificationSettings(_Model):
 
 class WorkerSettings(_Model):
     concurrency: int = Field(2, ge=1, le=8)
+    # How long a stopped worker waits for its active runs (spec 040 §6.1).
+    shutdown_grace_s: int = Field(120, ge=0, le=3600)
 
 
 class CollectionSettings(_Model):

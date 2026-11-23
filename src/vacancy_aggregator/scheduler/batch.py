@@ -51,7 +51,8 @@ async def run_batch(
 
     results = list(await asyncio.gather(*(one(sid) for sid in source_ids)))
     if notify:
-        from vacancy_aggregator.notify.telegram_bot import notify_results
+        from vacancy_aggregator.notify.telegram_bot import notify_batch
 
-        await notify_results(results, settings, get_env())
+        busy = [r for r in results if r.status == "busy"]
+        await notify_batch(batch_id, settings, get_env(), busy=busy)
     return results

@@ -347,25 +347,48 @@ def _result_info(result: Any) -> RunInfo:
     )
 
 
-async def build_run_context(
-    session: AsyncSession, settings: Settings, results: list[Any]
+async def build_batch_context(
+    session: AsyncSession,
+    settings: Settings,
+    runs: list[Run],
+    *,
+    extra: list[Any] | None = None,
 ) -> NotificationContext:
-    """The message of a batch: runs as they finished, lists from the database (spec 039 §5.2)."""
-    runs = [_result_info(result) for result in results]
-    rows_by_run = await run_lists.rows_for_runs(
-        session, [result.run_id for result in results if result.run_id > 0]
-    )
-    names = {run.id: (run.source_id, run.source_name) for run in runs if run.id > 0}
-    rows = [row for result in results for row in rows_by_run.get(result.run_id, [])]
+    """The message of a batch: runs and lists from the database (spec 040 §4.1).
+
+    `extra` carries results that have no row (a source skipped as `busy`): they add a status line
+    but no vacancies.
+    """
+    rows_by_run = await run_lists.rows_for_runs(session, [run.id for run in runs])
+    infos = [_db_run_info(settings, run, rows_by_run.get(run.id, [])) for run in runs] + [
+        _result_info(result) for result in extra or []
+    ]
+    names = {run.id: (run.source_id, _source_name(settings, run.source_id)) for run in runs}
+    rows = [row for run in runs for row in rows_by_run.get(run.id, [])]
     return await _context(
         session,
         settings,
         kind="run",
-        runs=runs,
+        runs=infos,
         rows=rows,
         names=names,
         totals=Totals(),
     )
+
+
+async def build_run_context(
+    session: AsyncSession, settings: Settings, results: list[Any]
+) -> NotificationContext:
+    """The message of a batch from in-memory results: saved runs and lists (spec 040 §4.1)."""
+    ids = [result.run_id for result in results if result.run_id > 0]
+    runs = (
+        list(await session.scalars(select(Run).where(Run.id.in_(ids)).order_by(Run.id)))
+        if ids
+        else []
+    )
+    found = {run.id for run in runs}
+    extra = [result for result in results if result.run_id not in found]
+    return await build_batch_context(session, settings, runs, extra=extra)
 
 
 def _db_run_info(settings: Settings, run: Run, rows: list[RunVacancy]) -> RunInfo:
