@@ -71,3 +71,4 @@ specs/
 | 038 | [Настройки уведомлений: что присылать и сводка по наборам фильтров](038-notification-settings/spec.md) | Implemented |
 | 039 | [Шаблоны уведомлений, списки прогонов и дайджест](039-notification-templates/spec.md) | Implemented |
 | 040 | [Надёжность прогонов: промежуточные результаты и доставка уведомлений](040-run-reliability/spec.md) | Implemented |
+| 041 | [Справка по шаблону уведомлений и синтетические данные](041-notification-template-help/spec.md) | Approved |
