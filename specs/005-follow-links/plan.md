@@ -65,7 +65,9 @@
     (относительные — от telegra.ph, только http/https/mailto), медиа отбрасываются; текст —
     `html_to_text`;
   - `fetch_one` — `GET api.telegra.ph/getPage/<путь>?return_content=true` (httpx, таймаут 20 с);
-    `PAGE_NOT_FOUND` → `None`, сеть/HTTP/не `ok` → `ConnectorError`.
+    при ошибке хоста (сеть, TLS, таймаут, `5xx`) — то же к `api.graph.org` (зеркало того же
+    сервиса); `PAGE_NOT_FOUND` → `None`, обе неудачи/не `ok` → `ConnectorError`;
+    ссылка статьи — `url` из ответа API (домен, с которого загрузилась).
 - `find_target`: вакансии площадок и статьи собираются отдельно; цель — из вакансий, а если
   их нет — из статей (ровно одна, иначе нет).
 - `Follower.source` — источник, который переходит по ссылкам: контекст для `telegraph`, у которой

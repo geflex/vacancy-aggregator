@@ -191,16 +191,19 @@ def parse_detail(html: str, now: datetime) -> dict[str, Any] | None:
         "languages": (
             [re.sub(r"^\W+", "", p.text()).strip() for p in languages.css("p")] if languages else []
         ),
-        "archived": _archived(tree),
+        "archived": _archived(tree, description),
     }
 
 
-def _archived(tree: LexborHTMLParser) -> bool:
-    """An archived vacancy keeps its page with a banner (spec 036 §5.2)."""
+def _archived(tree: LexborHTMLParser, description: LexborNode | None) -> bool:
+    """A gone vacancy has no vacancy text, only the message (spec 036 §5.2).
+
+    `This posting may no longer be available.` is a warning on a live old posting, not an archive:
+    RVC shows it above the full description (vacancies 614446, 620357 in dev)."""
+    if description is not None:
+        return False
     text = tree.body.text().lower() if tree.body else ""
-    return "this posting may no longer be available" in text or (
-        "the vacancy was closed or removed" in text
-    )
+    return "the vacancy was closed or removed" in text
 
 
 def _work_format(arrangement: str | None) -> list[str] | None:

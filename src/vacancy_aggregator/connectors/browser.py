@@ -49,6 +49,18 @@ _CAPTCHA_RE = re.compile(
     r"are\s+you\s+a\s+robot|verify\s+you\s+are\s+human",
     re.I,
 )
+# A page served instead of the site: a shield challenge or a provider's block page (spec 036 §5.3).
+_STUB_TITLE_RE = re.compile(
+    r"just\s+a\s+moment|attention\s+required|checking\s+your\s+browser|access\s+denied|"
+    r"403\s+forbidden|too\s+many\s+requests|forbidden|доступ\s+(?:ограничен|закрыт)|"
+    r"сайт\s+заблокирован|ресурс\s+заблокирован|информационному\s+ресурсу\s+ограничен",
+    re.I,
+)
+_STUB_BODY_RE = re.compile(
+    r"checking\s+your\s+browser|enable\s+javascript\s+and\s+cookies|ddos\s+protection|"
+    r"доступ\s+к\s+информационному\s+ресурсу\s+ограничен",
+    re.I,
+)
 
 
 class BlockedError(ConnectorError):
@@ -351,9 +363,14 @@ def _hint(site: str) -> str:
 async def check_not_blocked(page: Page, site: str = "") -> None:
     title = (await page.title()) or ""
     body = await page.evaluate("() => document.body ? document.body.innerText.slice(0, 3000) : ''")
-    if _CAPTCHA_RE.search(title) or _CAPTCHA_RE.search(body):
+    if (
+        _CAPTCHA_RE.search(title)
+        or _CAPTCHA_RE.search(body)
+        or _STUB_TITLE_RE.search(title)
+        or _STUB_BODY_RE.search(body)
+    ):
         raise BlockedError(
-            f"{site or page.url}: сайт показывает капчу/антибот-проверку{_hint(site)}"
+            f"{site or page.url}: сайт показывает капчу/антибот-проверку или заглушку{_hint(site)}"
         )
 
 

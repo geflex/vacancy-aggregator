@@ -23,7 +23,9 @@ from vacancy_aggregator.connectors.base import (
 from vacancy_aggregator.connectors.htmltext import html_to_text
 
 BASE = "https://telegra.ph"
-API = "https://api.telegra.ph/getPage"
+# The same service and API on two domains: a provider may block one of them (spec 005 §3.1).
+API_HOSTS = ("https://api.telegra.ph", "https://api.graph.org")
+GET_PAGE = "/getPage"
 TIMEOUT = 20.0
 
 _HOSTS = {"telegra.ph", "graph.org"}  # the same service on two domains
@@ -83,10 +85,12 @@ def parse_page(path: str, data: dict[str, Any]) -> NormalizedVacancy | None:
         raise ConnectorError(f"telegra.ph: {error}")
     page = data["result"]
     html = nodes_to_html(page.get("content") or [])
+    # The API names the domain the article is on: telegra.ph, or graph.org through the mirror.
+    url = page.get("url") or f"{BASE}/{quote(path)}"
     return NormalizedVacancy(
         external_id=path,
         title=(page.get("title") or "").strip(),
-        url=f"{BASE}/{quote(path)}",
+        url=url,
         description_text=html_to_text(html),
         description_html=html,
     )
@@ -111,14 +115,20 @@ class TelegraphConnector(Connector):
         yield
 
     async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
-        url = f"{API}/{quote(vacancy.external_id)}"
-        try:
-            async with httpx.AsyncClient(timeout=TIMEOUT, transport=self.transport) as client:
-                response = await client.get(url, params={"return_content": "true"})
-                response.raise_for_status()
-                data = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            raise ConnectorError(f"telegra.ph: {exc or type(exc).__name__}") from exc
+        data, error = None, None
+        async with httpx.AsyncClient(timeout=TIMEOUT, transport=self.transport) as client:
+            for host in API_HOSTS:
+                url = f"{host}{GET_PAGE}/{quote(vacancy.external_id)}"
+                try:
+                    response = await client.get(url, params={"return_content": "true"})
+                    response.raise_for_status()
+                    data = response.json()
+                    break
+                except (httpx.HTTPError, ValueError) as exc:
+                    # A blocked or broken host: the same article is served by the mirror.
+                    error = f"{urlsplit(host).hostname}: {exc or type(exc).__name__}"
+        if data is None:
+            raise ConnectorError(f"telegra.ph: {error}")
         return from_inputs(
             {
                 "parser": "telegraph",

@@ -15,6 +15,7 @@ from sqlalchemy import select, update
 from vacancy_aggregator.config import EnvSettings, parse_config
 from vacancy_aggregator.connectors import hh
 from vacancy_aggregator.connectors.base import Connector, NormalizedVacancy, RunContext, Visit
+from vacancy_aggregator.connectors.browser import BlockedError
 from vacancy_aggregator.connectors.web_inputs import web_inputs
 from vacancy_aggregator.db.models import Vacancy, VacancyRevision
 from vacancy_aggregator.domain import recheck, revisions, saved_filters
@@ -186,6 +187,19 @@ async def test_only_selected_sets_and_not_archived_vacancies_are_rechecked(db, m
     none = Platform(item(page()))
     await run(db, none, settings([]))
     assert none.opened == []
+
+
+async def test_a_platform_error_is_not_a_miss_and_never_archives(db, monkeypatch) -> None:
+    monkeypatch.setattr("vacancy_aggregator.runs.recheck.asyncio.sleep", _no_sleep)
+    vacancy_id = await collect(db)
+    set_id = await saved_set(db)
+    config = settings([set_id], misses=1)  # one miss would be enough to archive
+    await unchecked_long_ago(db)
+    result = await run(db, Platform(None, BlockedError("hh: сайт показывает капчу")), config)
+    async with db() as s:
+        vacancy = await s.get_one(Vacancy, vacancy_id)
+        assert not vacancy.is_archived and vacancy.misses == 0
+    assert "перепроверка" in (result.error or "")
 
 
 async def test_source_threshold_overrides_the_common_one(db, monkeypatch) -> None:

@@ -198,6 +198,9 @@ class Follower:
             self.errors.append(f"{target.url}: {error}")
             return not_followed(post, target, FOLLOW_ATTEMPTS, error)  # no point in retrying
         data.external_id = target.external_id
+        if target.platform == ARTICLES and data.url:
+            # The article was loaded from the mirror: the card's link opens the domain that served.
+            target = dataclasses.replace(target, url=data.url)
         return apply_followed(post, data, target)
 
     async def pending(
