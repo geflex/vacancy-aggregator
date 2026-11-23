@@ -1,8 +1,7 @@
-import { Badge, Box, Group, SimpleGrid, Stack, Text } from '@mantine/core'
-import { diffWords } from 'diff'
-import { useMemo } from 'react'
+import { Badge, Group, SimpleGrid, Stack, Text } from '@mantine/core'
 
 import type { CvNewGroup, CvSkillsChange, CvStateChange, CvSuggestion } from '../../api/types'
+import { AlignedDiff } from '../AlignedDiff'
 
 function isComposition(value: unknown): value is CvSkillsChange {
   return typeof value === 'object' && value !== null && Array.isArray((value as CvSkillsChange).added)
@@ -20,29 +19,9 @@ function isOrder(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string')
 }
 
-/** A text's change by words: removed struck through, added highlighted (spec 037 §5.1). */
-function WordDiff({ before, after }: { before: string; after: string }) {
-  const parts = useMemo(() => diffWords(before, after), [before, after])
-  return (
-    <Box p="xs" bg="var(--mantine-color-default-hover)" style={{ borderRadius: 'var(--mantine-radius-sm)' }}>
-      <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
-        {parts.map((part, i) => (
-          <span
-            key={i}
-            style={
-              part.added
-                ? { background: 'var(--mantine-color-green-light)', borderRadius: 2 }
-                : part.removed
-                  ? { background: 'var(--mantine-color-red-light)', textDecoration: 'line-through', borderRadius: 2 }
-                  : undefined
-            }
-          >
-            {part.value}
-          </span>
-        ))}
-      </Text>
-    </Box>
-  )
+/** A text's change in two columns, like VS Code (spec 037 §5.1): the whole text stays visible. */
+function TextDiff({ before, after }: { before: string; after: string }) {
+  return <AlignedDiff left={before} right={after} headers={['Было', 'Стало']} />
 }
 
 function Composition({ before, after }: { before: CvSkillsChange | null; after: CvSkillsChange }) {
@@ -97,7 +76,7 @@ export function TailorDiff({ suggestion, groupNames = {} }: {
 }) {
   const { before, after } = suggestion
   if (typeof before === 'string' && typeof after === 'string') {
-    return <WordDiff before={before} after={after} />
+    return <TextDiff before={before} after={after} />
   }
   if (isOrder(before) && isOrder(after)) return <Order before={before} after={after} />
   if (isComposition(after)) {

@@ -8,6 +8,7 @@ import type { CvChange, CvDivergence } from '../../api/types'
 import { formatDate } from '../../lib/format'
 import { SubmitButton } from '../SubmitButton'
 import { QueryStatus } from '../QueryStatus'
+import { InlineTextDiff } from './TextDiff'
 
 const KIND: Record<CvChange['kind'], { label: string; color: string }> = {
   added: { label: 'добавлено', color: 'green' },
@@ -48,11 +49,8 @@ export function DivergenceReport({ report, emptyText = 'Итог не измен
               <Badge size="xs" variant="light" color={KIND[c.kind].color} style={{ flexShrink: 0, marginTop: 3 }}>{KIND[c.kind].label}</Badge>
               <Stack gap={0} style={{ minWidth: 0 }}>
                 <Text size="sm" fw={500}>{c.what}</Text>
-                {c.kind === 'changed' ? (
-                  <>
-                    <Text size="xs" c="red" td="line-through">{c.before}</Text>
-                    <Text size="xs" c="green">{c.after}</Text>
-                  </>
+                {c.kind === 'changed' && c.before !== null && c.after !== null ? (
+                  <InlineTextDiff before={c.before} after={c.after} />
                 ) : (
                   c.what !== (c.after ?? c.before) && <Text size="xs" c="dimmed">{c.after ?? c.before}</Text>
                 )}

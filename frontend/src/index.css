@@ -163,6 +163,41 @@ body {
   );
 }
 
+.line-diff .ld-head {
+  padding: 2px 8px 4px;
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  text-align: left;
+}
+
+/* A changed text field (spec 032 §3.2): only the changed words are tinted, the rest reads as
+   text — the same tokenizer as the line diff above. */
+.text-diff-removed {
+  background: color-mix(in srgb, var(--mantine-color-red-filled) 22%, transparent);
+  border-radius: 2px;
+  text-decoration: line-through;
+}
+
+.text-diff-added {
+  background: color-mix(in srgb, var(--mantine-color-green-filled) 22%, transparent);
+  border-radius: 2px;
+}
+
+/* Two PDFs in the full-screen window (spec 037 §5.1): each preview fills its half, its own
+   measured height gives the frame its height. */
+.pdf-compare {
+  display: flex;
+  flex-direction: column;
+  height: 80dvh;
+}
+
+.pdf-compare > .cv-preview {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
 /* Sidebar: source drag handles show on hover (spec §8.1). */
 .sortable-handle {
   opacity: 0;
