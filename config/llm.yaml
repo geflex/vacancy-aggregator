@@ -222,3 +222,38 @@ interview_presets:
     params:
       max_tokens: 8000
 default_interview_preset: interview-haiku
+# Адаптация резюме под вакансию (спека 037 §4.1): один шаг suggest, structured output.
+# Дешёвые модели: задача — один структурированный ответ по готовому резюме и вакансии.
+tailor_presets:
+  - id: tailor-haiku
+    name: Claude Haiku 5.5
+    provider: anthropic
+    model: claude-haiku-5-5
+    params:
+      max_tokens: 4000
+      temperature: 0.3
+      thinking:
+        type: disabled
+  - id: tailor-gpt-luna
+    name: GPT-6 Luna
+    provider: openai
+    model: gpt-6-luna
+    params:
+      max_completion_tokens: 4000
+      reasoning_effort: none
+  - id: tailor-deepseek-flash
+    name: DeepSeek Flash
+    provider: deepseek
+    model: deepseek-flash
+    params:
+      max_tokens: 4000
+      thinking:
+        type: disabled
+  - id: tailor-kimi
+    name: Kimi K3.1 Pro
+    provider: moonshot
+    model: kimi-k3.1-pro
+    params:
+      max_completion_tokens: 8000
+      reasoning_effort: low
+default_tailor_preset: tailor-haiku

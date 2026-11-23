@@ -106,6 +106,8 @@ class Preset(_Model):
 ANALYST_STEPS = ("generate_sql", "answer")
 # The interview preparation's LLM steps (spec 026 §4, §9).
 INTERVIEW_STEPS = ("ask", "grade", "dont_know")
+# The resume tailoring's step (spec 037 §4.1).
+TAILOR_STEPS = ("suggest",)
 
 
 class StepPreset(_Model):
@@ -152,6 +154,12 @@ class InterviewPreset(StepPreset):
     STEPS = INTERVIEW_STEPS
 
 
+class TailorPreset(StepPreset):
+    """A model for tailoring a resume to a vacancy (spec 037 §4.1): one step, `suggest`."""
+
+    STEPS = TAILOR_STEPS
+
+
 class LlmConfig(_Model):
     providers: list[Provider] = Field(default_factory=list)
     presets: list[Preset] = Field(default_factory=list)
@@ -160,6 +168,8 @@ class LlmConfig(_Model):
     default_analyst_preset: str | None = None
     interview_presets: list[InterviewPreset] = Field(default_factory=list)
     default_interview_preset: str | None = None
+    tailor_presets: list[TailorPreset] = Field(default_factory=list)
+    default_tailor_preset: str | None = None
 
     def provider(self, provider_id: str) -> Provider | None:
         return next((p for p in self.providers if p.id == provider_id), None)
@@ -172,6 +182,9 @@ class LlmConfig(_Model):
 
     def interview_preset(self, preset_id: str) -> InterviewPreset | None:
         return next((p for p in self.interview_presets if p.id == preset_id), None)
+
+    def tailor_preset(self, preset_id: str) -> TailorPreset | None:
+        return next((p for p in self.tailor_presets if p.id == preset_id), None)
 
     def pdf_input(self, preset: Preset) -> bool:
         if preset.pdf_input is not None:
@@ -205,6 +218,7 @@ def parse_config(data: Any) -> LlmConfig:
         ("presets", config.presets),
         ("analyst_presets", config.analyst_presets),
         ("interview_presets", config.interview_presets),
+        ("tailor_presets", config.tailor_presets),
     )
     for kind, items in groups:
         seen: set[str] = set()
@@ -234,6 +248,12 @@ def parse_config(data: Any) -> LlmConfig:
     default = config.default_interview_preset
     if default and config.interview_preset(default) is None:
         errors.append(f"default_interview_preset: нет пресета подготовки {default!r}")
+    for tailor in config.tailor_presets:
+        if config.provider(tailor.provider) is None:
+            errors.append(f"tailor_presets.{tailor.id}: нет провайдера {tailor.provider!r}")
+    default = config.default_tailor_preset
+    if default and config.tailor_preset(default) is None:
+        errors.append(f"default_tailor_preset: нет пресета адаптации {default!r}")
     if errors:
         raise LlmConfigError(errors)
     return config

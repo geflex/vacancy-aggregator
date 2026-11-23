@@ -62,6 +62,10 @@ def config_data(config: LlmConfig) -> dict[str, Any]:
         data["interview_presets"] = [step_preset_data(p) for p in config.interview_presets]
     if config.default_interview_preset:
         data["default_interview_preset"] = config.default_interview_preset
+    if config.tailor_presets:
+        data["tailor_presets"] = [step_preset_data(p) for p in config.tailor_presets]
+    if config.default_tailor_preset:
+        data["default_tailor_preset"] = config.default_tailor_preset
     return data
 
 

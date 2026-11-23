@@ -10,6 +10,7 @@ from vacancy_aggregator.api.routes.cv import (
     files,
     library,
     profile,
+    tailor,
     templates,
     variants,
 )
@@ -27,3 +28,4 @@ router.include_router(library.router)
 router.include_router(compare.router)
 router.include_router(files.router)
 router.include_router(documents.router)
+router.include_router(tailor.router)
