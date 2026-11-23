@@ -59,6 +59,8 @@ const SKILL_STATUS: Record<CvVacancySkill['status'], { label: string; color: str
   none: { label: 'нет опыта', color: 'gray' },
 }
 
+const SECTION_ORDER = ['Заголовок и «О себе»', 'Опыт', 'Навыки']
+
 const REASONS: Record<string, string> = {
   hidden: 'скрыт в навыках',
   stack_hidden: 'скрыт в стеках',
@@ -96,7 +98,9 @@ function Suggestions({ adaptation, onApply, applying, groupNames }: {
   )
   const [open, setOpen] = useState<string | null>(null)
   const chosen = adaptation.suggestions.filter((s) => accepted.has(s.id)).map((s) => s.id)
-  const sections = [...new Set(adaptation.suggestions.map((s) => s.section))]
+  const sections = [...new Set(adaptation.suggestions.map((s) => s.section))].sort(
+    (a, b) => SECTION_ORDER.indexOf(a) - SECTION_ORDER.indexOf(b),
+  )
   const toggle = (id: string, on: boolean) =>
     setAccepted((current) => {
       const next = new Set(current)
