@@ -91,6 +91,28 @@
 - `frontend/src/api/types/sources.ts`: те же поля; `TRIGGERS.recovery` —
   «добор после прерывания».
 
+### 1.8 Зависший живой прогон (issue #109)
+
+- `db/models.py`, `Run`: `progress_at`; миграция `0042_run_progress.py` (бэкфилл
+  `progress_at = started_at` у `running`).
+- `domain/run_lists.save_progress`: `progress_at = now()` в том же `UPDATE`, что и счётчики.
+- Старт прогонов (`runs/pipeline._run_locked`, `runs/refresh._refresh_locked`,
+  `runs/by_link.add_by_link`): `progress_at = now()` вместе со `status = running`.
+- `runs/stall.py`: `StallGuard` — сторож текущей задачи; раз в
+  `min(60, max(timeout / 4, 0.05))` с читает `status`/`progress_at`/`started_at`
+  прогона; нет прогресса дольше `timeout` → `stalled = True`, `task.cancel()`.
+  Свою отмену сторож подавляет (прогон дописывает финальный статус сам), чужую
+  (остановка воркера) — пропускает дальше. Отмена — только задача своего прогона.
+- `config/models.py`: `WorkerSettings.stall_timeout_s: int = Field(1200, ge=0, le=86400)`
+  (0 — выключить сторожа).
+- Финальные транзакции прогонов при `guard.stalled`: `failed`, `finished_at`,
+  `interrupted_at`, «прервано: нет прогресса N мин»; счётчики из памяти не
+  перезаписываются (что сохранилось — то и осталось), курсор источника не двигается.
+- `connectors/browser.py`: `tracing.stop()`/`context.close()` и
+  `runtime.shutdown()` — `asyncio.wait_for` с `CLOSE_TIMEOUT_S = 10`, предупреждение
+  в лог по таймауту.
+- `docker-compose.yml`: `init: true` в общем якоре `x-app` (api и worker).
+
 ## 2. Тесты
 
 - `test_run_lists_db.py`: upsert `save_progress` — одна строка, объединение флагов,
@@ -104,6 +126,12 @@
   сообщение прерванного прогона содержит его частичные списки.
 - `test_notification_context_db.py` — без изменений (обёртка `build_run_context`)
   плюс проверка, что `RunInfo` берётся из базы.
+- `test_stall_db.py`: фейковый зависший прогон (`stall_timeout_s = 1`) — `failed`,
+  `interrupted_at`, текст «нет прогресса», lock свободен; прогон с прогрессом
+  (батчи каждые < timeout) завершается успешно; счётчики после отмены — только
+  сохранённые.
+- `test_browser_pace.py`/новый: зависшее закрытие (`tracing.stop`, `context.close`,
+  `playwright.stop`) не дольше таймаута, предупреждение в лог.
 - Проверки: `ruff check/format`, `mypy`, `lint-imports`, `pytest`, `tsc -b`, `oxlint`.
 
 ## 3. Риски
@@ -116,3 +144,6 @@
 - `build_run_context` теперь читает БД: тесты, создающие контекст без коммита
   прогона, должны коммитить (сейчас коммитят).
 - Сетевой вызов Telegram внутри `_maintain` — ошибки только логируются.
+- Сторож подавляет отмену, которую вызвал сам; внешняя отмена (остановка воркера)
+  проходит дальше. Отмена задачи прогона не должна задевать соседние прогоны батча:
+  задача у каждого источника своя (`asyncio.gather`).
