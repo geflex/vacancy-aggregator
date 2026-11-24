@@ -29,6 +29,7 @@ from vacancy_aggregator.runs.follow import Follower, one_vacancy_context, with_r
 from vacancy_aggregator.runs.locks import hold, vacancy_key
 from vacancy_aggregator.runs.pipeline import ConnectorFactory, default_connector_factory
 from vacancy_aggregator.runs.queue import CHANNEL
+from vacancy_aggregator.runs.stall import StallGuard, mark_stalled, stalled_error
 
 log = logging.getLogger(__name__)
 
@@ -82,14 +83,19 @@ async def refresh_vacancy(
 ) -> str:
     """Execute a queued one-vacancy run under its own lock (spec 040 §5.1)."""
     async with hold(sessionmaker, vacancy_key(run_id)):
-        return await _refresh_locked(
-            run_id,
-            settings,
-            env,
-            sessionmaker,
-            connector_factory=connector_factory,
-            options=options,
-        )
+        async with StallGuard(run_id, sessionmaker, settings.worker.stall_timeout_s) as guard:
+            status = await _refresh_locked(
+                run_id,
+                settings,
+                env,
+                sessionmaker,
+                connector_factory=connector_factory,
+                options=options,
+            )
+        if guard.stalled:  # cancelled mid-way: the run is failed, what was saved stays
+            await mark_stalled(sessionmaker, run_id, stalled_error(settings.worker.stall_timeout_s))
+            return "failed"
+        return status
 
 
 async def _refresh_locked(
@@ -110,7 +116,8 @@ async def _refresh_locked(
         )  # fmt: skip
     async with sessionmaker.begin() as session:
         run = await session.get_one(Run, run_id)
-        run.status, run.started_at = "running", datetime.now(UTC)
+        now = datetime.now(UTC)
+        run.status, run.started_at, run.progress_at = "running", now, now
         vacancy = await session.get(Vacancy, run.vacancy_id) if run.vacancy_id else None
         stored = (
             StoredVacancy(vacancy.external_id, vacancy.url, vacancy.title, vacancy.raw)

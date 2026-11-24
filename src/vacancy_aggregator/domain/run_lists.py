@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import func, select, update
@@ -214,9 +214,14 @@ async def save_progress(
     result: object,
     events: list[NewVacancy],
 ) -> None:
-    """Fix the counters and the lists in the transaction of the batch (spec 040 §3.1)."""
+    """Fix the counters and the lists in the transaction of the batch (spec 040 §3.1).
+
+    `progress_at` moves with them: a run that keeps saving results is alive (spec 040 §5.3).
+    """
     counters: Mapping[str, Any] = {name: getattr(result, name) for name in COUNTERS}
-    await session.execute(update(Run).where(Run.id == run_id).values(**counters))
+    await session.execute(
+        update(Run).where(Run.id == run_id).values(progress_at=datetime.now(UTC), **counters)
+    )
     await save_events(session, run_id, events)
 
 

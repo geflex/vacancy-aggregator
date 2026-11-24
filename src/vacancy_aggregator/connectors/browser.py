@@ -18,7 +18,7 @@ import re
 import shutil
 import subprocess
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -199,12 +199,29 @@ class _Runtime:
     async def shutdown(self) -> None:
         async with self._lock:
             if self._playwright is not None:
-                await self._playwright.stop()
+                await _bounded(self._playwright.stop(), "playwright.stop")
                 self._playwright = None
             self._display.stop()
 
 
 runtime = _Runtime()
+
+# Closing a browser must not hold a run: a hung `close()` keeps the advisory lock of the run
+# while nothing is collected, and the stall guard may not be able to cancel it (spec 040 §6.4).
+CLOSE_TIMEOUT_S = 10
+
+
+async def _bounded(awaitable: Awaitable[Any], what: str) -> bool:
+    """Wait for `awaitable` at most `CLOSE_TIMEOUT_S`; True when it finished in time."""
+    try:
+        await asyncio.wait_for(awaitable, CLOSE_TIMEOUT_S)
+        return True
+    except TimeoutError:
+        log.warning("%s did not finish in %ss, leaving it behind", what, CLOSE_TIMEOUT_S)
+        return False
+    except PlaywrightError as exc:  # already closed, or the browser is gone
+        log.debug("%s failed: %s", what, exc)
+        return False
 
 
 @asynccontextmanager
@@ -307,9 +324,9 @@ async def browser_context(ctx: RunContext, *, proxy: str | None = None) -> Async
                 stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
                 path = ctx.env.data_dir / "traces" / f"{ctx.source.id}-{stamp}.zip"
                 path.parent.mkdir(parents=True, exist_ok=True)
-                await context.tracing.stop(path=str(path))
-                ctx.log.info("trace saved to %s", path)
-            await context.close()
+                if await _bounded(context.tracing.stop(path=str(path)), "tracing.stop"):
+                    ctx.log.info("trace saved to %s", path)
+            await _bounded(context.close(), "context.close")
 
 
 async def pause() -> None:

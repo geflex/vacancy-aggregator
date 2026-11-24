@@ -33,6 +33,7 @@ from vacancy_aggregator.runs.follow import Follower, keyword_text
 from vacancy_aggregator.runs.locks import LockBusy, hold, source_key
 from vacancy_aggregator.runs.recheck import recheck_vacancies
 from vacancy_aggregator.runs.results import NewVacancy, snapshot
+from vacancy_aggregator.runs.stall import StallGuard, stalled_error
 
 log = logging.getLogger(__name__)
 
@@ -272,136 +273,157 @@ async def _run_locked(
                 trigger=trigger,
                 status="running",
                 started_at=now,
+                progress_at=now,
             )
             session.add(run)
         else:
             run = await session.get_one(Run, run_id)
-            run.status, run.started_at = "running", now
+            run.status, run.started_at, run.progress_at = "running", now, now
         await session.flush()
         run_id = run.id
         db_source = await session.get_one(Source, source_id)
         cursor = db_source.cursor
 
     result = RunResult(
-        run_id=run_id, source_id=source_id, source_name=source.name or source_id, trigger=trigger
+        run_id=run_id,
+        source_id=source_id,
+        source_name=source.name or source_id,
+        trigger=trigger,
     )
-    keywords = settings.keywords_for(source)
-    exclude_keywords = settings.exclude_keywords_for(source)
-    since = now - settings.max_age_for(source)
+    guard = StallGuard(run_id, sessionmaker, settings.worker.stall_timeout_s)
+    new_cursor: dict[str, Any] | None = None
+    async with guard:
+        keywords = settings.keywords_for(source)
+        exclude_keywords = settings.exclude_keywords_for(source)
+        since = now - settings.max_age_for(source)
 
-    platforms = list(getattr(source, "follow_links", []))
-    follower = (
-        Follower(settings, env, sessionmaker, connector_factory, log, options, source=source)
-        if platforms
-        else None
-    )
-    seen: set[str] = set()
-
-    async def store(batch: list[NormalizedVacancy]) -> None:
-        if follower is not None:  # spec 005: before the keyword check, outside a transaction
-            await follower.follow_batch(source_id, platforms, batch, since)
-            seen.update(i.external_id for i in batch)
-        async with sessionmaker.begin() as session:
-            await _process_batch(
-                session, settings, source_id, keywords, exclude_keywords, since, batch, result
-            )
-
-    async with sessionmaker() as known_session:
-
-        async def known(external_id: str) -> bool:
-            return await is_known(known_session, source_id, external_id)
-
-        ctx = RunContext(
-            source=source,
-            settings=settings,
-            env=env,
-            keywords=keywords,
-            cursor=cursor,
-            since=since,
-            max_items=settings.max_items_for(source, first_run=cursor is None),
-            known=known,
-            log=logging.getLogger(f"vacancy_aggregator.source.{source_id}"),
-            options=options,
-            request_delay=settings.request_delay_for(source),
-            block_resources=settings.block_resources_for(source),
+        platforms = list(getattr(source, "follow_links", []))
+        follower = (
+            Follower(settings, env, sessionmaker, connector_factory, log, options, source=source)
+            if platforms
+            else None
         )
-        connector: Connector | None = None
-        batch: list[NormalizedVacancy] = []
-        try:
-            connector = connector_factory(source.platform)
-            async for item in connector.fetch(ctx):
-                result.fetched += 1
-                batch.append(item)
-                if len(batch) >= BATCH_SIZE:
+        seen: set[str] = set()
+
+        async def store(batch: list[NormalizedVacancy]) -> None:
+            if follower is not None:  # spec 005: before the keyword check, outside a transaction
+                await follower.follow_batch(source_id, platforms, batch, since)
+                seen.update(i.external_id for i in batch)
+            async with sessionmaker.begin() as session:
+                await _process_batch(
+                    session, settings, source_id, keywords, exclude_keywords, since, batch, result
+                )
+
+        async with sessionmaker() as known_session:
+
+            async def known(external_id: str) -> bool:
+                return await is_known(known_session, source_id, external_id)
+
+            ctx = RunContext(
+                source=source,
+                settings=settings,
+                env=env,
+                keywords=keywords,
+                cursor=cursor,
+                since=since,
+                max_items=settings.max_items_for(source, first_run=cursor is None),
+                known=known,
+                log=logging.getLogger(f"vacancy_aggregator.source.{source_id}"),
+                options=options,
+                request_delay=settings.request_delay_for(source),
+                block_resources=settings.block_resources_for(source),
+            )
+            connector: Connector | None = None
+            batch: list[NormalizedVacancy] = []
+            try:
+                connector = connector_factory(source.platform)
+                async for item in connector.fetch(ctx):
+                    result.fetched += 1
+                    batch.append(item)
+                    if len(batch) >= BATCH_SIZE:
+                        await store(batch)
+                        batch = []
+            except ConnectorError as exc:
+                result.status, result.error = "failed", str(exc)
+            except Exception as exc:
+                log.exception("source %s: run failed", source_id)
+                result.status, result.error = "failed", f"{type(exc).__name__}: {exc}"
+            finally:
+                if connector is not None:
+                    await connector.close()
+            # Items fetched before a connector error are stored too.
+            if batch:
+                try:
                     await store(batch)
-                    batch = []
-        except ConnectorError as exc:
-            result.status, result.error = "failed", str(exc)
-        except Exception as exc:
-            log.exception("source %s: run failed", source_id)
-            result.status, result.error = "failed", f"{type(exc).__name__}: {exc}"
-        finally:
-            if connector is not None:
-                await connector.close()
-        # Items fetched before a connector error are stored too.
-        if batch:
-            try:
-                await store(batch)
-            except Exception:
-                log.exception("source %s: failed to store the last batch", source_id)
-                result.item_errors += len(batch)
-        # Links that failed to open on earlier runs (spec 005 §4).
-        if follower is not None and result.status != "failed":
-            try:
-                retries = [
-                    await follower.follow(post, target, attempts)
-                    for post, target, attempts in await follower.pending(source_id, seen)
-                ]
-                if retries:
-                    async with sessionmaker.begin() as session:
-                        await _process_batch(
-                            session, settings, source_id, keywords, exclude_keywords, since,
-                            retries, result,
-                        )  # fmt: skip
-            except Exception:
-                log.exception("source %s: retrying links failed", source_id)
+                except Exception:
+                    log.exception("source %s: failed to store the last batch", source_id)
+                    result.item_errors += len(batch)
+            # Links that failed to open on earlier runs (spec 005 §4).
+            if follower is not None and result.status != "failed":
+                try:
+                    retries = [
+                        await follower.follow(post, target, attempts)
+                        for post, target, attempts in await follower.pending(source_id, seen)
+                    ]
+                    if retries:
+                        async with sessionmaker.begin() as session:
+                            await _process_batch(
+                                session, settings, source_id, keywords, exclude_keywords, since,
+                                retries, result,
+                            )  # fmt: skip
+                except Exception:
+                    log.exception("source %s: retrying links failed", source_id)
 
-    # Hidden vacancies with watched hiding reasons, opened again (spec 029 §4.4).
-    recheck_error = None
-    if result.status != "failed":
-        try:
-            rechecked = await recheck_vacancies(
-                source, settings, env, sessionmaker, connector_factory, options,
-                run_id=run_id, now=now, run=result, follower=follower,
-            )  # fmt: skip
-            result.item_errors += rechecked.item_errors
-            recheck_error = rechecked.error
-        except Exception as exc:
-            log.exception("source %s: rechecking hidden vacancies failed", source_id)
-            recheck_error = f"{type(exc).__name__}: {exc}"
+        # Hidden vacancies with watched hiding reasons, opened again (spec 029 §4.4).
+        recheck_error = None
+        if result.status != "failed":
+            try:
+                rechecked = await recheck_vacancies(
+                    source, settings, env, sessionmaker, connector_factory, options,
+                    run_id=run_id, now=now, run=result, follower=follower,
+                )  # fmt: skip
+                result.item_errors += rechecked.item_errors
+                recheck_error = rechecked.error
+            except Exception as exc:
+                log.exception("source %s: rechecking hidden vacancies failed", source_id)
+                recheck_error = f"{type(exc).__name__}: {exc}"
 
-    if result.status != "failed":
-        problems = []
-        if result.item_errors:
-            problems.append(f"не удалось сохранить {result.item_errors} вакансий (см. лог)")
-        if follower is not None and follower.errors:
-            n = len(follower.errors)
-            problems.append(f"не удалось открыть ссылок на площадки: {n} ({follower.errors[0]})")
-        if recheck_error:
-            problems.append(f"перепроверка вакансий прервана: {recheck_error}")
-        result.status = "partial" if problems else "success"
-        result.error = "; ".join(problems) or None
+        if result.status != "failed":
+            problems = []
+            if result.item_errors:
+                problems.append(f"не удалось сохранить {result.item_errors} вакансий (см. лог)")
+            if follower is not None and follower.errors:
+                n = len(follower.errors)
+                problems.append(
+                    f"не удалось открыть ссылок на площадки: {n} ({follower.errors[0]})"
+                )
+            if recheck_error:
+                problems.append(f"перепроверка вакансий прервана: {recheck_error}")
+            result.status = "partial" if problems else "success"
+            result.error = "; ".join(problems) or None
+        new_cursor = ctx.new_cursor
+    if guard.stalled:
+        result.status = "failed"
+        result.error = stalled_error(settings.worker.stall_timeout_s)
 
     finished = datetime.now(UTC)
     async with sessionmaker.begin() as session:
         run = await session.get_one(Run, run_id)
         run.status, run.finished_at, run.error = result.status, finished, result.error
-        run.fetched, run.matched, run.created = result.fetched, result.matched, result.created
-        run.updated, run.skipped = result.updated, result.skipped
-        run.hidden_language, run.deleted_language = result.hidden_language, result.deleted_language
+        if guard.stalled:
+            # Cancelled mid-way: what was saved stays, the counters in memory may be ahead
+            # of the database (spec 040 §3.1, §5.3).
+            run.interrupted_at = finished
+        else:
+            run.fetched, run.matched, run.created = result.fetched, result.matched, result.created
+            run.updated, run.skipped = result.updated, result.skipped
+            run.hidden_language, run.deleted_language = (
+                result.hidden_language,
+                result.deleted_language,
+            )
         db_source = await session.get_one(Source, source_id)
         db_source.last_run_at, db_source.last_run_status = finished, result.status
         # A failed run may have stopped half-way: keep the old cursor so nothing is skipped.
-        if result.status != "failed" and ctx.new_cursor is not None:
-            db_source.cursor = ctx.new_cursor
+        if result.status != "failed" and new_cursor is not None:
+            db_source.cursor = new_cursor
     return result
