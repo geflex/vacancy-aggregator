@@ -1,6 +1,7 @@
 """FastAPI application: JSON API under /api, the built frontend (if any) at /."""
 
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -32,6 +33,7 @@ from vacancy_aggregator.api.routes import (
 )
 from vacancy_aggregator.companies.registry import sync_all as sync_companies
 from vacancy_aggregator.config.env import get_env
+from vacancy_aggregator.config.logs import setup_logging
 from vacancy_aggregator.cv.pdf import get_renderer
 from vacancy_aggregator.db.backup import BackupError, StartupBackup
 from vacancy_aggregator.db.session import get_sessionmaker
@@ -137,6 +139,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 def create_app(
     *, frontend_dist: Path | None = FRONTEND_DIST, sync_on_start: bool = True
 ) -> FastAPI:
+    # `va api --reload` starts the app in a child process that never runs the CLI callback:
+    # the role comes through the environment (spec 044 §2.5). Tests and direct factory calls
+    # have no role and write no files.
+    if role := os.environ.get("VA_LOG_ROLE"):
+        setup_logging(role)
     app = FastAPI(title="Vacancy aggregator", lifespan=lifespan if sync_on_start else None)
     routes = (
         vacancies,

@@ -28,6 +28,11 @@ class EnvSettings(BaseSettings):
     # LLM providers and presets (spec 015 §2); default: llm.yaml next to settings.yaml.
     llm_path_override: Path | None = Field(None, validation_alias="VA_LLM_PATH")
 
+    # Log files in `data/logs` (spec 044): the level is read by `config.logs.setup_logging`,
+    # the directory can be moved for tests and unusual deployments.
+    log_level: str = Field("INFO", validation_alias="VA_LOG_LEVEL")
+    log_dir_override: Path | None = Field(None, validation_alias="VA_LOG_DIR")
+
     # The analyst's database role password (spec 025 §5 p.1); unset: the analyst is off.
     analyst_db_password: SecretStr | None = Field(None, validation_alias="VA_ANALYST_DB_PASSWORD")
 
@@ -50,6 +55,11 @@ class EnvSettings(BaseSettings):
     def secrets_path(self) -> Path:
         """API keys entered in the UI (spec 015 §3), next to the other local data."""
         return self.data_dir / "secrets.yaml"
+
+    @property
+    def logs_dir(self) -> Path:
+        """Rotated log files of api, worker and CLI runs (spec 044)."""
+        return self.log_dir_override or self.data_dir / "logs"
 
     @property
     def specializations_path(self) -> Path:

@@ -12,6 +12,13 @@ x-app: &app
     DATABASE_URL: postgresql+asyncpg://va:va@postgres:5432/va
     VA_CONFIG_PATH: /app/config/settings.yaml
     VA_DATA_DIR: /app/data
+  # Rotated files in ./data/logs survive a recreated container (spec 044); this only keeps
+  # `docker logs` itself from growing without a limit.
+  logging:
+    driver: json-file
+    options:
+      max-size: "50m"
+      max-file: "5"
   volumes:
     - ./config:/app/config  # UI edits land in the repo's settings.yaml
     - ./data:/app/data  # Telegram session, Playwright traces
