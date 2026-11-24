@@ -7,12 +7,12 @@ from pathlib import Path
 import pytest
 from sqlalchemy import func, select
 
-from vacancy_aggregator.config import EnvSettings, parse_config
-from vacancy_aggregator.db.models import Run
+from vacancy_aggregator.config import EnvSettings, Settings, parse_config
+from vacancy_aggregator.db.models import NotificationDigestState, Run
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.runs.maintenance import mark_interrupted
 from vacancy_aggregator.runs.queue import enqueue_runs
-from vacancy_aggregator.scheduler.worker import Worker, next_run_time
+from vacancy_aggregator.scheduler.worker import Worker, digest_next_time, next_run_time
 
 SETTINGS = parse_config(
     """
@@ -220,18 +220,53 @@ async def test_automatic_collection_off_keeps_manual_runs(db) -> None:
     assert sorted(j.id for j in worker.scheduler.get_jobs()) == ["source:a", "source:b"]
 
 
-DIGEST = parse_config(
-    """
-keywords: [python]
-collection: {scheduled: false}
-notifications:
-  enabled: true
-  chat_id: 1
-  digest: {enabled: true, schedule: 1d}
-sources: [{id: a, platform: talanto}]
-""",
-    Path("settings.yaml"),
-).settings
+def digest_settings(schedule: str = "1d") -> Settings:
+    return parse_config(
+        "keywords: [python]\n"
+        "collection: {scheduled: false}\n"
+        "notifications:\n"
+        "  enabled: true\n"
+        "  chat_id: 1\n"
+        f"  digest: {{enabled: true, schedule: '{schedule}'}}\n"
+        "sources: [{id: a, platform: talanto}]\n",
+        Path("settings.yaml"),
+    ).settings
+
+
+DIGEST = digest_settings()
+
+
+def test_digest_interval_counts_from_the_last_send() -> None:
+    soon = NOW + timedelta(seconds=15)
+    assert digest_next_time("1d", None, NOW) == soon  # never sent: like a source that never ran
+    assert digest_next_time("1d", NOW - timedelta(days=2), NOW) == soon  # overdue: soon
+    assert digest_next_time("1d", NOW - timedelta(hours=3), NOW) == NOW + timedelta(hours=21)
+
+
+def test_digest_cron_keeps_to_the_calendar() -> None:
+    assert digest_next_time("0 9 * * *", NOW - timedelta(days=2), NOW) == datetime(
+        2026, 10, 25, 9, 0, tzinfo=UTC
+    )
+
+
+def test_a_retry_waits_a_full_interval_even_when_overdue() -> None:
+    # The attempt failed: retrying at once would spin, so the next one is a full interval away.
+    overdue = NOW - timedelta(days=2)
+    assert digest_next_time("1d", overdue, NOW, retry=True) == NOW + timedelta(days=1)
+    assert digest_next_time("0 9 * * *", NOW, NOW, retry=True) == datetime(
+        2026, 10, 25, 9, 0, tzinfo=UTC
+    )
+
+
+async def set_last_sent(db, at: datetime) -> None:
+    async with db.begin() as session:
+        await session.merge(NotificationDigestState(key="digest", last_sent_at=at))
+
+
+def digest_at(worker: Worker) -> datetime:
+    job = worker.scheduler.get_job("digest")
+    assert job is not None
+    return job.trigger.run_date
 
 
 @pytest.mark.db
@@ -240,7 +275,43 @@ async def test_the_digest_is_scheduled_without_collection(db) -> None:
     await worker.apply_schedules()
     # Collection is off, the digest is not (spec 039 §6).
     assert [job.id for job in worker.scheduler.get_jobs()] == ["digest"]
-    assert worker.scheduler.get_job("digest").trigger.interval == timedelta(days=1)
+    # Never sent: soon, not a full interval after the start (spec 039 §6).
+    assert digest_at(worker) <= datetime.now(UTC) + timedelta(minutes=1)
+
+
+@pytest.mark.db
+async def test_a_restart_does_not_postpone_the_digest(db) -> None:
+    sent = datetime.now(UTC) - timedelta(hours=3)
+    await set_last_sent(db, sent)
+    worker = Worker(EnvSettings(), db, digest_settings("4h"))
+    await worker.apply_schedules()
+    # 3 hours after the last send: one hour left, not four (spec 039 §6).
+    assert abs(digest_at(worker) - (sent + timedelta(hours=4))) < timedelta(seconds=5)
+
+
+@pytest.mark.db
+async def test_an_overdue_digest_goes_out_soon(db) -> None:
+    await set_last_sent(db, datetime.now(UTC) - timedelta(hours=10))
+    worker = Worker(EnvSettings(), db, digest_settings("4h"))
+    await worker.apply_schedules()
+    assert digest_at(worker) <= datetime.now(UTC) + timedelta(minutes=1)
+
+
+@pytest.mark.db
+async def test_a_failed_digest_is_retried_a_full_interval_later(db, monkeypatch) -> None:
+    from vacancy_aggregator.notify import digest
+
+    async def failed(*args, **kw):
+        return digest.DigestResult(error="telegram is down")
+
+    monkeypatch.setattr(digest, "run_digest", failed)
+    await set_last_sent(db, datetime.now(UTC) - timedelta(hours=10))
+    worker = Worker(EnvSettings(), db, digest_settings("4h"))
+
+    await worker._digest()
+
+    # The state did not move, but the run is not retried at once (spec 039 §6).
+    assert abs(digest_at(worker) - (datetime.now(UTC) + timedelta(hours=4))) < timedelta(minutes=1)
 
 
 @pytest.mark.db

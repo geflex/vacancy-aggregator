@@ -13,7 +13,6 @@ import asyncpg
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
-from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from watchfiles import awatch
@@ -77,6 +76,21 @@ def next_run_time(
         base = last_start + interval
     shift = (rng or random).uniform(-1, 1) * jitter.total_seconds()
     return max(soon, base + timedelta(seconds=shift))
+
+
+def digest_next_time(
+    schedule: str, last_sent: datetime | None, now: datetime, *, retry: bool = False
+) -> datetime:
+    """When the digest goes out next (spec 039 §6).
+
+    An interval is counted from the last send, so a restart or a settings save does not postpone
+    the digest; a missed or never-sent one goes out soon, like a source that never ran. `retry`
+    is for a firing that did not happen or failed: the next attempt is a full interval away.
+    """
+    interval = schedule_interval(schedule)
+    if interval is None:
+        return next_run_time(schedule, None, now)
+    return now + interval if retry else next_run_time(schedule, last_sent, now)
 
 
 class Worker:
@@ -163,38 +177,46 @@ class Worker:
             log.info("scheduled %d sources", len(self.scheduler.get_jobs()))
         else:
             log.info("automatic collection is off: no source is scheduled")
-        self._plan_digest()
+        await self._plan_digest()
 
-    def _plan_digest(self) -> None:
-        """The digest job, independent of `collection.scheduled` (spec 039 §6)."""
+    async def _plan_digest(self, *, retry: bool = False) -> None:
+        """The digest job, independent of `collection.scheduled` (spec 039 §6).
+
+        One next firing, planned from the last send (spec 039 §6): a restart or a settings save
+        does not postpone the digest.
+        """
         cfg = self.settings.notifications
         if not cfg.enabled or not cfg.digest.enabled:
             return
-        interval = schedule_interval(cfg.digest.schedule)
-        trigger = (
-            IntervalTrigger(seconds=interval.total_seconds(), timezone=UTC)
-            if interval is not None
-            else CronTrigger.from_crontab(cfg.digest.schedule, timezone=UTC)
-        )
+        from vacancy_aggregator.notify.digest import last_sent
+
+        schedule = cfg.digest.schedule
+        # The state row is the anchor of an interval; cron follows the calendar (spec 039 §6).
+        interval = schedule_interval(schedule)
+        last = None if retry or interval is None else await last_sent(self.sessionmaker)
+        at = digest_next_time(schedule, last, datetime.now(UTC), retry=retry)
         self.scheduler.add_job(
             self._digest,
-            trigger,
+            DateTrigger(at, timezone=UTC),
             id="digest",
             replace_existing=True,
             misfire_grace_time=None,
             coalesce=True,
         )
-        log.info("notification digest scheduled: %s", cfg.digest.schedule)
+        log.info("notification digest scheduled: %s, next at %s", cfg.digest.schedule, at)
 
     async def _digest(self) -> None:
         from vacancy_aggregator.notify.digest import run_digest
 
         if self._digesting:  # a slow send must not overlap the next firing
             log.warning("digest is still running, skipping this firing")
+            await self._plan_digest(retry=True)
             return
         self._digesting = True
+        failed = True
         try:
             result = await run_digest(self.settings, self.env, self.sessionmaker)
+            failed = bool(result.error)
             if result.error:
                 log.warning("digest failed: %s", result.error)
             elif result.sent:
@@ -203,6 +225,11 @@ class Worker:
             log.exception("digest failed")
         finally:
             self._digesting = False
+            try:
+                await self._plan_digest(retry=failed)
+            except Exception:  # the state was read: fall back without the database
+                log.exception("failed to plan the next digest")
+                await self._plan_digest(retry=True)
 
     async def replan(self, source_ids: list[str]) -> None:
         """After runs (any trigger): count the next ones from their start."""
