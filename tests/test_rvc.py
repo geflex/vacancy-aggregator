@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from vacancy_aggregator.connectors import rvc
 from vacancy_aggregator.connectors.rvc import (
     parse_ago,
     parse_cards,
@@ -160,3 +161,51 @@ def test_an_archived_page_without_vacancy_text_is_closed() -> None:
     assert detail is not None and detail["archived"]
     card = parse_cards(PYTHON, NOW)[0]
     assert to_vacancy(card, detail).is_archived
+
+
+class FakeBanner:
+    """A locator of the cookie button (`first` points to itself, like a real locator)."""
+
+    def __init__(self, visible: bool) -> None:
+        self.visible, self.first = visible, self
+
+    async def is_visible(self) -> bool:
+        return self.visible
+
+
+class FakePage:
+    def __init__(self, banner: FakeBanner) -> None:
+        self.banner = banner
+
+    def locator(self, selector: str) -> FakeBanner:
+        assert selector == rvc.COOKIE_DECLINE
+        return self.banner
+
+
+async def test_a_visible_cookie_banner_is_clicked(monkeypatch) -> None:
+    clicked = []
+
+    async def fake_click(_page, locator) -> None:
+        clicked.append(locator)
+
+    monkeypatch.setattr(rvc, "click", fake_click)
+    banner = FakeBanner(visible=True)
+    await rvc.RvcConnector()._dismiss_cookies(FakePage(banner))
+    assert clicked == [banner]
+
+
+async def test_a_hidden_cookie_banner_is_not_reached(monkeypatch) -> None:
+    async def fake_click(_page, _locator) -> None:
+        raise AssertionError("a hidden banner must not be clicked")
+
+    monkeypatch.setattr(rvc, "click", fake_click)
+    await rvc.RvcConnector()._dismiss_cookies(FakePage(FakeBanner(visible=False)))
+
+
+async def test_a_vanishing_cookie_banner_does_not_fail_the_run(monkeypatch) -> None:
+    # `count()` was 1 for a banner that vanished mid-click: the bounding box waited 30 s.
+    async def timeout(_page, _locator) -> None:
+        raise rvc.PlaywrightTimeout("Locator.bounding_box: Timeout 30000ms exceeded")
+
+    monkeypatch.setattr(rvc, "click", timeout)
+    await rvc.RvcConnector()._dismiss_cookies(FakePage(FakeBanner(visible=True)))

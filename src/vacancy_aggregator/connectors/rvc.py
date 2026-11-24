@@ -10,6 +10,7 @@ the panel has the title, company and industry, arrangement, employment type, tra
 salary, the description and required skills/languages. The numeric id is the external id.
 """
 
+import contextlib
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -17,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar
 from urllib.parse import parse_qs, urlencode
 
+from patchright.async_api import Error as PlaywrightError
 from patchright.async_api import Page
 from patchright.async_api import TimeoutError as PlaywrightTimeout
 from selectolax.lexbor import LexborHTMLParser, LexborNode
@@ -382,9 +384,16 @@ class RvcConnector(Connector):
         return from_inputs(web_inputs("rvc", card.external_id, html, card))
 
     async def _dismiss_cookies(self, page: Page) -> None:
-        button = page.locator(COOKIE_DECLINE)
-        if await button.count():
-            await click(page, button.first)
+        """Close the cookie banner if it is on screen; best-effort, the banner is page furniture.
+
+        `count()` is 1 even for a banner that is hidden or vanishing, and reaching for such an
+        element waited 30 s and failed the whole run (rvc, 2026-11-24), so a miss is ignored.
+        """
+        button = page.locator(COOKIE_DECLINE).first
+        if not await button.is_visible():
+            return
+        with contextlib.suppress(PlaywrightTimeout, PlaywrightError):
+            await click(page, button)
 
     async def _open(
         self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
