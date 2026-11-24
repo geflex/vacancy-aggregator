@@ -86,3 +86,4 @@ specs/
 | 041 | [Справка по шаблону уведомлений и синтетические данные](041-notification-template-help/spec.md) | Implemented |
 | 042 | [Дубли в карточке вакансии: вкладка, счётчики, похожесть по навыкам](042-duplicate-candidates/spec.md) | Implemented |
 | 043 | [Страна удалёнки](043-remote-country/spec.md) | Implemented |
+| 044 | [Журнал событий в файлах: логи прогонов и предупреждений](044-run-log-files/spec.md) | Implemented |

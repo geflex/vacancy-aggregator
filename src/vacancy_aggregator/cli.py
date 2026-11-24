@@ -2,7 +2,6 @@
 
 import asyncio
 import contextlib
-import logging
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
@@ -12,6 +11,7 @@ from alembic import command
 from alembic.config import Config
 
 from vacancy_aggregator.config import PLATFORMS, ConfigError, LoadedConfig, get_env, load_config
+from vacancy_aggregator.config.logs import setup_logging
 
 app = typer.Typer(help="Vacancy aggregator", no_args_is_help=True)
 config_app = typer.Typer(help="settings.yaml", no_args_is_help=True)
@@ -38,12 +38,9 @@ ConfigPath = Annotated[
 
 @app.callback()
 def _main(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False) -> None:
-    logging.basicConfig(
-        level=logging.DEBUG if verbose else logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
-    for noisy in ("httpx", "telethon", "sqlalchemy.engine", "alembic"):
-        logging.getLogger(noisy).setLevel(logging.WARNING)
+    if verbose:  # also inherited by the uvicorn reload child (spec 044 §2.3)
+        os.environ["VA_LOG_LEVEL"] = "DEBUG"
+    setup_logging()
 
 
 def _load(path: Path | None) -> LoadedConfig:
@@ -280,6 +277,7 @@ def fetch(
         if not ids:
             raise typer.BadParameter("no enabled sources match")
     options = FetchOptions(headed=headed, trace=trace, record_dir=record)
+    setup_logging("cli")  # the run's warnings also land in data/logs/cli.log (spec 044)
     results = asyncio.run(run_batch(ids, settings, trigger="cli", options=options))
 
     failed = False
@@ -556,6 +554,10 @@ def api(
 
     # Watch only the package: the worktree also holds `.venv` and `node_modules`, and a recursive
     # watch of them exhausts the inotify limit — Vite then cannot watch its sources at all.
+    # The reload child does not run this callback, so it learns its log role from the environment
+    # and sets logging up in `create_app` (spec 044 §2.5). `log_config=None` sends uvicorn's own
+    # records (start, errors, access) to the root logger and thus to the same file.
+    os.environ.setdefault("VA_LOG_ROLE", "api")
     package = Path(__file__).resolve().parent
     uvicorn.run(
         "vacancy_aggregator.api.app:create_app",
@@ -564,6 +566,7 @@ def api(
         port=port,
         reload=reload,
         reload_dirs=[str(package)] if reload else None,
+        log_config=None,
     )
 
 
@@ -577,6 +580,7 @@ def worker(path: ConfigPath = None) -> None:
     env = get_env()
     if path is not None:
         env = env.model_copy(update={"config_path": path})
+    setup_logging("worker")  # warnings of runs and connectors land in data/logs/worker.log
     with contextlib.suppress(KeyboardInterrupt):
         asyncio.run(Worker(env, get_sessionmaker(), loaded.settings).run_forever())
 
