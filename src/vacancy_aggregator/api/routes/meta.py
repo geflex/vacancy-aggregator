@@ -25,9 +25,12 @@ _CACHE_TTL_S = 60
 
 @router.get("/metadata/fields", response_model=list[FieldOut])
 async def fields(specializations: SpecializationStoreDep, places: PlaceStoreDep) -> list[FieldOut]:
+    registry = places.load()
     suggestions = {
         "specialization": specializations.load().names,  # spec 013 §4.3
-        "place": places.load().names,  # spec 022 §4.2
+        "place": registry.names,  # spec 022 §4.2
+        # Countries and regions, not cities (spec 043 §3.5).
+        "remote_country": [c.name for c in registry.countries] + [r.name for r in registry.regions],
     }
     return [
         FieldOut(

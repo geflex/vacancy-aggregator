@@ -19,6 +19,7 @@ from vacancy_aggregator.config.store import current_language_settings
 from vacancy_aggregator.db.models import Exclusion, Vacancy, VacancyGroup
 from vacancy_aggregator.domain import groups, hide_watch, position_sync, revisions
 from vacancy_aggregator.domain.autolink import auto_link
+from vacancy_aggregator.domain.remote_country import apply_remote_country
 from vacancy_aggregator.domain.same_page import link_same_page
 from vacancy_aggregator.domain.source_metadata import (
     apply_place,
@@ -115,6 +116,7 @@ async def upsert_vacancy(
         .with_for_update()
     )
     apply_place(metadata, origin, existing.manual_metadata if existing else None, places)
+    apply_remote_country(metadata, origin, item.raw, places)
     if existing is None:
         vacancy = Vacancy(
             source_id=source_id,
@@ -254,6 +256,9 @@ async def is_known(session: AsyncSession, source_id: str, external_id: str) -> b
 # Manual skills became canonical on re-extraction (spec 007 §3.3, 011 §6.8): bumps the version
 # once, so the edits made before are brought to the registry's names too.
 _MANUAL_SKILLS = ":manual-skills"
+# `remote_country` is derived from the stored platform data (spec 043 §3.3): one bump re-extracts
+# every vacancy and fills the new field without fetching its page again.
+_REMOTE_COUNTRY = ":remote-country"
 
 
 def extraction_version(
@@ -269,7 +274,7 @@ def extraction_version(
     detection = "-" if language.mode == "off" else str(language.min_share)
     data = (
         f"{registry.version}:{specializations.version}:{places.version}{_MANUAL_SKILLS}"
-        f":{LANGUAGE_VERSION}:{detection}"
+        f"{_REMOTE_COUNTRY}:{LANGUAGE_VERSION}:{detection}"
     )
     return hashlib.sha256(data.encode()).hexdigest()[:16]
 
@@ -302,6 +307,7 @@ def reextract_one(
     )
     metadata, origin = build_source_metadata(platform, extracted, registry)
     apply_place(metadata, origin, vacancy.manual_metadata, places)
+    apply_remote_country(metadata, origin, vacancy.raw, places)
     vacancy.skills_version = extraction_version(registry, specializations, places)
     changed = _canonical_manual(vacancy, registry)
     if metadata != vacancy.source_metadata or origin != vacancy.metadata_origin:

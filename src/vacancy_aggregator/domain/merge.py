@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from vacancy_aggregator.fields import FIELDS, OVERRIDABLE_COLUMNS
 from vacancy_aggregator.places import current_places
+from vacancy_aggregator.skills.registry import key as name_key
 
 SALARY = "salary"
 SALARY_KEYS = ("salary_from", "salary_to", "salary_currency", "salary_period", "salary_gross")
@@ -163,6 +164,8 @@ def _merge_field(key: str, members: list[Member], metadata: list[dict[str, Any]]
         merged = _union(key, present)
         if key == "place":  # the most specific nodes (spec 022 §3.4)
             merged = current_places().reduce(merged)
+        if key == "remote_country" and any(name_key(n) == name_key("Весь мир") for n in merged):
+            merged = ["Весь мир"]  # it already covers every country and region (spec 043 §3.4)
         if len(distinct) > 1:
             status = "union"
         return FieldMerge(status, merged, values)

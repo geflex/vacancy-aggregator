@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.db.models import Vacancy
@@ -13,17 +13,30 @@ from vacancy_aggregator.skills.registry import key
 
 
 async def rename_manual(session: AsyncSession, old: str, new: str) -> int:
-    """Manual `place` values follow a renamed node (spec 022 §2.2): the user's own edit."""
+    """Manual `place` and `remote_country` values follow a renamed node (spec 022 §2.2, 043 §3.5):
+    the user's own edit."""
     changed = 0
     rows = await session.scalars(
-        select(Vacancy).where(Vacancy.manual_metadata["place"].is_not(None))
+        select(Vacancy).where(
+            or_(
+                Vacancy.manual_metadata["place"].is_not(None),
+                Vacancy.manual_metadata["remote_country"].is_not(None),
+            )
+        )
     )
     for vacancy in rows:
-        values = vacancy.manual_metadata.get("place")
-        if not isinstance(values, list) or not any(key(str(v)) == key(old) for v in values):
+        manual = vacancy.manual_metadata or {}
+        updated: dict[str, list[Any]] = {}
+        for field in ("place", "remote_country"):
+            values = manual.get(field)
+            if not isinstance(values, list) or not any(key(str(v)) == key(old) for v in values):
+                continue
+            updated[field] = list(
+                dict.fromkeys(new if key(str(v)) == key(old) else v for v in values)
+            )
+        if not updated:
             continue
-        renamed = list(dict.fromkeys(new if key(str(v)) == key(old) else v for v in values))
-        vacancy.manual_metadata = {**vacancy.manual_metadata, "place": renamed}
+        vacancy.manual_metadata = {**manual, **updated}
         position_sync.touch(session, vacancy)
         changed += 1
     await position_sync.apply(session)

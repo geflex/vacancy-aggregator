@@ -58,6 +58,7 @@ LIST_FIELDS = (
     "company",
     "place",
     "work_format",
+    "remote_country",
     "employment",
     "seniority",
     "specialization",
@@ -69,6 +70,7 @@ LIST_FIELDS = (
 MissingField = Literal[
     "place",
     "work_format",
+    "remote_country",
     "employment",
     "seniority",
     "specialization",
@@ -92,6 +94,7 @@ ExcludeField = Literal[
     "company",
     "place",
     "work_format",
+    "remote_country",
     "employment",
     "seniority",
     "specialization",
@@ -105,6 +108,7 @@ ConfirmedField = Literal[
     "company",
     "place",
     "work_format",
+    "remote_country",
     "employment",
     "seniority",
     "specialization",
@@ -139,6 +143,7 @@ class FeedQuery(BaseModel):
     currency: str | None = None
     place: list[str] = []  # nodes of the places registry (spec 022 §4.1)
     work_format: list[str] = []
+    remote_country: list[str] = []  # countries and regions of remote work (spec 043)
     employment: list[str] = []
     seniority: list[str] = []
     english_min: str | None = None
@@ -204,6 +209,7 @@ class FeedFilters:
     currency: str | None = None
     place: list[str] = field(default_factory=list)  # nodes of the places registry (spec 022)
     work_format: list[str] = field(default_factory=list)
+    remote_country: list[str] = field(default_factory=list)  # spec 043
     employment: list[str] = field(default_factory=list)
     seniority: list[str] = field(default_factory=list)
     english_min: str | None = None
@@ -410,7 +416,15 @@ def _field_conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
         places = current_places()
         expanded = list(dict.fromkeys(n for v in f.place for n in places.expand(v)))
         add("place", _any_of(md("place"), "place", expanded))
-    for key in ("work_format", "employment", "seniority", "specialization", "tags", "language"):
+    for key in (
+        "work_format",
+        "remote_country",
+        "employment",
+        "seniority",
+        "specialization",
+        "tags",
+        "language",
+    ):
         values = getattr(f, key)
         if values:
             match = _exactly if key in f.strict else _any_of

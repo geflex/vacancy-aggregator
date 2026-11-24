@@ -497,6 +497,7 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, def
       <PlaceSelect {...listLabel('Локация', 'place', false)} index={places} counts={placeCounts} leading={[NONE_ITEM]}
         value={placeFilter.value} onChange={placeFilter.onChange} />
       <MultiSelect {...listLabel('Формат', 'work_format')} {...listProps('work_format', enumOptions('work_format', fv.work_format))} />
+      <MultiSelect {...listLabel('Страна удалёнки', 'remote_country', false)} searchable {...listProps('remote_country', options(fv.remote_country))} />
       <MultiSelect {...listLabel('Грейд', 'seniority')} {...listProps('seniority', enumOptions('seniority', fv.seniority))} />
       <MultiSelect {...listLabel('Занятость', 'employment')} {...listProps('employment', enumOptions('employment', fv.employment))} />
       <MultiSelect {...listLabel('Специализация', 'specialization')} searchable filter={specializationFilter} {...listProps('specialization', options(fv.specialization))} />
