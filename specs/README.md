@@ -72,4 +72,4 @@ specs/
 | 039 | [Шаблоны уведомлений, списки прогонов и дайджест](039-notification-templates/spec.md) | Implemented |
 | 040 | [Надёжность прогонов: промежуточные результаты и доставка уведомлений](040-run-reliability/spec.md) | Implemented |
 | 041 | [Справка по шаблону уведомлений и синтетические данные](041-notification-template-help/spec.md) | Implemented |
-| 042 | [Дубли в карточке вакансии: вкладка, счётчики, похожесть по навыкам](042-duplicate-candidates/spec.md) | Approved |
+| 042 | [Дубли в карточке вакансии: вкладка, счётчики, похожесть по навыкам](042-duplicate-candidates/spec.md) | Implemented |
