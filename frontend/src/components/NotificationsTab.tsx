@@ -249,7 +249,7 @@ export function NotificationsTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) =
         <Switch label="Отправлять дайджест по расписанию" description="Одно сообщение по всей ленте за период с прошлой отправки; не зависит от сообщений о прогонах"
           checked={!!n.digest?.enabled}
           onChange={(e) => set('notifications.digest.enabled', e.currentTarget.checked)} />
-        <TextInput mt="sm" label="Расписание" description="Интервал (1d, 12h) или cron (0 9 * * *), UTC"
+        <TextInput mt="sm" label="Расписание" description="Интервал (1d, 12h) — от прошлой отправки; cron (0 9 * * *) — по UTC"
           placeholder="0 9 * * *" value={n.digest?.schedule ?? ''}
           onChange={(e) => set('notifications.digest.schedule', e.currentTarget.value.trim())} />
       </Card>

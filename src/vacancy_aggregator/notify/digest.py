@@ -26,7 +26,8 @@ class DigestResult:
     error: str | None = None
 
 
-async def _last_sent(sessionmaker: async_sessionmaker[AsyncSession]) -> datetime | None:
+async def last_sent(sessionmaker: async_sessionmaker[AsyncSession]) -> datetime | None:
+    """The end of the last digest period read (the scheduler counts an interval from it)."""
     async with sessionmaker() as session:
         state = await session.get(NotificationDigestState, DIGEST_KEY)
         return state.last_sent_at if state is not None else None
@@ -62,7 +63,7 @@ async def run_digest(
         return DigestResult(error="TELEGRAM_BOT_TOKEN или chat_id не заданы")
     maker = sessionmaker or get_sessionmaker()
     until = now or datetime.now(UTC)
-    since = (await _last_sent(maker)) or until - FIRST_PERIOD
+    since = (await last_sent(maker)) or until - FIRST_PERIOD
     try:
         async with maker() as session:
             context = await build_digest_context(session, settings, since, until)
