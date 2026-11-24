@@ -246,7 +246,8 @@ async def add_by_link(
     """Execute a queued run with a link: add the vacancy, or refresh it (`run.vacancy_id`)."""
     async with sessionmaker.begin() as session:
         run = await session.get_one(Run, run_id)
-        run.status, run.started_at = "running", datetime.now(UTC)
+        now = datetime.now(UTC)
+        run.status, run.started_at, run.progress_at = "running", now, now
         link, chosen, vacancy_id = run.link or "", run.link_source, run.vacancy_id
 
     status, error, fetched, created, updated = "success", None, 0, 0, 0

@@ -438,6 +438,9 @@ class Run(Base):
     interrupted_at: Mapped[datetime | None]
     # Spec 040 §5.2: the recovery run continuing this interrupted one.
     recovery_of_id: Mapped[int | None] = mapped_column(ForeignKey("runs.id", ondelete="SET NULL"))
+    # Spec 040 §5.3: the last saved result (a batch, a rechecked vacancy); a live run without
+    # progress for `worker.stall_timeout_s` cancels itself.
+    progress_at: Mapped[datetime | None]
 
     @classmethod
     def one_vacancy(cls) -> ColumnElement[bool]:
