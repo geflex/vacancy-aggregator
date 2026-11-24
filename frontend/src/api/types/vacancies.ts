@@ -175,6 +175,37 @@ export interface SimilarItem {
   similarity: number
 }
 
+/** A candidate of the skills block (spec 042 §4.2): no more than 10 common names. */
+export interface SkillSimilarItem {
+  vacancy: VacancyItem
+  similarity: number
+  common: string[]
+}
+
+export interface DuplicatesCounts {
+  linked: number
+  pending: number
+  text: number
+  skills: number
+}
+
+/** The duplicates tab and its counters in one answer (spec 042 §6). */
+export interface VacancyDuplicates {
+  counts: DuplicatesCounts
+  text: SimilarItem[]
+  skills: SkillSimilarItem[]
+  /** The stored text pairs do not cover the current settings: «похожесть пересчитывается». */
+  text_stale: boolean
+}
+
+/** What the duplicates block asks for; defaults come from the settings (spec 042 §6). */
+export interface DuplicatesQuery {
+  text_threshold?: number
+  skills_threshold?: number
+  skip_other_grade?: boolean
+  skip_other_role?: boolean
+}
+
 /** Feed filters as URL query params (FeedQuery on the backend). */
 export interface FeedFilters {
   source_id?: string

@@ -408,6 +408,95 @@ async def test_similar_link_dedup_unlink(client) -> None:
     assert len(await ids(client)) == 4  # group of one dissolved
 
 
+async def test_duplicates_candidates(client, db: async_sessionmaker[AsyncSession]) -> None:
+    """The duplicates tab and its counters (spec 042 §3.4, §4, §6)."""
+    py = await vid(client, "Senior Python Developer", "hh")
+    tg = await vid(client, "Senior Python Developer", "tg")
+    async with db.begin() as s:
+        for external_id, title, md in [
+            (
+                "backend",
+                "Backend Engineer",
+                {
+                    "company": "Acme",
+                    "seniority": "senior",
+                    "specialization": ["Backend"],
+                    "skills": [
+                        {"name": "Python", "min_years": 3},
+                        {"name": "Django"},
+                        {"name": "FastAPI"},
+                    ],
+                },
+            ),
+            (
+                "manager",
+                "Офис-менеджер",
+                {"company": "Acme", "seniority": "junior", "specialization": ["Management"]},
+            ),
+        ]:
+            position_sync.new_vacancy(
+                s,
+                Vacancy(
+                    source_id="hh",
+                    external_id=external_id,
+                    title=title,
+                    description_text="",
+                    source_metadata=md,
+                ),
+            )
+        await position_sync.apply(s)
+    backend = await vid(client, "Backend Engineer", "hh")
+    manager = await vid(client, "Офис-менеджер", "hh")
+
+    async def duplicates(**params) -> dict:
+        r = await client.get(f"/api/vacancies/{py}/duplicates", params=params)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    data = await duplicates()
+    assert data["counts"] == {"linked": 0, "pending": 0, "text": 1, "skills": 1}
+    assert [s["vacancy"]["id"] for s in data["text"]] == [tg]
+    assert data["text_stale"] is True  # the pairs were never stored for these settings
+    (skill,) = data["skills"]
+    assert skill["vacancy"]["id"] == backend
+    assert skill["similarity"] == 0.8  # 2 * 2 / (2 + 3)
+    assert skill["common"] == ["Python", "Django"]
+
+    # The threshold of the text block only affects the text list.
+    data = await duplicates(text_threshold=0.99)
+    assert data["counts"]["text"] == 0 and data["text"] == []
+    assert data["counts"]["skills"] == 1
+
+    # Threshold 0: all unlinked vacancies of the company, even ones without skills.
+    data = await duplicates(skills_threshold=0)
+    assert {s["vacancy"]["id"] for s in data["skills"]} == {backend, manager}
+    assert {s["vacancy"]["id"]: s["similarity"] for s in data["skills"]}[manager] == 0
+
+    # Grade and role checkboxes drop a candidate only when both sides have the value.
+    data = await duplicates(skills_threshold=0, skip_other_grade=True, skip_other_role=True)
+    assert [s["vacancy"]["id"] for s in data["skills"]] == [backend]
+
+    # Archived candidates stay, with the mark.
+    async with db.begin() as s:
+        await s.execute(update(Vacancy).where(Vacancy.id == backend).values(is_archived=True))
+    data = await duplicates()
+    assert data["skills"][0]["vacancy"]["is_archived"] is True
+
+    # «Не дубль» hides the pair from the lists and counters; a manual link still works.
+    await client.post(f"/api/vacancies/{py}/links", json={"other_id": tg})
+    rejected = (await client.post(f"/api/vacancies/{tg}/link/reject")).json()
+    assert rejected["group_size"] == 1
+    data = await duplicates()
+    assert data["counts"]["text"] == 0 and tg not in {s["vacancy"]["id"] for s in data["text"]}
+    assert (await duplicates(text_threshold=0.1))["counts"]["text"] == 0
+    r = await client.post(f"/api/vacancies/{py}/links", json={"other_id": tg})
+    assert r.status_code == 200 and r.json()["group_size"] == 2
+    data = await duplicates()
+    assert data["counts"]["linked"] == 1 and data["counts"]["text"] == 0
+
+    assert (await client.get("/api/vacancies/999999/duplicates")).status_code == 404
+
+
 async def test_feed_compare_with(client, db: async_sessionmaker[AsyncSession]) -> None:
     """«ещё в N» leads to the comparison: an unconfirmed member first (spec 001 §8.1, 004 §3.3)."""
     a = await vid(client, "Senior Python Developer", "hh")

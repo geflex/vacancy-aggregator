@@ -126,6 +126,31 @@ class SimilarItem(BaseModel):
     similarity: float
 
 
+class SkillSimilarItem(BaseModel):
+    """A candidate of the skills block (spec 042 §4.2): no more than 10 common names."""
+
+    vacancy: VacancyItem
+    similarity: float
+    common: list[str] = []
+
+
+class DuplicatesCounts(BaseModel):
+    linked: int
+    pending: int
+    text: int
+    skills: int
+
+
+class VacancyDuplicates(BaseModel):
+    """The duplicates tab and its counters in one answer (spec 042 §6)."""
+
+    counts: DuplicatesCounts
+    text: list[SimilarItem] = []
+    skills: list[SkillSimilarItem] = []
+    # The stored text pairs do not cover the current settings (§4.1): «похожесть пересчитывается».
+    text_stale: bool = False
+
+
 class MetadataPatch(BaseModel):
     """`set` values override platform data (`null` = explicitly empty); `reset` drops overrides."""
 

@@ -75,6 +75,10 @@ RequestDelay = Annotated[tuple[float, float], AfterValidator(_validate_delay)]
 class DedupSettings(_Model):
     similarity_threshold: float = Field(0.6, ge=0, le=1)
     max_candidates: int = Field(20, ge=1, le=200)
+    # Spec 042 §4.2: similarity by skills inside the company of the registry, and the filters.
+    skills_threshold: float = Field(0.6, ge=0, le=1)
+    skills_exclude_other_grade: bool = False
+    skills_exclude_other_role: bool = False
     # Spec 004 §3.1: `None` turns auto-linking off.
     auto_link_threshold: float | None = Field(0.7, ge=0, le=1)
     auto_link_same_company_only: bool = False

@@ -6,12 +6,14 @@ import { api, toQuery } from '../client'
 import type {
   CompareOut,
   DedupStatus,
+  DuplicatesQuery,
   FeedFilters,
   FeedPage,
   HideReason,
   SimilarItem,
   VacancyCreate,
   VacancyDetail,
+  VacancyDuplicates,
   VacancyRevision,
 } from '../types'
 import { keys } from './keys'
@@ -56,6 +58,14 @@ export function useSimilar(id: number, threshold?: number) {
   })
 }
 
+/** The duplicates tab and the counters of the card (spec 042 §6). */
+export function useDuplicates(id: number, query: DuplicatesQuery) {
+  return useQuery({
+    queryKey: keys.duplicates(id, query),
+    queryFn: () => api<VacancyDuplicates>(`/vacancies/${id}/duplicates${toQuery({ ...query })}`),
+  })
+}
+
 /** Vacancies of both sides' positions and the merge of their metadata (spec 006 §4). */
 export function useCompare(ids: number[]) {
   return useQuery({
@@ -73,6 +83,7 @@ export function useInvalidateVacancies() {
       qc.invalidateQueries({ queryKey: ['feed'] }),
       qc.invalidateQueries({ queryKey: ['vacancy'] }),
       qc.invalidateQueries({ queryKey: ['similar'] }),
+      qc.invalidateQueries({ queryKey: ['duplicates'] }),
       qc.invalidateQueries({ queryKey: keys.sources }),
       qc.invalidateQueries({ queryKey: ['facets'] }),
       qc.invalidateQueries({ queryKey: ['exclusions'] }),
