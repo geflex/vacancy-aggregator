@@ -95,7 +95,7 @@ skip_other_role: bool | None                   -> dedup.skills_exclude_other_rol
 - `spec.md` → `Implemented`, запись в «Историю изменений» (при реализации).
 - `specs/README.md` → статус 042 `Implemented`.
 - `README.md`: вкладка «Дубли» и счётчики, похожесть по навыкам, новые настройки, статус.
-- `specs/backlog.md`: B65 — частично реализован (§7 спеки).
+- issue #131 (B65) — частично реализован (§7 спеки).
 
 ## 5. Риски
 

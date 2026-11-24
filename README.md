@@ -185,7 +185,7 @@
 предпросмотра, 042 — вкладка «Дубли» в карточке, счётчики и похожесть по навыкам, 043 — страна
 удалёнки и фильтр по ней. Проект ведётся по
 SDD — см. [specs/README.md](specs/README.md).
-Идеи на потом — в [бэклоге](specs/backlog.md).
+Идеи на потом — в [GitHub Issues](https://github.com/geflex/vacancy-aggregator/issues).
 
 ## Стек
 
@@ -330,7 +330,7 @@ python3 scripts/stand.py cleanup <ветка>
 ## Структура
 
 ```
-specs/                     # спецификации (SDD): spec, research, plan, tasks; backlog.md
+specs/                     # спецификации (SDD): spec, research, plan, tasks
 config/
   settings.yaml            # настройки и источники (в git, без секретов)
   skills.yaml              # реестр навыков (007)
