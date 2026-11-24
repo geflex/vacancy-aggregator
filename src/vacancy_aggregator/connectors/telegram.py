@@ -1,5 +1,6 @@
 """Telegram channels, forum topics and bot chats via MTProto from a user account (plan §4.5)."""
 
+import contextlib
 import json
 import re
 from collections.abc import AsyncIterator, Iterable
@@ -54,6 +55,8 @@ def make_client(env: EnvSettings, session: str = "") -> TelegramClient:
         env.telegram_api_id,
         env.telegram_api_hash.get_secret_value(),
         flood_sleep_threshold=60,  # sleep through short FloodWaits, fail on long ones
+        # Only the history is read (spec 036 §4.4): no updates, so no update state on the wire.
+        receive_updates=False,
     )
 
 
@@ -255,14 +258,24 @@ class TelegramConnector(Connector):
         self.record_posts: list[TgPost] = []
 
     async def _connect(self, env: EnvSettings) -> TelegramClient:
+        """The connected client of this connector: recheck opens many vacancies in a row, and
+        one client must serve them all (a client per vacancy flooded the account, 2026-11-24)."""
+        if self._client is not None and self._client.is_connected():
+            return self._client
         path = session_path(env)
         if not path.exists():
             raise ConnectorError("Telegram не авторизован: выполните `va tg login`")
         client = make_client(env, path.read_text(encoding="utf-8").strip())
-        await client.connect()
-        if not await client.is_user_authorized():
-            await client.disconnect()
-            raise ConnectorError("Telegram-сессия недействительна: выполните `va tg login` заново")
+        try:
+            await client.connect()
+            if not await client.is_user_authorized():
+                raise ConnectorError(
+                    "Telegram-сессия недействительна: выполните `va tg login` заново"
+                )
+        except BaseException:
+            with contextlib.suppress(Exception):
+                await client.disconnect()  # don't leave a half-open client behind
+            raise
         self._client = client
         return client
 
@@ -330,6 +343,9 @@ class TelegramConnector(Connector):
         except errors.RPCError as exc:
             raise ConnectorError(f"Telegram: {exc.__class__.__name__}: {exc}") from exc
 
+        # The history is read: release the session before the run opens follow links (a hung
+        # page must not keep the Telegram client connected).
+        await self.close()
         self.record_posts = posts
         if ctx.options.record_dir:
             _record(ctx.options.record_dir, ctx.source.id, posts)
