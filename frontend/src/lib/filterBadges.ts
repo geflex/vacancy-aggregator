@@ -27,6 +27,7 @@ const LISTS: [keyof FeedFilters, string, string][] = [
   ['company', 'Компания', 'company'],
   ['place', 'Локация', 'place'],
   ['work_format', 'Формат', 'work_format'],
+  ['remote_country', 'Страна удалёнки', 'remote_country'],
   ['seniority', 'Грейд', 'seniority'],
   ['employment', 'Занятость', 'employment'],
   ['specialization', 'Специализация', 'specialization'],

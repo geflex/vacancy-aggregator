@@ -17,6 +17,7 @@ FACET_FIELDS = (
     "company",
     "place",
     "work_format",
+    "remote_country",
     "employment",
     "seniority",
     "english_level",

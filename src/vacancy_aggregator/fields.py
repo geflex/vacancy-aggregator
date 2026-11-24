@@ -39,6 +39,8 @@ FIELDS: dict[str, FieldSpec] = {
         FieldSpec("place", "string_list", "Локация"),
         FieldSpec("location", "string_list", "Локация на площадке"),
         FieldSpec("work_format", "enum_list", "Формат работы", WORK_FORMATS),
+        # The geography of remote work given by the platform (spec 043), not the vacancy's country.
+        FieldSpec("remote_country", "string_list", "Страна удалёнки"),
         FieldSpec("employment", "enum", "Занятость", EMPLOYMENT),
         FieldSpec("experience_min", "number", "Мин. опыт, лет"),
         FieldSpec("salary_from", "number", "Зарплата от"),

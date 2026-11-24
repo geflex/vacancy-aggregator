@@ -218,6 +218,8 @@ export interface FeedFilters {
   currency?: string
   /** Nodes of the places registry; a country matches its cities (spec 022 §4.1). */
   place?: string[]
+  /** Countries and regions of remote work (spec 043). */
+  remote_country?: string[]
   work_format?: string[]
   employment?: string[]
   seniority?: string[]
