@@ -491,12 +491,19 @@ function VacancyCard() {
   const resetField = (name: string) => patchFields({}, [name])
   const groupAction = (path: string, method: string, json?: unknown) => mutate.mutate({ path, method, json })
 
+  // A vacancy opened in a new tab has no page behind it in this tab (the router's first entry is
+  // 0): «Назад» would lead out of the app, so the way back is the common feed filtered by its
+  // company (spec 001 §8.1); without a company in the registry — just the common feed.
+  const leaveAfterDelete = () => {
+    if ((window.history.state?.idx ?? 0) > 0) navigate(-1)
+    else navigate(v.company_id === null ? '/' : `/?company=${v.company_id}`, { replace: true })
+  }
   const confirmDelete = () =>
     confirmDeleteVacancy({
       manual: v.platform === 'manual',
       ownApplication: v.application?.vacancy_id === v.id,
       inGroup: v.group.length > 1,
-      onConfirm: (exclude) => remove.mutate({ id: v.id, exclude, manual: v.platform === 'manual' }, { onSuccess: () => navigate(-1) }),
+      onConfirm: (exclude) => remove.mutate({ id: v.id, exclude, manual: v.platform === 'manual' }, { onSuccess: leaveAfterDelete }),
     })
 
   return (
