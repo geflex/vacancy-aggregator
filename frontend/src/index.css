@@ -96,6 +96,17 @@ body {
   }
 }
 
+/* The duplicates tab (spec 042 §3.2): a counter jumps to its block below the sticky header. */
+.duplicates-block {
+  scroll-margin-top: 150px;
+}
+
+@media (min-width: 75em) {
+  .duplicates-block {
+    scroll-margin-top: 100px;
+  }
+}
+
 /* Comparison (spec 006 §4): differing and conflicting rows, edit buttons on hover. */
 .compare-table .compare-differs {
   background: var(--mantine-color-yellow-light);

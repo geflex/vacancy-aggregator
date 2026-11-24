@@ -13,15 +13,19 @@ from vacancy_aggregator.api.routes.vacancies.card import _detail, _get
 from vacancy_aggregator.api.schemas import (
     DedupPreview,
     DedupStatus,
+    DuplicatesCounts,
     LinkRequest,
     SimilarItem,
+    SkillSimilarItem,
     VacancyDetail,
+    VacancyDuplicates,
 )
 from vacancy_aggregator.domain import (
     autolink,
     groups,
     vacancy_views,
 )
+from vacancy_aggregator.domain import duplicates as duplicate_candidates
 from vacancy_aggregator.similarity.search import (
     find_similar,
 )
@@ -48,6 +52,61 @@ async def similar(
     by_id = await vacancy_views.vacancies_by_id(session, [s.vacancy_id for s in found])
     items = {i.id: i for i in await _items(session, list(by_id.values()))}
     return [SimilarItem(vacancy=items[s.vacancy_id], similarity=s.similarity) for s in found]
+
+
+@router.get("/vacancies/{vacancy_id}/duplicates", response_model=VacancyDuplicates)
+async def duplicates(
+    session: SessionDep,
+    settings: SettingsDep,
+    vacancy_id: int,
+    text_threshold: Annotated[float | None, Query(ge=0, le=1)] = None,
+    skills_threshold: Annotated[float | None, Query(ge=0, le=1)] = None,
+    skip_other_grade: bool | None = None,
+    skip_other_role: bool | None = None,
+) -> VacancyDuplicates:
+    """The duplicates tab and the counters in one answer (spec 042 §6)."""
+    vacancy = await _get(session, vacancy_id)
+    found = await duplicate_candidates.find(
+        session,
+        vacancy,
+        settings.dedup,
+        text_threshold=(
+            settings.dedup.similarity_threshold if text_threshold is None else text_threshold
+        ),
+        skills_threshold=(
+            settings.dedup.skills_threshold if skills_threshold is None else skills_threshold
+        ),
+        skip_other_grade=(
+            settings.dedup.skills_exclude_other_grade
+            if skip_other_grade is None
+            else skip_other_grade
+        ),
+        skip_other_role=(
+            settings.dedup.skills_exclude_other_role if skip_other_role is None else skip_other_role
+        ),
+    )
+    by_id = await vacancy_views.vacancies_by_id(
+        session, [s.vacancy_id for s in found.text] + [s.vacancy_id for s in found.skills]
+    )
+    items = {i.id: i for i in await _items(session, list(by_id.values()))}
+    return VacancyDuplicates(
+        counts=DuplicatesCounts(
+            linked=found.counts.linked,
+            pending=found.counts.pending,
+            text=found.counts.text,
+            skills=found.counts.skills,
+        ),
+        text=[
+            SimilarItem(vacancy=items[s.vacancy_id], similarity=s.similarity) for s in found.text
+        ],
+        skills=[
+            SkillSimilarItem(
+                vacancy=items[s.vacancy_id], similarity=s.similarity, common=list(s.common)
+            )
+            for s in found.skills
+        ],
+        text_stale=found.text_stale,
+    )
 
 
 @router.post("/vacancies/{vacancy_id}/links", response_model=VacancyDetail)

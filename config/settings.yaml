@@ -21,6 +21,10 @@ dedup:
   # Порог похожести (0..1) для блока «Похожие вакансии».
   similarity_threshold: 0.6
   max_candidates: 20
+  # Похожесть по навыкам внутри компании (042): порог и отсечение другого грейда/роли.
+  skills_threshold: 0.6
+  skills_exclude_other_grade: false
+  skills_exclude_other_role: false
 
 notifications:
   enabled: true

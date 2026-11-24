@@ -195,6 +195,19 @@ function GeneralTab({ doc, setDoc, deadlineChanged, recalculate, setRecalculate 
           </div>
           <NumberInput label="Сколько похожих показывать" placeholder="20" min={1} max={200} value={doc.dedup?.max_candidates ?? ''}
             onChange={(v) => set('dedup.max_candidates', v === '' ? undefined : Number(v))} />
+          <div>
+            <Text size="sm" fw={500}>Порог похожести по навыкам: {Math.round((doc.dedup?.skills_threshold ?? 0.6) * 100)}%</Text>
+            <Slider mt="xs" min={0} max={1} step={0.05} value={doc.dedup?.skills_threshold ?? 0.6}
+              onChange={(v) => set('dedup.skills_threshold', v)} label={(v) => `${Math.round(v * 100)}%`} />
+          </div>
+          <Stack gap="xs">
+            <Checkbox size="xs" label="Не показывать другой грейд в дублях по навыкам"
+              checked={doc.dedup?.skills_exclude_other_grade ?? false}
+              onChange={(e) => set('dedup.skills_exclude_other_grade', e.currentTarget.checked || undefined)} />
+            <Checkbox size="xs" label="Не показывать другую роль в дублях по навыкам"
+              checked={doc.dedup?.skills_exclude_other_role ?? false}
+              onChange={(e) => set('dedup.skills_exclude_other_role', e.currentTarget.checked || undefined)} />
+          </Stack>
           <AutoLinkSettings dedup={doc.dedup ?? {}} set={set} />
         </SimpleGrid>
       </Card>

@@ -6,16 +6,19 @@ import {
   Box,
   Button,
   Card,
+  Checkbox,
   Collapse,
   Group,
   Progress,
   Slider,
   Stack,
+  Tabs,
   Text,
   Textarea,
   TextInput,
   Title,
   Tooltip,
+  UnstyledButton,
 } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import {
@@ -36,12 +39,12 @@ import {
   IconX,
 } from '@tabler/icons-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { api } from '../api/client'
-import { keys, useCvDocuments, useCvMatches, useCvVariants, useDeleteVacancy, useFields, useInvalidateVacancies, useSettings, useSimilar, useVacancy } from '../api/hooks'
-import type { FieldOut, VacancyDetail } from '../api/types'
+import { keys, useCvDocuments, useCvMatches, useCvVariants, useDeleteVacancy, useDuplicates, useFields, useInvalidateVacancies, useSettings, useVacancy } from '../api/hooks'
+import type { DuplicatesCounts, FieldOut, SimilarItem, SkillSimilarItem, VacancyDetail, VacancyItem } from '../api/types'
 import { ApplicationBadges, ApplicationBlock, NotesEditor, PrioritySelect } from '../components/Application'
 import { InterviewBlock } from '../components/interview/InterviewBlock'
 import { CompanyBlock } from '../components/Company'
@@ -63,6 +66,7 @@ import type { FieldState, FieldStates, Step } from '../lib/history'
 import { dialogOpen } from '../lib/dialogs'
 import { fieldState, record, takeRedo, takeUndo, useHistory } from '../lib/history'
 import { QueryStatus } from '../components/QueryStatus'
+import { Sticky } from '../components/SettingsForm'
 
 function useVacancyMutation(id: number) {
   const qc = useQueryClient()
@@ -215,55 +219,166 @@ function LinkById({ vacancyId, onLink }: { vacancyId: number; onLink: (otherId: 
   )
 }
 
-function SimilarBlock({ vacancy, onLink }: { vacancy: VacancyDetail; onLink: (otherId: number) => void }) {
-  const settings = useSettings()
-  const defaultThreshold = settings.data?.effective.dedup?.similarity_threshold ?? 0.6
-  const [threshold, setThreshold] = useState<number | undefined>(undefined)
-  const similar = useSimilar(vacancy.id, threshold)
+/** A candidate row shared by the text and skills blocks (spec 042 §3.4). */
+function CandidateRow({ vacancyId, v, similarity, hint, onLink, extra }: {
+  vacancyId: number
+  v: VacancyItem
+  similarity: number
+  hint: string
+  onLink: (otherId: number) => void
+  extra?: ReactNode
+}) {
   const places = usePlaceIndex()
+  const meta = [v.source_name, v.company, formatPlaces(v.metadata.place, v.metadata.location, places), formatSalary(v.metadata)]
+    .filter(Boolean).join(' · ')
+  return (
+    <Group wrap="nowrap" justify="space-between">
+      <Stack gap={2} style={{ minWidth: 0 }}>
+        <Tooltip label={v.title} multiline maw={480} openDelay={500}>
+          <Anchor component={Link} to={`/vacancies/${v.id}`} size="sm" truncate>{v.title}</Anchor>
+        </Tooltip>
+        <Group gap={4} wrap="nowrap" style={{ minWidth: 0 }}>
+          <Tooltip label={meta} multiline maw={480} openDelay={500}>
+            <Text size="xs" c="dimmed" truncate style={{ minWidth: 0 }}>{meta}</Text>
+          </Tooltip>
+          {v.group_size > 1 && <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>· в группе из {v.group_size}</Text>}
+          {v.is_archived && <Badge size="xs" variant="light" color="gray" style={{ flexShrink: 0 }}>архив</Badge>}
+          {v.hidden && <Badge size="xs" variant="light" color="yellow" style={{ flexShrink: 0 }}>скрыта</Badge>}
+        </Group>
+      </Stack>
+      <Group gap="xs" wrap="nowrap">
+        <Tooltip label="Сравнить: текст и свойства, превью слияния">
+          <ActionIcon variant="subtle" component={Link} to={`/compare?ids=${vacancyId},${v.id}`}><IconArrowsDiff size={16} /></ActionIcon>
+        </Tooltip>
+        <Tooltip label={hint} multiline maw={320} openDelay={300}>
+          <Stack gap={2} w={70}>
+            <Text size="xs" ta="right">{Math.round(similarity * 100)}%</Text>
+            <Progress size="xs" value={similarity * 100} color={similarity > 0.8 ? 'red' : undefined} />
+          </Stack>
+        </Tooltip>
+        {extra}
+        <Button size="xs" variant="light" leftSection={<IconLink size={14} />} onClick={() => onLink(v.id)}>
+          Слинковать
+        </Button>
+      </Group>
+    </Group>
+  )
+}
+
+/** «Похожие по тексту»: the stored pairs above the threshold (spec 042 §3.4 p.2). */
+function SimilarBlock({ vacancy, items, threshold, onThreshold, onLink, stale }: {
+  vacancy: VacancyDetail
+  items: SimilarItem[]
+  threshold: number
+  onThreshold: (value: number) => void
+  onLink: (otherId: number) => void
+  stale: boolean
+}) {
   return (
     <Card withBorder>
       <Group justify="space-between" mb="xs">
-        <Title order={5}>Похожие вакансии</Title>
+        <Group gap="xs">
+          <Title order={5}>Похожие по тексту</Title>
+          {stale && (
+            <Tooltip label="Пары посчитаны для других настроек — похожесть пересчитывается">
+              <Badge size="sm" variant="light" color="yellow">пересчёт</Badge>
+            </Tooltip>
+          )}
+        </Group>
         <Group gap="xs" w={240}>
           <Text size="xs" c="dimmed">порог</Text>
-          <Slider flex={1} min={0.1} max={1} step={0.05} size="sm" value={threshold ?? defaultThreshold}
-            onChangeEnd={setThreshold} label={(v) => `${Math.round(v * 100)}%`} />
+          <Slider flex={1} min={0.1} max={1} step={0.05} size="sm" value={threshold}
+            onChangeEnd={onThreshold} label={(v) => `${Math.round(v * 100)}%`} />
         </Group>
       </Group>
-      {similar.data === undefined && <QueryStatus query={similar} size="sm" py="xs" />}
-      {similar.data?.length === 0 && <Text size="sm" c="dimmed">Нет вакансий выше порога</Text>}
+      {items.length === 0 && <Text size="sm" c="dimmed">Нет вакансий выше порога</Text>}
       <Stack gap="xs">
-        {similar.data?.map(({ vacancy: v, similarity }) => (
-          <Group key={v.id} wrap="nowrap" justify="space-between">
-            <Stack gap={0} style={{ minWidth: 0 }}>
-              <Anchor component={Link} to={`/vacancies/${v.id}`} size="sm" lineClamp={1}>{v.title}</Anchor>
-              <Text size="xs" c="dimmed" lineClamp={1}>
-                {[v.source_name, v.company, formatPlaces(v.metadata.place, v.metadata.location, places), formatSalary(v.metadata)]
-                  .filter(Boolean).join(' · ')}
-                {v.group_size > 1 ? ` · в группе из ${v.group_size}` : ''}
-                {v.hidden && <HiddenMark />}
-              </Text>
-            </Stack>
-            <Group gap="xs" wrap="nowrap">
-              <Tooltip label="Сравнить: текст и свойства, превью слияния">
-                <ActionIcon variant="subtle" component={Link} to={`/compare?ids=${vacancy.id},${v.id}`}><IconArrowsDiff size={16} /></ActionIcon>
-              </Tooltip>
-              <Tooltip label="Похожесть текста">
-                <Stack gap={2} w={70}>
-                  <Text size="xs" ta="right">{Math.round(similarity * 100)}%</Text>
-                  <Progress size="xs" value={similarity * 100} color={similarity > 0.8 ? 'red' : undefined} />
-                </Stack>
-              </Tooltip>
-              <Button size="xs" variant="light" leftSection={<IconLink size={14} />} onClick={() => onLink(v.id)}>
-                Слинковать
-              </Button>
-            </Group>
-          </Group>
+        {items.map(({ vacancy: v, similarity }) => (
+          <CandidateRow key={v.id} vacancyId={vacancy.id} v={v} similarity={similarity}
+            hint="Похожесть текста" onLink={onLink} />
         ))}
       </Stack>
-      <LinkById vacancyId={vacancy.id} onLink={onLink} />
     </Card>
+  )
+}
+
+/** «Похожие по навыкам»: the same company, the Dice score, grade/role filters (§4.2). */
+function SkillsBlock({ vacancy, items, threshold, onThreshold, skipGrade, skipRole, onSkipGrade, onSkipRole, onLink }: {
+  vacancy: VacancyDetail
+  items: SkillSimilarItem[]
+  threshold: number
+  onThreshold: (value: number) => void
+  skipGrade: boolean
+  skipRole: boolean
+  onSkipGrade: (value: boolean) => void
+  onSkipRole: (value: boolean) => void
+  onLink: (otherId: number) => void
+}) {
+  return (
+    <Card withBorder>
+      <Group justify="space-between" mb="xs">
+        <Title order={5}>Похожие по навыкам</Title>
+        <Group gap="xs" w={240}>
+          <Text size="xs" c="dimmed">порог</Text>
+          <Slider flex={1} min={0} max={1} step={0.05} size="sm" value={threshold}
+            onChangeEnd={onThreshold} label={(v) => `${Math.round(v * 100)}%`} />
+        </Group>
+      </Group>
+      <Group gap="lg" mb="xs">
+        <Checkbox size="xs" label="Не показывать другой грейд" checked={skipGrade}
+          onChange={(e) => onSkipGrade(e.currentTarget.checked)} />
+        <Checkbox size="xs" label="Не показывать другую роль" checked={skipRole}
+          onChange={(e) => onSkipRole(e.currentTarget.checked)} />
+      </Group>
+      {items.length === 0 && <Text size="sm" c="dimmed">Нет вакансий выше порога</Text>}
+      <Stack gap="xs">
+        {items.map(({ vacancy: v, similarity, common }) => (
+          <CandidateRow key={v.id} vacancyId={vacancy.id} v={v} similarity={similarity}
+            hint={common.length ? `Общие навыки: ${common.join(', ')}` : 'Общих навыков нет'}
+            onLink={onLink}
+            extra={(
+              <Tooltip label={common.length ? common.join(', ') : 'Общих навыков нет'} multiline maw={320} openDelay={300}>
+                <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>общих: {common.length}</Text>
+              </Tooltip>
+            )} />
+        ))}
+      </Stack>
+    </Card>
+  )
+}
+
+/** The four counters above the tabs (spec 042 §3.2): zero is dimmed but still clickable. */
+function DuplicatesCounters({ counts, stale, onOpen }: {
+  counts?: DuplicatesCounts
+  stale: boolean
+  onOpen: (target: string) => void
+}) {
+  const counters = [
+    { label: 'Слинкованные', value: counts?.linked, hint: 'вакансии, слинкованные с этой', target: 'duplicates-linked' },
+    { label: 'Подтвердить', value: counts?.pending, hint: 'автоссылки, которые ждут подтверждения', target: 'duplicates-linked' },
+    {
+      label: 'Текст',
+      value: counts?.text,
+      hint: stale
+        ? 'неслинкованные вакансии с похожим текстом; похожесть пересчитывается'
+        : 'неслинкованные вакансии с похожим текстом',
+      target: 'duplicates-text',
+    },
+    { label: 'Навыки', value: counts?.skills, hint: 'вакансии этой компании с похожим набором навыков', target: 'duplicates-skills' },
+  ]
+  return (
+    <Group gap={6} wrap="wrap">
+      {counters.map(({ label, value, hint, target }) => (
+        <Tooltip key={label} label={hint} multiline maw={280}>
+          <UnstyledButton onClick={() => onOpen(target)} aria-label={`${label}: ${hint}`}>
+            <Badge size="sm" variant="light" color={value === 0 ? 'gray' : 'indigo'}
+              style={{ cursor: 'pointer', opacity: value === 0 ? 0.6 : 1 }}>
+              {label} {value ?? '—'}
+            </Badge>
+          </UnstyledButton>
+        </Tooltip>
+      ))}
+    </Group>
   )
 }
 
@@ -462,10 +577,47 @@ function VacancyCard() {
   const [hiding, hidingHandlers] = useDisclosure()
   const remove = useDeleteVacancy()
   const invalidate = useInvalidateVacancies()
+  const [params, setParams] = useSearchParams()
+  const settings = useSettings()
+  const [textThreshold, setTextThreshold] = useState<number>()
+  const [skillsThreshold, setSkillsThreshold] = useState<number>()
+  const [skipGrade, setSkipGrade] = useState<boolean>()
+  const [skipRole, setSkipRole] = useState<boolean>()
+  const pendingScroll = useRef<string | null>(null)
+  const [scrollTick, setScrollTick] = useState(0)
+  // «Вакансия» is `/vacancies/{id}`, «Дубли» — `?tab=duplicates` (spec 042 §3.1).
+  const tab = params.get('tab') === 'duplicates' ? 'duplicates' : 'vacancy'
+  const duplicates = useDuplicates(id, {
+    text_threshold: textThreshold,
+    skills_threshold: skillsThreshold,
+    skip_other_grade: skipGrade,
+    skip_other_role: skipRole,
+  })
+  const openTab = (next: string, target?: string) => {
+    const nextParams = new URLSearchParams(params)
+    if (next === 'duplicates') nextParams.set('tab', 'duplicates')
+    else nextParams.delete('tab')
+    // Replace, not push: «Назад» leaves the card instead of walking the tabs (§3.1).
+    setParams(nextParams, { replace: true })
+    if (target) {
+      pendingScroll.current = target
+      setScrollTick((n) => n + 1)
+    }
+  }
+  // A counter opens the tab and scrolls to its block (§3.2).
+  useEffect(() => {
+    const target = pendingScroll.current
+    if (!target) return
+    pendingScroll.current = null
+    document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [scrollTick, tab])
 
   if (vacancy.data === undefined) return <QueryStatus query={vacancy} />
   const v = vacancy.data
   const salary = formatSalary(v.metadata)
+  const dedup = settings.data?.effective.dedup ?? {}
+  const textDefault: number = dedup.similarity_threshold ?? 0.6
+  const skillsDefault: number = dedup.skills_threshold ?? 0.6
 
   // A linked vacancy's edit may be taken for the position (spec 006 §3.4).
   const offer = (name: string) => (detail: VacancyDetail) => offerApplyToPosition(detail, name, invalidate)
@@ -561,28 +713,70 @@ function VacancyCard() {
       </Box>
       <Box className="vacancy-split-side">
         <Stack gap="md">
-          <ApplicationBlock vacancy={v} />
-          <InterviewBlock vacancyId={v.id} />
-          <NotesEditor key={v.notes} vacancy={v} />
-          <CompanyBlock vacancy={v} />
-          <GroupBlock
-            vacancy={v}
-            onUnlink={(memberId, keep) => groupAction(`/vacancies/${memberId}/group?keep_values=${keep}`, 'DELETE')}
-            onCanonical={(memberId) => groupAction(`/groups/${v.group_id}/canonical`, 'POST', { other_id: memberId })}
-            onConfirm={(memberId) => groupAction(`/vacancies/${memberId}/link/confirm`, 'POST')}
-            onReject={(memberId) => groupAction(`/vacancies/${memberId}/link/reject`, 'POST')}
-            onConfirmAll={() => groupAction(`/groups/${v.group_id}/confirm`, 'POST')}
-          />
-          <SimilarBlock vacancy={v} onLink={(otherId) => groupAction(`/vacancies/${id}/links`, 'POST', { other_id: otherId })} />
-          <Card withBorder>
-            <Group justify="space-between" mb="xs">
-              <Title order={5}>Метаданные</Title>
-              <UndoButtons vacancyId={id} fields={fields.data ?? []} onApply={apply} />
-            </Group>
-            {fields.data && (
-              <MetadataTable vacancy={v} fields={fields.data} saving={mutate.isPending} onSet={setField} onPatch={patchFields} />
-            )}
-          </Card>
+          <Sticky>
+            <Stack gap="xs" pb="xs">
+              <DuplicatesCounters counts={duplicates.data?.counts} stale={duplicates.data?.text_stale ?? false}
+                onOpen={(target) => openTab('duplicates', target)} />
+              <Tabs value={tab} onChange={(value) => value && openTab(value)}>
+                <Tabs.List>
+                  <Tabs.Tab value="vacancy">Вакансия</Tabs.Tab>
+                  <Tabs.Tab value="duplicates">Дубли</Tabs.Tab>
+                </Tabs.List>
+              </Tabs>
+            </Stack>
+          </Sticky>
+          {tab === 'vacancy' ? (
+            <>
+              <ApplicationBlock vacancy={v} />
+              <InterviewBlock vacancyId={v.id} />
+              <NotesEditor key={v.notes} vacancy={v} />
+              <CompanyBlock vacancy={v} />
+              <Card withBorder>
+                <Group justify="space-between" mb="xs">
+                  <Title order={5}>Метаданные</Title>
+                  <UndoButtons vacancyId={id} fields={fields.data ?? []} onApply={apply} />
+                </Group>
+                {fields.data && (
+                  <MetadataTable vacancy={v} fields={fields.data} saving={mutate.isPending} onSet={setField} onPatch={patchFields} />
+                )}
+              </Card>
+            </>
+          ) : (
+            <>
+              <Box id="duplicates-linked" className="duplicates-block">
+                <GroupBlock
+                  vacancy={v}
+                  onUnlink={(memberId, keep) => groupAction(`/vacancies/${memberId}/group?keep_values=${keep}`, 'DELETE')}
+                  onCanonical={(memberId) => groupAction(`/groups/${v.group_id}/canonical`, 'POST', { other_id: memberId })}
+                  onConfirm={(memberId) => groupAction(`/vacancies/${memberId}/link/confirm`, 'POST')}
+                  onReject={(memberId) => groupAction(`/vacancies/${memberId}/link/reject`, 'POST')}
+                  onConfirmAll={() => groupAction(`/groups/${v.group_id}/confirm`, 'POST')}
+                />
+              </Box>
+              {duplicates.data === undefined && <QueryStatus query={duplicates} />}
+              {duplicates.data !== undefined && (
+                <>
+                  <Box id="duplicates-text" className="duplicates-block">
+                    <SimilarBlock vacancy={v} items={duplicates.data.text}
+                      threshold={textThreshold ?? textDefault} onThreshold={setTextThreshold}
+                      stale={duplicates.data.text_stale}
+                      onLink={(otherId) => groupAction(`/vacancies/${id}/links`, 'POST', { other_id: otherId })} />
+                  </Box>
+                  <Box id="duplicates-skills" className="duplicates-block">
+                    <SkillsBlock vacancy={v} items={duplicates.data.skills}
+                      threshold={skillsThreshold ?? skillsDefault} onThreshold={setSkillsThreshold}
+                      skipGrade={skipGrade ?? dedup.skills_exclude_other_grade ?? false}
+                      skipRole={skipRole ?? dedup.skills_exclude_other_role ?? false}
+                      onSkipGrade={setSkipGrade} onSkipRole={setSkipRole}
+                      onLink={(otherId) => groupAction(`/vacancies/${id}/links`, 'POST', { other_id: otherId })} />
+                  </Box>
+                </>
+              )}
+              <Card withBorder>
+                <LinkById vacancyId={id} onLink={(otherId) => groupAction(`/vacancies/${id}/links`, 'POST', { other_id: otherId })} />
+              </Card>
+            </>
+          )}
         </Stack>
       </Box>
     </SplitView>
