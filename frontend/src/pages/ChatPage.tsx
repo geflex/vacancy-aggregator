@@ -50,6 +50,7 @@ import { QueryStatus } from '../components/QueryStatus'
 import { StartSessionModal } from '../components/interview/StartSessionModal'
 import { chatDraftKey, clearChatDraft, patchChatDraft, readChatDraft } from '../lib/chatDraft'
 import { formatDate, fromNow } from '../lib/format'
+import { useDiscardGuard } from '../lib/unsaved'
 
 const BUILTIN: ChatCommandOut[] = [
   { id: 'clear', name: 'Очистить контекст', description: 'История остаётся видимой, но следующие запросы идут без неё', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', enabled: true, unavailable: null },
@@ -97,6 +98,9 @@ export function ChatPage() {
   const [interview, setInterview] = useState<Record<string, unknown> | null>(null)
   const [title, setTitle] = useState('')
   const [seed, setSeed] = useState<{ id: string } | null>(null)
+  const closeEdit = useDiscardGuard(!!editing && editText !== editing.content, () => setEditing(null), {
+    text: 'Изменения сообщения не отправлены.',
+  })
   const abort = useRef<AbortController | null>(null)
   const feed = useRef<HTMLDivElement | null>(null)
   // Whether the feed follows new content: false as soon as the user scrolls up (§10.2).
@@ -533,12 +537,12 @@ export function ChatPage() {
         </Box>
       </Box>
 
-      <Modal opened={editing !== null} onClose={() => setEditing(null)} title="Изменить сообщение">
+      <Modal opened={editing !== null} onClose={closeEdit} title="Изменить сообщение">
         <Stack gap="sm">
           <Textarea autosize minRows={3} maxRows={12} value={editText} onChange={(e) => setEditText(e.currentTarget.value)} data-autofocus />
           <Text size="xs" c="dimmed">Ответ создаст новую ветку; старая останется в переключателе версий.</Text>
           <Group justify="flex-end">
-            <Button variant="subtle" onClick={() => setEditing(null)}>Отмена</Button>
+            <Button variant="subtle" onClick={closeEdit}>Отмена</Button>
             <Button disabled={!editText.trim()} onClick={() => void edit()}>Отправить</Button>
           </Group>
         </Stack>

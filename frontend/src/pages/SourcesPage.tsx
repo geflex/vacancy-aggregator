@@ -34,6 +34,7 @@ import { SaveButtons, SaveErrors, SourceForm, Sticky } from '../components/Setti
 import { SourceGroups } from '../components/SourceGroups'
 import { SplitView } from '../components/SplitView'
 import { PLATFORM_LABELS, RUN_STATUS, formatDate, formatDuration, fromNow } from '../lib/format'
+import { useLeaveGuard } from '../lib/unsaved'
 import { SubmitButton } from '../components/SubmitButton'
 
 function StatusBadge({ run, running }: { run: RunOut | null; running?: boolean }) {
@@ -265,6 +266,7 @@ function SourceDetail({ source, settings }: { source: SourceOut; settings: Retur
   const original = index >= 0 ? configured[index] : null
   const [draft, setDraft] = useState<SourceDocument | null>(original)
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(original)
+  useLeaveGuard(dirty, { text: 'Несохранённые настройки источника пропадут.' })
   const last = source.last_run
 
   const saveSources = (sources: SourceDocument[], onSuccess: () => void) =>

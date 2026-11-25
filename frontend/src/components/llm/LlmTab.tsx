@@ -8,18 +8,29 @@ import type { ApiError } from '../../api/client'
 import { useLlmConfig, useSaveLlmConfig, useSetLlmKey } from '../../api/llm'
 import type { LlmConfig, LlmPreset, LlmProvider } from '../../api/types'
 import { draftOf, paramsLine, type PresetDraft, presetTitle } from '../../lib/llm'
+import { useDiscardGuard } from '../../lib/unsaved'
 import { SaveErrors } from '../SettingsForm'
 import { AnalystPresets, InterviewPresets, MetadataPresets, TailorPresets } from './AnalystPresets'
 import { PresetFields } from './PresetFields'
 import { QueryStatus } from '../QueryStatus'
 
 /** Settings → «LLM»: providers with their keys, presets, the default preset (spec 015 §6). */
-export function LlmTab() {
+export function LlmTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
   const config = useLlmConfig()
   const save = useSaveLlmConfig()
   const [provider, setProvider] = useState<{ editing: LlmProvider | null } | null>(null)
   const [preset, setPreset] = useState<{ editing: LlmPreset | null } | null>(null)
   const [keyFor, setKeyFor] = useState<LlmProvider | null>(null)
+  // Unsaved prompts in the step-preset editors, one flag per list (spec 001 §8.0).
+  const [analystDirty, setAnalystDirty] = useState(false)
+  const [interviewDirty, setInterviewDirty] = useState(false)
+  const [tailorDirty, setTailorDirty] = useState(false)
+  const [metadataDirty, setMetadataDirty] = useState(false)
+  const presetsDirty = analystDirty || interviewDirty || tailorDirty || metadataDirty
+  useEffect(() => {
+    onDirtyChange?.(presetsDirty)
+  }, [presetsDirty, onDirtyChange])
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
 
   if (config.data === undefined) return <QueryStatus query={config} />
   const data = config.data
@@ -176,10 +187,10 @@ export function LlmTab() {
         </Table.ScrollContainer>
       </Card>
 
-      <AnalystPresets config={data} />
-      <InterviewPresets config={data} />
-      <TailorPresets config={data} />
-      <MetadataPresets config={data} />
+      <AnalystPresets config={data} onDirtyChange={setAnalystDirty} />
+      <InterviewPresets config={data} onDirtyChange={setInterviewDirty} />
+      <TailorPresets config={data} onDirtyChange={setTailorDirty} />
+      <MetadataPresets config={data} onDirtyChange={setMetadataDirty} />
 
       <ProviderModal state={provider} onClose={() => setProvider(null)} saving={save.isPending} existing={data.providers}
         onSave={(p, original) => {
@@ -213,8 +224,10 @@ function ProviderModal({ state, onClose, onSave, saving, existing }: {
   const taken = !original && existing.some((x) => x.id === p.id)
   const set = (patch: Partial<LlmProvider>) => setP({ ...p, ...patch })
   const clean = (): LlmProvider => ({ ...p, id: p.id.trim(), base_url: p.base_url?.trim() || null, api_key_env: p.api_key_env?.trim() || null })
+  const dirty = !!state && JSON.stringify(p) !== JSON.stringify(state.editing ?? EMPTY_PROVIDER)
+  const close = useDiscardGuard(dirty, onClose, { text: 'Изменения провайдера не сохранены.' })
   return (
-    <Modal opened={!!state} onClose={onClose} title={original ? `Провайдер ${original}` : 'Новый провайдер'}>
+    <Modal opened={!!state} onClose={close} title={original ? `Провайдер ${original}` : 'Новый провайдер'}>
       <Stack gap="sm">
         <Group grow>
           <TextInput label="id" required disabled={!!original} value={p.id} onChange={(e) => set({ id: e.currentTarget.value })} error={taken ? 'такой id уже есть' : undefined} />
@@ -228,7 +241,7 @@ function ProviderModal({ state, onClose, onSave, saving, existing }: {
           value={p.api_key_env ?? ''} onChange={(e) => set({ api_key_env: e.currentTarget.value })} />
         <Checkbox label="Принимает PDF файлом" description="иначе текст из PDF извлекается локально" checked={p.pdf_input} onChange={(e) => set({ pdf_input: e.currentTarget.checked })} />
         <Group justify="flex-end">
-          <Button variant="subtle" onClick={onClose}>Отмена</Button>
+          <Button variant="subtle" onClick={close}>Отмена</Button>
           <Button loading={saving} disabled={!p.id.trim() || taken || (p.protocol === 'openai' && !p.base_url?.trim())} onClick={() => onSave(clean(), original)}>Сохранить</Button>
         </Group>
       </Stack>
@@ -255,8 +268,11 @@ function PresetModal({ state, config, onClose, onSave, saving }: {
   }, [state])
   const original = state?.editing?.id ?? null
   const taken = !original && config.presets.some((x) => x.id === head.id.trim())
+  const start = state?.editing ?? blank()
+  const dirty = !!state && (head.id !== start.id || head.name !== start.name || JSON.stringify(draft) !== JSON.stringify(draftOf(start)))
+  const close = useDiscardGuard(dirty, onClose, { text: 'Изменения пресета не сохранены.' })
   return (
-    <Modal opened={!!state} onClose={onClose} title={original ? `Пресет ${original}` : 'Новый пресет'} size="xl">
+    <Modal opened={!!state} onClose={close} title={original ? `Пресет ${original}` : 'Новый пресет'} size="xl">
       <Stack gap="sm">
         <Group grow>
           <TextInput size="xs" label="id" required disabled={!!original} value={head.id} onChange={(e) => setHead({ ...head, id: e.currentTarget.value })}
@@ -265,7 +281,7 @@ function PresetModal({ state, config, onClose, onSave, saving }: {
         </Group>
         <PresetFields config={config} value={draft} onChange={setDraft} />
         <Group justify="flex-end">
-          <Button variant="subtle" onClick={onClose}>Отмена</Button>
+          <Button variant="subtle" onClick={close}>Отмена</Button>
           <Button loading={saving} disabled={!head.id.trim() || !draft.model.trim() || taken}
             onClick={() => onSave({ id: head.id.trim(), name: head.name.trim(), ...draft }, original)}>Сохранить</Button>
         </Group>
@@ -282,13 +298,14 @@ function KeyModal({ provider, status, onClose }: { provider: LlmProvider | null;
     setKey.reset()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when another provider opens
   }, [provider])
+  const close = useDiscardGuard(!!provider && value.trim() !== '', onClose, { text: 'Ключ не сохранён.' })
   if (!provider) return null
   const done = (message: string) => () => {
     notifications.show({ message })
     onClose()
   }
   return (
-    <Modal opened onClose={onClose} title={`Ключ API · ${provider.name || provider.id}`}>
+    <Modal opened onClose={close} title={`Ключ API · ${provider.name || provider.id}`}>
       <Stack gap="sm">
         <PasswordInput label="Ключ" placeholder="вставьте ключ" value={value} onChange={(e) => setValue(e.currentTarget.value)} data-autofocus autoComplete="off" />
         <Text size="xs" c="dimmed">Сохраняется в data/secrets.yaml (права 0600, вне git). Целиком больше нигде не показывается.</Text>
@@ -301,7 +318,7 @@ function KeyModal({ provider, status, onClose }: { provider: LlmProvider | null;
             </Tooltip>
           ) : <span />}
           <Group gap="xs">
-            <Button variant="subtle" onClick={onClose}>Отмена</Button>
+            <Button variant="subtle" onClick={close}>Отмена</Button>
             <Button disabled={!value.trim()} loading={setKey.isPending}
               onClick={() => setKey.mutate({ provider: provider.id, value }, { onSuccess: done('Ключ сохранён') })}>Сохранить</Button>
           </Group>

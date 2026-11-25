@@ -12,6 +12,7 @@ import { SubmitButton } from './SubmitButton'
 import { CountSortHeader } from './CountSortHeader'
 import { sortByCount, useCountOrder } from '../lib/tableSort'
 import { useSpecializationFilter } from '../lib/synonyms'
+import { useDiscardGuard } from '../lib/unsaved'
 import { QueryStatus } from './QueryStatus'
 
 const UNMATCHED_SHOWN = 50
@@ -158,13 +159,10 @@ export function SpecializationsTab() {
           <Button size="xs" variant="subtle" mt="xs" onClick={() => setUnmatchedLimit((n) => n + UNMATCHED_SHOWN)}>Показать ещё</Button>
         )}
       </Card>
-      <Modal opened={dialog?.kind === 'entry'} onClose={() => setDialog(null)} size="lg"
-        title={dialog?.kind === 'entry' && dialog.editing ? `Специализация «${dialog.editing.name}»` : 'Новая специализация'}>
-        {dialog?.kind === 'entry' && <EntryForm onClose={() => setDialog(null)} editing={dialog.editing} initial={dialog.initial} />}
-      </Modal>
-      <Modal opened={dialog?.kind === 'synonym'} onClose={() => setDialog(null)} title="Синоним специализации" size="lg">
-        {dialog?.kind === 'synonym' && <SynonymForm title={dialog.title} onClose={() => setDialog(null)} />}
-      </Modal>
+      {dialog?.kind === 'entry' && (
+        <EntryForm onClose={() => setDialog(null)} editing={dialog.editing} initial={dialog.initial} />
+      )}
+      {dialog?.kind === 'synonym' && <SynonymForm title={dialog.title} onClose={() => setDialog(null)} />}
     </Stack>
   )
 }
@@ -179,24 +177,30 @@ function EntryForm({ onClose, editing, initial }: {
   const [name, setName] = useState(start?.name ?? '')
   const [synonyms, setSynonyms] = useState<string[]>(start?.synonyms ?? [])
   const [fallback, setFallback] = useState<string[]>(start?.fallback ?? [])
+  const dirty = name !== (start?.name ?? '')
+    || JSON.stringify(synonyms) !== JSON.stringify(start?.synonyms ?? [])
+    || JSON.stringify(fallback) !== JSON.stringify(start?.fallback ?? [])
+  const close = useDiscardGuard(dirty, onClose, { text: 'Изменения специализации не сохранены.' })
   const edit = useEditSpecialization()
   const reload = useReload(edit)
   const specialization = { name: name.trim(), synonyms, fallback }
   const save = () =>
     edit.mutate(editing ? { op: 'update', name: editing.name, specialization } : { op: 'add', specialization }, { onSuccess: onClose })
   return (
-    <Stack gap="sm">
-      <SaveErrors error={edit.error} onReload={reload} />
-      <TextInput label="Каноническое название" data-autofocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
-      <SynonymsInput value={synonyms} onChange={setSynonyms} description="Ищутся в названии вакансии." />
-      <SynonymsInput label="По умолчанию" value={fallback} onChange={setFallback}
-        description={<>Ищутся, только если в названии не нашлось ни одной другой специализации: «Python Developer» → Backend,
-          но «Python Developer (ML)» → только AI/ML. Само название здесь не ищется.</>} />
-      <Group justify="flex-end">
-        <Button variant="subtle" onClick={onClose}>Отмена</Button>
-        <SubmitButton loading={edit.isPending} disabled={!specialization.name} onClick={save}>Сохранить</SubmitButton>
-      </Group>
-    </Stack>
+    <Modal opened onClose={close} size="lg" title={editing ? `Специализация «${editing.name}»` : 'Новая специализация'}>
+      <Stack gap="sm">
+        <SaveErrors error={edit.error} onReload={reload} />
+        <TextInput label="Каноническое название" data-autofocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
+        <SynonymsInput value={synonyms} onChange={setSynonyms} description="Ищутся в названии вакансии." />
+        <SynonymsInput label="По умолчанию" value={fallback} onChange={setFallback}
+          description={<>Ищутся, только если в названии не нашлось ни одной другой специализации: «Python Developer» → Backend,
+            но «Python Developer (ML)» → только AI/ML. Само название здесь не ищется.</>} />
+        <Group justify="flex-end">
+          <Button variant="subtle" onClick={close}>Отмена</Button>
+          <SubmitButton loading={edit.isPending} disabled={!specialization.name} onClick={save}>Сохранить</SubmitButton>
+        </Group>
+      </Stack>
+    </Modal>
   )
 }
 
@@ -208,6 +212,7 @@ function SynonymForm({ title, onClose }: { title: string; onClose: () => void })
   const [target, setTarget] = useState<string | null>(null)
   const edit = useEditSpecialization()
   const reload = useReload(edit)
+  const close = useDiscardGuard(synonym !== title || target !== null, onClose, { text: 'Синоним не добавлен.' })
   const save = () => {
     const entry = entries.find((s) => s.name === target)
     if (!entry) return
@@ -218,16 +223,18 @@ function SynonymForm({ title, onClose }: { title: string; onClose: () => void })
     )
   }
   return (
-    <Stack gap="sm">
-      <SaveErrors error={edit.error} onReload={reload} />
-      <TextInput label="Синоним" value={synonym} onChange={(e) => setSynonym(e.currentTarget.value)}
-        description="Оставьте в названии только то, что говорит о специализации, — например, «инженер-программист»" />
-      <Select label="Специализация" searchable filter={specializationFilter} data-autofocus data={entries.map((s) => s.name)} value={target} onChange={setTarget}
-        nothingFoundMessage="Нет такой специализации" />
-      <Group justify="flex-end">
-        <Button variant="subtle" onClick={onClose}>Отмена</Button>
-        <SubmitButton loading={edit.isPending} disabled={!target || !synonym.trim()} onClick={save}>Добавить синоним</SubmitButton>
-      </Group>
-    </Stack>
+    <Modal opened onClose={close} title="Синоним специализации" size="lg">
+      <Stack gap="sm">
+        <SaveErrors error={edit.error} onReload={reload} />
+        <TextInput label="Синоним" value={synonym} onChange={(e) => setSynonym(e.currentTarget.value)}
+          description="Оставьте в названии только то, что говорит о специализации, — например, «инженер-программист»" />
+        <Select label="Специализация" searchable filter={specializationFilter} data-autofocus data={entries.map((s) => s.name)} value={target} onChange={setTarget}
+          nothingFoundMessage="Нет такой специализации" />
+        <Group justify="flex-end">
+          <Button variant="subtle" onClick={close}>Отмена</Button>
+          <SubmitButton loading={edit.isPending} disabled={!target || !synonym.trim()} onClick={save}>Добавить синоним</SubmitButton>
+        </Group>
+      </Stack>
+    </Modal>
   )
 }

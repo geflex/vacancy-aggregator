@@ -7,6 +7,7 @@ import type { ReactNode } from 'react'
 import { useEditPlaces, useInvalidateVacancies, usePlaces, useUnmatchedLocations } from '../api/hooks'
 import type { PlaceIn, PlaceKind, PlacesOut } from '../api/types'
 import { placeKey } from '../lib/places'
+import { useDiscardGuard } from '../lib/unsaved'
 import { SaveErrors } from './SettingsForm'
 import { SynonymsInput } from './SkillDialogs'
 import { SubmitButton } from './SubmitButton'
@@ -257,13 +258,10 @@ export function PlacesTab() {
           <Button size="xs" variant="subtle" mt="xs" onClick={() => setUnmatchedLimit((n) => n + UNMATCHED_SHOWN)}>Показать ещё</Button>
         )}
       </Card>
-      <Modal opened={dialog?.kind === 'node'} onClose={() => setDialog(null)} size="lg"
-        title={dialog?.kind === 'node' && (dialog.editing ? `${KIND_LABELS[dialog.place.kind]} «${dialog.editing}»` : `${KIND_LABELS[dialog.place.kind]}: новая запись`)}>
-        {dialog?.kind === 'node' && <NodeForm data={data} start={dialog.place} editing={dialog.editing} onClose={() => setDialog(null)} />}
-      </Modal>
-      <Modal opened={dialog?.kind === 'synonym'} onClose={() => setDialog(null)} title="Синоним места" size="lg">
-        {dialog?.kind === 'synonym' && <SynonymForm data={data} text={dialog.text} onClose={() => setDialog(null)} />}
-      </Modal>
+      {dialog?.kind === 'node' && (
+        <NodeForm data={data} start={dialog.place} editing={dialog.editing} onClose={() => setDialog(null)} />
+      )}
+      {dialog?.kind === 'synonym' && <SynonymForm data={data} text={dialog.text} onClose={() => setDialog(null)} />}
     </Stack>
   )
 }
@@ -293,6 +291,9 @@ function NodeForm({ data, start, editing, onClose }: { data: PlacesOut; start: P
   const [code, setCode] = useState(start.code ?? '')
   const [country, setCountry] = useState<string | null>(start.country ?? null)
   const [synonyms, setSynonyms] = useState<string[]>(start.synonyms)
+  const dirty = name !== start.name || code !== (start.code ?? '') || country !== (start.country ?? null)
+    || JSON.stringify(synonyms) !== JSON.stringify(start.synonyms)
+  const close = useDiscardGuard(dirty, onClose, { text: 'Изменения места не сохранены.' })
   const edit = useEditPlaces()
   const reload = useReload(edit)
   const place: PlaceIn = {
@@ -306,24 +307,27 @@ function NodeForm({ data, start, editing, onClose }: { data: PlacesOut; start: P
   const save = () =>
     edit.mutate(editing ? { op: 'update', name: editing, place } : { op: 'add', place }, { onSuccess: onClose })
   return (
-    <Stack gap="sm">
-      <SaveErrors error={edit.error} onReload={reload} />
-      <TextInput label="Каноническое название" data-autofocus value={name} onChange={(e) => setName(e.currentTarget.value)}
-        description={renamed ? `Старое название «${editing}» станет синонимом, ручные значения у вакансий переименуются.` : undefined} />
-      {start.kind === 'country' && (
-        <TextInput label="Код ISO 3166-1" description="Две латинские буквы: PL, US. Площадки, отдающие код страны (hh), — по нему." w={260}
-          maxLength={2} value={code} onChange={(e) => setCode(e.currentTarget.value)} />
-      )}
-      {start.kind === 'city' && (
-        <Select label="Страна" searchable data={data.countries.map((c) => c.name)} value={country} onChange={setCountry}
-          nothingFoundMessage="Нет такой страны" allowDeselect={false} />
-      )}
-      <SynonymsInput value={synonyms} onChange={setSynonyms} description="Другие написания: Warsaw, Warszawa." />
-      <Group justify="flex-end">
-        <Button variant="subtle" onClick={onClose}>Отмена</Button>
-        <SubmitButton loading={edit.isPending} disabled={!place.name || (start.kind === 'city' && !country)} onClick={save}>Сохранить</SubmitButton>
-      </Group>
-    </Stack>
+    <Modal opened onClose={close} size="lg"
+      title={editing ? `${KIND_LABELS[start.kind]} «${editing}»` : `${KIND_LABELS[start.kind]}: новая запись`}>
+      <Stack gap="sm">
+        <SaveErrors error={edit.error} onReload={reload} />
+        <TextInput label="Каноническое название" data-autofocus value={name} onChange={(e) => setName(e.currentTarget.value)}
+          description={renamed ? `Старое название «${editing}» станет синонимом, ручные значения у вакансий переименуются.` : undefined} />
+        {start.kind === 'country' && (
+          <TextInput label="Код ISO 3166-1" description="Две латинские буквы: PL, US. Площадки, отдающие код страны (hh), — по нему." w={260}
+            maxLength={2} value={code} onChange={(e) => setCode(e.currentTarget.value)} />
+        )}
+        {start.kind === 'city' && (
+          <Select label="Страна" searchable data={data.countries.map((c) => c.name)} value={country} onChange={setCountry}
+            nothingFoundMessage="Нет такой страны" allowDeselect={false} />
+        )}
+        <SynonymsInput value={synonyms} onChange={setSynonyms} description="Другие написания: Warsaw, Warszawa." />
+        <Group justify="flex-end">
+          <Button variant="subtle" onClick={close}>Отмена</Button>
+          <SubmitButton loading={edit.isPending} disabled={!place.name || (start.kind === 'city' && !country)} onClick={save}>Сохранить</SubmitButton>
+        </Group>
+      </Stack>
+    </Modal>
   )
 }
 
@@ -333,6 +337,7 @@ function SynonymForm({ data, text, onClose }: { data: PlacesOut; text: string; o
   const [target, setTarget] = useState<string | null>(null)
   const edit = useEditPlaces()
   const reload = useReload(edit)
+  const close = useDiscardGuard(synonym !== text || target !== null, onClose, { text: 'Синоним не добавлен.' })
   const options = [
     ...data.countries.map((c) => ({
       group: c.name,
@@ -342,15 +347,17 @@ function SynonymForm({ data, text, onClose }: { data: PlacesOut; text: string; o
   ]
   const save = () => target && edit.mutate({ op: 'synonym', name: target, synonym: synonym.trim() }, { onSuccess: onClose })
   return (
-    <Stack gap="sm">
-      <SaveErrors error={edit.error} onReload={reload} />
-      <TextInput label="Синоним" value={synonym} onChange={(e) => setSynonym(e.currentTarget.value)}
-        description="Оставьте только название места — например, «Szczecin» из «Szczecin, Zachodniopomorskie»" />
-      <Select label="Место" searchable data-autofocus data={options} value={target} onChange={setTarget} nothingFoundMessage="Нет такого места" />
-      <Group justify="flex-end">
-        <Button variant="subtle" onClick={onClose}>Отмена</Button>
-        <SubmitButton loading={edit.isPending} disabled={!target || !synonym.trim()} onClick={save}>Добавить синоним</SubmitButton>
-      </Group>
-    </Stack>
+    <Modal opened onClose={close} title="Синоним места" size="lg">
+      <Stack gap="sm">
+        <SaveErrors error={edit.error} onReload={reload} />
+        <TextInput label="Синоним" value={synonym} onChange={(e) => setSynonym(e.currentTarget.value)}
+          description="Оставьте только название места — например, «Szczecin» из «Szczecin, Zachodniopomorskie»" />
+        <Select label="Место" searchable data-autofocus data={options} value={target} onChange={setTarget} nothingFoundMessage="Нет такого места" />
+        <Group justify="flex-end">
+          <Button variant="subtle" onClick={close}>Отмена</Button>
+          <SubmitButton loading={edit.isPending} disabled={!target || !synonym.trim()} onClick={save}>Добавить синоним</SubmitButton>
+        </Group>
+      </Stack>
+    </Modal>
   )
 }

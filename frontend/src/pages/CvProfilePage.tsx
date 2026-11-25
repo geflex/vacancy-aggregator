@@ -1,8 +1,8 @@
 import { ActionIcon, Badge, Button, Card, Checkbox, Divider, Group, MultiSelect, Select, Stack, Tabs, Text, TextInput, Title, Tooltip } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import { IconChevronDown, IconChevronRight, IconPlus } from '@tabler/icons-react'
-import { useEffect, useMemo, useState } from 'react'
-import { useBlocker, useParams, useNavigate } from 'react-router'
+import { useMemo, useState } from 'react'
+import { useParams, useNavigate } from 'react-router'
 
 import { useCvProfile, useCvProfileUsage, useSaveCvProfile, useSkills } from '../api/hooks'
 import type { CvAchievement, CvCompany, CvContactKind, CvProfileDocument, CvProfileUsage, CvSkillCategory, CvSkillOptions, CvText, CvUsedIn, CvWording } from '../api/types'
@@ -21,6 +21,7 @@ import { plural } from '../lib/format'
 import { optionKey, shownName, skillKey, skillOptions } from '../lib/skills'
 import { profileCompanies, skillMentions } from '../lib/skillMentions'
 import { useSkillFilter } from '../lib/synonyms'
+import { useLeaveGuard } from '../lib/unsaved'
 import { QueryStatus } from '../components/QueryStatus'
 
 // «История» stands apart, at the right end of the tab row (spec 009 §10).
@@ -65,18 +66,11 @@ export function CvProfilePage() {
   const saved = profile.data?.document
   const draft = edited ?? saved
   const dirty = !!edited && !!saved && JSON.stringify(edited) !== JSON.stringify(saved)
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && !nextLocation.pathname.startsWith('/cv/profile') && currentLocation.pathname !== nextLocation.pathname)
-  useEffect(() => {
-    if (blocker.state !== 'blocked') return
-    modals.openConfirmModal({
-      title: 'Уйти без сохранения?',
-      children: <Text size="sm">Несохранённые правки профиля пропадут.</Text>,
-      labels: { confirm: 'Уйти', cancel: 'Остаться' },
-      confirmProps: { color: 'red' },
-      onConfirm: () => blocker.proceed(),
-      onCancel: () => blocker.reset(),
-    })
-  }, [blocker])
+  useLeaveGuard(dirty, {
+    text: 'Несохранённые правки профиля пропадут.',
+    shouldBlock: ({ currentLocation, nextLocation }) =>
+      !nextLocation.pathname.startsWith('/cv/profile') && currentLocation.pathname !== nextLocation.pathname,
+  })
 
   if (profile.data === undefined || !draft) return <QueryStatus query={profile} />
   const update: Update = (change) => setDraft((d) => change(d ?? draft))

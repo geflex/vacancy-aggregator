@@ -9,6 +9,7 @@ import { skillEntry } from '../lib/skills'
 import { SaveErrors } from './SettingsForm'
 import { SubmitButton } from './SubmitButton'
 import { useSkillFilter } from '../lib/synonyms'
+import { useDiscardGuard } from '../lib/unsaved'
 
 function useReload(edit: ReturnType<typeof useEditSkill>) {
   const skills = useSkills()
@@ -102,11 +103,8 @@ export function SynonymsInput({ value, onChange, label = 'Синонимы', des
 
 /** A registry item: name, synonyms (`/regex/` too), «не навык». */
 export function SkillModal({ opened, onClose, editing, initial }: SkillModalProps) {
-  return (
-    <Modal opened={opened} onClose={onClose} title={editing ? `Навык «${editing.name}»` : 'Новый навык'} size="lg">
-      <SkillForm onClose={onClose} editing={editing} initial={initial} />
-    </Modal>
-  )
+  if (!opened) return null
+  return <SkillForm onClose={onClose} editing={editing} initial={initial} />
 }
 
 function SkillForm({ onClose, editing, initial }: Omit<SkillModalProps, 'opened'>) {
@@ -114,33 +112,35 @@ function SkillForm({ onClose, editing, initial }: Omit<SkillModalProps, 'opened'
   const [name, setName] = useState(start?.name ?? '')
   const [synonyms, setSynonyms] = useState<string[]>(start?.synonyms ?? [])
   const [notSkill, setNotSkill] = useState(start?.not_skill ?? false)
+  const dirty = name !== (start?.name ?? '') || notSkill !== (start?.not_skill ?? false)
+    || JSON.stringify(synonyms) !== JSON.stringify(start?.synonyms ?? [])
+  const close = useDiscardGuard(dirty, onClose, { text: 'Изменения навыка не сохранены.' })
   const edit = useEditSkill()
   const reload = useReload(edit)
   const skill = { name: name.trim(), synonyms, not_skill: notSkill }
   const save = () =>
     edit.mutate(editing ? { op: 'update', name: editing.name, skill } : { op: 'add', skill }, { onSuccess: onClose })
   return (
-    <Stack gap="sm">
-      <SaveErrors error={edit.error} onReload={reload} />
-      <TextInput label="Каноническое название" data-autofocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
-      <SynonymsInput value={synonyms} onChange={setSynonyms} />
-      <Checkbox label="Не навык — выкидывать из навыков площадок (например, «Английский язык»)" checked={notSkill}
-        onChange={(e) => setNotSkill(e.currentTarget.checked)} />
-      <Group justify="flex-end">
-        <Button variant="subtle" onClick={onClose}>Отмена</Button>
-        <SubmitButton loading={edit.isPending} disabled={!skill.name} onClick={save}>Сохранить</SubmitButton>
-      </Group>
-    </Stack>
+    <Modal opened onClose={close} title={editing ? `Навык «${editing.name}»` : 'Новый навык'} size="lg">
+      <Stack gap="sm">
+        <SaveErrors error={edit.error} onReload={reload} />
+        <TextInput label="Каноническое название" data-autofocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
+        <SynonymsInput value={synonyms} onChange={setSynonyms} />
+        <Checkbox label="Не навык — выкидывать из навыков площадок (например, «Английский язык»)" checked={notSkill}
+          onChange={(e) => setNotSkill(e.currentTarget.checked)} />
+        <Group justify="flex-end">
+          <Button variant="subtle" onClick={close}>Отмена</Button>
+          <SubmitButton loading={edit.isPending} disabled={!skill.name} onClick={save}>Сохранить</SubmitButton>
+        </Group>
+      </Stack>
+    </Modal>
   )
 }
 
 /** Add `synonym` to a skill chosen from the registry. */
 export function SynonymModal({ synonym, opened, onClose }: { synonym: string; opened: boolean; onClose: () => void }) {
-  return (
-    <Modal opened={opened} onClose={onClose} title={`«${synonym}» — синоним навыка`}>
-      <SynonymForm synonym={synonym} onClose={onClose} />
-    </Modal>
-  )
+  if (!opened) return null
+  return <SynonymForm synonym={synonym} onClose={onClose} />
 }
 
 function SynonymForm({ synonym, onClose }: { synonym: string; onClose: () => void }) {
@@ -149,6 +149,7 @@ function SynonymForm({ synonym, onClose }: { synonym: string; onClose: () => voi
   const [target, setTarget] = useState<string | null>(null)
   const edit = useEditSkill()
   const reload = useReload(edit)
+  const close = useDiscardGuard(!!target, onClose, { text: 'Синоним не добавлен.' })
   const save = () => {
     const skill = skills.find((s) => s.name === target)
     if (!skill) return
@@ -156,15 +157,17 @@ function SynonymForm({ synonym, onClose }: { synonym: string; onClose: () => voi
     edit.mutate({ op: 'update', name: skill.name, skill: { ...entry, synonyms: [...entry.synonyms, synonym] } }, { onSuccess: onClose })
   }
   return (
-    <Stack gap="sm">
-      <SaveErrors error={edit.error} onReload={reload} />
-      <Select label="Навык" searchable filter={skillFilter} data-autofocus data={skills.map((s) => s.name)} value={target} onChange={setTarget}
-        nothingFoundMessage="Нет такого навыка" />
-      <Group justify="flex-end">
-        <Button variant="subtle" onClick={onClose}>Отмена</Button>
-        <SubmitButton loading={edit.isPending} disabled={!target} onClick={save}>Добавить синоним</SubmitButton>
-      </Group>
-    </Stack>
+    <Modal opened onClose={close} title={`«${synonym}» — синоним навыка`}>
+      <Stack gap="sm">
+        <SaveErrors error={edit.error} onReload={reload} />
+        <Select label="Навык" searchable filter={skillFilter} data-autofocus data={skills.map((s) => s.name)} value={target} onChange={setTarget}
+          nothingFoundMessage="Нет такого навыка" />
+        <Group justify="flex-end">
+          <Button variant="subtle" onClick={close}>Отмена</Button>
+          <SubmitButton loading={edit.isPending} disabled={!target} onClick={save}>Добавить синоним</SubmitButton>
+        </Group>
+      </Stack>
+    </Modal>
   )
 }
 

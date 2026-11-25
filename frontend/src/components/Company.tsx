@@ -1,6 +1,6 @@
 import { Alert, Anchor, Badge, Button, Card, Collapse, Group, Stack, Text, Textarea, Title, Tooltip } from '@mantine/core'
 import { IconBuilding } from '@tabler/icons-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
 import { useEditCompany } from '../api/hooks'
@@ -51,7 +51,12 @@ export function CompanyApplications({ items }: { items: CompanyApplication[] }) 
 }
 
 /** Render with `key={companyId}`; follows a save from elsewhere unless edited (like vacancy notes). */
-export function CompanyNotesEditor({ companyId, notes }: { companyId: number; notes: string }) {
+export function CompanyNotesEditor({ companyId, notes, onDirtyChange }: {
+  companyId: number
+  notes: string
+  /** A dialog around the editor asks before closing with this draft (spec 001 §8.0). */
+  onDirtyChange?: (dirty: boolean) => void
+}) {
   const edit = useEditCompany()
   const [draft, setDraft] = useState(notes)
   const [saved, setSaved] = useState(notes)
@@ -60,6 +65,10 @@ export function CompanyNotesEditor({ companyId, notes }: { companyId: number; no
     if (draft === saved) setDraft(notes)
   }
   const dirty = draft !== notes
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
   return (
     <Stack gap={4}>
       <Textarea autosize minRows={2} maxRows={15} placeholder="Заметки о компании — общие для всех её вакансий"

@@ -10,6 +10,7 @@ import { api } from '../api/client'
 import { useCreateVacancy, useInvalidateVacancies } from '../api/hooks'
 import type { ByLinkResult, LinkCheck, RunOut } from '../api/types'
 import { PLATFORM_LABELS } from '../lib/format'
+import { useDiscardGuard } from '../lib/unsaved'
 import { SubmitButton } from './SubmitButton'
 
 const EMPTY = { title: '', url: '', company: '', description: '' }
@@ -32,6 +33,8 @@ export function CreateVacancyModal({ opened, onClose }: { opened: boolean; onClo
   const navigate = useNavigate()
   const set = (key: keyof typeof EMPTY) => (e: { currentTarget: { value: string } }) =>
     setForm({ ...form, [key]: e.currentTarget.value })
+  const dirty = link !== '' || JSON.stringify(form) !== JSON.stringify(EMPTY)
+  const close = useDiscardGuard(dirty, onClose, { text: 'Данные новой вакансии не сохранены.' })
 
   const [debounced] = useDebouncedValue(link.trim(), 400)
   const check = useQuery({
@@ -133,7 +136,7 @@ export function CreateVacancyModal({ opened, onClose }: { opened: boolean; onClo
   else if (checked) hint = `Загрузим: ${linkLabel(checked)}`
 
   return (
-    <Modal opened={opened} onClose={onClose} title="Новая вакансия" size="lg">
+    <Modal opened={opened} onClose={close} title="Новая вакансия" size="lg">
       <Stack gap="sm">
         <TextInput
             label="Ссылка на вакансию"
@@ -186,7 +189,7 @@ export function CreateVacancyModal({ opened, onClose }: { opened: boolean; onClo
           карточке после создания.
         </Text>
         <Group justify="flex-end">
-          <Button variant="subtle" onClick={onClose}>Отмена</Button>
+          <Button variant="subtle" onClick={close}>Отмена</Button>
           <SubmitButton disabled={!form.title.trim()} loading={create.isPending} onClick={submit}>Создать</SubmitButton>
         </Group>
       </Stack>

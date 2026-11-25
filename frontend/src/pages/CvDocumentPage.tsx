@@ -2,8 +2,8 @@ import { ActionIcon, Alert, Anchor, Autocomplete, Badge, Button, Card, Group, Nu
 import { getHotkeyHandler } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
 import { IconCameraPlus, IconCode, IconCopy, IconDeviceFloppy, IconDownload, IconExternalLink, IconFileTypography, IconPlayerPlay, IconPlus, IconTrash, IconX } from '@tabler/icons-react'
-import { useEffect, useState } from 'react'
-import { Link, useBlocker, useNavigate, useParams } from 'react-router'
+import { useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
 
 import { ApiError } from '../api/client'
 import { useCreateCvDocument, useCvDocument, useCvMatches, useDeleteCvDocument, usePatchCvDocument, useSaveCvDocument, useSkills } from '../api/hooks'
@@ -20,6 +20,7 @@ import { formatDate, plural } from '../lib/format'
 import { skillKey } from '../lib/skills'
 import { ApplicationsList, NameInput, NoteInput } from './CvSnapshotPage'
 import { useSkillFilter } from '../lib/synonyms'
+import { useLeaveGuard } from '../lib/unsaved'
 import { QueryStatus } from '../components/QueryStatus'
 
 /** The line LuaLaTeX stopped at, from «…, строка N» (spec 020 §4.1). */
@@ -47,24 +48,7 @@ function DocumentEditor({ document: d }: { document: CvDocumentOut }) {
   const dirty = body !== saved
   const [taking, setTaking] = useState(false)
 
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname)
-  useEffect(() => {
-    if (blocker.state !== 'blocked') return
-    modals.openConfirmModal({
-      title: 'Уйти без сохранения?',
-      children: <Text size="sm">Несохранённые правки документа пропадут.</Text>,
-      labels: { confirm: 'Уйти', cancel: 'Остаться' },
-      confirmProps: { color: 'red' },
-      onConfirm: () => blocker.proceed(),
-      onCancel: () => blocker.reset(),
-    })
-  }, [blocker])
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
+  useLeaveGuard(dirty, { text: 'Несохранённые правки документа пропадут.' })
 
   const doSave = () => {
     if (!dirty) return
