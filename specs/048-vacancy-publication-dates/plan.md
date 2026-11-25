@@ -211,7 +211,8 @@ class PublicationRef(BaseModel):
 
 Новый `frontend/src/lib/publication.ts` (или расширить `lib/format.ts`):
 
-- `relativeDay(at)` — «сегодня», «вчера», «N дней назад» (календарные дни, не «час назад»);
+- `relativeDay(at)` — до суток «3 часа назад» / «минуту назад» (как было до спеки 048), дальше
+  «вчера», «N дней назад» по календарным дням;
 - `publicationRange(first, last)` — одна дата, если тексты совпадают, иначе
   `«22 дня назад – сегодня»`;
 - `publicationHint(first, last)` — строки
