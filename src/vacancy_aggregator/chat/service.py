@@ -12,13 +12,14 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 import httpx
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.chat import context, threads
 from vacancy_aggregator.chat.commands import CLEAR, HELP, help_text, parse_input
 from vacancy_aggregator.chat.config import ChatCommand, ChatConfig, ContextBlock
 from vacancy_aggregator.companies import registry as company_registry
-from vacancy_aggregator.db.models import ChatMessage, ChatThread, Vacancy
+from vacancy_aggregator.db.models import ChatMessage, ChatThread, CvVariant, Vacancy
 from vacancy_aggregator.domain import cover_letter_draft as draft_domain
 from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.domain import generations, vacancies
@@ -598,6 +599,28 @@ async def _prepare_letter(
     )
 
 
+async def _tailor_variant(
+    session: AsyncSession, thread: ChatThread, vacancy: Vacancy, selected: CvVariant
+) -> CvVariant:
+    """The variant to tailor: the selected one if it is bound to the vacancy (spec 045 §7.1).
+
+    Otherwise its child under this vacancy is created — the selected resume itself stays as it is —
+    and the chat switches to the child, so the next command works with it."""
+    if selected.vacancy_id == vacancy.id:
+        return selected
+    info = await _vacancy_input(session, vacancy)
+    name = f"{info.company} — {info.title}" if info.company else info.title
+    taken = set(await session.scalars(select(CvVariant.name)))
+    unique, number = name, 2
+    while unique in taken:
+        unique, number = f"{name} ({number})", number + 1
+    variant = await cv_domain.create_variant(
+        session, unique, parent_id=selected.id, vacancy_id=vacancy.id
+    )
+    await threads.patch(session, thread, fields={"cv_variant_id": variant.id})
+    return variant
+
+
 async def _prepare_tailor(
     session: AsyncSession,
     thread: ChatThread,
@@ -613,14 +636,9 @@ async def _prepare_tailor(
     regenerate: bool = False,
 ) -> Plan:
     if thread.cv_variant_id is None:
-        raise ChatUnavailable(
-            "Нужен вариант резюме: выберите привязанный к вакансии вариант в шапке чата."
-        )
-    variant, _, _ = await _resume(session, thread.cv_variant_id, registry)
-    if variant.vacancy_id != vacancy.id:
-        raise ChatUnavailable(
-            "Для адаптации нужен вариант, привязанный к этой вакансии: выберите его в шапке чата."
-        )
+        raise ChatUnavailable("Нужен вариант резюме: выберите его в шапке чата.")
+    selected, _, _ = await _resume(session, thread.cv_variant_id, registry)
+    variant = await _tailor_variant(session, thread, vacancy, selected)
     try:
         ready = tailor_service.prepare(llm, secrets, preset_id)
     except tailor_service.TailorUnavailable as exc:
