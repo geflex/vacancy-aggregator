@@ -25,9 +25,11 @@ FACET_FIELDS = (
     "specialization",
     "skills",
     "tags",
+    "contacts",
     "salary_currency",
 )
-FACET_LIMIT = 200  # but companies, skills and tags: the filter lists every one (spec §8.2)
+# But companies, skills, tags and contacts: the filter lists every one (spec §8.2).
+FACET_LIMIT = 200
 
 
 @dataclass
@@ -63,7 +65,7 @@ async def facets(session: AsyncSession, source_id: str | None = None) -> FacetVa
             .where(*where, Vacancy.effective_metadata.has_key(key))
             .group_by(value)
             .order_by(func.count().desc(), value)
-            .limit(None if key in ("skills", "tags") else FACET_LIMIT)
+            .limit(None if key in ("skills", "tags", "contacts") else FACET_LIMIT)
         )
         values[key] = [(v, n) for v, n in (await session.execute(stmt)).all() if v]
     extra_keys = sorted(

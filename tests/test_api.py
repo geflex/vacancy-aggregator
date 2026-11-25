@@ -220,6 +220,55 @@ async def test_facets_list_every_skill_and_tag(client, db, monkeypatch) -> None:
     assert len(facets["work_format"]) == 1  # the others are still limited
 
 
+async def test_contacts_filter(client, db, monkeypatch) -> None:
+    """Contact values and the modes «есть», «нет», «почта», «только почта» (spec §8.2, #188)."""
+    async with db.begin() as s:
+        for external_id, contacts in {
+            "contacts-only-mail": ["hr@acme.ru"],
+            "contacts-mail-and-telegram": ["HR@acme.ru", "@acme_hr"],
+            "contacts-phone": ["+7 999 123-45-67"],
+            "contacts-none": ["  "],  # blank is not a contact
+        }.items():
+            position_sync.new_vacancy(
+                s,
+                Vacancy(
+                    source_id="hh",
+                    external_id=external_id,
+                    title=external_id,
+                    description_text="text",
+                    source_metadata={"contacts": contacts} if contacts else {},
+                ),
+            )
+        await position_sync.apply(s)
+    only_mail, mail_tg = "contacts-only-mail@hh", "contacts-mail-and-telegram@hh"
+    phone, none = "contacts-phone@hh", "contacts-none@hh"
+    assert set(await ids(client, contacts="hr@acme.ru")) == {only_mail, mail_tg}
+    assert set(await ids(client, contacts=" HR@ACME.RU ")) == {only_mail, mail_tg}
+    assert set(await ids(client, contacts_email="any")) == {only_mail, mail_tg}
+    assert await ids(client, contacts_email="only") == [only_mail]
+    assert set(await ids(client, has_contacts="true")) == {
+        only_mail,
+        mail_tg,
+        phone,
+        "Senior Python Developer@tg",
+    }
+    assert set(await ids(client, has_contacts="false")) == {
+        none,
+        "Senior Python Developer@hh",
+        "Java разработчик@hh",
+        "Старый Python стажёр@tg",
+    }
+    everything = set(await ids(client))
+    without_only_mail = set(await ids(client, exclude="contacts", contacts_email="only"))
+    assert without_only_mail == everything - {only_mail}
+    assert set(await ids(client, exclude="contacts", has_contacts="true")) == set(
+        await ids(client, has_contacts="false")
+    )
+    monkeypatch.setattr("vacancy_aggregator.api.routes.meta._CACHE", {})
+    facets = (await client.get("/api/metadata/facets")).json()["values"]["contacts"]
+    assert dict(map(tuple, facets))["+7 999 123-45-67"] == 1
+
+
 async def test_missing_field_filters(client) -> None:
     no_company = ["Senior Python Developer@tg", "Старый Python стажёр@tg"]
     assert await ids(client, missing="company") == no_company
