@@ -1,6 +1,6 @@
 # 046 — Черновик сопроводительного письма в БД (B94)
 
-- **Статус:** Approved (2026-11-25)
+- **Статус:** Implemented (2026-11-25)
 - **Создано:** 2026-11-25
 - **Автор:** geflex
 - **Основа:** [#125](https://github.com/geflex/vacancy-aggregator/issues/125) (B94);
@@ -206,3 +206,6 @@
   диалога отклика, общий черновик с чатом (045), `/cl-eval` по черновику.
 - 2026-11-25 — Approved. Решено: один черновик на вакансию (несколько — потом); `/cl-write` не
   затирает непустой черновик без действия пользователя. Plan/tasks — в сессии реализации.
+- 2026-11-25 — Implemented: draft table, API, apply dialog autosave, generation writes the
+  draft, chat `/cl-write` / `/cl-eval` / «Сохранить как черновик». Plan and tasks — `plan.md`,
+  `tasks.md`.

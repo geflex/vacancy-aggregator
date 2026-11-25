@@ -1,6 +1,6 @@
 # 045 — Чат по вакансии: свободные запросы, команды и ветки
 
-- **Статус:** Approved (2026-11-25)
+- **Статус:** Implemented (2026-11-25)
 - **Создано:** 2026-11-25
 - **Автор:** geflex
 - **Основа:** [#165](https://github.com/geflex/vacancy-aggregator/issues/165) (этап 1);
@@ -730,3 +730,6 @@ limits:
 - 2026-11-25 — Approved. Решено: отдельная вкладка «Чат»; один черновик письма на вакансию (046);
   `/cl-write` не затирает непустой черновик без действия пользователя; свободный ответ
   сохраняется как черновик, а не как генерация. Plan/tasks — в сессии реализации.
+- 2026-11-25 — Implemented: part A (chat, commands, branches, context) and part B
+  (`/cv-tailor`, `/cl-write`, `/cl-eval`, `/interview-prepare`), plus 046. Plan and tasks —
+  `plan.md`, `tasks.md`.
