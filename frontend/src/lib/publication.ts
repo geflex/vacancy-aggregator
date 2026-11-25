@@ -5,8 +5,18 @@ import type { PublicationRef, TodayStats } from '../api/types'
 import { localDay } from './deadline'
 import { plural } from './format'
 
-/** «сегодня», «вчера», «N дней назад» by calendar days in the settings' zone. */
+const HOUR_MS = 60 * 60 * 1000
+const DAY_MS = 24 * HOUR_MS
+
+/** «3 часа назад», «минуту назад» within a day (as before spec 048), else «вчера»/«N дней назад»
+ * by calendar days in the settings' zone. */
 export function relativeDay(at: string, policy?: TodayStats): string {
+  const elapsed = dayjs().valueOf() - dayjs(at).valueOf()
+  if (elapsed >= 0 && elapsed < DAY_MS) {
+    const minutes = Math.max(1, Math.round(elapsed / 60_000))
+    if (minutes < 60) return `${plural(minutes, 'минуту', 'минуты', 'минут')} назад`
+    return `${plural(Math.round(minutes / 60), 'час', 'часа', 'часов')} назад`
+  }
   const today = policy?.day ?? dayjs().format('YYYY-MM-DD')
   const day = policy ? localDay(at, policy.timezone) : dayjs(at).format('YYYY-MM-DD')
   const days = dayjs(today).diff(dayjs(day), 'day')
@@ -15,7 +25,7 @@ export function relativeDay(at: string, policy?: TodayStats): string {
   return `${plural(days, 'день', 'дня', 'дней')} назад`
 }
 
-/** «22 дня назад – сегодня»; one date when both give the same text (spec 048 §6.1). */
+/** «22 дня назад – 3 часа назад»; one date when both give the same text (spec 048 §6.1). */
 export function publicationRange(first: string, last: string, policy?: TodayStats): string {
   const from = relativeDay(first, policy)
   const to = relativeDay(last, policy)
