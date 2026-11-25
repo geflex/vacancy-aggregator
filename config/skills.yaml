@@ -366,8 +366,10 @@ skills:
   # --- процессы и аналитика -------------------------------------------------------------------
   - name: Jira
     synonyms: [atlassian jira]
+    not_skill: true
   - name: Confluence
     synonyms: [atlassian confluence]
+    not_skill: true
   - name: Scrum
     synonyms: []
   - name: Kanban
@@ -514,6 +516,7 @@ skills:
     synonyms: []
   - name: Bitbucket
     synonyms: []
+    not_skill: true
   - name: Swagger
     synonyms: []
   - name: Locust
@@ -672,3 +675,47 @@ skills:
   - name: Docker Compose
     synonyms:
       - docker-compose
+  - name: DevTools
+    synonyms: []
+  - name: BeautifulSoup
+    synonyms: []
+  - name: Аналитический склад ума
+    synonyms: []
+    not_skill: true
+  - name: Scrapy
+    synonyms: []
+  - name: ROS2
+    synonyms: []
+  - name: Module Federation
+    synonyms: []
+  - name: Mantine
+    synonyms: []
+  - name: databases
+    synonyms: []
+    not_skill: true
+  - name: integrations
+    synonyms: []
+    not_skill: true
+  - name: api design
+    synonyms: []
+    not_skill: true
+  - name: Разработка
+    synonyms: []
+    not_skill: true
+  - name: Backend
+    synonyms: []
+    not_skill: true
+  - name: Fullstack
+    synonyms: []
+    not_skill: true
+  - name: cloud-native
+    synonyms: []
+    not_skill: true
+  - name: Robotics
+    synonyms: []
+  - name: automation
+    synonyms: []
+    not_skill: true
+  - name: open-source repositories
+    synonyms: []
+    not_skill: true

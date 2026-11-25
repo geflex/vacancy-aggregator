@@ -206,7 +206,8 @@ countries:
       - {name: Порту, synonyms: [Porto]}
   - name: Великобритания
     code: GB
-    synonyms: ['/(?i)великобритани\w*|\bбритани\w*|\bunited\s+kingdom\b/', '/\bUK\b/', GBR, England, Англия, Scotland]
+    synonyms: ['/(?i)великобритани\w*|\bбритани\w*|\bunited\s+kingdom\b/', '/\bUK\b/',
+      GBR, England, Англия, Scotland]
     cities:
       - {name: Лондон, synonyms: ['/(?i)\bлондон\w*|\blondon\b/']}
       - {name: Манчестер, synonyms: [Manchester]}
@@ -228,6 +229,7 @@ countries:
       - {name: Лион, synonyms: [Lyon]}
       - {name: Страсбург, synonyms: [Strasbourg]}
       - Roissy-en-France
+      - {name: Тулуза, synonyms: [Toulouse]}
   - name: Италия
     code: IT
     synonyms: ['/(?i)\bитали\w*/', Italy, Italia]
@@ -274,6 +276,8 @@ countries:
   - name: Болгария
     code: BG
     synonyms: ['/(?i)\bболгари\w*/', Bulgaria]
+    cities:
+      - София
   - name: Греция
     code: GR
     synonyms: ['/(?i)\bгреци\w*/', Greece]
@@ -457,12 +461,13 @@ countries:
     synonyms: [Seychelles]
 regions:
   - name: Весь мир
-    synonyms: ['/(?i)(?<![a-z] )\bworldwide\b|\bвесь мир\b/', Anywhere in the World]
+    synonyms: ['/(?i)(?<![a-z] )\bworldwide\b|\bвесь мир\b/', Anywhere in the 
+          World]
   - name: Европа
     synonyms: ['/(?i)\bевроп\w*|\beurope\b|\b(?:eu|ес)\b|\bemea\b/']
   - name: Латинская Америка
     synonyms: [Latin America, LATAM]
   - name: СНГ
     synonyms: [CIS]
-ignore: [Remote, Remote work, Удалённо, Удаленно, Неполный рабочий день, Фриланс, Hybrid, Flexible,
-  Office]
+ignore: [Remote, Remote work, Удалённо, Удаленно, Неполный рабочий день, Фриланс,
+  Hybrid, Flexible, Office]

@@ -36,13 +36,11 @@ notifications:
   # template: |
   #   ...
   run:                  # сообщение сразу после прогона или батча
-    enabled: true
+    enabled: false
     manual: true        # разрешать уведомлять о ручных и CLI-запусках
   digest:               # сообщение по расписанию за период с прошлой отправки
-    enabled: false
-    schedule: "0 9 * * *"   # интервал (1d) или cron, UTC
-  all_max_items: 10     # лимит для «Все» по умолчанию; 0 — набор не выводится
-  sets: []              # выбранные наборы ленты: [{id: 3, max_items: 10}]
+    enabled: true
+    schedule: "4h"          # интервал (1d) или cron, UTC
   dedupe_sets: true     # не дублировать вакансии между наборами
 
 worker:
@@ -53,7 +51,7 @@ timezone: Europe/Minsk
 
 applications:
   # Откликнуться в течение N дней после публикации; он же период ленты по умолчанию.
-  deadline_days: 7
+  deadline_days: 10
   # Подсвечивать в ленте, когда до последнего дня осталось N дней или меньше.
   deadline_warn_days: 1
   # Цель: откликов в день; 0 — без цели.
@@ -243,4 +241,22 @@ sources:
     platform: telegram
     url: '@bellintegrator_career'
     name: Bellintegrator
+  - id: tg-jobs-it
+    platform: telegram
+    name: Jobs_IT
+    url: https://t.me/jobs_it
+    follow_links:
+      - hh
+      - talanto
+      - hirify
+      - rvc
+      - habr
+      - geekjob
+      - getmatch
+      - telegraph
 schedule_jitter: 20m
+vacancy_language:
+  mode: delete
+exclude_keywords:
+  - '#cv'
+  - '#резюме'
