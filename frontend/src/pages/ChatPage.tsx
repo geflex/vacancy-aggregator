@@ -21,7 +21,7 @@ import {
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
 import { IconPlus, IconTrash } from '@tabler/icons-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import {
@@ -48,6 +48,7 @@ import { Composer } from '../components/chat/Composer'
 import { PageHeader } from '../components/PageHeader'
 import { QueryStatus } from '../components/QueryStatus'
 import { StartSessionModal } from '../components/interview/StartSessionModal'
+import { chatDraftKey, clearChatDraft, patchChatDraft, readChatDraft } from '../lib/chatDraft'
 import { formatDate, fromNow } from '../lib/format'
 
 const BUILTIN: ChatCommandOut[] = [
@@ -58,6 +59,9 @@ const BUILTIN: ChatCommandOut[] = [
 interface Streaming {
   user: string | null
   command: string | null
+  /** Server ids of the turn: the feed must not draw them a second time while it streams. */
+  userId: number | null
+  assistantId: number | null
   text: string
   error: string | null
 }
@@ -84,25 +88,69 @@ export function ChatPage() {
   const deleteDraft = useDeleteDraft(vacancyId)
   const draft = useDraft(vacancyId, activeId !== null)
 
-  const [newVariant, setNewVariant] = useState<number | null>(null)
-  const [newPreset, setNewPreset] = useState<string | null>(null)
+  const newDraftKey = chatDraftKey(vacancyId, 'new')
+  const [newVariant, setNewVariant] = useState<number | null>(() => readChatDraft(newDraftKey).variant)
+  const [newPreset, setNewPreset] = useState<string | null>(() => readChatDraft(newDraftKey).preset)
   const [stream, setStream] = useState<Streaming | null>(null)
   const [editing, setEditing] = useState<ChatMessage | null>(null)
   const [editText, setEditText] = useState('')
   const [interview, setInterview] = useState<Record<string, unknown> | null>(null)
   const [title, setTitle] = useState('')
+  const [seed, setSeed] = useState<{ id: string } | null>(null)
   const abort = useRef<AbortController | null>(null)
-  const bottom = useRef<HTMLDivElement | null>(null)
+  const feed = useRef<HTMLDivElement | null>(null)
+  // Whether the feed follows new content: false as soon as the user scrolls up (§10.2).
+  const stick = useRef(true)
+  // A feed resize (window, composer growing) keeps it at the bottom while the user follows.
+  const feedResize = useRef<ResizeObserver | null>(null)
+  const attachFeed = useCallback((node: HTMLDivElement | null) => {
+    feedResize.current?.disconnect()
+    feed.current = node
+    if (!node) return
+    feedResize.current = new ResizeObserver(() => {
+      if (stick.current) node.scrollTop = node.scrollHeight
+    })
+    feedResize.current.observe(node)
+  }, [])
+  // The chat created from the new-chat screen: its draft's resume and preset are now in the row.
+  const createdChat = useRef<number | null>(null)
 
   const detail = chat.data
   useEffect(() => {
     if (detail) setTitle(detail.title)
   }, [detail])
 
-  // The feed scrolls to the newest message while the user has not scrolled up.
+  // A different chat starts at its newest message.
   useEffect(() => {
-    if (stream) bottom.current?.scrollIntoView({ block: 'end' })
-  }, [stream?.text, stream])
+    stick.current = true
+  }, [activeId])
+
+  // The feed scrolls by its own height, never by `scrollIntoView`: the page itself stays put and a
+  // finished stream does not throw the feed back to the start (issue #180). Runs after every commit:
+  // the feed may mount later than the chat data (other queries), and then the height is final.
+  useLayoutEffect(() => {
+    const el = feed.current
+    if (el && stick.current) el.scrollTop = el.scrollHeight
+  })
+
+  const onFeedScroll = () => {
+    const el = feed.current
+    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+  }
+
+  // A new chat's draft holds the chosen resume and preset until the chat exists (spec §10.4).
+  useEffect(() => {
+    if (activeId !== null) return
+    const stored = readChatDraft(newDraftKey)
+    setNewVariant(stored.variant)
+    setNewPreset(stored.preset)
+  }, [activeId, newDraftKey])
+
+  useEffect(() => {
+    if (activeId === null || createdChat.current !== activeId) return
+    createdChat.current = null
+    clearChatDraft(newDraftKey)
+  }, [activeId, newDraftKey])
 
   if (config.data === undefined) return <QueryStatus query={config} />
   if (llm.data === undefined) return <QueryStatus query={llm} />
@@ -114,8 +162,11 @@ export function ChatPage() {
   const llmConfig = llm.data
   const allVariants = variants.data ?? []
   const bound = allVariants.filter((v) => v.vacancy?.id === vacancyId)
-  const headerVariant = detail?.cv_variant_id ?? newVariant ?? bound[0]?.id ?? null
-  const headerPreset = detail?.preset_id ?? newPreset
+  // A draft may outlive a deleted resume or a preset removed from llm.yaml: fall back, not fail.
+  const draftedVariant = newVariant !== null && allVariants.some((v) => v.id === newVariant) ? newVariant : null
+  const draftedPreset = newPreset !== null && llmConfig.presets.some((p) => p.id === newPreset) ? newPreset : null
+  const headerVariant = detail?.cv_variant_id ?? draftedVariant ?? bound[0]?.id ?? null
+  const headerPreset = detail?.preset_id ?? draftedPreset
   const chatCommands = [...BUILTIN, ...cfg.commands.filter((c) => c.enabled)]
 
   const presetProvider = (id: string | null | undefined) =>
@@ -160,26 +211,31 @@ export function ChatPage() {
   ) => (e: ChatEvent) => {
     if ('delta' in e) setStream((s) => (s ? { ...s, text: s.text + e.delta } : s))
     else if ('error' in e) setStream((s) => (s ? { ...s, error: e.error } : s))
+    else if ('user_message' in e) setStream((s) => (s ? { ...s, userId: e.user_message.id } : s))
+    else if ('assistant_message_id' in e) setStream((s) => (s ? { ...s, assistantId: e.assistant_message_id } : s))
     onEvent(e)
   }
 
-  const finish = () => {
+  const finish = async () => {
     abort.current = null
+    // The stream stays on screen until the saved messages arrive: removing it first would shrink
+    // the feed for a moment, and the scroll event would mistake it for "the user is at the bottom".
     // The new chat's id appears after navigation: invalidate the whole chat group, not one key.
-    queries.invalidateQueries({ queryKey: ['chat'] })
-    queries.invalidateQueries({ queryKey: ['draft'] })
+    await queries.invalidateQueries({ queryKey: ['chat'] })
+    await queries.invalidateQueries({ queryKey: ['draft'] })
+    setStream(null)
     // A stopped stream is saved by the server a moment after the client goes away.
     window.setTimeout(() => {
       queries.invalidateQueries({ queryKey: ['chat'] })
       queries.invalidateQueries({ queryKey: ['draft'] })
     }, 1200)
-    setStream(null)
   }
 
   const run = async (id: number, text: string, command: string | null, parentId: number | null) => {
     const controller = new AbortController()
     abort.current = controller
-    setStream({ user: text, command, text: '', error: null })
+    stick.current = true
+    setStream({ user: text, command, userId: null, assistantId: null, text: '', error: null })
     try {
       await sendMessage(
         id,
@@ -190,7 +246,7 @@ export function ChatPage() {
     } catch (error) {
       fail(error)
     } finally {
-      finish()
+      await finish()
     }
   }
 
@@ -204,6 +260,7 @@ export function ChatPage() {
           preset_id: headerPreset,
         })
         id = created.id
+        createdChat.current = created.id
         navigate(`/vacancies/${vacancyId}/chat/${id}`, { replace: true })
       }
       await run(id, text, command, null)
@@ -218,13 +275,14 @@ export function ChatPage() {
     if (activeId === null || stream) return
     const controller = new AbortController()
     abort.current = controller
-    setStream({ user: null, command: null, text: '', error: null })
+    stick.current = true
+    setStream({ user: null, command: null, userId: null, assistantId: null, text: '', error: null })
     try {
       await regenerateMessage(activeId, message.id, streamEvents(() => undefined), controller.signal)
     } catch (error) {
       fail(error)
     } finally {
-      finish()
+      await finish()
     }
   }
 
@@ -234,7 +292,8 @@ export function ChatPage() {
     setEditing(null)
     const controller = new AbortController()
     abort.current = controller
-    setStream({ user: editText, command: source.command_id, text: '', error: null })
+    stick.current = true
+    setStream({ user: editText, command: source.command_id, userId: null, assistantId: null, text: '', error: null })
     try {
       await sendMessage(
         activeId,
@@ -245,7 +304,7 @@ export function ChatPage() {
     } catch (error) {
       fail(error)
     } finally {
-      finish()
+      await finish()
     }
   }
 
@@ -266,11 +325,7 @@ export function ChatPage() {
     }
   }
 
-  const openNew = () => {
-    setNewVariant(null)
-    setNewPreset(null)
-    navigate(`/vacancies/${vacancyId}/chat?new=1`)
-  }
+  const openNew = () => navigate(`/vacancies/${vacancyId}/chat?new=1`)
 
   const confirmDelete = () =>
     modals.openConfirmModal({
@@ -288,13 +343,21 @@ export function ChatPage() {
 
   const setVariant = (value: string | null) => {
     const variant = value ? Number(value) : null
-    if (activeId !== null) patch.mutate({ id: activeId, cv_variant_id: variant })
-    else setNewVariant(variant)
+    if (activeId !== null) {
+      patch.mutate({ id: activeId, cv_variant_id: variant })
+    } else {
+      setNewVariant(variant)
+      patchChatDraft(newDraftKey, { variant })
+    }
   }
 
   const setPreset = (value: string | null) => {
-    if (activeId !== null) patch.mutate({ id: activeId, preset_id: value })
-    else setNewPreset(value)
+    if (activeId !== null) {
+      patch.mutate({ id: activeId, preset_id: value })
+    } else {
+      setNewPreset(value)
+      patchChatDraft(newDraftKey, { preset: value })
+    }
   }
 
   const saveTitle = () => {
@@ -303,8 +366,19 @@ export function ChatPage() {
     patch.mutate({ id: activeId, title: next })
   }
 
+  const pickCommand = (command: ChatCommandOut) => {
+    if (problem(command)) return
+    setSeed({ id: command.id })
+  }
+
   const list = chats.data
   const messages = detail?.messages ?? []
+  // While a turn streams, its user message and running answer are already in the feed after the
+  // new chat is fetched: draw them once, from the stream (issue #180).
+  const hidden = new Set<number>()
+  if (stream?.userId != null) hidden.add(stream.userId)
+  if (stream?.assistantId != null) hidden.add(stream.assistantId)
+  const shown = hidden.size ? messages.filter((m) => !hidden.has(m.id)) : messages
   const actions = {
     vacancyId,
     busy: !!stream,
@@ -316,16 +390,16 @@ export function ChatPage() {
   }
 
   return (
-    <Stack gap="md">
+    <Box className="chat-split">
       <PageHeader title="Чат по вакансии">
         <Anchor component={Link} to={`/vacancies/${vacancyId}`} size="sm">{vacancy.data.title}</Anchor>
       </PageHeader>
-      <Group align="flex-start" gap="md" wrap="nowrap">
-        <Box visibleFrom="md" w={250} style={{ flexShrink: 0 }}>
-          <Card withBorder p="xs">
-            <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} fullWidth onClick={openNew}>
-              Новый чат
-            </Button>
+      <Box className="chat-split-body">
+        <Card withBorder p="xs" visibleFrom="md" className="chat-chats">
+          <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} fullWidth onClick={openNew}>
+            Новый чат
+          </Button>
+          <Box className="chat-chats-list">
             <Stack gap={2} mt="xs">
               {list.map((item) => (
                 <UnstyledButton key={item.id} component={Link} to={`/vacancies/${vacancyId}/chat/${item.id}`}
@@ -339,9 +413,10 @@ export function ChatPage() {
               ))}
               {list.length === 0 && <Text size="sm" c="dimmed" p="xs">Чатов пока нет</Text>}
             </Stack>
-          </Card>
-        </Box>
-        <Stack gap="sm" style={{ flex: 1, minWidth: 0 }}>
+          </Box>
+        </Card>
+
+        <Box className="chat-dialog">
           <Card withBorder p="sm">
             <Group gap="xs" wrap="wrap" align="flex-end">
               {activeId !== null ? (
@@ -351,7 +426,7 @@ export function ChatPage() {
               ) : (
                 <Badge size="lg" variant="light">Новый чат</Badge>
               )}
-              <Select size="xs" label="Резюме" w={230} searchable clearable value={headerVariant === null ? null : String(headerVariant)}
+              <Select size="xs" label="Резюме" w={230} searchable clearable placeholder="Не выбран" value={headerVariant === null ? null : String(headerVariant)}
                 onChange={setVariant} data={[
                   ...(bound.length ? [{ group: 'Под вакансию', items: bound.map((v) => ({ value: String(v.id), label: v.name })) }] : []),
                   ...(allVariants.filter((v) => v.vacancy?.id !== vacancyId).length ? [{
@@ -359,8 +434,6 @@ export function ChatPage() {
                     items: allVariants.filter((v) => v.vacancy?.id !== vacancyId).map((v) => ({ value: String(v.id), label: v.name })),
                   }] : []),
                 ]} />
-              <Select size="xs" label="Пресет" w={190} clearable placeholder="по умолчанию" value={headerPreset}
-                onChange={setPreset} data={llmConfig.presets.map((p) => ({ value: p.id, label: p.name || p.id }))} />
               <Group gap={4} ml="auto">
                 <Button size="xs" variant="subtle" component={Link} to={`/vacancies/${vacancyId}`}>К вакансии</Button>
                 {activeId !== null && (
@@ -372,11 +445,14 @@ export function ChatPage() {
                 )}
               </Group>
             </Group>
-            {activeId === null && (
-              <Select mt="xs" size="xs" hiddenFrom="md" placeholder="Чат" label="Чаты"
-                value={null} onChange={(v) => v && navigate(`/vacancies/${vacancyId}/chat/${v}`)}
-                data={list.map((c) => ({ value: String(c.id), label: c.title }))} />
-            )}
+            <Select mt="xs" size="xs" hiddenFrom="md" label="Чаты"
+              value={activeId === null ? 'new' : String(activeId)}
+              onChange={(v) => {
+                if (!v) return
+                if (v === 'new') openNew()
+                else navigate(`/vacancies/${vacancyId}/chat/${v}`)
+              }}
+              data={[{ value: 'new', label: 'Новый чат' }, ...list.map((c) => ({ value: String(c.id), label: c.title }))]} />
           </Card>
 
           {cfg.errors.length > 0 && (
@@ -403,50 +479,59 @@ export function ChatPage() {
             </Alert>
           )}
 
-          <Card withBorder p="sm" style={{ minHeight: 380 }}>
-            <Stack gap="sm" mah="60vh" style={{ overflowY: 'auto' }}>
-              {activeId !== null && messages.length === 0 && (
-                <Stack gap="xs" align="center" py="xl">
+          <Card withBorder p="sm" className="chat-feed-card">
+            <Box ref={attachFeed} className="chat-feed" onScroll={onFeedScroll}>
+              {shown.length === 0 && !stream && (
+                <Stack gap="xs" align="center" className="chat-empty">
                   <Title order={5}>Спросите что угодно о вакансии</Title>
                   <Text size="sm" c="dimmed" ta="center">Или начните с команды: / в поле ввода.</Text>
                   <SimpleGrid cols={{ base: 1, sm: 2 }} w="100%">
                     {chatCommands.map((c) => (
-                      <PaperLine key={c.id} command={c} why={problem(c)} />
+                      <CommandCard key={c.id} command={c} why={problem(c)} onPick={() => pickCommand(c)} />
                     ))}
                   </SimpleGrid>
                 </Stack>
               )}
-              {messages.map((message) => (
+              {shown.map((message) => (
                 <ChatMessageView key={message.id} chatId={activeId!} message={message} actions={actions} />
               ))}
               {stream && (
                 <>
                   {stream.user !== null && (
-                    <Group justify="flex-end" gap={4}>
-                      {stream.command && <Badge size="sm" variant="light">/{stream.command}</Badge>}
-                      <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{stream.user}</Text>
-                    </Group>
+                    <Box className="chat-msg chat-msg-user">
+                      <Box className="chat-bubble">
+                        <Box className="chat-msg-content">
+                          <Box className="chat-msg-text" component="div">
+                            {stream.command && <Badge className="chat-cmd-chip" size="sm" variant="light">/{stream.command}</Badge>}
+                            {stream.user}
+                          </Box>
+                        </Box>
+                      </Box>
+                    </Box>
                   )}
                   <StreamingAnswer text={stream.text} error={stream.error} />
                 </>
               )}
-              <div ref={bottom} />
-            </Stack>
+            </Box>
           </Card>
 
-          <Composer
-            commands={chatCommands}
-            presets={llmConfig.presets.map((p) => ({ value: p.id, label: p.name || p.id }))}
-            presetId={headerPreset}
-            onPreset={setPreset}
-            busy={!!stream}
-            draftKey={`${vacancyId}:${activeId ?? 'new'}`}
-            problem={problem}
-            onSend={send}
-            onStop={() => abort.current?.abort()}
-          />
-        </Stack>
-      </Group>
+          <Card withBorder p="sm" className="chat-composer-card">
+            <Composer
+              commands={chatCommands}
+              presets={llmConfig.presets.map((p) => ({ value: p.id, label: p.name || p.id }))}
+              presetId={headerPreset}
+              onPreset={setPreset}
+              busy={!!stream}
+              draftKey={activeId === null ? newDraftKey : chatDraftKey(vacancyId, activeId)}
+              problem={problem}
+              seed={seed}
+              onSeedUsed={() => setSeed(null)}
+              onSend={send}
+              onStop={() => abort.current?.abort()}
+            />
+          </Card>
+        </Box>
+      </Box>
 
       <Modal opened={editing !== null} onClose={() => setEditing(null)} title="Изменить сообщение">
         <Stack gap="sm">
@@ -466,19 +551,19 @@ export function ChatPage() {
         presetId={typeof interview?.preset_id === 'string' ? interview.preset_id : null}
         note={typeof interview?.wishes === 'string' ? interview.wishes : null}
       />
-    </Stack>
+    </Box>
   )
 }
 
-function PaperLine({ command, why }: { command: ChatCommandOut; why: string | null }) {
+function CommandCard({ command, why, onPick }: { command: ChatCommandOut; why: string | null; onPick: () => void }) {
   return (
-    <Box p="xs" style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 8 }}>
-      <Group gap={6} wrap="nowrap">
-        <Text size="sm" fw={600}>/{command.id}</Text>
+    <UnstyledButton className="chat-cmd-card" onClick={onPick} disabled={!!why}>
+      <Group gap={6} wrap="wrap">
+        <Text size="sm" fw={600} style={{ whiteSpace: 'nowrap' }}>/{command.id}</Text>
         <Text size="sm">{command.name}</Text>
         {why && <Badge size="xs" color="orange" variant="light">{why}</Badge>}
       </Group>
       {command.description && <Text size="xs" c="dimmed" mt={2}>{command.description}</Text>}
-    </Box>
+    </UnstyledButton>
   )
 }

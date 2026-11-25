@@ -2,12 +2,12 @@ import {
   ActionIcon,
   Alert,
   Badge,
+  Box,
   Button,
   Code,
   Divider,
   Group,
   Loader,
-  Paper,
   Popover,
   Stack,
   Text,
@@ -23,7 +23,7 @@ import {
   IconRefresh,
 } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import Markdown from 'react-markdown'
 import { Link } from 'react-router'
 
@@ -154,38 +154,48 @@ function AssistantActions({ chatId, message, actions }: {
   )
 }
 
-function Card({ message, actions }: { message: ChatMessage; actions: MessageActions }) {
+/** The result of a feature command: a compact block inside the answer's bubble, not markdown. */
+function CardContent({ message, actions }: { message: ChatMessage; actions: MessageActions }) {
   if (message.kind === 'tailor') {
     const adaptationId = message.artifact?.adaptation_id
     const variantId = message.artifact?.variant_id
     return (
-      <Paper p="sm" bg="var(--mantine-color-body)">
-        <Group justify="space-between" gap="sm">
-          <Text size="sm" fw={500}>{message.content || 'Адаптация резюме'}</Text>
-          {adaptationId != null && variantId != null && (
+      <Stack gap="xs">
+        <Text size="sm" fw={500}>{message.content || 'Адаптация резюме'}</Text>
+        {adaptationId != null && variantId != null && (
+          <Group>
             <Button size="xs" variant="light" component={Link}
               to={`/cv/${variantId}/tailor?adaptation=${adaptationId}`}>
               Открыть адаптацию
             </Button>
-          )}
-        </Group>
-        {message.status === 'error' && <Text size="xs" c="red" mt={4}>{message.error}</Text>}
-      </Paper>
+          </Group>
+        )}
+        {message.status === 'error' && <Text size="xs" c="red">{message.error}</Text>}
+      </Stack>
     )
   }
   if (message.kind === 'interview') {
     return (
-      <Paper p="sm" bg="var(--mantine-color-body)">
-        <Group justify="space-between" gap="sm">
-          <Text size="sm" fw={500}>{message.content}</Text>
+      <Stack gap="xs">
+        <Text size="sm" fw={500}>{message.content}</Text>
+        <Group>
           <Button size="xs" variant="light" onClick={() => actions.onStartInterview(message.artifact ?? {})}>
             Настроить сессию
           </Button>
         </Group>
-      </Paper>
+      </Stack>
     )
   }
   return null
+}
+
+/** The action row inside a bubble: statuses, versions and buttons, shown on hover/focus (§10.3). */
+function MessageActionsRow({ children }: { children: ReactNode }) {
+  return (
+    <Group className="chat-msg-actions" gap={2} wrap="nowrap">
+      {children}
+    </Group>
+  )
 }
 
 export function ChatMessageView({ chatId, message, actions }: {
@@ -197,76 +207,97 @@ export function ChatMessageView({ chatId, message, actions }: {
     return message.kind === 'clear'
       ? <Divider my="xs" label={message.content} labelPosition="center" />
       : (
-        <Paper p="xs" bg="var(--mantine-color-body)">
+        <Box className="chat-note">
           <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{message.content}</Text>
-        </Paper>
+        </Box>
       )
   }
   if (message.role === 'user') {
     return (
-      <Group justify="flex-end" align="flex-start" wrap="nowrap" gap="xs">
-        <Stack gap={4} align="flex-end" style={{ maxWidth: '78%' }}>
-          <Group gap={4} wrap="nowrap">
-            {message.command_id && <Badge size="sm" variant="light">/{message.command_id}</Badge>}
-            {message.content && <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{message.content}</Text>}
+      <Box className="chat-msg chat-msg-user">
+        <Box className="chat-bubble">
+          <Box className="chat-msg-content">
+            <Box className="chat-msg-text" component="div">
+              {message.command_id && <Badge className="chat-cmd-chip" size="sm" variant="light">/{message.command_id}</Badge>}
+              {message.content}
+            </Box>
+          </Box>
+          <MessageActionsRow>
+            {message.sibling_count > 1 && <Versions message={message} onActivate={actions.onActivate} busy={actions.busy} />}
+            <Box style={{ flex: 1 }} />
             <Tooltip label={`Изменить (${formatDate(message.created_at)})`}>
               <ActionIcon size="xs" variant="subtle" color="gray" onClick={() => actions.onEdit(message)}>
                 <IconPencil size={12} />
               </ActionIcon>
             </Tooltip>
-          </Group>
-          {message.sibling_count > 1 && <Versions message={message} onActivate={actions.onActivate} busy={actions.busy} />}
-        </Stack>
-      </Group>
+          </MessageActionsRow>
+        </Box>
+      </Box>
     )
   }
   const isCard = message.kind === 'tailor' || message.kind === 'interview'
+  const draftUpdated = message.artifact?.draft_updated === true
   return (
-    <Stack gap={4} style={{ maxWidth: '90%' }}>
-      <Group gap="xs" wrap="nowrap">
-        {message.sibling_count > 1 && <Versions message={message} onActivate={actions.onActivate} busy={actions.busy} />}
-        {message.error && message.status === 'error' && <Badge size="sm" color="red">ошибка</Badge>}
-        {message.status === 'stopped' && <Badge size="sm" color="yellow">остановлено</Badge>}
-        {message.status === 'running' && <Loader size="xs" />}
-        <Group gap={2} ml="auto">
+    <Box className="chat-msg chat-msg-bot">
+      <Box className="chat-bubble">
+        <Box className="chat-msg-content">
+          {isCard ? <CardContent message={message} actions={actions} /> : message.status === 'error' && !message.content ? (
+            <Alert color="red" title="Ошибка">{message.error}</Alert>
+          ) : message.kind === 'cover_letter' ? (
+            <Stack gap="xs">
+              <Box className="chat-letter">{message.content}</Box>
+              <Group gap="xs">
+                <Button size="xs" variant="light" component={Link} to={`/vacancies/${actions.vacancyId}?apply=1`}>
+                  Открыть отклик
+                </Button>
+                {message.status === 'done' && draftUpdated && (
+                  <Badge size="sm" variant="light" color="green">черновик обновлён</Badge>
+                )}
+              </Group>
+            </Stack>
+          ) : (
+            <div className="chat-markdown">
+              <Markdown>{message.content}</Markdown>
+            </div>
+          )}
+          {message.status === 'error' && message.content && (
+            <Text size="xs" c="red" mt={6}>Ошибка: {message.error}. Частичный текст сохранён.</Text>
+          )}
+          {message.artifact?.draft === true && <Text size="xs" c="dimmed" mt={4}>сохранено в черновик</Text>}
+        </Box>
+        <MessageActionsRow>
+          {message.status === 'running' && (
+            <Group gap={4} wrap="nowrap">
+              <Loader size="xs" />
+              <Text size="xs" c="dimmed">генерирует…</Text>
+            </Group>
+          )}
+          {message.error && message.status === 'error' && <Badge size="sm" color="red">ошибка</Badge>}
+          {message.status === 'stopped' && <Badge size="sm" color="yellow">остановлено</Badge>}
+          {message.sibling_count > 1 && <Versions message={message} onActivate={actions.onActivate} busy={actions.busy} />}
+          <Box style={{ flex: 1 }} />
           {message.status !== 'running' && <AssistantActions chatId={chatId} message={message} actions={actions} />}
-        </Group>
-      </Group>
-      {isCard ? <Card message={message} actions={actions} /> : message.status === 'error' && !message.content ? (
-        <Alert color="red" title="Ошибка">{message.error}</Alert>
-      ) : message.kind === 'cover_letter' ? (
-        <Paper p="sm" bg="var(--mantine-color-body)">
-          <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{message.content}</Text>
-          <Group gap="xs" mt="xs">
-            <Button size="xs" variant="light" component={Link} to={`/vacancies/${actions.vacancyId}?apply=1`}>
-              Открыть отклик
-            </Button>
-            {message.status === 'done' && message.artifact?.draft_updated === true && (
-              <Badge size="sm" variant="light" color="green">черновик обновлён</Badge>
-            )}
-          </Group>
-        </Paper>
-      ) : (
-        <div className="chat-markdown">
-          <Markdown>{message.content}</Markdown>
-        </div>
-      )}
-      {message.status === 'error' && message.content && (
-        <Text size="xs" c="red">Ошибка: {message.error}. Частичный текст сохранён.</Text>
-      )}
-      {message.artifact?.draft === true && <Text size="xs" c="dimmed">сохранено в черновик</Text>}
-    </Stack>
+        </MessageActionsRow>
+      </Box>
+    </Box>
   )
 }
 
-/** The answer while it streams: no buttons, the text is what has arrived. */
+/** The answer while it streams: one bubble, one spinner — no buttons until it is done. */
 export function StreamingAnswer({ text, error }: { text: string; error: string | null }) {
   return (
-    <Stack gap={4} style={{ maxWidth: '90%' }}>
-      <Group gap="xs"><Loader size="xs" /><Text size="xs" c="dimmed">{error ? 'ошибка' : 'генерирует…'}</Text></Group>
-      {error ? <Alert color="red">{error}</Alert> : (
-        <div className="chat-markdown"><Markdown>{text}</Markdown></div>
-      )}
-    </Stack>
+    <Box className="chat-msg chat-msg-bot">
+      <Box className="chat-bubble">
+        <Box className="chat-msg-content">
+          {error ? <Alert color="red">{error}</Alert> : (
+            <div className="chat-markdown"><Markdown>{text}</Markdown></div>
+          )}
+        </Box>
+        <Group className="chat-msg-actions" gap={4} wrap="nowrap">
+          <Loader size="xs" />
+          <Text size="xs" c="dimmed">{error ? 'ошибка' : 'генерирует…'}</Text>
+        </Group>
+      </Box>
+    </Box>
   )
 }
