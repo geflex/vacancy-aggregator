@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -12,6 +13,8 @@ from vacancy_aggregator.db.models import Source, Vacancy, VacancyGroup
 from vacancy_aggregator.domain import position_sync
 from vacancy_aggregator.llm.secrets import SecretStore
 from vacancy_aggregator.llm.store import LlmStore
+from vacancy_aggregator.tailor import service as tailor_service
+from vacancy_aggregator.tailor.schema import TailorReply
 
 pytestmark = pytest.mark.db
 
@@ -26,6 +29,11 @@ presets:
     model: claude-test
     params: {max_tokens: 300}
 default_preset: a
+tailor_presets:
+  - id: t
+    provider: anthropic
+    model: claude-test
+default_tailor_preset: t
 """
 
 CHAT = """
@@ -337,6 +345,43 @@ async def test_feature_commands_need_a_resume(client) -> None:
         r = await client.post(f"/api/chats/{chat_id}/messages", json={"content": command})
         assert r.status_code == 409, r.text
     assert client.provider.requests == []
+
+
+class _TailorWriter:
+    async def ainvoke(self, messages):
+        return {
+            "raw": SimpleNamespace(usage_metadata={}),
+            "parsed": TailorReply(suggestions=[]),
+            "parsing_error": None,
+        }
+
+
+async def test_cv_tailor_makes_a_variant_of_the_selected_resume(client, monkeypatch) -> None:
+    """045 §7.1: a resume not bound to the vacancy gets a child under it, and the chat switches."""
+    monkeypatch.setattr(tailor_service, "writer_for", lambda prepared: _TailorWriter())
+    bound = await _variant(client)
+    chat_id = await _chat(client)
+    await client.patch(f"/api/chats/{chat_id}", json={"cv_variant_id": bound})
+    events = await _send(client, chat_id, "/cv-tailor")
+    assert events[-1]["message"]["artifact"]["variant_id"] == bound
+
+    base = (
+        await client.post("/api/cv/variants", json={"name": "Base", "overrides": {"lang": "ru"}})
+    ).json()
+    before = len((await client.get("/api/cv/variants")).json())
+    await client.patch(f"/api/chats/{chat_id}", json={"cv_variant_id": base["id"]})
+    events = await _send(client, chat_id, "/cv-tailor сделай акцент на бэкенде")
+    assert events[-1]["message"]["status"] == "done"
+
+    variant_id = events[-1]["message"]["artifact"]["variant_id"]
+    assert variant_id != base["id"]
+    created = (await client.get(f"/api/cv/variants/{variant_id}")).json()
+    assert created["parent_id"] == base["id"]
+    assert created["vacancy"]["id"] == client.vacancy_id
+    assert created["name"] == "Acme — Python-разработчик"
+    detail = (await client.get(f"/api/chats/{chat_id}")).json()
+    assert detail["cv_variant_id"] == variant_id  # the chat is on the created variant now
+    assert len((await client.get("/api/cv/variants")).json()) == before + 1
 
 
 async def test_interview_prepare_is_a_card(client) -> None:

@@ -177,10 +177,6 @@ export function ChatPage() {
     if (command.unavailable) return command.unavailable
     if (command.kind === 'tailor' || command.kind === 'cover_letter') {
       if (headerVariant === null) return 'нужен вариант резюме'
-      const variant = allVariants.find((v) => v.id === headerVariant)
-      if (command.kind === 'tailor' && variant?.vacancy?.id !== vacancyId) {
-        return 'нужен вариант, привязанный к вакансии'
-      }
     }
     const own = command.preset
     let provider: string | undefined
@@ -216,13 +212,16 @@ export function ChatPage() {
     onEvent(e)
   }
 
-  const finish = async () => {
+  const finish = async (command: string | null) => {
     abort.current = null
     // The stream stays on screen until the saved messages arrive: removing it first would shrink
     // the feed for a moment, and the scroll event would mistake it for "the user is at the bottom".
     // The new chat's id appears after navigation: invalidate the whole chat group, not one key.
     await queries.invalidateQueries({ queryKey: ['chat'] })
     await queries.invalidateQueries({ queryKey: ['draft'] })
+    // /cv-tailor may have created a variant under this vacancy (spec 045 §7.1): the header's
+    // resume select must see it, or the new choice would have no label.
+    if (command === 'cv-tailor') await queries.invalidateQueries({ queryKey: ['cv', 'variants'] })
     setStream(null)
     // A stopped stream is saved by the server a moment after the client goes away.
     window.setTimeout(() => {
@@ -246,7 +245,8 @@ export function ChatPage() {
     } catch (error) {
       fail(error)
     } finally {
-      await finish()
+      const sent = command ?? text.trim().match(/^\/([\w-]+)/)?.[1] ?? null
+      await finish(sent)
     }
   }
 
@@ -282,7 +282,7 @@ export function ChatPage() {
     } catch (error) {
       fail(error)
     } finally {
-      await finish()
+      await finish(message.command_id)
     }
   }
 
@@ -304,7 +304,7 @@ export function ChatPage() {
     } catch (error) {
       fail(error)
     } finally {
-      await finish()
+      await finish(source.command_id)
     }
   }
 
