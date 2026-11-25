@@ -20,7 +20,7 @@ from vacancy_aggregator.db.models import (
     Vacancy,
     VacancyGroup,
 )
-from vacancy_aggregator.domain import groups
+from vacancy_aggregator.domain import groups, publications
 from vacancy_aggregator.domain.feed import (
     FeedFilters,
     Sort,
@@ -47,6 +47,8 @@ class ItemContext:
     seen_at: datetime | None
     # The vacancies of groups of two and more: (id, link_pending), by group.
     members: dict[int, list[tuple[int, bool]]]
+    # Spec 048 §3.3: the first and last publication of each position, by group.
+    publications: dict[int, publications.GroupPublication]
 
     def compare_with(self, vacancy: Vacancy) -> int | None:
         """Who to compare a vacancy with from the feed (spec 004 §3.3): an unconfirmed one of its
@@ -101,7 +103,16 @@ async def item_context(
             .order_by(Vacancy.id)
         ):
             members.setdefault(group_id, []).append((vacancy_id, pending))
-    return ItemContext(sources, sizes, positions, by_group, pending_groups, seen_at, members)
+    return ItemContext(
+        sources,
+        sizes,
+        positions,
+        by_group,
+        pending_groups,
+        seen_at,
+        members,
+        await publications.group_publications(session, group_ids),
+    )
 
 
 async def feed_rows(

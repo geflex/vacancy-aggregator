@@ -13,7 +13,9 @@ from vacancy_aggregator.domain.feed import (
 
 
 class FeedPageQuery(FeedQuery):
-    sort: Literal["published", "first_seen", "relevance", "priority", "match"] = "match"
+    sort: Literal["published", "first_seen", "last_published", "relevance", "priority", "match"] = (
+        "match"
+    )
     order: Literal["desc", "asc"] = "desc"  # the sort direction (spec §8.1)
     cursor: str | None = None
     limit: int = Field(30, ge=1, le=100)
@@ -40,6 +42,14 @@ class ReturnedChange(BaseModel):
     manual: Any = None  # the manual value of the field, if set
 
 
+class PublicationRef(BaseModel):
+    """A publication date of the position and the source that gave it (spec 048 §4.1)."""
+
+    at: datetime
+    source_id: str
+    source_name: str
+
+
 class VacancyItem(BaseModel):
     id: int
     source_id: str
@@ -49,6 +59,10 @@ class VacancyItem(BaseModel):
     url: str | None
     published_at: datetime | None
     first_seen_at: datetime
+    # Spec 048 §4.1: the position's first and last publication, each with the source that gave
+    # it; `published_at` stays the vacancy's own date (comparison, history, notifications).
+    first_publication: PublicationRef
+    last_publication: PublicationRef
     snippet: str
     metadata: dict[str, Any]  # the position's (spec 006 §3.4)
     group_id: int

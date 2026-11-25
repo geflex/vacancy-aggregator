@@ -13,7 +13,6 @@ from pydantic import BaseModel, Field
 from sqlalchemy import (
     ColumnElement,
     Select,
-    SQLColumnExpression,
     and_,
     case,
     cast,
@@ -47,12 +46,13 @@ from vacancy_aggregator.db.models import (
     VacancyGroup,
     VacancyRevision,
 )
+from vacancy_aggregator.domain import publications
 from vacancy_aggregator.domain.skill_match import position_match
 from vacancy_aggregator.fields import ENGLISH_LEVELS
 from vacancy_aggregator.matching.query import Node, compile_query, parse_query, rank_expression
 from vacancy_aggregator.places import current_places
 
-Sort = Literal["published", "first_seen", "relevance", "priority", "match"]
+Sort = Literal["published", "first_seen", "last_published", "relevance", "priority", "match"]
 # Fields with «не задано» (spec §8.2); list fields OR it with the selected values.
 LIST_FIELDS = (
     "company",
@@ -84,6 +84,7 @@ MissingField = Literal[
     "language",
     "experience_min",
     "published_at",
+    "last_published_at",
 ]
 # List fields with «строго»: the value set equals the selected one (spec §8.2).
 StrictField = Literal[
@@ -161,6 +162,8 @@ class FeedQuery(BaseModel):
     outcome: list[str] = []  # "none": no outcome yet
     published_from: datetime | None = None
     published_to: datetime | None = None
+    last_published_from: datetime | None = None  # spec 048 §4.3: the position's last publication
+    last_published_to: datetime | None = None
     only_overrides: bool = False
     edited: bool = False  # spec 028 §4.2
     linked: bool | Literal["pending"] | None = None
@@ -227,6 +230,8 @@ class FeedFilters:
     outcome: list[str] = field(default_factory=list)  # "none": applied, no outcome yet
     published_from: datetime | None = None
     published_to: datetime | None = None
+    last_published_from: datetime | None = None  # spec 048 §4.3
+    last_published_to: datetime | None = None
     only_overrides: bool = False
     edited: bool = False  # edited by the employer (spec 028 §4.2)
     linked: bool | Literal["pending"] | None = None  # in a group; pending: to confirm (004)
@@ -379,7 +384,9 @@ def _is_missing(field: str) -> ColumnElement[bool]:
     if field == "priority":
         return VacancyGroup.priority.is_(None)
     if field == "published_at":
-        return Vacancy.published_at.is_(None)
+        return publications.first_missing()
+    if field == "last_published_at":
+        return publications.last_missing()
     if field == "salary":
         return and_(_is_missing("salary_from"), _is_missing("salary_to"))
     value = MD[field]
@@ -447,9 +454,13 @@ def _field_conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
     if f.priority:
         add("priority", VacancyGroup.priority.in_(f.priority))
     if f.published_from:
-        add("published_at", Vacancy.published_at >= f.published_from)
+        add("published_at", publications.first_platform() >= f.published_from)
     if f.published_to:
-        add("published_at", Vacancy.published_at <= f.published_to)
+        add("published_at", publications.first_platform() <= f.published_to)
+    if f.last_published_from:
+        add("last_published_at", publications.last_platform() >= f.last_published_from)
+    if f.last_published_to:
+        add("last_published_at", publications.last_platform() <= f.last_published_to)
 
     c: list[ColumnElement[bool]] = []
     for name in set(by_field) | set(f.missing):
@@ -587,11 +598,14 @@ def decode_cursor(cursor: str | None) -> dict[str, Any] | None:
         raise ValueError("invalid cursor") from None
 
 
-def _sort_column(sort: Sort) -> SQLColumnExpression[Any]:
-    # Vacancies without a publication date sort as if published when first seen.
+def _sort_column(sort: Sort) -> Any:
+    # Vacancies without a platform date sort as if published when first seen (spec 048 §3.3);
+    # `published` is the position's first publication, `last_published` — its last (§4.2).
     if sort == "first_seen":
         return Vacancy.first_seen_at
-    return func.coalesce(Vacancy.published_at, Vacancy.first_seen_at)
+    if sort == "last_published":
+        return publications.last_published()
+    return publications.first_published()
 
 
 def paged_select(

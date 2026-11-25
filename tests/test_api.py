@@ -13,7 +13,7 @@ from vacancy_aggregator.api.app import create_app
 from vacancy_aggregator.api.deps import get_resumes, get_session, get_store
 from vacancy_aggregator.config.store import ConfigStore
 from vacancy_aggregator.db.models import Vacancy, VacancyGroup
-from vacancy_aggregator.domain import position_sync
+from vacancy_aggregator.domain import groups, position_sync
 from vacancy_aggregator.domain.applications import ResumeStore
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.similarity.search import index_vacancy
@@ -97,6 +97,8 @@ async def client(
                     description_text=text,
                     source_metadata=md,
                     published_at=T0 - timedelta(days=i * 10),
+                    first_published_at=T0 - timedelta(days=i * 10),
+                    last_published_at=T0 - timedelta(days=i * 10),
                 ),
             )
         await position_sync.apply(s)
@@ -1220,3 +1222,75 @@ async def test_notification_preview_and_test(client) -> None:
 
     r = await client.get("/api/runs/999999/vacancies")
     assert r.status_code == 404
+
+
+async def _merged_group(client: httpx.AsyncClient, db) -> int:
+    """Link the newest hh vacancy with the oldest tg one: their position spans both sources."""
+    hh = await vid(client, "Senior Python Developer", "hh")
+    tg = await vid(client, "Старый Python стажёр", "tg")
+    async with db.begin() as s:
+        await groups.link(s, hh, tg)
+    return hh
+
+
+async def test_publication_refs_of_the_position(client, db) -> None:
+    """Spec 048 §4.1: the item carries the position's first and last publication, with sources."""
+    hh = await _merged_group(client, db)
+    item = (await client.get(f"/api/vacancies/{hh}")).json()
+    assert item["first_publication"]["source_id"] == "tg"
+    assert datetime.fromisoformat(item["first_publication"]["at"]) == T0 - timedelta(days=30)
+    assert item["last_publication"]["source_id"] == "hh"
+    assert datetime.fromisoformat(item["last_publication"]["at"]) == T0
+    # The vacancy's own date stays its own (comparison, history, notifications).
+    assert datetime.fromisoformat(item["published_at"]) == T0
+
+
+async def test_sort_by_first_and_last_publication(client, db) -> None:
+    """Spec 048 §4.2: `published` sorts by the first date, `last_published` by the last."""
+    await _merged_group(client, db)
+    assert (await ids(client, sort="published", order="asc", limit=100))[0] == (
+        "Senior Python Developer@hh"
+    )
+    lasts = await ids(client, sort="last_published", order="asc", limit=100)
+    assert lasts[-1] == "Senior Python Developer@hh"
+    page = (
+        await client.get(
+            "/api/vacancies", params={"sort": "last_published", "order": "asc", "limit": 2}
+        )
+    ).json()
+    rest = (
+        await client.get(
+            "/api/vacancies",
+            params={
+                "sort": "last_published",
+                "order": "asc",
+                "limit": 2,
+                "cursor": page["next_cursor"],
+            },
+        )
+    ).json()
+    assert page["next_cursor"]
+    assert [i["title"] + "@" + i["source_id"] for i in page["items"] + rest["items"]] == lasts
+
+
+async def test_publication_filters(client, db) -> None:
+    """Spec 048 §4.3: `published_*` filters the first date, `last_published_*` — the last."""
+    await _merged_group(client, db)
+    since = (T0 - timedelta(days=25)).isoformat()
+    assert "Senior Python Developer@hh" not in await ids(client, published_from=since, limit=100)
+    assert "Senior Python Developer@hh" in await ids(client, last_published_from=since, limit=100)
+
+    async with db.begin() as s:
+        v = Vacancy(source_id="tg", external_id="no-date", title="Без даты")
+        position_sync.new_vacancy(s, v)
+        await position_sync.apply(s)
+    assert await ids(client, missing=["published_at"]) == ["Без даты@tg"]
+    assert await ids(client, missing=["last_published_at"]) == ["Без даты@tg"]
+    # Without a platform date the displayed dates fall back to when the vacancy was found.
+    found = (await client.get("/api/vacancies", params={"missing": ["published_at"]})).json()
+    (item,) = found["items"]
+    assert item["first_publication"]["source_id"] == "tg"
+    assert datetime.fromisoformat(item["first_publication"]["at"]) == datetime.fromisoformat(
+        item["first_seen_at"]
+    )
+    assert item["last_publication"] == item["first_publication"]

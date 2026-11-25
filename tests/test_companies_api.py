@@ -43,6 +43,8 @@ async def ids(db: async_sessionmaker[AsyncSession], tmp_path: Path) -> list[int]
                 title=f"Python developer {i}",
                 description_text=f"Вакансия {i}",
                 published_at=T0,
+                first_published_at=T0,
+                last_published_at=T0,
                 source_metadata={"company": company} if company else {},
             )
             position_sync.new_vacancy(s, v)
