@@ -31,6 +31,7 @@ from vacancy_aggregator.api.routes import (
     sources,
     specializations,
     stats,
+    tasks,
     vacancies,
 )
 from vacancy_aggregator.chat.threads import stop_stale as stop_stale_chat
@@ -168,6 +169,7 @@ def create_app(
         specializations,
         places,
         stats,
+        tasks,
     )
     for module in (*routes, meta):
         app.include_router(module.router, prefix="/api")
