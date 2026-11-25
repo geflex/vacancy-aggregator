@@ -55,6 +55,8 @@ export interface InterviewCreate {
   mode?: InterviewMode
   profile_context?: ProfileContext
   preset_id?: string | null
+  /** The user's wishes from the chat (spec 045 §7.4). */
+  note?: string | null
 }
 
 /** A step's usage (spec 026 §7.1): tokens, the time of its model calls in ms and the calls;
