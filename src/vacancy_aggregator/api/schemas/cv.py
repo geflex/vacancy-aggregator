@@ -77,6 +77,13 @@ class CvCopyIn(BaseModel):
     vacancy_id: int | None = None
 
 
+class CvVariantChild(BaseModel):
+    """Spec 016 §7: a heir of a variant — its parent is the variant, it has no own overrides."""
+
+    name: str | None = None
+    vacancy_id: int | None = None
+
+
 class CvLibraryApplication(BaseModel):
     vacancy_id: int
     title: str

@@ -110,6 +110,20 @@ export function useCopyCvVariant() {
   })
 }
 
+/** A heir of a variant: the parent is the variant, no own overrides (spec 016 §7). */
+export function useCreateCvVariantChild() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: number; name?: string; vacancy_id?: number | null }) =>
+      api<CvVariantDetail>(`/cv/variants/${id}/children`, { method: 'POST', json: body }),
+    onSuccess: (data) => {
+      qc.setQueryData(cvKeys.variant(data.id), data)
+      qc.invalidateQueries({ queryKey: ['cv'], predicate: (q) => !(q.queryKey[1] === 'variant' && q.queryKey[2] === data.id) })
+      qc.invalidateQueries({ queryKey: ['vacancy'] })
+    },
+  })
+}
+
 /** «Сделать снимок» of a variant or a TeX document without an application (spec 016 §3.2). */
 export function useTakeCvSnapshot() {
   const qc = useQueryClient()

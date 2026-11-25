@@ -44,6 +44,24 @@ async def copy_variant(
     )
 
 
+async def copy_variant_child(
+    session: AsyncSession,
+    variant_id: int,
+    *,
+    name: str | None = None,
+    vacancy_id: int | None = None,
+) -> CvVariant:
+    """A heir of a variant (spec 016 §7): its parent is the variant, its own overrides are empty,
+    so it inherits the variant's chain — including its snapshot base and pinning."""
+    source = await cv_domain.get_variant(session, variant_id)
+    return await cv_domain.create_variant(
+        session,
+        (name or "").strip() or f"{source.name} — наследник",
+        parent_id=source.id,
+        vacancy_id=vacancy_id,
+    )
+
+
 # --- snapshots as a base (spec 017) --------------------------------------------------------------
 
 NO_BASE = "снимок сделан до версий профиля — копировать его и наследоваться от него нельзя"

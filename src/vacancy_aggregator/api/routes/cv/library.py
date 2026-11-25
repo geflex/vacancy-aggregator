@@ -19,6 +19,7 @@ from vacancy_aggregator.api.schemas import (
     CvSnapshotOut,
     CvSnapshotTake,
     CvSnapshotTaken,
+    CvVariantChild,
     CvVariantDetail,
     CvVariantRef,
 )
@@ -56,6 +57,20 @@ async def copy_variant(
     try:
         variant = await library.copy_variant(
             session, variant_id, name=body.name, vacancy_id=body.vacancy_id, **extra
+        )
+    except CvError as exc:
+        raise http_error(exc) from exc
+    return await _detail(session, variant, store.load())
+
+
+@router.post("/variants/{variant_id}/children", response_model=CvVariantDetail, status_code=201)
+async def variant_child(
+    session: SessionDep, store: SkillStoreDep, variant_id: int, body: CvVariantChild
+) -> CvVariantDetail:
+    """A heir of a variant (spec 016 §7): the same chain, no own overrides."""
+    try:
+        variant = await library.copy_variant_child(
+            session, variant_id, name=body.name, vacancy_id=body.vacancy_id
         )
     except CvError as exc:
         raise http_error(exc) from exc

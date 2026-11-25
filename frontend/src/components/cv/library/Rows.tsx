@@ -34,6 +34,7 @@ import {
   useDeleteCvVariant,
 } from '../../../api/hooks'
 import type { CvLibraryItem, CvLibraryKind } from '../../../api/types'
+import { CopyVariantModal } from '../CopyVariantModal'
 import { EditsBadge } from '../EditsBadge'
 import { SnapshotCopyModal } from '../Divergence'
 import { TakeSnapshotModal } from '../TakeSnapshotModal'
@@ -108,6 +109,7 @@ function Badges({ item }: { item: CvLibraryItem }) {
 export function Actions({ item, actions }: { item: CvLibraryItem; actions: RowActions }) {
   const { onCopy, onTex } = actions
   const [snapshotCopy, setSnapshotCopy] = useState<'copy' | 'child' | null>(null)
+  const [variantChild, setVariantChild] = useState(false)
   const [taking, setTaking] = useState(false)
   const variants = useCvVariants().data ?? []
   const removeVariant = useDeleteCvVariant()
@@ -173,6 +175,9 @@ export function Actions({ item, actions }: { item: CvLibraryItem; actions: RowAc
           <Menu.Item leftSection={<IconCopy size={14} />} onClick={() => onCopy({ id: item.id, name: item.name })}>Копировать</Menu.Item>
         )}
         {item.kind === 'variant' && (
+          <Menu.Item leftSection={<IconGitBranch size={14} />} onClick={() => setVariantChild(true)}>Создать наследника</Menu.Item>
+        )}
+        {item.kind === 'variant' && (
           <Menu.Item leftSection={<IconArrowsLeftRight size={14} />}
             onClick={() => navigate(`/cv/compare?left=${item.id}&right=base`)}>Сравнить</Menu.Item>
         )}
@@ -206,6 +211,8 @@ export function Actions({ item, actions }: { item: CvLibraryItem; actions: RowAc
         </Menu.Item>
         <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={confirmDelete}>Удалить</Menu.Item>
       </Menu.Dropdown>
+      <CopyVariantModal source={variantChild ? { id: item.id, name: item.name } : null} child opened={variantChild}
+        onClose={() => setVariantChild(false)} />
       <SnapshotCopyModal snapshot={snapshotCopy ? { id: item.id, name: item.name } : null} child={snapshotCopy === 'child'}
         onClose={() => setSnapshotCopy(null)} />
       <TakeSnapshotModal source={taking ? { kind: item.kind as 'variant' | 'document', id: item.id, name: item.name } : null}
