@@ -7,6 +7,7 @@ from test_cv_db import PROFILE, SKILLS, client  # noqa: F401 — the fixture
 
 from vacancy_aggregator.connectors.base import NormalizedVacancy
 from vacancy_aggregator.cv import latex
+from vacancy_aggregator.cv.model import merge
 from vacancy_aggregator.domain import vacancies
 
 pytestmark = pytest.mark.db
@@ -334,6 +335,38 @@ async def test_copy_variant(client) -> None:  # noqa: F811
     ).json()
     assert moved["parent_id"] is None and moved["vacancy"]["id"] == 1
     assert (await client.post("/api/cv/variants/999/copy", json={})).status_code == 404
+
+
+async def test_create_variant_heir(client) -> None:  # noqa: F811
+    root = await _setup(client)
+    child = (
+        await client.post(
+            "/api/cv/variants",
+            json={
+                "name": "Под Go",
+                "parent_id": root["id"],
+                "overrides": {"title": {"ru": "Middle", "en": "Middle"}},
+            },
+        )
+    ).json()
+    heir = (await client.post(f"/api/cv/variants/{child['id']}/children", json={})).json()
+    assert heir["name"] == "Под Go — наследник"
+    assert heir["parent_id"] == child["id"] and heir["own"] == {}
+    assert heir["inherited"] == merge(child["inherited"], child["own"])
+
+    # The heir sees the variant's edits: its own stay empty (spec 016 §7).
+    edited = {"title": {"ru": "Senior", "en": "Senior"}}
+    await client.patch(f"/api/cv/variants/{child['id']}", json={"overrides": edited})
+    again = (await client.get(f"/api/cv/variants/{heir['id']}")).json()
+    assert again["own"] == {} and again["inherited"]["title"] == edited["title"]
+
+    named = (
+        await client.post(
+            f"/api/cv/variants/{child['id']}/children", json={"name": "Свой наследник"}
+        )
+    ).json()
+    assert named["name"] == "Свой наследник"
+    assert (await client.post("/api/cv/variants/999/children", json={})).status_code == 404
 
 
 async def test_export_import_archive(client, db) -> None:  # noqa: F811

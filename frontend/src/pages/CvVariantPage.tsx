@@ -23,6 +23,7 @@ import {
   IconCopy,
   IconExternalLink,
   IconFileTypography,
+  IconGitBranch,
   IconHistory,
   IconLinkOff,
   IconSparkles,
@@ -242,6 +243,7 @@ function VariantHeader({ ctx, onOnlyEdits, viewLang }: { ctx: Ctx; onOnlyEdits: 
   const patch = usePatchCvVariant(v.id)
   const variants = useCvVariants().data ?? []
   const [copying, setCopying] = useState(false)
+  const [heir, setHeir] = useState(false)
   const [taking, setTaking] = useState(false)
   const [tex, setTex] = useState(false)
   const [name, setName] = useState(v.name)
@@ -332,6 +334,7 @@ function VariantHeader({ ctx, onOnlyEdits, viewLang }: { ctx: Ctx; onOnlyEdits: 
             </span>
           </Tooltip>
           <Button size="compact-xs" variant="subtle" leftSection={<IconCopy size={12} />} onClick={() => setCopying(true)}>Копировать</Button>
+          <Button size="compact-xs" variant="subtle" leftSection={<IconGitBranch size={12} />} onClick={() => setHeir(true)}>Создать наследника</Button>
           <Button size="compact-xs" variant="subtle" color="violet" leftSection={<IconFileTypography size={12} />}
             disabled={v.errors > 0} onClick={() => setTex(true)}>Править как TeX</Button>
           <Button size="compact-xs" variant="subtle" leftSection={<IconCamera size={12} />} component={Link}
@@ -342,6 +345,7 @@ function VariantHeader({ ctx, onOnlyEdits, viewLang }: { ctx: Ctx; onOnlyEdits: 
           </Tooltip>
           <Button size="compact-xs" variant="subtle" component={Link} to="/cv/profile">Профиль</Button>
           <CopyVariantModal source={{ id: v.id, name: v.name }} opened={copying} onClose={() => setCopying(false)} />
+          <CopyVariantModal source={{ id: v.id, name: v.name }} child opened={heir} onClose={() => setHeir(false)} />
           <TakeSnapshotModal source={taking ? { kind: 'variant', id: v.id, name: v.name } : null} onClose={() => setTaking(false)} />
           <CreateDocumentModal source={{ origin: 'variant', id: v.id, name: v.name }} opened={tex} onClose={() => setTex(false)}
             vacancy={v.vacancy ? { id: v.vacancy.id, name: `${v.name} (TeX)` } : undefined} />
