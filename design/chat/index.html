@@ -1,0 +1,1119 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Чат по вакансии — макет правок (#180)</title>
+<style>
+/* Макет правок UI чата по вакансии (issue #180, спека 045 §10).
+   Цвета, скругления и тени — из темы «Мягкий» (frontend/src/main.tsx, index.css). */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 14px; line-height: 1.45; }
+
+.scope[data-theme='light'] {
+  --body: #f4f3fa; --surface: #fff; --text: #1e1b2e; --strong: #47425c; --dimmed: #77738c; --placeholder: #a29fb6;
+  --border: #dcd9e8; --border-soft: #e8e6f1; --hover: #ebe9f5; --primary: #6d5ae6;
+  --primary-light: color-mix(in srgb, #6d5ae6 13%, transparent);
+  --primary-soft: color-mix(in srgb, #6d5ae6 20%, transparent);
+  --input-bg: #fff; --shadow: 0 1px 2px rgba(40, 30, 90, .05), 0 4px 14px rgba(40, 30, 90, .05);
+  --tint: #f6f5fb; --tint-strong: #ebe9f5; --bubble-bot: #f1effa; --red: #e03131;
+  --info-bg: #e8f1fd; --info-text: #1f5aa8; --green-bg: #e6f6ec; --green-text: #1f7a45;
+  --hint-shadow: 0 10px 30px rgba(20, 15, 50, .16);
+}
+.scope[data-theme='dark'] {
+  --body: #16151c; --surface: #211f2a; --text: #dddbeb; --strong: #c9c6db; --dimmed: #8d8aa2; --placeholder: #5f5c72;
+  --border: #3a3847; --border-soft: #2e2c39; --hover: #2e2c39; --primary: #8f7ff3;
+  --primary-light: color-mix(in srgb, #8f7ff3 19%, transparent);
+  --primary-soft: color-mix(in srgb, #8f7ff3 26%, transparent);
+  --input-bg: #1b1a23; --shadow: 0 1px 2px rgba(0, 0, 0, .3);
+  --tint: #282633; --tint-strong: #2e2c39; --bubble-bot: #2b2937; --red: #ff6b6b;
+  --info-bg: #1d2733; --info-text: #9ec5f2; --green-bg: #1b2921; --green-text: #86d6a2;
+  --hint-shadow: 0 10px 30px rgba(0, 0, 0, .5);
+}
+.scope { background: var(--body); color: var(--text); }
+
+/* ---------- панель управления макетом ---------- */
+.ctl { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: nowrap; gap: 6px 16px; align-items: center;
+  height: 46px; padding: 0 16px; background: #101113; color: #e9ecef; font-size: 13px; border-bottom: 1px solid #2a2b2f;
+  overflow-x: auto; scrollbar-width: none; }
+.ctl::-webkit-scrollbar { display: none; }
+.ctl .grp { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.ctl .cap { color: #8b8f98; font-size: 12px; margin-right: 2px; }
+.ctl button { font: inherit; color: #ced4da; background: #1f2024; border: 1px solid #34363c; border-radius: 6px;
+  padding: 4px 10px; cursor: pointer; white-space: nowrap; }
+.ctl button:hover { border-color: #4b4e56; }
+.ctl button.on { background: #e9ecef; color: #111; border-color: #e9ecef; }
+.ctl .spacer { flex: 1; }
+.help { position: fixed; top: 54px; left: 16px; right: 16px; z-index: 60; max-width: 980px;
+  background: var(--surface); color: var(--text); border-radius: 16px; box-shadow: var(--hint-shadow); padding: 16px 20px;
+  font-size: 13px; max-height: calc(100dvh - 80px); overflow-y: auto; }
+.help h3 { margin: 0 0 8px; font-size: 15px; color: var(--strong); }
+.help ol { margin: 8px 0 0; padding-left: 20px; }
+.help li { margin: 3px 0; }
+.help code { background: var(--tint-strong); border-radius: 4px; padding: 1px 5px; font-size: 12px; }
+.help .close { position: absolute; top: 10px; right: 12px; }
+
+/* ---------- каркас приложения ---------- */
+.app { display: flex; flex-direction: column; height: calc(100dvh - 46px); }
+.app-header { flex: none; height: 60px; display: flex; align-items: center; gap: 16px; padding: 0 24px; }
+.brand { display: flex; align-items: center; gap: 10px; width: 256px; flex: none; }
+.logo { width: 28px; height: 28px; border-radius: 9px; flex: none;
+  background: linear-gradient(135deg, #8f7ff3, #5a46d4); color: #fff; display: grid; place-items: center;
+  font-size: 13px; font-weight: 800; }
+.brand-name { font-size: 17px; font-weight: 700; color: var(--strong); }
+.page-title { font-size: 18px; font-weight: 700; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-title .sep { color: var(--dimmed); font-weight: 400; margin: 0 6px; }
+.main { flex: 1; min-height: 0; display: flex; gap: 20px; padding: 0 24px 24px; }
+
+.card { background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); }
+
+/* ---------- список чатов ---------- */
+.chats { flex: 0 0 250px; display: flex; flex-direction: column; gap: 8px; padding: 10px; min-height: 0; }
+.btn-new { flex: none; height: 30px; border: none; border-radius: 999px; background: var(--primary-light);
+  color: var(--primary); font: inherit; font-size: 12px; font-weight: 600; display: flex; align-items: center;
+  justify-content: center; gap: 6px; cursor: pointer; }
+.btn-new:hover { background: var(--primary-soft); }
+.chats-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 2px; margin-right: -4px; padding-right: 4px; scrollbar-width: thin; }
+.chat-item { padding: 8px 10px; border-radius: 8px; cursor: pointer; border: none; background: none; text-align: left; font: inherit; color: inherit; }
+.chat-item:hover { background: var(--hover); }
+.chat-item.active { background: var(--tint-strong); }
+.chat-title { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-item.active .chat-title { font-weight: 600; }
+.chat-line { display: flex; gap: 6px; align-items: center; margin-top: 2px; }
+.chat-last { flex: 1; min-width: 0; font-size: 12px; color: var(--dimmed); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-when { flex: none; font-size: 12px; color: var(--dimmed); }
+
+/* ---------- диалог ---------- */
+.dialog { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.head { flex: none; padding: 12px 14px; }
+.head-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.head-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; padding-bottom: 2px; }
+.field.head-chats { display: none; margin-top: 10px; width: 100%; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field.grow { flex: 1; }
+.field.w230 { width: 230px; }
+.field.w190 { width: 190px; }
+.lbl { font-size: 12px; font-weight: 500; color: var(--strong); }
+.input { height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--input-bg);
+  color: var(--text); font: inherit; font-size: 12px; min-width: 0; }
+.input:focus { outline: 2px solid var(--primary-light); outline-offset: 0; }
+.select { appearance: none; -webkit-appearance: none; padding-right: 24px; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238d8aa2' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 8px center; }
+.link-btn { height: 30px; padding: 0 12px; border: none; border-radius: 999px; background: none; color: var(--primary);
+  font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.link-btn:hover { background: var(--primary-light); }
+.icon-btn { width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center;
+  border: none; border-radius: 8px; background: none; color: var(--dimmed); cursor: pointer; flex: none; }
+.icon-btn:hover { background: var(--hover); color: var(--text); }
+.icon-btn.danger:hover { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
+.badge-new { height: 30px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 999px;
+  background: var(--primary-light); color: var(--primary); font-size: 13px; font-weight: 700; }
+
+/* черновик письма по вакансии (синяя плашка) */
+.draft-alert { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px;
+  background: var(--info-bg); color: var(--info-text); font-size: 13px; }
+.draft-alert .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.draft-alert a { color: inherit; font-weight: 600; }
+.draft-alert .clear { border: none; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; opacity: .8; }
+.draft-alert .clear:hover { opacity: 1; text-decoration: underline; }
+
+/* ---------- лента ---------- */
+.feed { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px;
+  display: flex; flex-direction: column; gap: 14px; scrollbar-width: thin; }
+.feed::-webkit-scrollbar { width: 10px; }
+.feed::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; border: 3px solid var(--surface); }
+
+/* пустой чат */
+.empty { margin: auto 0; padding: 16px 4px; }
+.empty h3 { margin: 0 0 4px; font-size: 17px; color: var(--strong); }
+.empty p { margin: 0 0 16px; font-size: 14px; color: var(--dimmed); }
+.cmd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cmd-card { text-align: left; font: inherit; color: inherit; cursor: pointer; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid var(--border-soft); background: none; }
+.cmd-card:hover { border-color: var(--primary); background: var(--tint); }
+.cmd-card:disabled { cursor: not-allowed; opacity: .7; }
+.cmd-card:disabled:hover { border-color: var(--border-soft); background: none; }
+.cmd-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cmd-id { font-size: 14px; font-weight: 700; color: var(--text); }
+.cmd-name { font-size: 14px; color: var(--text); }
+.cmd-desc { margin-top: 2px; font-size: 12px; color: var(--dimmed); }
+.cmd-why { font-size: 11px; font-weight: 600; color: #b26a00; background: #fff3d6; border-radius: 999px; padding: 1px 7px; }
+[data-theme='dark'] .cmd-why { color: #ffc46b; background: #3a2d16; }
+
+/* служебная заметка */
+.note-divider { display: flex; align-items: center; gap: 12px; color: var(--dimmed); font-size: 12px; }
+.note-divider::before, .note-divider::after { content: ''; height: 1px; background: var(--border-soft); flex: 1; }
+.note-paper { padding: 10px 12px; border-radius: 12px; background: var(--tint); font-size: 14px; white-space: pre-wrap; }
+
+/* сообщение: общая структура (вариант A — пузыри) */
+.msg { display: flex; flex-direction: column; align-self: flex-start; max-width: 92%; }
+.msg.user { align-self: flex-end; max-width: 78%; align-items: stretch; }
+.bubble { display: flex; flex-direction: column; padding: 9px 13px 6px; border-radius: 16px; background: var(--bubble-bot); }
+.msg.user .bubble { background: var(--primary-light); border-bottom-right-radius: 6px; }
+.msg.bot .bubble { border-bottom-left-radius: 6px; }
+.bubble-head { display: contents; }
+.author { display: none; }
+.bubble-content { order: 1; min-width: 0; font-size: 15px; }
+.msg.user .bubble-content { font-size: 16px; }
+.msg .msg-actions { order: 10; margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--border-soft); }
+.msg.user .msg-actions { border-top-color: color-mix(in srgb, var(--primary) 16%, transparent); }
+.msg-actions { display: flex; align-items: center; gap: 1px; opacity: .62; transition: opacity 120ms; }
+.msg:hover .msg-actions, .msg-actions:focus-within { opacity: 1; }
+.msg.user .msg-actions { justify-content: flex-end; }
+.msg-actions .icon-btn { width: 26px; height: 26px; border-radius: 8px; }
+.msg-actions .sp { flex: 1; }
+.versions { display: inline-flex; align-items: center; gap: 1px; font-size: 12px; color: var(--dimmed); }
+.versions .icon-btn { width: 22px; height: 22px; }
+.versions .num { min-width: 26px; text-align: center; }
+
+.cmd-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px;
+  background: var(--primary-soft); color: var(--primary); font-size: 13px; font-weight: 700; white-space: nowrap;
+  vertical-align: 1px; margin-right: 4px; }
+.bubble-text { font-size: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.user .bubble-text { font-size: 16px; }
+
+/* markdown ответа */
+.md { font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p { margin: 0 0 .6em; }
+.md ul, .md ol { margin: 0 0 .6em; padding-left: 1.3em; }
+.md li { margin: .15em 0; }
+.md h1, .md h2, .md h3 { font-size: 1.02em; margin: .8em 0 .35em; }
+.md code { font-size: .92em; padding: .1em .3em; border-radius: 4px; background: var(--tint-strong); }
+.md pre { padding: .6em .8em; border-radius: 8px; overflow-x: auto; background: var(--tint-strong); }
+.md pre code { padding: 0; background: none; }
+.md table { border-collapse: collapse; margin: 0 0 .6em; font-size: 14px; }
+.md th, .md td { border: 1px solid var(--border); padding: .25em .55em; text-align: left; }
+.md blockquote { margin: 0 0 .6em; padding-left: .8em; border-left: 3px solid var(--border); color: var(--dimmed); }
+
+/* письмо и карточка-итог */
+.letter { font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.letter p { margin: 0 0 .7em; }
+.letter p:last-child { margin-bottom: 0; }
+.letter-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.btn { height: 30px; padding: 0 14px; border: none; border-radius: 999px; font: inherit; font-size: 12px;
+  font-weight: 600; cursor: pointer; background: var(--primary-light); color: var(--primary); }
+.btn:hover { background: var(--primary-soft); }
+.badge { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.badge.green { background: var(--green-bg); color: var(--green-text); }
+.badge.red { background: color-mix(in srgb, var(--red) 13%, transparent); color: var(--red); }
+.mini { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  background: var(--surface); border: 1px solid var(--border-soft); border-radius: 12px; padding: 10px 12px; }
+.mini-text { flex: 1; min-width: 180px; font-size: 14px; }
+.alert-error { padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--red) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--red) 30%, transparent); font-size: 14px; }
+.alert-error b { display: block; margin-bottom: 2px; color: var(--red); font-size: 13px; }
+.running { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dimmed); white-space: nowrap; }
+.spinner { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--primary-light);
+  border-top-color: var(--primary); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* вариант B — панели с автором */
+[data-v='b'] .msg, [data-v='b'] .msg.user { align-self: stretch; max-width: 100%; }
+[data-v='b'] .bubble { border-radius: 14px; padding: 10px 14px 8px; }
+[data-v='b'] .msg.user .bubble { border-bottom-right-radius: 14px; }
+[data-v='b'] .msg.bot .bubble { border-bottom-left-radius: 14px; }
+[data-v='b'] .bubble-head { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+[data-v='b'] .author { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+[data-v='b'] .author .who { font-weight: 700; color: var(--strong); }
+[data-v='b'] .author .meta { color: var(--dimmed); font-size: 11px; }
+[data-v='b'] .msg-actions { order: 0; margin: 0 0 0 auto; padding: 0; border: none; opacity: .62; }
+[data-v='b'] .msg.user .msg-actions { justify-content: flex-end; }
+[data-v='b'] .bubble-content { margin-top: 2px; }
+
+/* вариант «как сейчас» — было до правок */
+[data-v='now'] .app { height: auto; min-height: calc(100dvh - 46px); }
+[data-v='now'] .chats { align-self: flex-start; flex: 0 0 250px; }
+[data-v='now'] .chats-list { flex: none; overflow: visible; }
+[data-v='now'] .feed { flex: none; max-height: 60vh; gap: 12px; }
+[data-v='now'] .bubble { background: none; padding: 0; border-radius: 0; }
+[data-v='now'] .msg-actions { order: -1; margin: 0 0 2px; padding: 0; border: none; opacity: 1; }
+[data-v='now'] .msg.user .msg-actions { justify-content: flex-start; }
+[data-v='now'] .msg-actions .sp { display: none; }
+[data-v='now'] .msg.user .bubble-text { font-size: 14px; }
+[data-v='now'] .md { font-size: 14px; }
+[data-v='now'] .cmd-chip { font-size: 12px; padding: 0 7px; }
+[data-v='now'] .msg { max-width: 90%; }
+[data-v='now'] .msg.user { max-width: 78%; }
+
+/* ---------- композер ---------- */
+.composer-wrap { position: relative; flex: none; }
+.composer { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.field-row { display: flex; align-items: flex-end; gap: 10px; }
+.chat-input { flex: 1; min-width: 0; min-height: 36px; max-height: 190px; resize: none; overflow-y: auto;
+  padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--input-bg);
+  color: var(--text); font: inherit; font-size: 14px; line-height: 1.4; }
+.chat-input::placeholder { color: var(--placeholder); }
+.chat-input:focus { outline: 2px solid var(--primary-light); border-color: var(--primary); }
+.field-preset { flex: none; width: 158px; height: 36px; padding: 0 26px 0 11px; border-radius: 10px;
+  border: 1px solid var(--border); background-color: var(--input-bg); color: var(--text); font: inherit;
+  font-size: 13px; appearance: none; -webkit-appearance: none; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238d8aa2' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 9px center; }
+.field-preset:focus { outline: 2px solid var(--primary-light); border-color: var(--primary); }
+.send-btn { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border: none; border-radius: 10px;
+  background: var(--primary-light); color: var(--primary); cursor: pointer; }
+.send-btn:hover { background: var(--primary-soft); }
+.send-btn:disabled { opacity: .45; cursor: default; }
+.stop-btn { flex: none; height: 36px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px;
+  border: none; border-radius: 999px; background: color-mix(in srgb, var(--red) 13%, transparent); color: var(--red);
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 9px; border-radius: 999px;
+  background: var(--primary-light); color: var(--primary); font-size: 13px; font-weight: 600; }
+.chip .x { width: 18px; height: 18px; border: none; border-radius: 50%; background: none; color: inherit;
+  display: grid; place-items: center; cursor: pointer; }
+.chip .x:hover { background: var(--primary-soft); }
+.chip-hint { font-size: 12px; color: var(--dimmed); }
+
+.hints { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 30; width: min(560px, 100%);
+  padding: 4px; box-shadow: var(--hint-shadow); overflow: hidden; }
+.hints-list { max-height: 272px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; scrollbar-width: thin; }
+.hint { display: flex; align-items: center; gap: 8px; padding: 6px 9px; border: none; border-radius: 8px;
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.hint:hover, .hint.active { background: var(--hover); }
+.hint .id { font-size: 14px; font-weight: 700; white-space: nowrap; }
+.hint .nm { font-size: 14px; white-space: nowrap; }
+.hint .ds { font-size: 12px; color: var(--dimmed); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hint:disabled { cursor: not-allowed; opacity: .65; }
+.hint .why { margin-left: auto; font-size: 11px; font-weight: 600; color: #b26a00; white-space: nowrap; }
+[data-theme='dark'] .hint .why { color: #ffc46b; }
+.hints-foot { display: flex; justify-content: space-between; gap: 8px; padding: 4px 8px 2px; font-size: 11px; color: var(--dimmed); }
+
+/* «как сейчас»: подсказки не поверх, а блоком над полем; пресет мельче поля */
+[data-v='now'] .hints { position: static; width: 100%; box-shadow: none; border: 1px solid var(--border);
+  background: var(--surface); margin-bottom: 6px; }
+[data-v='now'] .field-preset { height: 30px; font-size: 12px; padding: 0 24px 0 10px; }
+[data-v='now'] .send-btn { width: 30px; height: 30px; }
+[data-v='now'] .stop-btn { height: 30px; font-size: 12px; }
+[data-v='now'] .composer { gap: 6px; }
+
+/* ---------- узкий экран: список чатов — полем со списком ---------- */
+@media (max-width: 1120px) {
+  .chats { display: none; }
+  .field.head-chats { display: flex; }
+  .field.w230 { width: 190px; }
+}
+@media (max-width: 760px) {
+  .brand-name { display: none; }
+  .cmd-grid { grid-template-columns: 1fr; }
+  .field.w230, .field.w190 { width: 100%; }
+  .field-preset { width: 130px; }
+}
+.ic { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ic.sm { width: 13px; height: 13px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-7-6.5 16-2.2-6.6z"/><path d="M11.3 14.4 20 5"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+</svg>
+
+<div class="ctl">
+  <div class="grp"><span class="cap">вариант</span><span id="variants"></span></div>
+  <div class="grp"><span class="cap">тема</span><span id="themes"></span></div>
+  <div class="grp"><span class="cap">экран</span><span id="screens"></span></div>
+  <div class="grp"><button id="headPresetToggle">пресет в шапке: нет</button></div>
+  <div class="spacer"></div>
+  <div class="grp">
+    <button id="demoStream">Показать поток</button>
+    <button id="resetDraft">Сбросить черновик</button>
+    <button id="helpBtn" class="on">Что проверяем</button>
+  </div>
+</div>
+
+<div class="scope" id="scope" data-theme="light" data-v="a" data-headpreset="off">
+  <div class="help" id="help">
+    <button class="ctl-close icon-btn close" id="helpClose" aria-label="Закрыть"><svg class="ic"><use href="#i-x"/></svg></button>
+    <h3>Что проверяем (issue #180, спека 045 §10)</h3>
+    <ol>
+      <li><b>Поле ввода всегда внизу.</b> Прокрутите ленту — поле и пресет не уезжают; страница не скроллится.</li>
+      <li><b>Подсказка команд поверх ленты.</b> Наберите <code>/</code> в поле — панель всплывает над полем и не сдвигает его. Стрелки, Enter, Esc, клик.</li>
+      <li><b>Список чатов на всю высоту</b> и прокручивается сам (в списке 10 чатов).</li>
+      <li><b>Резюме и пресет — вместе с черновиком.</b> Экран «новый чат»: наберите текст, выберите пресет и резюме, перезагрузите страницу (F5) — всё вернётся.</li>
+      <li><b>Пресет у поля — той же высоты,</b> что и однострочное поле (36px), при росте поля остаётся внизу.</li>
+      <li><b>Сообщения в плашках</b> (вариант A — пузыри, B — панели с автором), кнопки — внутри своего сообщения; наведите мышь — проявятся.</li>
+      <li><b>Текст отправленного — 16px,</b> команда — чипом 13px (в «как сейчас» — 14px и 12px).</li>
+      <li><b>Конец генерации не бросает ленту в начало.</b> Прокрутите историю вниз и нажмите «Показать поток»; можно отлистать вверх — лента не будет дёргаться.</li>
+      <li><b>Пустой чат сразу</b> показывает «Спросите что угодно о вакансии» и команды (экран «новый чат», «как сейчас» — не показывает).</li>
+      <li><b>Поток без дублей:</b> сообщение пользователя одно и спиннер один.</li>
+    </ol>
+    <p style="margin:12px 0 0;color:var(--dimmed)">
+      «Пресет в шапке» — предложение убрать второй выбор пресета из шапки (оставить только у поля):
+      рекомендую «нет». В варианте «как сейчас» — прежнее оформление для сравнения.
+      Ответ в «Показать поток» — заглушка: макет показывает поведение ленты, не работу модели.
+    </p>
+  </div>
+
+  <div class="app">
+    <header class="app-header">
+      <div class="brand"><span class="logo">VA</span><span class="brand-name">Агрегатор вакансий</span></div>
+      <div class="page-title">Senior Python Developer<span class="sep">·</span>Ozon</div>
+    </header>
+
+    <main class="main">
+      <aside class="chats card">
+        <button class="btn-new" id="newChatBtn"><svg class="ic sm"><use href="#i-plus"/></svg> Новый чат</button>
+        <div class="chats-list" id="chatsList"></div>
+      </aside>
+
+      <section class="dialog">
+        <div class="head card" id="head"></div>
+
+        <div class="draft-alert" id="draftAlert">
+          <svg class="ic sm"><use href="#i-info"/></svg>
+          <span class="grow">Есть черновик письма · 24 ноя, 14:02</span>
+          <a href="#" onclick="return false">Открыть отклик</a>
+          <button class="clear">Очистить</button>
+        </div>
+
+        <div class="feed card" id="feed"></div>
+
+        <div class="composer-wrap">
+          <div class="hints card" id="hints" hidden>
+            <div class="hints-list" id="hintsList"></div>
+            <div class="hints-foot"><span>↑ ↓ — выбор · Enter — подставить · Esc — закрыть</span><span id="hintsCount"></span></div>
+          </div>
+          <div class="composer card">
+            <div class="chip-row" id="chipRow" hidden>
+              <span class="chip" id="chip"></span>
+              <span class="chip-hint">текст после команды — уточнение</span>
+            </div>
+            <div class="field-row">
+              <textarea class="chat-input" id="input" rows="1"
+                placeholder="Спросите что угодно о вакансии или начните с команды /"></textarea>
+              <select class="field-preset" id="fieldPreset" aria-label="Пресет"></select>
+              <button class="send-btn" id="sendBtn" aria-label="Отправить"><svg class="ic"><use href="#i-send"/></svg></button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+/* ---------------------------------------------------------------- данные */
+
+const PRESETS = [
+  { value: 'chat-default', label: 'Чат, по умолчанию' },
+  { value: 'letters', label: 'Письма' },
+  { value: 'analysis', label: 'Разбор' },
+];
+
+const RESUMES = [
+  { value: 'backend', label: 'Backend · Senior', group: 'Под вакансию' },
+  { value: 'lead', label: 'Team Lead · Backend', group: 'Под вакансию' },
+  { value: 'pm', label: 'Product manager', group: 'Другие' },
+];
+
+const COMMANDS = [
+  { id: 'clear', name: 'Очистить контекст', desc: 'История остаётся видимой, но следующие запросы идут без неё' },
+  { id: 'help', name: 'Команды', desc: 'Список доступных команд' },
+  { id: 'cl-write', name: 'Письмо', desc: 'Письмо по вакансии и резюме; можно уточнить в тексте' },
+  { id: 'cl-eval', name: 'Оценить письмо', desc: 'Разбор черновика письма по вакансии' },
+  { id: 'tailor', name: 'Адаптация резюме', desc: 'Вариант резюме под требования вакансии' },
+  { id: 'interview-prepare', name: 'Подготовка к собеседованию', desc: 'Вопросы и разбор по вакансии' },
+  { id: 'match', name: 'Подходит ли вакансия', desc: 'Сравнить вакансию с резюме', why: 'нет ключа API провайдера' },
+];
+
+const LETTER = `
+  <div class="letter">
+    <p>Здравствуйте!</p>
+    <p>Меня заинтересовала вакансия Senior Python Developer в Ozon. Семь лет пишу на Python: очереди
+    на Kafka и RabbitMQ, PostgreSQL под нагрузкой, сервисы на FastAPI.</p>
+    <p>В прошлой команде перевёл обработку заказов на асинхронные воркеры — время ответа упало втрое,
+    а ночные дежурства почти исчезли. Готов обсудить, какие задачи сейчас у вашей команды.</p>
+    <p>С уважением,<br>Алексей</p>
+  </div>
+  <div class="letter-foot">
+    <button class="btn">Открыть отклик</button>
+    <span class="badge green">черновик обновлён</span>
+  </div>`;
+
+const MD_KAFKA = `
+  <div class="md">
+    <p>Это не проблема: модели работы с очередями у Kafka и RabbitMQ близкие, разница — в семантике доставки.</p>
+    <ul>
+      <li>потребители и группы — есть и там, и там;</li>
+      <li>порядок внутри партиции — новое для Kafka;</li>
+      <li>коммит смещения — вместо подтверждения сообщения.</li>
+    </ul>
+    <p>Скажите прямо: <code>RabbitMQ → Kafka</code> — это недели практики, не месяцы.</p>
+  </div>`;
+
+const MD_QUESTIONS = `
+  <div class="md">
+    <p>Три вопроса, которые дают больше всего:</p>
+    <table>
+      <thead><tr><th>Вопрос</th><th>Зачем</th></tr></thead>
+      <tbody>
+        <tr><td>Сколько людей в команде?</td><td>есть ли ревью и наставники</td></tr>
+        <tr><td>Кто владеет продом?</td><td>дежурства и зона ответственности</td></tr>
+        <tr><td>Что меняется в этом квартале?</td><td>какие задачи достанутся вам</td></tr>
+      </tbody>
+    </table>
+  </div>`;
+
+const CHATS = [
+  {
+    id: 1, title: 'Письмо для hh.ru', last: 'Готово: письмо в три абзаца', when: '12 мин',
+    preset: 'letters', resume: 'backend', history: [
+      { role: 'note', kind: 'divider', text: 'Контекст очищен · история остаётся, но не уходит модели' },
+      { role: 'user', cmd: 'cl-write', text: 'Короткое письмо, упор на опыт с очередями и PostgreSQL.', versions: [2, 2] },
+      { role: 'bot', kind: 'letter', html: LETTER, draft: true },
+      { role: 'user', text: 'А если у них в стеке Kafka, а я работал с RabbitMQ?', versions: [1, 2] },
+      { role: 'bot', kind: 'md', html: MD_KAFKA },
+      { role: 'user', text: 'Что спросить у рекрутера про команду?' },
+      { role: 'bot', kind: 'md', html: MD_QUESTIONS },
+      { role: 'user', cmd: 'tailor', text: 'Подтяни под требования вакансии.' },
+      { role: 'bot', kind: 'card', text: 'Адаптация резюме готова: 7 лет Python, Kafka, PostgreSQL — под требования вакансии.', action: 'Открыть адаптацию' },
+      { role: 'user', text: 'Сделай письмо короче: три абзаца и без «уважением».' },
+      { role: 'bot', kind: 'error', text: 'Провайдер вернул 429: превышен лимит запросов. Подождите минуту и повторите.' },
+    ],
+  },
+  { id: 2, title: 'Собеседование: вопросы', last: 'Разобрали 8 вопросов', when: '2 ч', preset: 'analysis', resume: 'backend' },
+  { id: 3, title: 'Подходит ли вакансия', last: 'Да, но не хватает ClickHouse', when: 'вчера', preset: 'analysis', resume: 'lead' },
+  { id: 4, title: 'Адаптация резюме', last: 'Резюме адаптировано', when: '2 дня', preset: 'chat-default', resume: 'backend' },
+  { id: 5, title: 'Про стек и задачи', last: 'Kafka и Postgres — ок', when: '3 дня', preset: 'chat-default', resume: 'backend' },
+  { id: 6, title: 'О чём спросить рекрутера', last: 'Спросите про дежурства', when: '4 дня', preset: 'chat-default', resume: 'backend' },
+  { id: 7, title: 'Письмо для talanto', last: 'Черновик готов', when: '5 дней', preset: 'letters', resume: 'lead' },
+  { id: 8, title: 'Сравнение офферов', last: 'Разобрали два оффера', when: 'неделя', preset: 'analysis', resume: 'lead' },
+  { id: 9, title: 'Перевод резюме', last: 'EN-версия готова', when: 'неделя', preset: 'chat-default', resume: 'backend' },
+  { id: 10, title: 'Что по зарплате', last: 'Вилка 350–450k', when: '2 недели', preset: 'analysis', resume: 'lead' },
+];
+
+const GENERIC_HISTORY = (title) => [
+  { role: 'user', text: 'Помоги разобраться: ' + title.toLowerCase() },
+  { role: 'bot', kind: 'md', html: '<div class="md"><p>Давайте по шагам. Сначала выпишем требования вакансии, потом сравним с опытом из резюме.</p><ul><li>что уже совпадает;</li><li>что можно усилить формулировкой;</li><li>о чём честно сказать на собеседовании.</li></ul></div>' },
+];
+
+/* ---------------------------------------------------------------- состояние */
+
+const DRAFT_PREFIX = 'va-chat-mock:draft:';
+const VIEW_KEY = 'va-chat-mock:view';
+
+function restoreView() {
+  try {
+    const raw = localStorage.getItem(VIEW_KEY);
+    if (raw === 'new') return 'new';
+    const id = Number(raw);
+    if (CHATS.some((c) => c.id === id)) return id;
+  } catch { /* приватный режим */ }
+  return 1;
+}
+
+const state = {
+  variant: 'a',
+  theme: 'light',
+  headPreset: false,
+  view: restoreView(), // id чата или 'new'
+  help: false,
+  streaming: false,
+};
+
+const DEFAULT_DRAFT = { text: '', command: null, preset: '', resume: '' };
+
+function activeChat() {
+  return typeof state.view === 'number' ? CHATS.find((c) => c.id === state.view) : null;
+}
+
+function draftKey() {
+  return DRAFT_PREFIX + (state.view === 'new' ? 'new' : state.view);
+}
+
+function readDraft() {
+  try {
+    return { ...DEFAULT_DRAFT, ...(JSON.parse(localStorage.getItem(draftKey())) || {}) };
+  } catch {
+    return { ...DEFAULT_DRAFT };
+  }
+}
+
+function writeDraft(patch) {
+  const next = { ...readDraft(), ...patch };
+  try { localStorage.setItem(draftKey(), JSON.stringify(next)); } catch { /* приватный режим */ }
+  return next;
+}
+
+const composer = { text: '', command: null, hints: false, active: 0 };
+
+/* ---------------------------------------------------------------- утилиты */
+
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ico = (name, cls = '') => `<svg class="ic ${cls}"><use href="#i-${name}"/></svg>`;
+
+function presetLabel(value) {
+  return PRESETS.find((p) => p.value === value)?.label ?? 'по умолчанию';
+}
+
+function currentChoices() {
+  const chat = activeChat();
+  if (!chat) {
+    const d = readDraft();
+    return { preset: d.preset || 'chat-default', resume: d.resume || 'backend' };
+  }
+  return { preset: chat.preset || 'chat-default', resume: chat.resume || 'backend' };
+}
+
+/* ---------------------------------------------------------------- лента */
+
+function versions(m) {
+  if (!m.versions) return '';
+  const [i, n] = m.versions;
+  return `<span class="versions">
+    <button class="icon-btn" title="Предыдущая версия" ${i <= 1 ? 'disabled' : ''}>${ico('left', 'sm')}</button>
+    <span class="num">${i}/${n}</span>
+    <button class="icon-btn" title="Следующая версия" ${i >= n ? 'disabled' : ''}>${ico('right', 'sm')}</button>
+  </span>`;
+}
+
+function actionsFor(m) {
+  if (m.status === 'running') {
+    return `<span class="running"><span class="spinner"></span> генерирует…</span><span class="sp"></span>`;
+  }
+  if (m.role === 'user') {
+    return `${versions(m)}<span class="sp"></span>
+      <button class="icon-btn" title="Изменить (24 ноя, 14:05)">${ico('pencil', 'sm')}</button>`;
+  }
+  return `${versions(m)}<span class="sp"></span>
+    <button class="icon-btn" title="Скопировать">${ico('copy', 'sm')}</button>
+    <button class="icon-btn" title="Повторить: новая версия ответа">${ico('refresh', 'sm')}</button>
+    ${m.draft ? '' : `<button class="icon-btn" title="Сохранить как черновик письма">${ico('save', 'sm')}</button>`}
+    <button class="icon-btn" title="Что ушло провайдеру">${ico('info', 'sm')}</button>`;
+}
+
+function contentFor(m) {
+  if (m.kind === 'letter') return m.html;
+  if (m.kind === 'md') return m.html;
+  if (m.kind === 'card') {
+    return `<div class="mini"><div class="mini-text">${esc(m.text)}</div>
+      <button class="btn">${esc(m.action || 'Открыть')}</button></div>`;
+  }
+  if (m.kind === 'error') {
+    return `<div class="alert-error"><b>Ошибка</b>${esc(m.text)}</div>`;
+  }
+  return `<div class="bubble-text">${esc(m.text || '')}</div>`;
+}
+
+function messageHtml(m) {
+  if (m.role === 'note') {
+    return m.kind === 'divider'
+      ? `<div class="note-divider"><span>${esc(m.text)}</span></div>`
+      : `<div class="note-paper">${esc(m.text)}</div>`;
+  }
+  const isUser = m.role === 'user';
+  const who = isUser ? 'Вы' : 'ИИ';
+  const meta = isUser ? '' : `claude-sonnet-4.5 · «${esc(presetLabel(activeChat()?.preset || 'letters'))}»`;
+  const cmd = m.cmd ? `<span class="cmd-chip">/${esc(m.cmd)}</span>` : '';
+  const text = m.role === 'user' ? `<div class="bubble-text">${cmd}${esc(m.text || '')}</div>` : contentFor(m);
+  return `<div class="msg ${isUser ? 'user' : 'bot'}">
+    <div class="bubble">
+      <div class="bubble-head">
+        <div class="author"><span class="who">${who}</span>${meta ? `<span class="meta">${meta}</span>` : ''}</div>
+        <div class="msg-actions">${actionsFor(m)}</div>
+      </div>
+      <div class="bubble-content">${text}</div>
+    </div>
+  </div>`;
+}
+
+function emptyStateHtml() {
+  return `<div class="empty">
+    <h3>Спросите что угодно о вакансии</h3>
+    <p>Или начните с команды: / в поле ввода.</p>
+    <div class="cmd-grid">${COMMANDS.map((c) => `
+      <button class="cmd-card" data-cmd="${esc(c.id)}" ${c.why ? 'disabled' : ''}>
+        <span class="cmd-head"><span class="cmd-id">/${esc(c.id)}</span><span class="cmd-name">${esc(c.name)}</span>
+        ${c.why ? `<span class="cmd-why">${esc(c.why)}</span>` : ''}</span>
+        <div class="cmd-desc">${esc(c.desc)}</div>
+      </button>`).join('')}
+    </div>
+  </div>`;
+}
+
+function historyOf(chat) {
+  return chat.history || GENERIC_HISTORY(chat.title);
+}
+
+function renderFeed() {
+  const feed = $('#feed');
+  const atBottom = isAtBottom();
+  const chat = activeChat();
+  feed.innerHTML = chat ? historyOf(chat).map(messageHtml).join('') : emptyStateHtml();
+  feed.querySelectorAll('.cmd-card').forEach((btn) => {
+    btn.addEventListener('click', () => { if (!btn.disabled) pickCommand(btn.dataset.cmd); });
+  });
+  if (atBottom || !feed.dataset.ready) {
+    feed.scrollTop = feed.scrollHeight;
+    feed.dataset.ready = '1';
+  }
+}
+
+function isAtBottom() {
+  const feed = $('#feed');
+  if (!feed) return true;
+  return feed.scrollHeight - feed.scrollTop - feed.clientHeight < 48;
+}
+
+function scrollToBottom() {
+  const feed = $('#feed');
+  feed.scrollTop = feed.scrollHeight;
+}
+
+/* ---------------------------------------------------------------- шапка и список */
+
+function optionsForPresets(selected) {
+  return `<option value="">по умолчанию</option>` + PRESETS.map((p) =>
+    `<option value="${esc(p.value)}" ${p.value === selected ? 'selected' : ''}>${esc(p.label)}</option>`).join('');
+}
+
+function optionsForResumes(selected) {
+  const groups = [...new Set(RESUMES.map((r) => r.group))];
+  return groups.map((g) => `<optgroup label="${esc(g)}">${RESUMES.filter((r) => r.group === g).map((r) =>
+    `<option value="${esc(r.value)}" ${r.value === selected ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}</optgroup>`).join('');
+}
+
+function renderHead() {
+  const chat = activeChat();
+  const { preset, resume } = currentChoices();
+  const head = $('#head');
+  head.innerHTML = `
+    <div class="head-row">
+      ${chat
+        ? `<label class="field grow"><span class="lbl">Название</span><input class="input" id="titleInput" value="${esc(chat.title)}"></label>`
+        : `<span class="badge-new">Новый чат</span>`}
+      <label class="field w230"><span class="lbl">Резюме</span>
+        <select class="input select" id="resumeSel">${optionsForResumes(resume)}</select></label>
+      <label class="field w190 head-preset"><span class="lbl">Пресет</span>
+        <select class="input select" id="headPresetSel">${optionsForPresets(preset)}</select></label>
+      <div class="head-actions">
+        <button class="link-btn">К вакансии</button>
+        ${chat ? `<button class="icon-btn danger" title="Удалить чат">${ico('trash')}</button>` : ''}
+      </div>
+    </div>
+    <label class="field head-chats"><span class="lbl">Чаты</span>
+      <select class="input select" id="chatsSelect">
+        <option value="">— чат —</option>
+        ${CHATS.map((c) => `<option value="${c.id}" ${c.id === state.view ? 'selected' : ''}>${esc(c.title)}</option>`).join('')}
+      </select></label>`;
+
+  $('#resumeSel').addEventListener('change', (e) => setResume(e.target.value));
+  $('#headPresetSel').addEventListener('change', (e) => setPreset(e.target.value, 'head'));
+  $('#chatsSelect').addEventListener('change', (e) => { if (e.target.value) switchView(Number(e.target.value)); });
+  if (chat) {
+    $('#titleInput').addEventListener('input', (e) => { chat.title = e.target.value; });
+    $('#titleInput').addEventListener('blur', () => renderChats());
+  }
+  head.querySelector('.head-preset').style.display = state.headPreset ? '' : 'none';
+  head.querySelector('.head-actions .danger')?.addEventListener('click', () => {
+    if (typeof state.view === 'number') {
+      const i = CHATS.findIndex((c) => c.id === state.view);
+      if (i >= 0) CHATS.splice(i, 1);
+      switchView(CHATS[0]?.id ?? 'new');
+    }
+  });
+}
+
+function renderChats() {
+  $('#chatsList').innerHTML = CHATS.map((c) => `
+    <button class="chat-item ${c.id === state.view ? 'active' : ''}" data-id="${c.id}">
+      <div class="chat-title">${esc(c.title)}</div>
+      <div class="chat-line"><span class="chat-last">${esc(c.last || 'пусто')}</span><span class="chat-when">${esc(c.when || '')}</span></div>
+    </button>`).join('');
+  $('#chatsList').querySelectorAll('.chat-item').forEach((el) => {
+    el.addEventListener('click', () => switchView(Number(el.dataset.id)));
+  });
+}
+
+/* ---------------------------------------------------------------- композер */
+
+function renderPresetSelect() {
+  const { preset } = currentChoices();
+  $('#fieldPreset').innerHTML = optionsForPresets(preset === 'chat-default' ? '' : preset);
+}
+
+function renderChip() {
+  const row = $('#chipRow');
+  if (!composer.command) { row.hidden = true; return; }
+  const cmd = COMMANDS.find((c) => c.id === composer.command);
+  row.hidden = false;
+  $('#chip').innerHTML = `/${esc(cmd?.id || composer.command)} · ${esc(cmd?.name || '')}
+    <button class="x" aria-label="Убрать команду">${ico('x', 'sm')}</button>`;
+  $('#chip .x').addEventListener('click', () => {
+    composer.command = null;
+    writeDraft({ command: null });
+    renderChip();
+    renderControls();
+    $('#input').focus();
+  });
+}
+
+function updatePlaceholder() {
+  $('#input').placeholder = composer.command
+    ? 'Уточнение к команде (необязательно)'
+    : 'Спросите что угодно о вакансии или начните с команды /';
+}
+
+function autosize() {
+  const el = $('#input');
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 190) + 'px';
+}
+
+function loadComposerForView() {
+  const d = readDraft();
+  composer.text = d.text || '';
+  composer.command = d.command || null;
+  composer.hints = false;
+  composer.active = 0;
+  $('#input').value = composer.text;
+  autosize();
+  updatePlaceholder();
+  renderChip();
+  renderPresetSelect();
+  hideHints();
+}
+
+function setPreset(value, from) {
+  const chat = activeChat();
+  if (chat) chat.preset = value || null;
+  else writeDraft({ preset: value });
+  const { preset } = currentChoices();
+  $('#headPresetSel').value = preset === 'chat-default' ? '' : preset;
+  if (from !== 'field') $('#fieldPreset').value = preset === 'chat-default' ? '' : preset;
+  if (from !== 'head') $('#headPresetSel').value = preset === 'chat-default' ? '' : preset;
+}
+
+function setResume(value) {
+  const chat = activeChat();
+  if (chat) chat.resume = value;
+  else writeDraft({ resume: value });
+}
+
+function filterCommands(query) {
+  return COMMANDS.filter((c) => c.id.toLowerCase().includes(query) || c.name.toLowerCase().includes(query));
+}
+
+function shownHints() {
+  const el = $('#input');
+  const value = el.value;
+  if (!value.startsWith('/') || value.includes(' ')) return [];
+  return filterCommands(value.slice(1).toLowerCase());
+}
+
+function showHints() {
+  const list = shownHints();
+  const box = $('#hints');
+  if (!list.length) { hideHints(); return; }
+  composer.hints = true;
+  composer.active = Math.min(composer.active, list.length - 1);
+  box.hidden = false;
+  $('#hintsList').innerHTML = list.map((c, i) => `
+    <button class="hint ${i === composer.active ? 'active' : ''}" data-cmd="${esc(c.id)}" ${c.why ? 'disabled' : ''}
+      title="${esc(c.desc)}">
+      <span class="id">/${esc(c.id)}</span><span class="nm">${esc(c.name)}</span>
+      ${c.why ? `<span class="why">${esc(c.why)}</span>` : ''}
+      <span class="ds" style="margin-left:auto">${esc(c.desc)}</span>
+    </button>`).join('');
+  $('#hintsCount').textContent = `${list.length} из ${COMMANDS.length}`;
+  $('#hintsList').querySelectorAll('.hint').forEach((el) => {
+    el.addEventListener('mouseenter', () => { composer.active = list.findIndex((c) => c.id === el.dataset.cmd); markActive(); });
+    el.addEventListener('click', () => { if (!el.disabled) pickCommand(el.dataset.cmd); });
+  });
+}
+
+function markActive() {
+  $('#hintsList').querySelectorAll('.hint').forEach((el, i) => el.classList.toggle('active', i === composer.active));
+}
+
+function hideHints() {
+  composer.hints = false;
+  $('#hints').hidden = true;
+}
+
+function pickCommand(id) {
+  const cmd = COMMANDS.find((c) => c.id === id);
+  if (!cmd || cmd.why) return;
+  composer.command = id;
+  composer.text = '';
+  $('#input').value = '';
+  writeDraft({ text: '', command: id });
+  hideHints();
+  autosize();
+  updatePlaceholder();
+  renderChip();
+  renderControls();
+  $('#input').focus();
+}
+
+function clearComposer() {
+  composer.text = '';
+  composer.command = null;
+  $('#input').value = '';
+  autosize();
+  updatePlaceholder();
+  renderChip();
+  hideHints();
+  try { localStorage.removeItem(draftKey()); } catch { /* ignore */ }
+}
+
+/* ---------------------------------------------------------------- отправка и поток */
+
+const STREAM_TEXT = [
+  'Сократил письмо до трёх абзацев.\n\n',
+  'Здравствуйте!\n\nМеня заинтересовала вакансия Senior Python Developer в Ozon. ',
+  'Семь лет пишу на Python: очереди на Kafka и RabbitMQ, PostgreSQL под нагрузкой, сервисы на FastAPI.\n\n',
+  'В прошлой команде перевёл обработку заказов на асинхронные воркеры — время ответа упало втрое. ',
+  'Готов обсудить задачи вашей команды.\n\nАлексей',
+];
+
+let streamTimer = null;
+
+function send() {
+  if (state.streaming) return;
+  const text = $('#input').value.trim();
+  const command = composer.command;
+  if (!text && !command) return;
+
+  let chat = activeChat();
+  if (!chat) {
+    // Первое сообщение создаёт чат (как в жизни): черновик переезжает в только что созданный чат.
+    const { preset, resume } = currentChoices();
+    const name = (COMMANDS.find((c) => c.id === command)?.name || text || 'Новый чат');
+    chat = { id: Math.max(...CHATS.map((c) => c.id)) + 1, title: name.slice(0, 40), last: '', when: 'сейчас',
+      preset: preset === 'chat-default' ? null : preset, resume, history: [] };
+    CHATS.unshift(chat);
+    state.view = chat.id;
+    try { localStorage.setItem(VIEW_KEY, String(chat.id)); } catch { /* приватный режим */ }
+  }
+
+  chat.history.push({ role: 'user', text, cmd: command });
+  chat.last = text || '/' + command;
+  chat.when = 'сейчас';
+  clearComposer();
+
+  const answer = { role: 'bot', kind: 'text', status: 'running', text: '' };
+  chat.history.push(answer);
+
+  renderChats();
+  renderHead();
+  renderPresetSelect();
+  renderFeed();
+  scrollToBottom();
+  state.streaming = true;
+  renderControls();
+
+  let i = 0;
+  streamTimer = setInterval(() => {
+    const atBottom = isAtBottom();
+    answer.text += STREAM_TEXT[i] || '';
+    i += 1;
+    if (i >= STREAM_TEXT.length) {
+      clearInterval(streamTimer);
+      streamTimer = null;
+      state.streaming = false;
+      answer.status = 'done';
+      answer.text = answer.text.trim();
+      chat.last = 'Готово: письмо в три абзаца';
+      renderControls();
+      renderChats();
+    }
+    // Перерисовка как после ответа сервера: лента остаётся внизу, если не отлистали вверх.
+    const feed = $('#feed');
+    const keepAtBottom = atBottom || isAtBottom();
+    renderFeed();
+    if (keepAtBottom) feed.scrollTop = feed.scrollHeight;
+  }, 420);
+}
+
+function stopStream() {
+  if (!streamTimer) return;
+  clearInterval(streamTimer);
+  streamTimer = null;
+  state.streaming = false;
+  const chat = activeChat();
+  const last = chat && chat.history[chat.history.length - 1];
+  if (last && last.status === 'running') { last.status = 'stopped'; last.text = last.text.trim() || '(остановлено)'; }
+  renderControls();
+  renderFeed();
+}
+
+function renderControls() {
+  const holder = $('#sendBtn').parentElement;
+  const old = document.getElementById('stopBtn');
+  if (state.streaming) {
+    $('#sendBtn').style.display = 'none';
+    if (!old) {
+      const btn = document.createElement('button');
+      btn.className = 'stop-btn'; btn.id = 'stopBtn';
+      btn.innerHTML = `${ico('stop', 'sm')} Остановить`;
+      btn.addEventListener('click', stopStream);
+      holder.appendChild(btn);
+    }
+  } else {
+    $('#sendBtn').style.display = '';
+    old?.remove();
+    $('#sendBtn').disabled = !$('#input').value.trim() && !composer.command;
+  }
+}
+
+/* ---------------------------------------------------------------- переключение */
+
+function switchView(view) {
+  state.view = view;
+  try { localStorage.setItem(VIEW_KEY, String(view)); } catch { /* приватный режим */ }
+  hideHints();
+  renderChats();
+  renderHead();
+  loadComposerForView();
+  renderFeed();
+  scrollToBottom();
+  renderControls();
+  $('#feed').dataset.ready = '1';
+}
+
+function renderAll() {
+  renderChats();
+  renderHead();
+  loadComposerForView();
+  renderFeed();
+  renderControls();
+}
+
+/* ---------------------------------------------------------------- управление макетом */
+
+function buildControls() {
+  const variantDefs = [
+    ['a', 'A · пузыри'],
+    ['b', 'B · панели с автором'],
+    ['now', 'как сейчас'],
+  ];
+  $('#variants').innerHTML = variantDefs.map(([v, label]) =>
+    `<button data-v="${v}" class="${state.variant === v ? 'on' : ''}">${label}</button>`).join('');
+  $('#variants').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+    state.variant = b.dataset.v;
+    $('#scope').dataset.v = state.variant;
+    buildControls();
+  }));
+
+  $('#themes').innerHTML = [['light', 'светлая'], ['dark', 'тёмная']].map(([t, label]) =>
+    `<button data-t="${t}" class="${state.theme === t ? 'on' : ''}">${label}</button>`).join('');
+  $('#themes').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+    state.theme = b.dataset.t;
+    $('#scope').dataset.theme = state.theme;
+    buildControls();
+  }));
+
+  $('#screens').innerHTML = [['1', 'чат с историей'], ['new', 'новый чат']].map(([s, label]) => {
+    const active = (s === 'new' && state.view === 'new') || (s !== 'new' && state.view !== 'new');
+    return `<button data-s="${s}" class="${active ? 'on' : ''}">${label}</button>`;
+  }).join('');
+  $('#screens').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+    switchView(b.dataset.s === 'new' ? 'new' : Number(b.dataset.s));
+    buildControls();
+  }));
+
+  const hp = $('#headPresetToggle');
+  hp.textContent = `пресет в шапке: ${state.headPreset ? 'есть' : 'нет'}`;
+  hp.classList.toggle('on', state.headPreset);
+  $('#helpBtn').classList.toggle('on', state.help);
+}
+
+/* ---------------------------------------------------------------- события */
+
+$('#input').addEventListener('input', (e) => {
+  composer.text = e.target.value;
+  writeDraft({ text: composer.text });
+  autosize();
+  if (composer.text.startsWith('/') && !composer.text.includes(' ')) {
+    composer.active = 0;
+    showHints();
+  } else {
+    hideHints();
+  }
+  renderControls();
+});
+
+$('#input').addEventListener('keydown', (e) => {
+  const list = composer.hints ? shownHints() : [];
+  if (list.length) {
+    if (e.key === 'ArrowDown') { e.preventDefault(); composer.active = (composer.active + 1) % list.length; markActive(); return; }
+    if (e.key === 'ArrowUp') { e.preventDefault(); composer.active = (composer.active - 1 + list.length) % list.length; markActive(); return; }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); const c = list[composer.active]; if (c && !c.why) pickCommand(c.id); return; }
+    if (e.key === 'Escape') { e.preventDefault(); hideHints(); return; }
+  }
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  if (e.key === 'Backspace' && !$('#input').value && composer.command) {
+    e.preventDefault();
+    composer.command = null;
+    writeDraft({ command: null });
+    renderChip();
+    updatePlaceholder();
+  }
+});
+
+$('#fieldPreset').addEventListener('change', (e) => setPreset(e.target.value, 'field'));
+$('#sendBtn').addEventListener('click', send);
+$('#newChatBtn').addEventListener('click', () => { switchView('new'); buildControls(); });
+
+$('#resetDraft').addEventListener('click', () => {
+  try { localStorage.removeItem(draftKey()); } catch { /* ignore */ }
+  if (state.view === 'new') { writeDraft({ preset: '', resume: '' }); }
+  loadComposerForView();
+  renderHead();
+  renderControls();
+});
+
+$('#demoStream').addEventListener('click', () => {
+  if (!$('#input').value.trim() && !composer.command) {
+    $('#input').value = 'Добавь в письмо упоминание Kafka и уложись в три абзаца.';
+    composer.text = $('#input').value;
+  }
+  send();
+});
+
+$('#helpBtn').addEventListener('click', () => {
+  state.help = !state.help;
+  $('#help').hidden = !state.help;
+  buildControls();
+});
+$('#helpClose').addEventListener('click', () => {
+  state.help = false;
+  $('#help').hidden = true;
+  buildControls();
+});
+$('#headPresetToggle').addEventListener('click', () => {
+  state.headPreset = !state.headPreset;
+  $('#scope').dataset.headpreset = state.headPreset ? 'on' : 'off';
+  renderHead();
+  buildControls();
+});
+
+$('#help').hidden = !state.help;
+buildControls();
+renderAll();
+</script>
+</body>
+</html>

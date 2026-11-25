@@ -1,8 +1,9 @@
-import { ActionIcon, Badge, Button, CloseButton, Group, Paper, ScrollArea, Select, Stack, Text, Textarea, Tooltip } from '@mantine/core'
+import { ActionIcon, Badge, Box, Button, CloseButton, Group, Paper, ScrollArea, Select, Stack, Text, Textarea, Tooltip } from '@mantine/core'
 import { IconPlayerStop, IconSend } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 
 import type { ChatCommandOut } from '../../api/types'
+import { clearChatDraft, patchChatDraft, readChatDraft } from '../../lib/chatDraft'
 
 interface Props {
   commands: ChatCommandOut[]
@@ -14,48 +15,37 @@ interface Props {
   disabled?: boolean
   /** Why a command cannot run here (`null` — it can). */
   problem: (command: ChatCommandOut) => string | null
+  /** A command picked outside the field (the empty chat's command cards). */
+  seed: { id: string } | null
+  /** The seed was read: it must not be picked again after a remount. */
+  onSeedUsed: () => void
   onSend: (text: string, command: string | null) => Promise<boolean>
   onStop: () => void
 }
 
-const storageKey = (draftKey: string) => `va-chat-draft:${draftKey}`
-
-function restore(draftKey: string): { text: string; command: string | null } {
-  try {
-    const raw = localStorage.getItem(storageKey(draftKey))
-    if (!raw) return { text: '', command: null }
-    const data = JSON.parse(raw)
-    return {
-      text: typeof data.text === 'string' ? data.text : '',
-      command: typeof data.command === 'string' ? data.command : null,
-    }
-  } catch {
-    return { text: '', command: null }
-  }
-}
-
 /**
- * The chat's input (spec 045 §10.4): a multi-line field, the command hints on `/`, a command chip
- * and the draft kept in the browser per chat.
+ * The chat's input (spec 045 §10.4): a multi-line field, the command hints on `/` that float over
+ * the feed, a command chip and the draft kept in the browser per chat.
  */
-export function Composer({ commands, presets, presetId, onPreset, busy, draftKey, disabled, problem, onSend, onStop }: Props) {
-  const [text, setText] = useState(() => restore(draftKey).text)
-  const [command, setCommand] = useState<string | null>(() => restore(draftKey).command)
+export function Composer({ commands, presets, presetId, onPreset, busy, draftKey, disabled, problem, seed, onSeedUsed, onSend, onStop }: Props) {
+  const [text, setText] = useState(() => readChatDraft(draftKey).text)
+  const [command, setCommand] = useState<string | null>(() => readChatDraft(draftKey).command)
   const [hints, setHints] = useState(false)
   const [active, setActive] = useState(0)
   const area = useRef<HTMLTextAreaElement | null>(null)
 
   // Switching chats restores that chat's own draft (spec 045 §10.4).
   useEffect(() => {
-    const draft = restore(draftKey)
+    const draft = readChatDraft(draftKey)
     setText(draft.text)
     setCommand(draft.command)
     setHints(false)
   }, [draftKey])
 
-  // The draft of the field survives leaving the page, a reload and a chat switch (§10.4).
+  // The draft survives leaving the page, a reload and a chat switch (§10.4). Only the text and the
+  // command live here; the new chat's resume and preset are written by the page (same record).
   useEffect(() => {
-    localStorage.setItem(storageKey(draftKey), JSON.stringify({ text, command }))
+    patchChatDraft(draftKey, { text, command })
   }, [draftKey, text, command])
 
   const query = text.startsWith('/') && !text.includes(' ') ? text.slice(1).toLowerCase() : null
@@ -73,14 +63,24 @@ export function Composer({ commands, presets, presetId, onPreset, busy, draftKey
     area.current?.focus()
   }
 
+  // A command card in the empty chat puts the command in the field, as if it were picked by «/».
+  useEffect(() => {
+    if (!seed) return
+    const item = commands.find((c) => c.id === seed.id)
+    if (item && !problem(item)) pick(item)
+    // A new object on every pick: the same command can be chosen twice in a row.
+    onSeedUsed()
+  }, [seed])
+
   const submit = async () => {
     if (busy || disabled) return
     if (!command && !text.trim()) return
     const ok = await onSend(text, command)
     if (ok) {
+      // Written back empty by the effect above; a new chat's resume/preset are cleared by the page.
       setText('')
       setCommand(null)
-      localStorage.removeItem(storageKey(draftKey))
+      clearChatDraft(draftKey)
     }
   }
 
@@ -118,9 +118,10 @@ export function Composer({ commands, presets, presetId, onPreset, busy, draftKey
   }
 
   return (
-    <Stack gap={6}>
+    <Box pos="relative">
       {hints && query !== null && shown.length > 0 && (
-        <Paper withBorder p={4} radius="md">
+        <Paper withBorder p={4} radius="md" shadow="md"
+          style={{ position: 'absolute', left: 0, bottom: 'calc(100% + 8px)', width: 'min(560px, 100%)', zIndex: 30 }}>
           <ScrollArea.Autosize mah={260}>
             <Stack gap={0}>
               {shown.map((item, i) => {
@@ -128,13 +129,17 @@ export function Composer({ commands, presets, presetId, onPreset, busy, draftKey
                 return (
                   <Tooltip key={item.id} label={why ?? item.description} disabled={!why && !item.description} multiline maw={420}>
                     <Button variant={i === active ? 'light' : 'subtle'} color={i === active ? 'lavender' : 'gray'}
-                      justify="flex-start" size="compact-sm" disabled={!!why}
+                      justify="flex-start" size="compact-sm" radius="sm" disabled={!!why}
                       onMouseEnter={() => setActive(i)} onClick={() => pick(item)}
                       style={{ width: '100%' }}>
-                      <Group gap={6} wrap="nowrap">
-                        <Text size="sm" fw={600}>/{item.id}</Text>
-                        <Text size="sm">{item.name}</Text>
-                        {why && <Text size="xs" c="orange">{why}</Text>}
+                      <Group gap={6} wrap="nowrap" w="100%">
+                        <Text size="sm" fw={600} style={{ whiteSpace: 'nowrap' }}>/{item.id}</Text>
+                        <Text size="sm" style={{ whiteSpace: 'nowrap' }}>{item.name}</Text>
+                        {why ? (
+                          <Text size="xs" c="orange" style={{ marginLeft: 'auto', whiteSpace: 'nowrap' }}>{why}</Text>
+                        ) : item.description ? (
+                          <Text size="xs" c="dimmed" truncate style={{ marginLeft: 'auto' }}>{item.description}</Text>
+                        ) : null}
                       </Group>
                     </Button>
                   </Tooltip>
@@ -142,59 +147,67 @@ export function Composer({ commands, presets, presetId, onPreset, busy, draftKey
               })}
             </Stack>
           </ScrollArea.Autosize>
+          <Group justify="space-between" gap="xs" px={8} pt={4}>
+            <Text size="xs" c="dimmed">↑ ↓ — выбор · Enter — подставить · Esc — закрыть</Text>
+            <Text size="xs" c="dimmed">{shown.length} из {commands.length}</Text>
+          </Group>
         </Paper>
       )}
-      {selected && (
-        <Group gap={4}>
-          <Badge size="sm" variant="light" rightSection={
-            <CloseButton size="xs" onClick={() => setCommand(null)} aria-label="Убрать команду" />
-          }>
-            /{selected.id} · {selected.name}
-          </Badge>
-          <Text size="xs" c="dimmed">текст после команды — уточнение</Text>
-        </Group>
-      )}
-      <Group align="flex-end" gap="xs" wrap="nowrap">
-        <Textarea
-          ref={area}
-          flex={1}
-          autosize
-          minRows={1}
-          maxRows={8}
-          aria-label="Сообщение"
-          placeholder={selected ? 'Уточнение к команде (необязательно)' : 'Спросите что угодно о вакансии или начните с команды /'}
-          value={text}
-          disabled={busy || disabled}
-          onChange={(e) => {
-            setText(e.currentTarget.value)
-            setHints(e.currentTarget.value.startsWith('/') && !e.currentTarget.value.includes(' '))
-            setActive(0)
-          }}
-          onKeyDown={key}
-        />
-        <Select
-          size="xs"
-          w={150}
-          aria-label="Пресет"
-          placeholder="Пресет"
-          value={presetId}
-          onChange={onPreset}
-          data={presets}
-          disabled={busy}
-          clearable
-        />
-        {busy ? (
-          <Button size="xs" color="red" variant="light" leftSection={<IconPlayerStop size={14} />} onClick={onStop}>
-            Остановить
-          </Button>
-        ) : (
-          <Tooltip label={disabled ? 'Сначала выберите вакансию' : 'Отправить (Enter)'}>
-            <ActionIcon size="lg" variant="light" disabled={disabled || (!text.trim() && !command)} onClick={() => void submit()} aria-label="Отправить">
-              <IconSend size={16} />
-            </ActionIcon>
-          </Tooltip>
+      <Stack gap={6}>
+        {selected && (
+          <Group gap={4}>
+            <Badge size="sm" variant="light" rightSection={
+              <CloseButton size="xs" onClick={() => setCommand(null)} aria-label="Убрать команду" />
+            }>
+              /{selected.id} · {selected.name}
+            </Badge>
+            <Text size="xs" c="dimmed">текст после команды — уточнение</Text>
+          </Group>
         )}
-      </Group>
-    </Stack>
+        <Group align="flex-end" gap="xs" wrap="nowrap">
+          <Textarea
+            ref={area}
+            flex={1}
+            autosize
+            minRows={1}
+            maxRows={8}
+            aria-label="Сообщение"
+            placeholder={selected ? 'Уточнение к команде (необязательно)' : 'Спросите что угодно о вакансии или начните с команды /'}
+            value={text}
+            disabled={busy || disabled}
+            styles={{ input: { minHeight: 36 } }}
+            onChange={(e) => {
+              setText(e.currentTarget.value)
+              setHints(e.currentTarget.value.startsWith('/') && !e.currentTarget.value.includes(' '))
+              setActive(0)
+            }}
+            onKeyDown={key}
+          />
+          <Select
+            w={158}
+            aria-label="Пресет"
+            placeholder="по умолчанию"
+            value={presetId}
+            onChange={onPreset}
+            data={presets}
+            disabled={busy}
+            clearable
+            comboboxProps={{ withinPortal: true }}
+            styles={{ input: { minHeight: 36 } }}
+          />
+          {busy ? (
+            <Button h={36} color="red" variant="light" leftSection={<IconPlayerStop size={14} />} onClick={onStop}>
+              Остановить
+            </Button>
+          ) : (
+            <Tooltip label={disabled ? 'Сначала выберите вакансию' : 'Отправить (Enter)'}>
+              <ActionIcon size={36} radius="md" variant="light" disabled={disabled || (!text.trim() && !command)} onClick={() => void submit()} aria-label="Отправить">
+                <IconSend size={16} />
+              </ActionIcon>
+            </Tooltip>
+          )}
+        </Group>
+      </Stack>
+    </Box>
   )
 }
