@@ -93,6 +93,7 @@ StrictField = Literal[
 # List fields with «исключить»: none of the selected values (spec §8.2).
 ExcludeField = Literal[
     "company",
+    "contacts",
     "place",
     "work_format",
     "remote_country",
@@ -154,7 +155,9 @@ class FeedQuery(BaseModel):
     specialization: list[str] = []
     skills: list[str] = []
     tags: list[str] = []
+    contacts: list[str] = []  # contact values, case and edge spaces ignored (spec §8.2, #188)
     has_contacts: bool | None = None
+    contacts_email: Literal["any", "only"] | None = None  # some e-mail / only e-mails
     priority: list[int] = []
     has_application: bool | None = None
     applied_to_company: bool | None = None
@@ -222,7 +225,9 @@ class FeedFilters:
     specialization: list[str] = field(default_factory=list)
     skills: list[str] = field(default_factory=list)  # by name
     tags: list[str] = field(default_factory=list)
+    contacts: list[str] = field(default_factory=list)  # spec §8.2, #188
     has_contacts: bool | None = None
+    contacts_email: Literal["any", "only"] | None = None  # some e-mail / only e-mails
     priority: list[int] = field(default_factory=list)
     has_application: bool | None = None
     applied_to_company: bool | None = None  # spec 021 §4.3
@@ -298,6 +303,35 @@ def _any_of(md: Any, key: str, values: list[str]) -> ColumnElement[bool]:
     """Array field contains any value, or scalar field equals any value."""
     arr = cast(values, ARRAY(Text))
     return or_(md[key].op("?|")(arr), md[key].astext.in_(values))
+
+
+# An e-mail inside a contact value (spec §8.2, #188): "@username", phones and links are not.
+_EMAIL_IN_CONTACT = r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+
+
+def _contacts(md: Any) -> Any:
+    """The contact values (a scalar contact counts as a list of one)."""
+    node = md["contacts"]
+    return func.jsonb_array_elements_text(
+        case((func.jsonb_typeof(node) == "array", node), else_=func.jsonb_build_array(node))
+    ).table_valued("value")
+
+
+def _contacts_count(md: Any) -> ColumnElement[Any]:
+    """How many non-empty contacts the position has; a missing value is none."""
+    contacts = _contacts(md)
+    return (
+        select(func.count())
+        .select_from(contacts)
+        .where(func.btrim(contacts.c.value) != "")
+        .scalar_subquery()
+    )
+
+
+def _contact_exists(md: Any, condition: Any) -> ColumnElement[bool]:
+    """Some contact value matches `condition`."""
+    contacts = _contacts(md)
+    return select(literal(1)).select_from(contacts).where(condition(contacts.c.value)).exists()
 
 
 def _exactly(md: Any, key: str, values: list[str]) -> ColumnElement[bool]:
@@ -409,6 +443,29 @@ def _field_conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
 
     if f.company:
         add("company", _company_in(md("company"), f.company))
+    # Contacts have no «только подтверждённые»: the field is always the effective value (#188).
+    if f.has_contacts is not None:
+        count = _contacts_count(MD)
+        add("contacts", count > 0 if f.has_contacts else count == 0)
+    if f.contacts_email is not None:
+
+        def is_email(value: Any) -> Any:
+            return value.op("~*")(_EMAIL_IN_CONTACT)
+
+        def is_not_email(value: Any) -> Any:
+            return and_(func.btrim(value) != "", ~value.op("~*")(_EMAIL_IN_CONTACT))
+
+        if f.contacts_email == "any":
+            add("contacts", _contact_exists(MD, is_email))
+        else:  # only e-mails: at least one contact and no other way to reach out
+            add("contacts", and_(_contacts_count(MD) > 0, ~_contact_exists(MD, is_not_email)))
+    if f.contacts:
+        wanted = [value.strip().lower() for value in f.contacts]
+
+        def is_wanted(value: Any) -> Any:
+            return func.lower(func.btrim(value)).in_(wanted)
+
+        add("contacts", _contact_exists(MD, is_wanted))
     if f.salary_min is not None:
         salary = md("salary")
         upper = func.coalesce(_number(salary, "salary_to"), _number(salary, "salary_from"))
@@ -488,12 +545,6 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
     if (node := f.parsed_query()) is not None:
         c.append(compile_query(node, f.search_vector(), f.search_texts()))
     c.extend(_field_conditions(f))
-    if f.has_contacts is not None:
-        contacts = case(
-            (func.jsonb_typeof(MD["contacts"]) == "array", func.jsonb_array_length(MD["contacts"])),
-            else_=0,
-        )
-        c.append(contacts > 0 if f.has_contacts else contacts == 0)
     application = group_application()
     if f.has_application is not None:
         c.append(application.exists() if f.has_application else ~application.exists())
