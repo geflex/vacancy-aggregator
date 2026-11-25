@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.config import Settings
@@ -130,6 +130,31 @@ async def _dedup_task(session: AsyncSession, settings: Settings) -> ActiveTask |
     )
 
 
+async def _metadata_task(session: AsyncSession, version: str | None) -> ActiveTask | None:
+    """Vacancies extracted with another registry version (spec 007 §3.3, 013 §3, 022 §3.3)."""
+    if version is None:
+        return None
+    total = await session.scalar(select(func.count()).select_from(Vacancy)) or 0
+    stale = (
+        await session.scalar(
+            select(func.count())
+            .select_from(Vacancy)
+            .where(Vacancy.skills_version.is_distinct_from(version))
+        )
+        or 0
+    )
+    if stale <= 0:
+        return None
+    return ActiveTask(
+        kind="metadata",
+        title="Пересчёт метаданных",
+        status="queued",
+        detail=f"осталось {stale}",
+        progress=TaskProgress(done=max(0, total - stale), total=total),
+        href="/settings/general",
+    )
+
+
 async def _cover_letters(session: AsyncSession, limit: int) -> list[ActiveTask]:
     rows = (
         await session.execute(
@@ -221,13 +246,21 @@ async def _tailoring(session: AsyncSession, limit: int) -> list[ActiveTask]:
 
 
 async def active_tasks(
-    session: AsyncSession, settings: Settings, *, now: datetime | None = None
+    session: AsyncSession,
+    settings: Settings,
+    *,
+    now: datetime | None = None,
+    metadata_version: str | None = None,
 ) -> ActiveTasks:
     """Both sidebar groups: runs and everything else (spec 049 §3)."""
     now = now or datetime.now(UTC)
     runs = await _runs(session)
     tasks: list[ActiveTask] = []
-    for task in (await _notification_task(session), await _dedup_task(session, settings)):
+    for task in (
+        await _notification_task(session),
+        await _dedup_task(session, settings),
+        await _metadata_task(session, metadata_version),
+    ):
         if task is not None:
             tasks.append(task)
     left = max(0, LIMIT - len(tasks))

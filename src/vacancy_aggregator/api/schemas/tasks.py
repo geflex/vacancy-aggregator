@@ -11,7 +11,7 @@ class TaskProgress(BaseModel):
 
 
 class ActiveTask(BaseModel):
-    kind: str  # run | notifications | dedup | cover_letter | analyst | chat | tailor
+    kind: str  # run | notifications | dedup | metadata | cover_letter | analyst | chat | tailor
     title: str
     status: str  # running | queued
     detail: str | None = None

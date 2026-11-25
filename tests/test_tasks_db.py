@@ -117,6 +117,24 @@ async def test_dedup_recalculation_has_progress(db) -> None:
     assert dedup.status == "queued"
 
 
+async def test_metadata_recalculation_is_a_task_not_a_run(db) -> None:
+    async with db.begin() as session:
+        await sync_sources(session, SETTINGS)
+        vacancy = await _vacancy(session)
+        vacancy.skills_version = "old"
+
+    async with db() as session:
+        found = await active_tasks(session, SETTINGS, metadata_version="new")
+
+    metadata = next((t for t in found.tasks if t.kind == "metadata"), None)
+    assert metadata is not None
+    assert metadata.progress is not None
+    assert metadata.progress.total == 1
+    assert metadata.progress.done == 0
+    assert metadata.status == "queued"
+    assert not any(task.kind == "metadata" for task in found.runs)
+
+
 async def test_running_llm_work_is_listed_and_finished_is_not(db) -> None:
     async with db.begin() as session:
         await sync_sources(session, SETTINGS)

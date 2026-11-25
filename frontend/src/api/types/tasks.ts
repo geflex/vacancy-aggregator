@@ -1,6 +1,6 @@
 // The sidebar's background work: runs and other tasks (spec 049).
 
-export type ActiveTaskKind = 'run' | 'notifications' | 'dedup' | 'cover_letter' | 'analyst' | 'chat' | 'tailor'
+export type ActiveTaskKind = 'run' | 'notifications' | 'dedup' | 'metadata' | 'cover_letter' | 'analyst' | 'chat' | 'tailor'
 
 export interface TaskProgress {
   done: number
