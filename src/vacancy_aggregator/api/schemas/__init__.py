@@ -194,6 +194,12 @@ from vacancy_aggregator.api.schemas.stats import (
     DayStatsOut,
     TodayStats,
 )
+from vacancy_aggregator.api.schemas.tasks import (
+    ActiveTask,
+    ActiveTaskGroup,
+    ActiveTasks,
+    TaskProgress,
+)
 from vacancy_aggregator.api.schemas.vacancies import (
     BulkDeleteRequest,
     BulkHideRequest,
@@ -227,6 +233,9 @@ from vacancy_aggregator.api.schemas.vacancy_card import (
 )
 
 __all__ = [
+    "ActiveTask",
+    "ActiveTaskGroup",
+    "ActiveTasks",
     "AnalystAsk",
     "AnalystPresetIO",
     "AnalystPresetRef",
@@ -411,6 +420,7 @@ __all__ = [
     "SpecializationsOut",
     "StageChange",
     "TailorPresetIO",
+    "TaskProgress",
     "TodayStats",
     "UnknownSkill",
     "UnmatchedLocation",

@@ -91,3 +91,4 @@ specs/
 | 046 | [Черновик сопроводительного письма в БД (B94)](046-cover-letter-draft/spec.md) | Implemented |
 | 047 | [Дозаполнение метаданных вакансии LLM (B82)](047-metadata-fill/spec.md) | Implemented |
 | 048 | [Первая и последняя публикация вакансии](048-vacancy-publication-dates/spec.md) | Implemented |
+| 049 | [Индикатор фоновых задач в боковой панели](049-background-tasks-indicator/spec.md) | Implemented |

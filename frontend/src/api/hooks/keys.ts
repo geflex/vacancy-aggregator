@@ -10,6 +10,7 @@ export const keys = {
   similar: (id: number, threshold?: number) => ['similar', id, threshold] as const,
   duplicates: (id: number, query: DuplicatesQuery) => ['duplicates', id, query] as const,
   sources: ['sources'] as const,
+  activeTasks: ['tasks', 'active'] as const,
   runs: (sourceId?: string, limit?: number) => ['runs', sourceId, limit] as const,
   runVacancies: (runId: number) => ['runs', runId, 'vacancies'] as const,
   defaultTemplate: ['notifications', 'default-template'] as const,

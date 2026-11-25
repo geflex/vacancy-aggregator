@@ -1,11 +1,11 @@
-import { AppShell, Box, Burger, Button, Group, NavLink, RingProgress, ScrollArea, Text, ThemeIcon, Title, Tooltip, UnstyledButton } from '@mantine/core'
+import { AppShell, Box, Burger, Button, Group, Indicator, NavLink, Progress, RingProgress, ScrollArea, Stack, Text, ThemeIcon, Title, Tooltip, UnstyledButton } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { IconChartBar, IconCheck, IconDatabaseSearch, IconFileCv, IconLayoutKanban, IconList, IconPlus, IconSchool, IconServer, IconSettings, IconSparkles } from '@tabler/icons-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 
-import { useSources, useToday } from '../api/hooks'
-import type { SourceOut } from '../api/types'
+import { useActiveTasks, useSources, useToday } from '../api/hooks'
+import type { ActiveTask, ActiveTaskGroup, SourceOut } from '../api/types'
 import { goalColor, goalColorVar } from '../lib/deadline'
 import { RUN_STATUS, plural } from '../lib/format'
 import { HeaderSlot } from '../lib/headerSlot'
@@ -54,11 +54,72 @@ function DailyProgress() {
   )
 }
 
+/** One line of the sidebar tooltip: what is going on and how far (spec 049 §5). */
+function TaskLine({ task }: { task: ActiveTask }) {
+  const total = task.progress?.total ?? null
+  const value = total && total > 0 ? (task.progress!.done / total) * 100 : null
+  return (
+    <Box>
+      <Group gap={8} wrap="nowrap" justify="space-between" align="baseline">
+        <Text size="xs" fw={600} style={{ minWidth: 0 }} truncate>{task.title}</Text>
+        <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
+          {task.status === 'running' ? 'выполняется' : 'в очереди'}
+        </Text>
+      </Group>
+      {task.detail && <Text size="xs" c="dimmed" lineClamp={2}>{task.detail}</Text>}
+      {value !== null && (
+        <Group gap={6} mt={4} wrap="nowrap">
+          <Progress value={value} size={4} style={{ flex: 1 }} />
+          <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
+            {task.progress!.done} / {total}
+          </Text>
+        </Group>
+      )}
+    </Box>
+  )
+}
+
+/** A dot at the icon's bottom-right while there is background work (spec 049 §5). */
+function TaskDot({ group, label, color, children }: {
+  group?: ActiveTaskGroup
+  label: string
+  color: string
+  children: ReactNode
+}) {
+  const items = group?.items ?? []
+  if (!group?.count) return <>{children}</>
+  return (
+    <Tooltip
+      multiline
+      maw={340}
+      openDelay={200}
+      label={
+        <Stack gap={8}>
+          <Text size="xs" fw={700}>{label}: {group.count}</Text>
+          {items.map((task, i) => <TaskLine key={`${task.kind}-${i}`} task={task} />)}
+        </Stack>
+      }
+    >
+      <Indicator
+        position="bottom-end"
+        size={8}
+        offset={2}
+        withBorder
+        color={color}
+        processing={items.some((t) => t.status === 'running')}
+      >
+        {children}
+      </Indicator>
+    </Tooltip>
+  )
+}
+
 export function Layout() {
   const [opened, { toggle, close }] = useDisclosure()
   const [creating, creatingHandlers] = useDisclosure()
   const location = useLocation()
   const sources = useSources()
+  const active = useActiveTasks()
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
   // Sources removed from the settings are shown while they still have vacancies (spec §8.1).
   const shown = (sources.data ?? []).filter((s) => s.in_config || s.platform === 'manual' || s.total > 0)
@@ -182,9 +243,11 @@ export function Layout() {
           </Box>
         </AppShell.Section>
         <AppShell.Section>
-          <NavLink component={Link} to="/sources" label="Источники и прогоны" leftSection={<IconServer size={16} />}
+          <NavLink component={Link} to="/sources" label="Источники и прогоны"
+            leftSection={<TaskDot group={active.data?.runs} label="Прогоны" color="blue"><IconServer size={16} /></TaskDot>}
             active={location.pathname.startsWith('/sources') || location.pathname === '/runs'} onClick={close} />
-          <NavLink component={Link} to="/settings" label="Настройки" leftSection={<IconSettings size={16} />}
+          <NavLink component={Link} to="/settings" label="Настройки"
+            leftSection={<TaskDot group={active.data?.tasks} label="Задачи" color="orange"><IconSettings size={16} /></TaskDot>}
             active={location.pathname.startsWith('/settings')} onClick={close} />
         </AppShell.Section>
       </AppShell.Navbar>
