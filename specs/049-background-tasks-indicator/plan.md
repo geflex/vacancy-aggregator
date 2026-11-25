@@ -6,6 +6,7 @@
    - `runs` + `sources` (+ `vacancies` для refresh) со статусом `queued`/`running`;
    - `run_notifications.pending_batches` — очередь уведомлений;
    - `vacancy_views.dedup_counts` — прогресс пересчёта похожих;
+   - `vacancies.skills_version` — прогресс пересчёта метаданных после правки реестров;
    - `llm_generations`, `analyst_runs`, `chat_messages` (+ `chat_threads`), `cv_adaptations`
      со статусом `running`.
    Возвращаются датаклассы `ActiveTask`, `TaskProgress`, `ActiveTasks`; сортировка и лимит 20.
