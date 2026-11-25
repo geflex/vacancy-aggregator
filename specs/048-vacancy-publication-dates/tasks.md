@@ -21,12 +21,14 @@
 ## 2. Запросы дат позиции
 
 - [ ] 2.1 `GroupPublication` и `group_publications(session, group_ids)` — минимум/максимум по
-      группе, источник каждой даты, при равенстве меньший `id`.
-- [ ] 2.2 SQL-выражения `first_published()` / `last_published()` (с fallback `first_seen_at`) для
-      отображения и сортировки.
+      датам площадки, источник каждой даты, при равенстве меньший `id`; `first_seen_at` — только
+      если дат нет ни у одной вакансии группы.
+- [ ] 2.2 SQL-выражения `first_published()` / `last_published()` для отображения и сортировки:
+      минимум/максимум дат, fallback `first_seen_at` только если дат нет.
 - [ ] 2.3 SQL-выражения без fallback и `first_missing()` / `last_missing()` для фильтров.
 - [ ] 2.4 Тест `group_publications`: разные даты источников, равенство дат, одиночная вакансия,
-      вакансия без дат (fallback).
+      группа с датами и вакансией без даты (её `first_seen_at` не побеждает), группа без дат
+      (fallback).
 
 ## 3. Лента и API
 
@@ -45,7 +47,9 @@
       `sort=published`; курсор не теряет и не повторяет карточки.
 - [ ] 3.9 Тесты API: `published_from` / `last_published_from`, `missing=published_at` /
       `last_published_at`; старые параметры работают.
-- [ ] 3.10 Прогнать существующие тесты ленты; обновить ожидания порядка, если изменился.
+- [ ] 3.10 `domain/stats.py::expired_positions`: последняя публикация группы с fallback
+      `first_seen_at` только при отсутствии дат; тест статистики/истёкших.
+- [ ] 3.11 Прогнать существующие тесты ленты; обновить ожидания порядка, если изменился.
 
 ## 4. Frontend: типы, URL, бейджи
 
@@ -62,7 +66,7 @@
 - [ ] 5.1 `lib/publication.ts`: `relativeDay`, `publicationRange`, `publicationHint`,
       `formatMoment` (`DD.MM.YYYY, HH:mm`), `deadlineHint`.
 - [ ] 5.2 `lib/deadline.ts`: `deadlineOf` считается от `last_publication.at` (fallback для
-      совместимости).
+      совместимости); бэкенд `expired_on` — по той же дате (см. 3.10).
 - [ ] 5.3 `VacancyCard`: диапазон дат вместо одной даты + многострочная подсказка.
 - [ ] 5.4 `DeadlineBadge` и `BoardPage`: срок/дата от последней публикации.
 - [ ] 5.5 `VacancyPage`: компактная строка «источник · диапазон · срок», источник — ссылка на

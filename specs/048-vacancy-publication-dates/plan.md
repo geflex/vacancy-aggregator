@@ -107,13 +107,15 @@ def remember(vacancy: Vacancy, published_at: datetime | None) -> None:
   `last_at: datetime`, `last_source_id: str`.
 - `first_published()` / `last_published()` — коррелированные скалярные подзапросы по
   `Vacancy` с алиасом члена группы:
-  - для отображения/сортировки — `coalesce(first_published_at, first_seen_at)` /
-    `coalesce(last_published_at, first_seen_at)`;
-  - для фильтров (§4.3) — **без** fallback: `first_published_at` / `last_published_at`.
+  - для отображения/сортировки — `coalesce(min(first_published_at), min(first_seen_at))` и
+    `coalesce(max(last_published_at), max(first_seen_at))`: дата обнаружения — только если у
+    позиции нет ни одной даты площадки (spec §3.3);
+  - для фильтров (§4.3) — **без** fallback: `min(first_published_at)` / `max(last_published_at)`.
 - `first_missing()` / `last_missing()` — в группе нет ни одной даты (`NOT EXISTS` по вакансиям
   группы с непустым `first_published_at`/`last_published_at`).
 - `async def group_publications(session, group_ids) -> dict[int, GroupPublication]` — один запрос
-  по `vacancies` (group_id, source_id, id, обе даты), минимум/максимум в Python. При равенстве
+  по `vacancies` (group_id, source_id, id, обе даты, first_seen_at), минимум/максимум в Python.
+  Сначала минимум/максимум по датам площадки; если их нет — по `first_seen_at`. При равенстве
   дат выбирается меньший `id`.
 
 ## 3. Лента: сортировка и фильтры
@@ -231,6 +233,11 @@ class PublicationRef(BaseModel):
 
 - `deadlineOf` берёт `v.last_publication.at` (fallback `published_at ?? first_seen_at` для
   совместимости), день — в `timezone` настроек.
+
+`domain/stats.py::expired_positions` уже берёт максимум по группе, но по
+`coalesce(published_at, first_seen_at)` каждой вакансии. Привести к семантике спеки:
+`last_published_at` группы, fallback `first_seen_at` — только если дат нет ни у одной вакансии
+(иначе дубль без даты, найденный позже, продлевает срок). Покрыть тестом статистики.
 
 `frontend/src/pages/BoardPage.tsx` — «опубликовано …» по `last_publication.at`.
 
