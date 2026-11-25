@@ -15,6 +15,7 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core'
+import { modals } from '@mantine/modals'
 import { IconArrowBackUp, IconCheck, IconEraser, IconPencil, IconPlus, IconTrash } from '@tabler/icons-react'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
@@ -44,6 +45,8 @@ interface Props {
   onSet: (name: string, value: Value) => Promise<unknown>
   /** Several fields in one edit (one undo step): the salary, confirming, clearing. */
   onPatch: (set: Record<string, Value>, reset: string[]) => Promise<unknown>
+  /** «Вернуть исходное» of a hand-filled field (spec 047 §3.4). */
+  onResetFill?: (field: string) => Promise<unknown>
 }
 
 function guessType(value: Value): FieldType {
@@ -192,7 +195,7 @@ export function Editor({ type, values, field, initial, onSave, onCancel }: {
   )
 }
 
-export function MetadataTable({ vacancy, fields, saving, onSet, onPatch }: Props) {
+export function MetadataTable({ vacancy, fields, saving, onSet, onPatch, onResetFill }: Props) {
   const facets = useFacets()
   const registry = useSkills().data?.skills
   const places = usePlaceIndex()
@@ -274,6 +277,25 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onPatch }: Props
     const { manual_metadata: manual, source_metadata: source, metadata, metadata_origin: origin } = vacancy
     const overriddenNames = names.filter((n) => n in manual)
     const overridden = overriddenNames.length > 0
+    // The hand fill's value: not hidden by a manual edit and confirmed (spec 047 §6.2).
+    const filled = overridden ? [] : names.filter((n) => origin[n] === 'llm')
+    const previous = names
+      .map((n) => ({ name: n, entry: vacancy.filled_previous?.[n] }))
+      .find(({ name, entry }) => entry && !same(entry.value, metadata[name]))
+    const resetFilled = () =>
+      modals.openConfirmModal({
+        title: 'Вернуть исходное значение?',
+        children: (
+          <Text size="sm">
+            Дозаполненное значение будет заменено прежним значением поля, либо поле станет пустым.
+          </Text>
+        ),
+        labels: { confirm: 'Вернуть', cancel: 'Отмена' },
+        onConfirm: () => {
+          if (!onResetFill) return
+          void Promise.all(filled.map((n) => onResetFill(n)))
+        },
+      })
     // Skills from the text added to the platform's make the value partly extracted (007 §3.1).
     const fromText = names.flatMap((n) => extractedSkills(source[n]))
     const extractedNames = names.filter((n) => origin[n] === 'extracted' || extractedSkills(source[n]).length > 0)
@@ -293,6 +315,11 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onPatch }: Props
               {confirmed && (
                 <Tooltip label="Извлечено из текста и подтверждено"><Badge size="xs" color="teal" variant="light">подтверждено</Badge></Tooltip>
               )}
+              {filled.length > 0 && (
+                <Tooltip label="Заполнено моделью и подтверждено">
+                  <Badge size="xs" color="violet" variant="light">дозаполнено</Badge>
+                </Tooltip>
+              )}
               {overridden && !confirmed && <Badge size="xs" color="orange" variant="light">изменено вручную</Badge>}
               {!overridden && extracted && (
                 <Tooltip label={derived ? 'Выведено из локации по реестру мест' : wholeExtracted ? 'Извлечено из текста автоматически' : 'Серым — навыки, найденные в тексте, в дополнение к навыкам площадки'}>
@@ -301,6 +328,7 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onPatch }: Props
               )}
             </Group>
             {platformDiffers && <Text size="xs" c="dimmed">с площадки: {platformDisplay}</Text>}
+            {previous && <Text size="xs" c="dimmed">на площадке: {formatValue(previous.name, previous.entry?.value)}</Text>}
             {positionDiffers(vacancy, names[0]) && (
               <Text size="xs" c="violet.6">у позиции: {formatPositionValue(vacancy.position_metadata, names[0])}</Text>
             )}
@@ -330,6 +358,11 @@ export function MetadataTable({ vacancy, fields, saving, onSet, onPatch }: Props
             {overridden && (
               <Tooltip label={confirmed ? 'Снять подтверждение' : 'Вернуть значение с площадки'}>
                 <ActionIcon size="sm" variant="subtle" color="orange" loading={saving} onClick={() => onPatch({}, overriddenNames)}><IconArrowBackUp size={14} /></ActionIcon>
+              </Tooltip>
+            )}
+            {filled.length > 0 && (
+              <Tooltip label="Вернуть исходное значение">
+                <ActionIcon size="sm" variant="subtle" color="violet" loading={saving} onClick={resetFilled}><IconArrowBackUp size={14} /></ActionIcon>
               </Tooltip>
             )}
           </Group>

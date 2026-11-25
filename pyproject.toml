@@ -107,7 +107,7 @@ layers = [
     "cli",
     "api | scheduler",
     "chat",
-    "notify | interview | tailor",
+    "notify | interview | tailor | metadata",
     "analyst | runs",
     "domain",
     "connectors | companies | similarity | llm | extract | matching",

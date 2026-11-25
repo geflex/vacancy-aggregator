@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from vacancy_aggregator.api.routes.vacancies import actions, card, create, feed, links
+from vacancy_aggregator.api.routes.vacancies import actions, card, create, feed, fill, links
 from vacancy_aggregator.api.routes.vacancies._common import _items, company_fields, sanitize_html
 
 __all__ = ["_items", "company_fields", "router", "sanitize_html"]
@@ -14,3 +14,4 @@ router.include_router(card.router)
 router.include_router(create.router)
 router.include_router(actions.router)
 router.include_router(links.router)
+router.include_router(fill.router)

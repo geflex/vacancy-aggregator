@@ -132,6 +132,8 @@ export interface VacancyDetail extends VacancyItem {
   company_names: string[]
   company_applications_list: CompanyApplication[]
   metadata_origin: Record<string, string>
+  /** Spec 047 §6.1: what the hand fill replaced — `{field: {value, origin}}`. */
+  filled_previous: Record<string, { value: unknown; origin: string | null }>
   platform_title: string
   added_by_link: boolean // spec 023: refreshed from the page it was added by
   // Spec 028 §4.1: changes on the platform; the time of the last employer's edit.

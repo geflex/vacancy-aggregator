@@ -33,6 +33,8 @@ class VacancyDetail(VacancyItem):
     company_names: list[str] = []
     company_applications_list: list[CompanyApplication] = []
     metadata_origin: dict[str, str]
+    # Spec 047 §6.1: what the hand fill replaced, for «вернуть исходное» and «на площадке: …».
+    filled_previous: dict[str, Any] = {}
     platform_title: str
     # Spec 028 §4.1: changes on the platform; the time of the last employer's edit.
     revisions_count: int = 0

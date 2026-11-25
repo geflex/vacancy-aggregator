@@ -25,6 +25,7 @@ from vacancy_aggregator.domain.source_metadata import (
     apply_place,
     build_source_metadata,
     canonical_manual_skills,
+    keep_filled,
     platform_skill_names,
 )
 from vacancy_aggregator.extract import extract_metadata
@@ -96,7 +97,22 @@ async def upsert_vacancy(
     registry, places = current_registry(), current_places()
     version = extraction_version(registry, current_specializations(), places)
     metadata, origin = build_source_metadata(item.metadata, extracted or {}, registry)
+    apply_remote_country(metadata, origin, item.raw, places)
     now = datetime.now(UTC)
+
+    existing = await session.scalar(
+        select(Vacancy)
+        .where(Vacancy.source_id == source_id, Vacancy.external_id == item.external_id)
+        .with_for_update()
+    )
+    # The hand fill's values survive the collection; what the platform gives this time is kept
+    # for «вернуть исходное» (spec 047 §6.3).
+    filled = dict(existing.filled_previous or {}) if existing else {}
+    if existing is not None:
+        metadata, origin, filled = keep_filled(
+            existing.source_metadata, existing.metadata_origin, filled, metadata, origin
+        )
+    apply_place(metadata, origin, existing.manual_metadata if existing else None, places)
     new_values: dict[str, Any] = {
         "title": item.title,
         "url": item.url,
@@ -109,14 +125,6 @@ async def upsert_vacancy(
         "followed_url": item.followed_url,
         "platform_skills": platform_skill_names(item.metadata),
     }
-
-    existing = await session.scalar(
-        select(Vacancy)
-        .where(Vacancy.source_id == source_id, Vacancy.external_id == item.external_id)
-        .with_for_update()
-    )
-    apply_place(metadata, origin, existing.manual_metadata if existing else None, places)
-    apply_remote_country(metadata, origin, item.raw, places)
     if existing is None:
         vacancy = Vacancy(
             source_id=source_id,
@@ -186,6 +194,9 @@ async def upsert_vacancy(
     existing.misses = 0
     existing.raw = item.raw
     existing.skills_version = version
+    if existing.filled_previous != filled:
+        # Auxiliary data: it does not make the vacancy «updated» (spec 047 §6.3).
+        existing.filled_previous = filled
     if changed:
         for key, value in new_values.items():
             setattr(existing, key, value)
@@ -306,14 +317,24 @@ def reextract_one(
         places=places,
     )
     metadata, origin = build_source_metadata(platform, extracted, registry)
-    apply_place(metadata, origin, vacancy.manual_metadata, places)
     apply_remote_country(metadata, origin, vacancy.raw, places)
+    metadata, origin, filled = keep_filled(
+        vacancy.source_metadata,
+        vacancy.metadata_origin,
+        vacancy.filled_previous,
+        metadata,
+        origin,
+    )
+    apply_place(metadata, origin, vacancy.manual_metadata, places)
     vacancy.skills_version = extraction_version(registry, specializations, places)
+    filled_changed = vacancy.filled_previous != filled
+    if filled_changed:
+        vacancy.filled_previous = filled
     changed = _canonical_manual(vacancy, registry)
     if metadata != vacancy.source_metadata or origin != vacancy.metadata_origin:
         vacancy.source_metadata, vacancy.metadata_origin = metadata, origin
         return True
-    return changed
+    return changed or filled_changed
 
 
 def _canonical_manual(vacancy: Vacancy, registry: Registry) -> bool:

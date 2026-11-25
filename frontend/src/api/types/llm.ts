@@ -3,6 +3,7 @@
 import type { AnalystPreset, AnalystStep } from './analyst'
 import type { InterviewPreset, InterviewStep } from './interview'
 import type { TailorPreset, TailorStep } from './cvTailorLlm'
+import type { MetadataPreset, MetadataStep } from './metadataFill'
 
 export type LlmProtocol = 'anthropic' | 'openai'
 
@@ -54,6 +55,10 @@ export interface LlmConfig {
   default_tailor_preset: string | null
   /** The built-in prompt of the tailoring step. */
   default_tailor_prompts: Record<TailorStep, string>
+  metadata_presets: MetadataPreset[]
+  default_metadata_preset: string | null
+  /** The built-in prompt of the fill step. */
+  default_metadata_prompts: Record<MetadataStep, string>
 }
 
 export type GenerationStatus = 'running' | 'done' | 'stopped' | 'error'

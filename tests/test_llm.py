@@ -86,6 +86,52 @@ def test_parse_config_errors() -> None:
         parse_config({"providers": [{"id": "Bad Id", "protocol": "openai", "base_url": "u"}]})
 
 
+# --- metadata fill presets (spec 047 §5.1) -------------------------------------------------------
+
+
+def test_metadata_presets_parse_and_check() -> None:
+    config = parse_config(
+        {
+            **CONFIG,
+            "metadata_presets": [
+                {
+                    "id": "fill",
+                    "provider": "anthropic",
+                    "model": "claude-haiku-5-5",
+                    "prompts": {"fill": "Заполни метаданные"},
+                }
+            ],
+            "default_metadata_preset": "fill",
+        }
+    )
+    preset = config.metadata_preset("fill")
+    assert preset is not None and preset.prompts == {"fill": "Заполни метаданные"}
+    assert config.preset("fill") is None  # the kinds do not mix
+    assert config_data(config)["default_metadata_preset"] == "fill"
+
+    bad = {
+        **CONFIG,
+        "metadata_presets": [
+            {"id": "x", "provider": "nope", "model": "m"},
+            {"id": "x", "provider": "anthropic", "model": "m"},
+        ],
+        "default_metadata_preset": "zzz",
+    }
+    with pytest.raises(LlmConfigError) as exc:
+        parse_config(bad)
+    text = "\n".join(exc.value.errors)
+    assert "metadata_presets: повторяется id 'x'" in text
+    assert "metadata_presets.x: нет провайдера 'nope'" in text
+    assert "нет пресета дозаполнения 'zzz'" in text
+    for wrong in ({"prompts": {"suggest": "x"}}, {"params": {"messages": []}}):
+        preset_data = {"id": "y", "provider": "anthropic", "model": "m", **wrong}
+        with pytest.raises(LlmConfigError):
+            parse_config({**CONFIG, "metadata_presets": [preset_data]})
+
+
+# --- store ---------------------------------------------------------------------------------------
+
+
 def test_store_keeps_comments_and_last_valid(tmp_path: Path) -> None:
     path = tmp_path / "llm.yaml"
     path.write_text(

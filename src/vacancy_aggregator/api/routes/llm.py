@@ -40,6 +40,7 @@ from vacancy_aggregator.api.schemas import (
     LlmKeyWrite,
     LlmPresetIO,
     LlmProviderIO,
+    MetadataPresetIO,
     TailorPresetIO,
 )
 from vacancy_aggregator.companies import registry
@@ -60,6 +61,7 @@ from vacancy_aggregator.llm.config import (
     InterviewPreset,
     LlmConfig,
     LlmConfigError,
+    MetadataPreset,
     Preset,
     Provider,
     TailorPreset,
@@ -75,6 +77,7 @@ from vacancy_aggregator.llm.prompt import (
 from vacancy_aggregator.llm.protocols import Delta, Failure, PdfFile, Request, Usage, build_request
 from vacancy_aggregator.llm.secrets import SecretStore
 from vacancy_aggregator.llm.store import LlmStore, PresetNotFound, config_data
+from vacancy_aggregator.metadata.prompts import DEFAULT_PROMPTS as DEFAULT_METADATA_PROMPTS
 from vacancy_aggregator.tailor.prompts import DEFAULT_PROMPTS as DEFAULT_TAILOR_PROMPTS
 
 router = APIRouter(tags=["llm"])
@@ -122,6 +125,9 @@ def _config_out(store: LlmStore, secrets: SecretStore) -> LlmConfigOut:
         tailor_presets=[TailorPresetIO(**p.model_dump()) for p in config.tailor_presets],
         default_tailor_preset=config.default_tailor_preset,
         default_tailor_prompts=DEFAULT_TAILOR_PROMPTS,
+        metadata_presets=[MetadataPresetIO(**p.model_dump()) for p in config.metadata_presets],
+        default_metadata_preset=config.default_metadata_preset,
+        default_metadata_prompts=DEFAULT_METADATA_PROMPTS,
     )
 
 
@@ -167,6 +173,16 @@ async def save_config(
             if "default_tailor_preset" in body.model_fields_set
             else current.default_tailor_preset
         )
+        metadata = (
+            [MetadataPreset(**p.model_dump()) for p in body.metadata_presets]
+            if body.metadata_presets is not None
+            else current.metadata_presets
+        )
+        default_metadata = (
+            body.default_metadata_preset or None
+            if "default_metadata_preset" in body.model_fields_set
+            else current.default_metadata_preset
+        )
         config = LlmConfig(
             providers=[Provider(**p.model_dump()) for p in body.providers],
             presets=[Preset(**p.model_dump()) for p in body.presets],
@@ -177,6 +193,8 @@ async def save_config(
             default_interview_preset=default_interview,
             tailor_presets=tailor,
             default_tailor_preset=default_tailor,
+            metadata_presets=metadata,
+            default_metadata_preset=default_metadata,
         )
         store.save(config_data(config))
     except StaleConfigError as exc:

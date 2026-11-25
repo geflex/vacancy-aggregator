@@ -185,6 +185,8 @@ class Vacancy(Base):
     source_metadata: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     manual_metadata: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     metadata_origin: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    # Spec 047 §6.1: the values the hand fill replaced ({field: {value, origin}}).
+    filled_previous: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     raw: Mapped[dict[str, Any] | None]
     # Spec 007: the platform's own skill names (before normalization; null: none) and the
     # version of the dictionaries the metadata was extracted with — skills and specializations

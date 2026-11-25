@@ -146,6 +146,18 @@ def extract_english(text: str) -> str | None:
     return None
 
 
+def normalize_english(value: str) -> str | None:
+    """A level of English from a value of its own: «B1+», «В2», «Upper-Intermediate»,
+    «свободный» (spec 047 §4.2). The same rules as `extract_english`, without the text."""
+    text = " ".join(value.split())
+    if m := _CEFR_RE.search(text.upper()):
+        return cefr(m.group(1))
+    for rx, level in _ENGLISH_WORDS:
+        if re.search(rx, text, re.I):
+            return level
+    return None
+
+
 # --- location ---------------------------------------------------------------------------------
 
 

@@ -108,6 +108,8 @@ ANALYST_STEPS = ("generate_sql", "answer")
 INTERVIEW_STEPS = ("ask", "grade", "dont_know")
 # The resume tailoring's step (spec 037 §4.1).
 TAILOR_STEPS = ("suggest",)
+# Filling the vacancy's metadata (spec 047 §5.1).
+METADATA_STEPS = ("fill",)
 
 
 class StepPreset(_Model):
@@ -160,6 +162,12 @@ class TailorPreset(StepPreset):
     STEPS = TAILOR_STEPS
 
 
+class MetadataPreset(StepPreset):
+    """A model for filling the vacancy's metadata (spec 047 §5.1): one step, `fill`."""
+
+    STEPS = METADATA_STEPS
+
+
 class LlmConfig(_Model):
     providers: list[Provider] = Field(default_factory=list)
     presets: list[Preset] = Field(default_factory=list)
@@ -170,6 +178,8 @@ class LlmConfig(_Model):
     default_interview_preset: str | None = None
     tailor_presets: list[TailorPreset] = Field(default_factory=list)
     default_tailor_preset: str | None = None
+    metadata_presets: list[MetadataPreset] = Field(default_factory=list)
+    default_metadata_preset: str | None = None
 
     def provider(self, provider_id: str) -> Provider | None:
         return next((p for p in self.providers if p.id == provider_id), None)
@@ -185,6 +195,9 @@ class LlmConfig(_Model):
 
     def tailor_preset(self, preset_id: str) -> TailorPreset | None:
         return next((p for p in self.tailor_presets if p.id == preset_id), None)
+
+    def metadata_preset(self, preset_id: str) -> MetadataPreset | None:
+        return next((p for p in self.metadata_presets if p.id == preset_id), None)
 
     def pdf_input(self, preset: Preset) -> bool:
         if preset.pdf_input is not None:
@@ -219,6 +232,7 @@ def parse_config(data: Any) -> LlmConfig:
         ("analyst_presets", config.analyst_presets),
         ("interview_presets", config.interview_presets),
         ("tailor_presets", config.tailor_presets),
+        ("metadata_presets", config.metadata_presets),
     )
     for kind, items in groups:
         seen: set[str] = set()
@@ -254,6 +268,12 @@ def parse_config(data: Any) -> LlmConfig:
     default = config.default_tailor_preset
     if default and config.tailor_preset(default) is None:
         errors.append(f"default_tailor_preset: нет пресета адаптации {default!r}")
+    for metadata in config.metadata_presets:
+        if config.provider(metadata.provider) is None:
+            errors.append(f"metadata_presets.{metadata.id}: нет провайдера {metadata.provider!r}")
+    default = config.default_metadata_preset
+    if default and config.metadata_preset(default) is None:
+        errors.append(f"default_metadata_preset: нет пресета дозаполнения {default!r}")
     if errors:
         raise LlmConfigError(errors)
     return config
