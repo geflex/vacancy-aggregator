@@ -690,7 +690,11 @@ function VacancyCard() {
                 <Text size="sm">{v.source_name}</Text>
               )}
               <Text size="sm" c="dimmed">·</Text>
-              <Tooltip multiline label={`${publicationHint(v.first_publication, v.last_publication)}\n\nЭтот источник (${v.source_name})\nопубликовано: ${formatMoment(v.published_at)}\nнайдено: ${formatMoment(v.first_seen_at)}`}>
+              <Tooltip multiline maw={360} label={
+                <Text size="sm" style={{ whiteSpace: 'pre-line' }}>
+                  {`${publicationHint(v.first_publication, v.last_publication)}\n\nЭтот источник (${v.source_name})\nопубликовано: ${formatMoment(v.published_at)}\nнайдено: ${formatMoment(v.first_seen_at)}`}
+                </Text>
+              }>
                 <Group gap={4} wrap="nowrap" style={{ cursor: 'help' }}>
                   <IconCalendar size={14} />
                   <Text size="sm" c="dimmed">{publicationRange(v.first_publication.at, v.last_publication.at, today)}</Text>

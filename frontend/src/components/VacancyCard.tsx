@@ -187,7 +187,11 @@ export function VacancyCard({ v, extra, rank }: { v: VacancyItem; extra?: ReactN
           <MetaBadges md={v.metadata} />
           <ApplicationBadges v={v} />
           <DeadlineBadge v={v} />
-          <Tooltip multiline label={publicationHint(v.first_publication, v.last_publication)}>
+          <Tooltip multiline maw={360} label={
+            <Text size="sm" style={{ whiteSpace: 'pre-line' }}>
+              {publicationHint(v.first_publication, v.last_publication)}
+            </Text>
+          }>
             <Text size="xs" c="dimmed" ml="auto">{publicationRange(v.first_publication.at, v.last_publication.at, today)}</Text>
           </Tooltip>
         </Group>
