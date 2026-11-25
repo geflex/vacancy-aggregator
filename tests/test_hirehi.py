@@ -81,6 +81,19 @@ def test_exact_salary_has_no_approx_flag() -> None:
     assert m["skills"]
 
 
+def test_description_keeps_section_headings() -> None:
+    v = _vacancy("247286")
+    html = v.description_html or ""
+    order = [html.index(f"<h3>{name}</h3>") for name in ("Описание", "Задачи", "Требования")]
+    assert order == sorted(order)
+    assert html.index("<h3>Условия</h3>") > order[-1]
+    assert "<h3>Навыки</h3>" not in html and "<h3>Компания</h3>" not in html
+    text = v.description_text or ""
+    assert text.startswith("Описание\n")
+    assert "\nЗадачи\n" in text and "\nТребования\n" in text and "\nУсловия\n" in text
+    assert "\nНавыки\n" not in text and "\nКомпания\n" not in text
+
+
 def test_404_is_not_a_vacancy() -> None:
     assert hirehi.parse_detail((FIXTURES / "404.html").read_text(encoding="utf-8")) is None
 

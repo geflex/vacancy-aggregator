@@ -167,6 +167,12 @@ def _section(tree: LexborHTMLParser, name: str):
     return None
 
 
+def _heading(text: str) -> str:
+    """A section label of the page as a heading: `описание` -> `<h3>Описание</h3>`."""
+    text = _clean(text)
+    return f"<h3>{escape(text[:1].upper() + text[1:])}</h3>" if text else ""
+
+
 def _english(value: str | None) -> str | None:
     for code in ENGLISH_LEVELS:
         if code != "native" and re.search(rf"\b{code}\b", value or "", re.I):
@@ -260,11 +266,13 @@ def parse_detail(html: str) -> dict[str, Any] | None:
     parts = []
     for section in tree.css("section.va-part"):
         heading = section.css_first(".va-part-title")
-        if heading is not None and _clean(heading.text()).lower() in _SKIP_PARTS:
+        name = _clean(heading.text()) if heading is not None else ""
+        if name.lower() in _SKIP_PARTS:
             continue
         body = section.css_first(".va-part-body")
         if body is not None and body.html:
-            parts.append(body.html)
+            # The label is a column on the site and is lost without it (spec 035 §4.2, #178).
+            parts.append(_heading(name) + body.html)
     description = posting.get("description")
     if not parts and isinstance(description, str) and description.strip():
         parts.append(f"<p>{escape(description)}</p>")
