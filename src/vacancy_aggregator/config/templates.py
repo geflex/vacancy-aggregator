@@ -19,7 +19,7 @@ from jinja2.sandbox import SandboxedEnvironment
 DEFAULT_TEMPLATE = """\
 {%- if kind == 'digest' -%}
 <b>Дайджест вакансий</b>{% if period_start %}: {{ period_start|fmt_dt }} — {{ period_end|fmt_dt }}
-{%- endif %}
+{% endif %}
 {%- if not (totals.new or totals.updated or totals.returned or warnings or errors) %}
 Никаких изменений.
 {%- endif %}
@@ -33,11 +33,12 @@ DEFAULT_TEMPLATE = """\
 {% endfor -%}
 {%- if s.available > s.max_items -%}
 … и ещё {{ s.available - s.max_items }}
-{% endif -%}
+{% endif %}
 {% endif -%}
 {%- endfor -%}
 {% if totals.updated or totals.returned -%}
-{% if totals.updated %}↻ Обновлено: {{ totals.updated }}{% endif %}
+{% if totals.updated -%}
+↻ Обновлено: {{ totals.updated }}{% endif %}
 {%- if totals.returned %}
 ↩️ Вернулись после скрытия: {{ totals.returned }}
 {% endif -%}
@@ -48,7 +49,7 @@ DEFAULT_TEMPLATE = """\
 {% if totals.not_in_sets -%}
 Не в наборах: {{ totals.not_in_sets }}
 {% endif -%}
-{% if warnings -%}
+{% if warnings %}
 <b>Предупреждения</b>
 {% for r in warnings -%}
 {{ r.icon }} <b>{{ r.source_name }}</b>{% if r.error %} — {{ r.error }}{% endif %}

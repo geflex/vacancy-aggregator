@@ -9,8 +9,10 @@ Cards show only when a vacancy was *updated* ("20 минут назад"): the f
 time and the site bumps old vacancies every few hours, so a page of known cards does not mean we
 caught up. The cursor keeps per preset the newest update time seen; paging stops below it. The
 publication date (`datePosted`) and the full description come from the vacancy page's JSON-LD
-`JobPosting`; the labelled fields (format, type, grade, English, country) from its DOM. Bumped
-vacancies older than `max_age` are remembered in the cursor so they are not opened every run.
+`JobPosting`; the labelled fields (format, type, grade, English, country) from its DOM. Hidden
+company pages have no `JobPosting`: there the date is the header's relative time — but only when
+it is not the site's bump ("обновлено…", spec 003 §2). Bumped vacancies older than `max_age` are
+remembered in the cursor so they are not opened every run.
 """
 
 import json
@@ -63,9 +65,12 @@ MARK_MARGIN = timedelta(hours=2)
 
 # Selectors in one place: the layout is what breaks first.
 CARD = "div.vacancy-card[data-vacancy-id]"
+HEADER = "div.vacancy-header"
 NEXT_PAGE = re.compile(r"^\s*Далее\s*$")
 # Premium vacancies hide the recruiter behind a placeholder: "%hirify_global% is recruiting…".
 _PLACEHOLDER_RE = re.compile(r"%hirify_\w+%")
+# The header's time of the site's bump ("обновлено 14 минут назад") — not the publication.
+_BUMPED = "обновлено"
 
 _AGO_RE = re.compile(
     r"(?:(\d+)\s+)?(минут\w*|час\w*|ден\w*|дн\w*|недел\w*|месяц\w*|год\w*|лет)\s+назад", re.I
@@ -163,6 +168,24 @@ def _labelled(tree: LexborHTMLParser) -> dict[str, str]:
     return fields
 
 
+def _posted_ago(tree: LexborHTMLParser, now: datetime) -> datetime | None:
+    """The header's relative time if it is the publication one (spec 003 §2).
+
+    Hidden-company vacancies come without the JSON-LD `JobPosting`, and their header time has no
+    "обновлено" prefix: it is the publication. With the prefix the site shows its bump of the
+    vacancy — not the publication, which stays unknown.
+    """
+    header = tree.css_first(HEADER)
+    for node in header.css("div") if header is not None else []:
+        own = node.text(deep=False).strip()  # the header's rows have no text of their own
+        if (posted := parse_ago(own, now)) is None:
+            continue
+        # The site's bump is a child span of the same div: "обновлено 14 минут назад".
+        if _BUMPED not in node.text().lower():
+            return posted
+    return None
+
+
 def _description(tree: LexborHTMLParser) -> tuple[str | None, str | None]:
     """(TL;DR, description HTML) from the "Описание вакансии" block."""
     heading = next((h for h in tree.css("h2") if "Описание вакансии" in h.text()), None)
@@ -178,10 +201,11 @@ def _description(tree: LexborHTMLParser) -> tuple[str | None, str | None]:
     return tldr, (blocks[0].html if blocks else None)
 
 
-def parse_detail(html: str) -> dict[str, Any] | None:
+def parse_detail(html: str, now: datetime) -> dict[str, Any] | None:
     """The vacancy page: JSON-LD JobPosting + labelled fields; None if it is not one.
 
-    Some vacancies (hirify.global, hidden company) have no JSON-LD: then the DOM alone.
+    Some vacancies (hirify.global, hidden company) have no JSON-LD: then the DOM alone, and the
+    publication date is the header's relative time counted back from `now` (the page's fetch).
     """
     tree = LexborHTMLParser(html)
     for node in tree.css("script:not([type='application/ld+json']), style"):
@@ -200,6 +224,7 @@ def parse_detail(html: str) -> dict[str, Any] | None:
     return {
         "title": (title.text().strip() if title else None) or posting.get("title"),
         "posting": posting,
+        "published_at": _parse_dt(posting.get("datePosted")) or _posted_ago(tree, now),
         "fields": _labelled(tree),
         "skills": skills,
         "company": company.attributes.get("title") if company else None,
@@ -270,7 +295,7 @@ def to_vacancy(card: Card, detail: dict[str, Any]) -> NormalizedVacancy:
         url=f"{BASE}{card.path}" if card.path else None,
         description_text=html_to_text(html) or None,
         description_html=html,
-        published_at=_parse_dt(posting.get("datePosted")),
+        published_at=detail["published_at"],
         metadata={k: v for k, v in metadata.items() if v is not None},
         raw={"fields": fields, "employment_type": ld_types or None},
         is_archived=detail["archived"],
@@ -294,7 +319,7 @@ def search_url(params: dict[str, Any], page: int = 1) -> str:
 
 def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
     """The vacancy from its input data (spec 028 §3.5); None if the page is not a vacancy."""
-    detail = parse_detail(inputs["detail"])
+    detail = parse_detail(inputs["detail"], fetched_at(inputs))
     card = card_from_input(Card, inputs, lambda html: parse_cards(html, fetched_at(inputs)))
     if detail is None or card is None:
         return None
@@ -375,7 +400,7 @@ class HirifyConnector(Connector):
         async with browser_context(ctx) as page:
             response = await open_start(page, vacancy.url, site="hirify")
             html = await page.content()
-        detail = parse_detail(html)
+        detail = parse_detail(html, datetime.now(UTC))
         if detail is None or not detail["title"]:
             if response is not None and response.status in (404, 410):
                 raise GoneError(f"hirify: вакансия {vacancy.external_id} — HTTP {response.status}")

@@ -101,7 +101,7 @@ def test_hirify(vid: str) -> None:
     card = next(c for c in cards if c.external_id == vid)
     html = _read("hirify", f"detail-{vid}.html")
     item = _same(hirify.from_inputs(web_inputs("hirify", vid, html, card, NOW)))
-    assert _without_inputs(item) == hirify.to_vacancy(card, hirify.parse_detail(html))
+    assert _without_inputs(item) == hirify.to_vacancy(card, hirify.parse_detail(html, NOW))
 
 
 def test_relative_dates_use_the_fetch_time() -> None:

@@ -23,7 +23,7 @@ NOW = datetime(2026, 10, 27, 12, 0, tzinfo=UTC)
 def _vacancy(vacancy_id: str):
     card = next(c for c in parse_cards(LIST, NOW) if c.external_id == vacancy_id)
     html = (FIXTURES / f"detail-{vacancy_id}.html").read_text(encoding="utf-8")
-    return to_vacancy(card, parse_detail(html))
+    return to_vacancy(card, parse_detail(html, NOW))
 
 
 def test_cards() -> None:
@@ -70,11 +70,17 @@ def test_salary_with_only_the_upper_bound() -> None:
 
 def test_vacancy_without_json_ld_uses_the_dom() -> None:
     v = _vacancy("1321274")
-    assert v.title == "AWS Python Developer" and v.published_at is None
+    assert v.title == "AWS Python Developer"
     assert v.description_text and "Lafayette" in v.description_text
     assert v.metadata["hirify.tldr"].startswith("AWS Python Developer")
     assert "company" not in v.metadata  # "Company hidden"
     assert v.metadata["english_level"] == "B2"
+
+
+def test_hidden_company_date_is_the_header_time() -> None:
+    """No JSON-LD `JobPosting` there: the header shows the publication, not the site's bump."""
+    v = _vacancy("1321274")
+    assert v.published_at == NOW - timedelta(minutes=59)  # "59 минут назад" in the header
 
 
 @pytest.mark.parametrize(
@@ -113,8 +119,10 @@ def test_parse_search_url_keeps_comma_values() -> None:
 
 def test_archived_page() -> None:
     html = (FIXTURES / "archived-1281372.html").read_text(encoding="utf-8")
-    detail = parse_detail(html)
+    detail = parse_detail(html, NOW)
     assert detail is not None and detail["archived"]
     card = parse_cards(LIST, NOW)[0]
     item = to_vacancy(card, detail)
     assert item.is_archived and item.title == "Python-разработчик (AsyncIO/Kafka)"
+    # The header says "обновлено 1 месяц назад" — the site's bump, not a publication date.
+    assert item.published_at is None
