@@ -51,6 +51,7 @@ import { CompaniesTab } from '../components/CompaniesTab'
 import { PlacesTab } from '../components/PlacesTab'
 import { SpecializationsTab } from '../components/SpecializationsTab'
 import { LlmTab } from '../components/llm/LlmTab'
+import { ChatTab } from '../components/chat/ChatTab'
 import { formatDate } from '../lib/format'
 import { type Doc, setPath } from '../lib/settings'
 import { QueryStatus } from '../components/QueryStatus'
@@ -328,6 +329,7 @@ function RankingTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
 const YAML_FILES: { value: 'settings' | YamlFile['name']; label: string }[] = [
   { value: 'settings', label: 'settings.yaml' },
   { value: 'llm', label: 'llm.yaml' },
+  { value: 'chat', label: 'chat.yaml' },
   { value: 'skills', label: 'skills.yaml' },
   { value: 'specializations', label: 'specializations.yaml' },
   { value: 'places', label: 'places.yaml' },
@@ -447,7 +449,7 @@ function ExclusionsTab() {
   )
 }
 
-const TABS = ['general', 'notifications', 'skills', 'specializations', 'places', 'companies', 'llm', 'ranking', 'exclusions', 'yaml']
+const TABS = ['general', 'notifications', 'skills', 'specializations', 'places', 'companies', 'llm', 'chat', 'ranking', 'exclusions', 'yaml']
 
 export function SettingsPage() {
   const { tab: tabParam } = useParams()
@@ -545,6 +547,7 @@ export function SettingsPage() {
             <Tabs.Tab value="places">Локации</Tabs.Tab>
             <Tabs.Tab value="companies">Компании</Tabs.Tab>
             <Tabs.Tab value="llm">LLM</Tabs.Tab>
+            <Tabs.Tab value="chat">Чат</Tabs.Tab>
             <Tabs.Tab value="ranking">Ранжирование</Tabs.Tab>
             <Tabs.Tab value="exclusions">Исключённые вакансии</Tabs.Tab>
             <Tabs.Tab value="yaml">YAML</Tabs.Tab>
@@ -579,6 +582,7 @@ export function SettingsPage() {
         <Tabs.Panel value="places">{tab === 'places' && <PlacesTab />}</Tabs.Panel>
         <Tabs.Panel value="companies">{tab === 'companies' && <CompaniesTab />}</Tabs.Panel>
         <Tabs.Panel value="llm">{tab === 'llm' && <LlmTab />}</Tabs.Panel>
+        <Tabs.Panel value="chat">{tab === 'chat' && <ChatTab />}</Tabs.Panel>
         <Tabs.Panel value="ranking"><RankingTab doc={doc} setDoc={setDoc} /></Tabs.Panel>
         <Tabs.Panel value="exclusions"><ExclusionsTab /></Tabs.Panel>
         <Tabs.Panel value="yaml">

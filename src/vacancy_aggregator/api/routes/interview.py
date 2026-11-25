@@ -164,6 +164,7 @@ async def create_session(
             questions=body.questions,
             mode=body.mode,
             profile_context=body.profile_context,
+            note=body.note,
         )
     except service.InterviewUnavailable as exc:
         raise HTTPException(409, str(exc)) from exc

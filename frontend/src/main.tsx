@@ -31,6 +31,7 @@ import { SourcesPage } from './pages/SourcesPage'
 import { StatsPage } from './pages/StatsPage'
 import { GenerationsPage } from './pages/GenerationsPage'
 import { VacancyPage } from './pages/VacancyPage'
+import { ChatPage } from './pages/ChatPage'
 import { installDialogSubmit } from './lib/dialogs'
 
 // CodeMirror is heavy and only needed on the settings page.
@@ -88,6 +89,7 @@ const router = createBrowserRouter([
       { path: '/', element: <FeedPage /> },
       { path: '/feed/:sourceId', element: <FeedPage /> },
       { path: '/vacancies/:id', element: <VacancyPage /> },
+      { path: '/vacancies/:id/chat/:chatId?', element: <ChatPage /> },
       { path: '/compare', element: <ComparePage /> },
       { path: '/applications', element: <BoardPage /> },
       { path: '/stats', element: <StatsPage /> },

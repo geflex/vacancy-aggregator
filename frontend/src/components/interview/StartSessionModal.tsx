@@ -1,7 +1,7 @@
 import { Alert, Button, Chip, Group, Loader, Modal, NumberInput, SegmentedControl, Select, Stack, Text, Tooltip } from '@mantine/core'
 import { AddSelect } from '../AddSelect'
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { useSkills } from '../../api/hooks'
@@ -18,7 +18,14 @@ const CONTEXTS: ProfileContext[] = ['none', 'years', 'full']
  * required ones on, more from the registry — the number of questions, the mode, the resume's
  * experience in the prompt and the preset. `vacancyId` null — a review session of the due topics.
  */
-export function StartSessionModal({ vacancyId, opened, onClose }: { vacancyId: number | null; opened: boolean; onClose: () => void }) {
+export function StartSessionModal({ vacancyId, opened, onClose, presetId, note }: {
+  vacancyId: number | null
+  opened: boolean
+  onClose: () => void
+  /** The chat command's preset override and the user's wishes (spec 045 §7.4). */
+  presetId?: string | null
+  note?: string | null
+}) {
   const status = useInterviewStatus()
   const plan = useVacancyPlan(vacancyId ?? 0, opened && vacancyId !== null)
   const skills = useSkills()
@@ -29,7 +36,10 @@ export function StartSessionModal({ vacancyId, opened, onClose }: { vacancyId: n
   const [questions, setQuestions] = useState<number | null>(null)
   const [mode, setMode] = useState<InterviewMode | null>(null)
   const [context, setContext] = useState<ProfileContext | null>(null)
-  const [preset, setPreset] = useState<string | null>(null)
+  const [preset, setPreset] = useState<string | null>(presetId ?? null)
+  useEffect(() => {
+    if (opened) setPreset(presetId ?? null)
+  }, [opened, presetId])
   const [step, setStep] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const starting = step !== null
@@ -64,6 +74,7 @@ export function StartSessionModal({ vacancyId, opened, onClose }: { vacancyId: n
           mode: mode ?? s?.mode,
           profile_context: context ?? s?.profile_context,
           preset_id: preset ?? s?.default_preset,
+          note: note ?? undefined,
         },
         (e) => {
           if ('session_id' in e) id = e.session_id
@@ -86,6 +97,11 @@ export function StartSessionModal({ vacancyId, opened, onClose }: { vacancyId: n
     <Modal opened={opened} onClose={close} size="lg" title={isReview ? 'Повторение' : 'Подготовка к собеседованию'}>
       <Stack gap="sm">
         {s && !s.available && <Alert color="yellow" title="Подготовка недоступна">{s.reason}</Alert>}
+        {note && (
+          <Alert color="blue" variant="light" p="xs">
+            <Text size="xs">Пожелания из чата: {note}</Text>
+          </Alert>
+        )}
         {isReview ? (
           <Text size="sm">Темы, которые пора повторить: {s?.due_topics ?? 0}. По два вопроса на тему, сложность — с последней.</Text>
         ) : (

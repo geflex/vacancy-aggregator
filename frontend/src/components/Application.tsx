@@ -19,10 +19,12 @@ import {
 } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import { IconCamera, IconFileCv, IconFileText, IconFileTypography, IconNote, IconPlus, IconSend } from '@tabler/icons-react'
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
 
 import { useApplicationMutation, useCvDocuments, useCvFiles, useCvMatches, useCvSnapshots, useCvVariants, useVacancy } from '../api/hooks'
+import { chatKeys, useDeleteDraft, useDraft, useSaveDraft } from '../api/chat'
 import { ApiError } from '../api/client'
 import type { ApplicationEvent, SkillMatch, VacancyDetail, VacancyItem } from '../api/types'
 import { OUTCOME_COLORS, STAGE_COLORS, priorityColor, useLabels } from '../lib/applications'
@@ -161,7 +163,82 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
   const [generationId, setGenerationId] = useState<number | null>(null)
   const [generating, setGenerating] = useState(false)
   const mutate = useApplicationMutation()
+  const queryClient = useQueryClient()
+  // The draft lives in the database (spec 046 §6.1): restored on open, saved while typing.
+  const draft = useDraft(vacancyId, opened)
+  const saveDraft = useSaveDraft(vacancyId)
+  const deleteDraft = useDeleteDraft(vacancyId)
+  const [draftState, setDraftState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const savedText = useRef<string>('')
+  const loadedOpen = useRef(false)
+  const letterRef = useRef(letter)
+  letterRef.current = letter
+  const wasGenerating = useRef(false)
+  useEffect(() => {
+    if (!opened) {
+      loadedOpen.current = false
+      wasGenerating.current = false
+      setDraftState('idle')
+      return
+    }
+    if (loadedOpen.current || draft.data === undefined) return
+    loadedOpen.current = true
+    const saved = draft.data
+    savedText.current = saved?.text ?? ''
+    if (saved?.text) {
+      setLetter(saved.text)
+      setGenerationId(saved.generation_id)
+      setDraftState('saved')
+      if (saved.cv_variant_id !== null && choice === null) setChoice(`v:${saved.cv_variant_id}`)
+    }
+  }, [opened, draft.data, choice, setLetter])
   const chosen = choice ?? (boundDocument ? `d:${boundDocument.id}` : variantId ? `v:${variantId}` : null)
+  const flush = async () => {
+    const text = letterRef.current
+    if (!opened || generating || text === savedText.current) return
+    setDraftState('saving')
+    try {
+      await saveDraft.mutateAsync({
+        text,
+        lang: draft.data?.lang ?? 'ru',
+        cv_variant_id: chosen?.startsWith('v:') ? Number(chosen.slice(2)) : (draft.data?.cv_variant_id ?? null),
+        source: 'manual',
+      })
+      savedText.current = text
+      setDraftState(text.trim() ? 'saved' : 'idle')
+    } catch {
+      setDraftState('error')
+    }
+  }
+  useEffect(() => {
+    if (!opened || generating || !loadedOpen.current || letter === savedText.current) return
+    setDraftState('saving')
+    const timer = window.setTimeout(() => void flush(), 700)
+    return () => window.clearTimeout(timer)
+  }, [letter, opened, generating, draft.data?.lang, chosen])
+  useEffect(() => {
+    if (wasGenerating.current && !generating) {
+      // The server writes the finished letter into the draft (spec 046 §3.2).
+      savedText.current = letterRef.current
+      setDraftState(letterRef.current.trim() ? 'saved' : 'idle')
+      void draft.refetch()
+    }
+    wasGenerating.current = generating
+  }, [generating, draft])
+  const clearDraft = () =>
+    modals.openConfirmModal({
+      title: 'Очистить черновик?',
+      children: <Text size="sm">Текст черновика удалится. Письмо уже отправленного отклика это не затронет.</Text>,
+      labels: { confirm: 'Очистить', cancel: 'Отмена' },
+      confirmProps: { color: 'red' },
+      onConfirm: () => {
+        setLetter('')
+        savedText.current = ''
+        setDraftState('idle')
+        setGenerationId(null)
+        deleteDraft.mutate()
+      },
+    })
   const useCv = source === 'variant' && hasCv
   const chosenVariant = chosen?.startsWith('v:') ? variants.find((v) => `v:${v.id}` === chosen) : undefined
   const chosenSnapshot = chosen?.startsWith('s:') ? snapshots.find((s) => `s:${s.id}` === chosen) : undefined
@@ -176,6 +253,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
   const fromLibrary = !useCv && fileMode === 'library' && files.length > 0
   const ready = useCv ? !!(chosenVariant || chosenSnapshot || (chosenDocument && chosenDocument.build_ok !== false)) : fromLibrary ? !!libraryFile : !!resume
   const submit = (allowSingle = false) => {
+    void flush()
     const body = new FormData()
     if (useCv && chosenVariant) body.append('cv_variant_id', String(chosenVariant.id))
     else if (useCv && chosenSnapshot) body.append('cv_snapshot_id', String(chosenSnapshot.id))
@@ -192,6 +270,8 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
         setLibraryFile(null)
         setLetter('')
         setGenerationId(null)
+        savedText.current = ''
+        queryClient.invalidateQueries({ queryKey: chatKeys.drafts(vacancyId) })
         onDone?.()
         onClose()
       },
@@ -208,8 +288,12 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
     })
   }
   const option = (key: string, label: string, disabled = false) => ({ value: key, label, disabled })
+  const close = () => {
+    void flush()
+    onClose()
+  }
   return (
-    <Modal opened={opened} onClose={onClose} title="Отклик" size="lg">
+    <Modal opened={opened} onClose={close} title="Отклик" size="lg">
       <Stack gap="sm">
         {vacancy && <CompanyWarning vacancy={vacancy} />}
         {hasCv && (
@@ -297,7 +381,24 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
           </Group>
         )}
         <Stack gap={4}>
-          <Text size="sm" fw={500}>Сопроводительное письмо</Text>
+          <Group justify="space-between" align="center">
+            <Text size="sm" fw={500}>Сопроводительное письмо</Text>
+            <Group gap="xs">
+              {draftState === 'saving' && <Text size="xs" c="dimmed">Сохраняется…</Text>}
+              {draftState === 'saved' && <Text size="xs" c="green">Сохранено</Text>}
+              {draftState === 'error' && (
+                <Group gap={4}>
+                  <Text size="xs" c="red">Не сохранено</Text>
+                  <Button size="compact-xs" variant="subtle" onClick={() => void flush()}>Повторить</Button>
+                </Group>
+              )}
+              {letter.trim() && (
+                <Button size="compact-xs" variant="subtle" color="gray" disabled={generating} onClick={clearDraft}>
+                  Очистить черновик
+                </Button>
+              )}
+            </Group>
+          </Group>
           {opened && (
             <CoverLetterGenerator vacancyId={vacancyId} letter={letter} setLetter={setLetter} onGeneration={setGenerationId} onBusy={setGenerating}
               resume={{
@@ -321,7 +422,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
             onChange={(e) => setLetter(e.currentTarget.value)} />
         </Stack>
         <Group justify="flex-end">
-          <Button variant="subtle" onClick={onClose}>Отмена</Button>
+          <Button variant="subtle" onClick={close}>Отмена</Button>
           <SubmitButton disabled={!ready || generating} loading={mutate.isPending} onClick={() => submit()}>Откликнуться</SubmitButton>
         </Group>
       </Stack>
@@ -405,7 +506,20 @@ export function ApplicationBlock({ vacancy }: { vacancy: VacancyDetail }) {
   const [applying, setApplying] = useState(false)
   const [creatingCv, setCreatingCv] = useState(false)
   const [change, setChange] = useState<ChangeRequest | null>(null)
+  const [params, setParams] = useSearchParams()
+  const draft = useDraft(vacancy.id)
   const app = vacancy.application
+  const hasDraft = !!draft.data?.text.trim()
+  // `?apply=1` from the chat opens the dialog straight with the draft (spec 046 §6.1).
+  useEffect(() => {
+    if (!app && params.get('apply') === '1') setApplying(true)
+  }, [app, params])
+  useEffect(() => {
+    if (applying || params.get('apply') !== '1') return
+    const next = new URLSearchParams(params)
+    next.delete('apply')
+    setParams(next, { replace: true })
+  }, [applying, params, setParams])
   const company = vacancy.company ?? (typeof vacancy.metadata.company === 'string' ? vacancy.metadata.company : null)
   const base = `/vacancies/${vacancy.id}/application`
 
@@ -423,9 +537,14 @@ export function ApplicationBlock({ vacancy }: { vacancy: VacancyDetail }) {
       <Group justify="space-between" mb="xs">
         <Title order={5}>Отклик</Title>
         {!app && (
-          <Button size="xs" leftSection={<IconSend size={14} />} onClick={() => setApplying(true)}>Откликнуться</Button>
+          <Button size="xs" leftSection={<IconSend size={14} />} onClick={() => setApplying(true)}>
+            {hasDraft ? 'Продолжить черновик' : 'Откликнуться'}
+          </Button>
         )}
       </Group>
+      {!app && hasDraft && draft.data && (
+        <Text size="xs" c="dimmed" mb="xs">черновик · сохранён {formatDate(draft.data.updated_at)}</Text>
+      )}
       <Group gap="xs" mb="xs">
         <Text size="sm" c="dimmed">Резюме под вакансию:</Text>
         {vacancy.cv_variants.map((v) => (

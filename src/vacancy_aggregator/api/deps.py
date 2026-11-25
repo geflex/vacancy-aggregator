@@ -8,6 +8,7 @@ import httpx
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from vacancy_aggregator.chat.store import ChatConfigStore, get_chat_store
 from vacancy_aggregator.config import Settings, get_env
 from vacancy_aggregator.config.store import ConfigStore
 from vacancy_aggregator.db.session import get_sessionmaker
@@ -61,6 +62,7 @@ SkillStoreDep = Annotated[SkillStore, Depends(get_skill_store)]
 SpecializationStoreDep = Annotated[SpecializationStore, Depends(get_specialization_store)]
 PlaceStoreDep = Annotated[PlaceStore, Depends(get_place_store)]
 LlmStoreDep = Annotated[LlmStore, Depends(get_llm_store)]
+ChatStoreDep = Annotated[ChatConfigStore, Depends(get_chat_store)]
 SecretStoreDep = Annotated[SecretStore, Depends(get_secret_store)]
 LlmHttpDep = Annotated[httpx.AsyncClient, Depends(get_llm_http)]
 SessionFactoryDep = Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)]

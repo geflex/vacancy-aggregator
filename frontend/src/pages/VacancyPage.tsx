@@ -46,6 +46,7 @@ import { api } from '../api/client'
 import { keys, useCvDocuments, useCvMatches, useCvVariants, useDeleteVacancy, useDuplicates, useFields, useInvalidateVacancies, useSettings, useVacancy } from '../api/hooks'
 import type { DuplicatesCounts, FieldOut, SimilarItem, SkillSimilarItem, VacancyDetail, VacancyItem } from '../api/types'
 import { ApplicationBadges, ApplicationBlock, NotesEditor, PrioritySelect } from '../components/Application'
+import { ChatBlock } from '../components/chat/ChatBlock'
 import { InterviewBlock } from '../components/interview/InterviewBlock'
 import { CompanyBlock } from '../components/Company'
 import { confirmDeleteVacancy } from '../components/DeleteVacancy'
@@ -734,6 +735,7 @@ function VacancyCard() {
           </Sticky>
           {tab === 'vacancy' ? (
             <>
+              <ChatBlock vacancyId={v.id} />
               <ApplicationBlock vacancy={v} />
               <InterviewBlock vacancyId={v.id} />
               <NotesEditor key={v.notes} vacancy={v} />

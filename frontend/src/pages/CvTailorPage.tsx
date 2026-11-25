@@ -20,7 +20,7 @@ import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
 import { IconExternalLink, IconRefresh, IconSparkles } from '@tabler/icons-react'
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { ApiError } from '../api/client'
 import {
@@ -275,10 +275,12 @@ function RightPanel({ variantId, variantName, vacancyId, previewUrl, previewVers
  * and the accepted suggestions' result, with decisions in their own tab (spec 037 §5.1). */
 export function CvTailorPage() {
   const variantId = Number(useParams().id)
+  const [searchParams] = useSearchParams()
   const variant = useCvVariant(variantId)
   const llm = useLlmConfig()
   const history = useCvAdaptations(variantId)
-  const [picked, setPicked] = useState<number | null>(null)
+  // A link from the chat opens that adaptation (spec 045 §7.1).
+  const [picked, setPicked] = useState<number | null>(Number(searchParams.get('adaptation')) || null)
   const [presetChoice, setPreset] = useState<string | null>(null)
   const preset = presetChoice ?? llm.data?.default_tailor_preset ?? llm.data?.tailor_presets[0]?.id ?? null
   const currentId = picked ?? history.data?.[0]?.id ?? null

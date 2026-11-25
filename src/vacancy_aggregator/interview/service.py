@@ -203,6 +203,7 @@ async def create(
     questions: int | None = None,
     mode: str | None = None,
     profile_context: ProfileContext | None = None,
+    note: str | None = None,
 ) -> int:
     """A new session with its plan and the context of its prompts, fixed now (§4.1)."""
     context_mode: ProfileContext = profile_context or settings.profile_context
@@ -257,6 +258,8 @@ async def create(
                 "experience": experience,
                 "history": await store.history(session, names),
                 "per_topic": per_topic,
+                # The user's wishes from the chat (spec 045 §7.4): data for the questions.
+                "note": (note or "").strip() or None,
             },
             preset_id=prepared.preset.id,
             provider_id=prepared.provider.id,
@@ -302,6 +305,7 @@ def _deps(
             per_topic=int(context.get("per_topic") or settings.max_per_topic),
             vacancy=context.get("vacancy"),
             experience=context.get("experience") or {},
+            note=context.get("note"),
             history=context.get("history") or {},
         )
 

@@ -27,8 +27,8 @@ from vacancy_aggregator.db.models import (
 )
 from vacancy_aggregator.domain import applications as domain
 from vacancy_aggregator.domain import board as board_queries
+from vacancy_aggregator.domain import cover_letter_draft, cv_documents, generations
 from vacancy_aggregator.domain import cv as cv_domain
-from vacancy_aggregator.domain import cv_documents, generations
 from vacancy_aggregator.domain import cv_library as library
 from vacancy_aggregator.domain.applications import ApplicationError
 from vacancy_aggregator.domain.cv import CvError
@@ -198,6 +198,8 @@ async def apply(
         )
         if generation_id is not None:  # the letter came from this generation (spec 015)
             await generations.mark_applied(session, generation_id, vacancy_id)
+        # The draft became the application's letter (spec 046 §3.4): the same transaction.
+        await cover_letter_draft.delete(session, vacancy_id)
     except BaseException as exc:
         for path in written:
             resumes.delete(path)

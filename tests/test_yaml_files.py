@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from vacancy_aggregator.api.app import create_app
+from vacancy_aggregator.chat.store import ChatConfigStore, get_chat_store
 from vacancy_aggregator.llm.config import LlmConfigError
 from vacancy_aggregator.llm.store import LlmStore, get_llm_store
 from vacancy_aggregator.places.store import PlaceStore, get_place_store
@@ -48,15 +49,28 @@ def test_llm_save_raw(tmp_path: Path) -> None:
     assert "m2" in path.read_text(encoding="utf-8")
 
 
+CHAT = """
+prompts:
+  - id: p1
+    text: "Оцени."
+commands:
+  - id: c1
+    kind: prompt
+    prompt: p1
+"""
+
+
 @pytest.fixture
 async def client(tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
     (tmp_path / "skills.yaml").write_text(SKILLS, encoding="utf-8")
     (tmp_path / "llm.yaml").write_text(LLM, encoding="utf-8")
+    (tmp_path / "chat.yaml").write_text(CHAT, encoding="utf-8")
     (tmp_path / "specializations.yaml").write_text("specializations: []\n", encoding="utf-8")
     (tmp_path / "places.yaml").write_text("countries: []\n", encoding="utf-8")
     app = create_app(frontend_dist=None, sync_on_start=False)
     app.dependency_overrides[get_skill_store] = lambda: SkillStore(tmp_path / "skills.yaml")
     app.dependency_overrides[get_llm_store] = lambda: LlmStore(tmp_path / "llm.yaml")
+    app.dependency_overrides[get_chat_store] = lambda: ChatConfigStore(tmp_path / "chat.yaml")
     app.dependency_overrides[get_specialization_store] = lambda: SpecializationStore(
         tmp_path / "specializations.yaml"
     )
@@ -67,8 +81,8 @@ async def client(tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
 
 async def test_yaml_files_api(client: httpx.AsyncClient, tmp_path: Path) -> None:
     files = (await client.get("/api/settings/yaml")).json()
-    assert [f["name"] for f in files] == ["llm", "skills", "specializations", "places"]
-    skills = files[1]
+    assert [f["name"] for f in files] == ["llm", "chat", "skills", "specializations", "places"]
+    skills = files[2]
     assert skills["raw"] == SKILLS and skills["errors"] == []
     assert not any("secrets" in f["path"] for f in files)
 
