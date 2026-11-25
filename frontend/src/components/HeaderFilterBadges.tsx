@@ -15,13 +15,12 @@ function More() {
 }
 
 /** The filter badges in the app header, one line; those that don't fit are under «…» (spec 001 §8.2). */
-export function HeaderFilterBadges({ filters, onChange, sourceId, defaultDays }: {
+export function HeaderFilterBadges({ filters, onChange, sourceId }: {
   filters: FeedFilters
   onChange: ChangeFilters
   sourceId?: string
-  defaultDays?: number
 }) {
-  const badges = filterBadges(filters, defaultDays, useBadgeLabels(sourceId))
+  const badges = filterBadges(filters, useBadgeLabels(sourceId))
   const box = useRef<HTMLDivElement>(null)
   const probe = useRef<HTMLDivElement>(null)
   const [fit, setFit] = useState(badges.length)

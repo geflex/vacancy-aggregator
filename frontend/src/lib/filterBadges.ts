@@ -73,10 +73,10 @@ function daysAgo(from?: number, to?: number): string {
 }
 
 /**
- * `defaultDays` — the feed's default period, days back (spec 014 §3.2): a badge like any other, its
- * cross clears the period; cleared on purpose — a badge «за всё время» that brings it back.
+ * The badges of the active filters. The feed's default period is on the last publication
+ * (spec 048 §5): it is a badge like any other, its cross clears it.
  */
-export function filterBadges(f: FeedFilters, defaultDays?: number, labels: BadgeLabels = PLAIN): FilterBadge[] {
+export function filterBadges(f: FeedFilters, labels: BadgeLabels = PLAIN): FilterBadge[] {
   const badges: FilterBadge[] = []
   const missing = new Set(f.missing ?? [])
   const modes = (field: string, withConfirmed = true) => {
@@ -133,25 +133,21 @@ export function filterBadges(f: FeedFilters, defaultDays?: number, labels: Badge
   }
 
   // The default period is on the last publication (spec 048 §5): its badge is a badge like any
-  // other; the cross clears the limit, «за всё время» brings the default back.
+  // other, the cross clears the limit (the URL keeps `last_published_from=all`). A link made
+  // before this spec has no last-date keys and shows no badge for it (§4.3).
   const lastFrom = f.last_published_from ? day(f.last_published_from) : undefined
   const lastTo = f.last_published_to ? day(f.last_published_to) : undefined
   const lastDaysFrom = f.last_published_days_from
   const lastDaysTo = f.last_published_days_to
   const lastRelative = lastDaysFrom !== undefined || lastDaysTo !== undefined
-  const lastMissing = missing.has('last_published_at')
-  const lastAnyTime = defaultDays !== undefined && !lastRelative && !f.last_published_from && !lastTo && !lastMissing
-  const last = lastMissing
+  const last = missing.has('last_published_at')
     ? 'не задано'
-    : lastRelative ? daysAgo(lastDaysFrom, lastDaysTo) : lastFrom && lastTo ? `${lastFrom} – ${lastTo}` : lastFrom ? `с ${lastFrom}` : lastTo ? `по ${lastTo}` : lastAnyTime ? 'за всё время' : undefined
+    : lastRelative ? daysAgo(lastDaysFrom, lastDaysTo) : lastFrom && lastTo ? `${lastFrom} – ${lastTo}` : lastFrom ? `с ${lastFrom}` : lastTo ? `по ${lastTo}` : undefined
   if (last) {
     badges.push({
       field: 'last_published_at',
       label: `Последняя публикация: ${last}`,
-      clear: (x) => ({
-        ...without('last_published_at', ['last_published_from', 'last_published_to', 'last_published_days_from', 'last_published_days_to'])(x),
-        last_published_days_from: lastAnyTime ? defaultDays : undefined,
-      }),
+      clear: without('last_published_at', ['last_published_from', 'last_published_to', 'last_published_days_from', 'last_published_days_to']),
     })
   }
 

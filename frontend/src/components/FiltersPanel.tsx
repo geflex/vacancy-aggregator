@@ -329,8 +329,8 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
   const openDrawer = () => (setDraft(filters), open())
   // Badges of the applied filters and the count of the draft ones (spec §8.2, B59).
   const badgeLabels = useBadgeLabels(sourceId)
-  const badges = filterBadges(filters, defaultDays, badgeLabels)
-  const draftBadges = filterBadges(draft, defaultDays, badgeLabels)
+  const badges = filterBadges(filters, badgeLabels)
+  const draftBadges = filterBadges(draft, badgeLabels)
 
   useEffect(() => setQ(filters.q ?? ''), [filters.q])
 
@@ -447,7 +447,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
           </Drawer.Header>
           {/* Ctrl+Enter applies, as in the dialogs with a form (§8). */}
           <Drawer.Body onKeyDownCapture={(e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && (e.preventDefault(), apply())}>
-            <DrawerFields draft={draft} setDraft={setDraft} sourceId={sourceId} defaultDays={defaultDays} />
+            <DrawerFields draft={draft} setDraft={setDraft} sourceId={sourceId} />
             <Group className="va-filters-footer" justify="flex-end" gap="xs">
               <Button variant="default" onClick={() => setDraft(cleared(draft))} disabled={!resettable(draft)}>Сбросить</Button>
               <Tooltip label="Ctrl+Enter">
@@ -463,11 +463,10 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
 
 /** The drawer fields: they depend on the draft only, so the toolbar and the drawer opening don't
  * render them again (B62). */
-const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, defaultDays }: {
+const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId }: {
   draft: FeedFilters
   setDraft: Dispatch<SetStateAction<FeedFilters>>
   sourceId?: string
-  defaultDays?: number
 }) {
   // Companies, specializations and skills are found by synonyms too (spec 008 §2.2).
   const companyFilter = useCompanyFilter('id')
@@ -481,7 +480,7 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, def
   const language = useLanguageSettings()
   // The fields set in the draft are lit (spec §8.2, B59).
   const badgeLabels = useBadgeLabels(sourceId)
-  const lit = new Set(filterBadges(draft, defaultDays, badgeLabels).map((b) => b.field))
+  const lit = new Set(filterBadges(draft, badgeLabels).map((b) => b.field))
   const hl = (field: string) => (lit.has(field) ? 'va-filter-set' : undefined)
   const set = (patch: Partial<FeedFilters>) => setDraft((d) => ({ ...d, ...patch }))
   const missing = draft.missing ?? []

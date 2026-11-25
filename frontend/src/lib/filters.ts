@@ -126,7 +126,7 @@ export function useFeedFilters(policy?: TodayStats): [FeedFilters, SetFilters, n
   )
 
   // The counter on «Фильтры» is the number of badges (spec §8.2, B59).
-  const active = useMemo(() => filterBadges(filters, defaultDays).length, [filters, defaultDays])
+  const active = useMemo(() => filterBadges(filters).length, [filters])
   return [filters, setFilters, active]
 }
 
