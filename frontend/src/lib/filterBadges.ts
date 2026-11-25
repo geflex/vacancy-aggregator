@@ -38,7 +38,6 @@ const LISTS: [keyof FeedFilters, string, string][] = [
 ]
 
 const SEGMENTS: [keyof FeedFilters, string, Record<string, string>][] = [
-  ['has_contacts', 'Контакты', { true: 'есть', false: 'нет' }],
   ['has_application', 'Отклик', { true: 'есть', false: 'нет' }],
   ['applied_to_company', 'Откликался в компанию', { true: 'да', false: 'нет' }],
   ['linked', 'Слинкована', { true: 'да', false: 'нет', pending: 'подтвердить' }],
@@ -152,6 +151,19 @@ export function filterBadges(f: FeedFilters, labels: BadgeLabels = PLAIN): Filte
   }
 
   if (f.extra?.length) badges.push({ field: 'extra', label: `Доп. поля: ${f.extra.join(', ')}`, clear: (x) => ({ ...x, extra: undefined }) })
+  // Contacts: values and the modes «есть», «нет», «почта», «только почта» (spec §8.2, #188).
+  const contacts = [
+    f.has_contacts === true ? 'есть' : f.has_contacts === false ? 'нет' : undefined,
+    f.contacts_email === 'only' ? 'только почта' : f.contacts_email === 'any' ? 'почта' : undefined,
+    ...(f.contacts ?? []),
+  ].filter((v): v is string => !!v)
+  if (contacts.length) {
+    badges.push({
+      field: 'contacts',
+      label: `Контакты${modes('contacts', false)}: ${contacts.join(', ')}`,
+      clear: without('contacts', ['contacts', 'has_contacts', 'contacts_email']),
+    })
+  }
   for (const [key, label, values] of SEGMENTS) {
     const v = f[key]
     if (v !== undefined) badges.push({ field: key, label: `${label}: ${values[String(v)] ?? String(v)}`, clear: (x) => ({ ...x, [key]: undefined }) })

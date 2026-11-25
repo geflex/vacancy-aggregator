@@ -89,6 +89,27 @@ function feedKey(f: FeedFilters): string {
 const NONE = '__none__' // «не задано» item of a list filter (spec §8.2)
 const NONE_ITEM = { value: NONE, label: 'не задано' }
 
+// The contact filter's items that are modes, not contact values (spec §8.2, #188).
+const CONTACT_HAS = '__contact_has__'
+const CONTACT_NONE = '__contact_none__'
+const CONTACT_EMAIL = '__contact_email__'
+const CONTACT_ONLY_EMAIL = '__contact_only_email__'
+const CONTACT_MODES = new Set([CONTACT_HAS, CONTACT_NONE, CONTACT_EMAIL, CONTACT_ONLY_EMAIL])
+const CONTACT_MODE_ITEMS = [
+  { value: CONTACT_HAS, label: 'есть' },
+  { value: CONTACT_NONE, label: 'нет' },
+  { value: CONTACT_EMAIL, label: 'почта' },
+  { value: CONTACT_ONLY_EMAIL, label: 'только почта' },
+]
+
+/** The contact modes of the filters; at most one, a new one replaces the selected one. */
+function contactModes(f: FeedFilters): string[] {
+  return [
+    ...(f.has_contacts === true ? [CONTACT_HAS] : f.has_contacts === false ? [CONTACT_NONE] : []),
+    ...(f.contacts_email === 'only' ? [CONTACT_ONLY_EMAIL] : f.contacts_email === 'any' ? [CONTACT_EMAIL] : []),
+  ]
+}
+
 const CONFIRMED_HELP = (
   <Text size="sm">
     <b>Только подтверждённые.</b> Искать выбранные значения только среди подтверждённых: с площадки, введённых
@@ -488,7 +509,7 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId }: {
   const withField = (list: string[], field: string, on: boolean) => [...list.filter((s) => s !== field), ...(on ? [field] : [])]
   const confirmed = draft.confirmed ?? []
   // «только подтверждённые» is for metadata fields only.
-  const confirmedOf = (field: string) => (field === 'priority' || field === 'published_at' || field === 'last_published_at' || field === 'match' ? undefined : confirmed.includes(field))
+  const confirmedOf = (field: string) => (field === 'priority' || field === 'published_at' || field === 'last_published_at' || field === 'match' || field === 'contacts' ? undefined : confirmed.includes(field))
   // Text and range draft: «не задано» replaces the value.
   const missingProps = (label: string, field: string, extra?: ReactNode) => ({
     label: (
@@ -578,16 +599,25 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId }: {
         value={draft.expired_on ?? null} onChange={(v) => set({ expired_on: v ?? undefined })} />
       <MultiSelect {...listLabel('Теги', 'tags')} searchable limit={100} {...listProps('tags', options(fv.tags))} />
       <MultiSelect {...listLabel('Приоритет', 'priority', false)} {...listProps('priority', (catalog?.priorities ?? []).map((p) => ({ value: String(p.value), label: p.label })))} />
-      <SegmentedField
-        className={hl('has_contacts')}
-        label="Контакты"
-        value={draft.has_contacts === undefined ? 'any' : String(draft.has_contacts)}
-        onChange={(v) => set({ has_contacts: v === 'any' ? undefined : v === 'true' })}
-        data={[
-          { value: 'any', label: 'Все' },
-          { value: 'true', label: 'Есть' },
-          { value: 'false', label: 'Нет' },
-        ]}
+      {/* Contact values and modes: «только почта» + «исключить» hides e-mail-only positions (§8.2, #188). */}
+      <MultiSelect
+        {...listLabel('Контакты', 'contacts', false)}
+        description="«Только почта» — почта и никаких других способов связи"
+        searchable
+        limit={100}
+        data={[...CONTACT_MODE_ITEMS, ...options(fv.contacts)]}
+        value={[...contactModes(draft), ...(draft.contacts ?? [])]}
+        onChange={(v) => {
+          // One mode at a time: a new one replaces the selected one; values are independent.
+          const current = contactModes(draft)
+          const mode = v.find((x) => CONTACT_MODES.has(x) && !current.includes(x)) ?? v.find((x) => CONTACT_MODES.has(x))
+          const values = v.filter((x) => !CONTACT_MODES.has(x))
+          set({
+            contacts: values.length ? values : undefined,
+            has_contacts: mode === CONTACT_HAS ? true : mode === CONTACT_NONE ? false : undefined,
+            contacts_email: mode === CONTACT_EMAIL ? 'any' : mode === CONTACT_ONLY_EMAIL ? 'only' : undefined,
+          })
+        }}
       />
       <TagsInput
         className={hl('extra')}
