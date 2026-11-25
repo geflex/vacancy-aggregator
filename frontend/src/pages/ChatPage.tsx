@@ -25,7 +25,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import {
-  chatKeys,
   regenerateMessage,
   sendMessage,
   useActivateVersion,
@@ -166,13 +165,13 @@ export function ChatPage() {
 
   const finish = () => {
     abort.current = null
-    queries.invalidateQueries({ queryKey: chatKeys.chat(activeId ?? 0) })
-    queries.invalidateQueries({ queryKey: chatKeys.chats(vacancyId) })
+    // The new chat's id appears after navigation: invalidate the whole chat group, not one key.
+    queries.invalidateQueries({ queryKey: ['chat'] })
     queries.invalidateQueries({ queryKey: ['draft'] })
     // A stopped stream is saved by the server a moment after the client goes away.
     window.setTimeout(() => {
-      queries.invalidateQueries({ queryKey: chatKeys.chat(activeId ?? 0) })
-      queries.invalidateQueries({ queryKey: chatKeys.chats(vacancyId) })
+      queries.invalidateQueries({ queryKey: ['chat'] })
+      queries.invalidateQueries({ queryKey: ['draft'] })
     }, 1200)
     setStream(null)
   }
