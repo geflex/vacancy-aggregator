@@ -54,6 +54,7 @@ import { LlmTab } from '../components/llm/LlmTab'
 import { ChatTab } from '../components/chat/ChatTab'
 import { formatDate } from '../lib/format'
 import { type Doc, setPath } from '../lib/settings'
+import { useLeaveGuard } from '../lib/unsaved'
 import { QueryStatus } from '../components/QueryStatus'
 
 const DEADLINE_HELP = 'Действует с дня изменения, прошлые дни статистики и фильтра «Истекли в день» не пересчитываются. Увеличили — ещё не истёкшие позиции истекут позже, уже истёкшие останутся в своих днях. Уменьшили — позиции, уже просроченные по новому сроку, попадут в «Истекло без отклика» и в фильтр за день изменения. Период ленты по умолчанию и сроки на карточках сразу считаются по новому значению. С галочкой «Пересчитать прошлые дни» статистика считается так, будто новый срок действовал всегда.'
@@ -467,6 +468,9 @@ export function SettingsPage() {
   const files = useYamlFiles(tab === 'yaml' && yamlFile !== 'settings')
   const saveFile = useSaveYamlFile()
   const [fileEdits, setFileEdits] = useState<Partial<Record<YamlFile['name'], string>>>({})
+  // The chat and LLM tabs keep their own drafts; leaving them must ask first (spec 001 §8.0).
+  const [chatDirty, setChatDirty] = useState(false)
+  const [llmDirty, setLlmDirty] = useState(false)
 
   useEffect(() => {
     if (settings.data) {
@@ -475,10 +479,33 @@ export function SettingsPage() {
     }
   }, [settings.data])
 
+  const data = settings.data
+  const otherFile = tab === 'yaml' && yamlFile !== 'settings' ? yamlFile : null
+  const file = otherFile ? files.data?.find((f) => f.name === otherFile) : undefined
+  const fileText = otherFile && file ? fileEdits[otherFile] ?? file.raw : ''
+  const pageDirty = !!data && !!doc && (
+    otherFile
+      ? !!file && fileText !== file.raw
+      : tab === 'yaml' ? text !== data.raw : JSON.stringify(doc) !== JSON.stringify(data.document)
+  )
+  const localDraftDirty = (tab === 'chat' && chatDirty) || (tab === 'llm' && llmDirty)
+  const unsaved = pageDirty || localDraftDirty || Object.keys(fileEdits).length > 0
+  const tabPath = tab === 'general' ? '/settings' : `/settings/${tab}`
+  useLeaveGuard(unsaved, {
+    text: 'Несохранённые правки настроек пропадут.',
+    shouldBlock: ({ currentLocation, nextLocation }) => {
+      const inSettings = (path: string) => path === '/settings' || path.startsWith('/settings/')
+      // The shared document and the YAML edits survive a tab switch; the chat/LLM drafts do not.
+      if (inSettings(currentLocation.pathname) && inSettings(nextLocation.pathname)) {
+        return localDraftDirty && nextLocation.pathname !== tabPath
+      }
+      return unsaved
+    },
+  })
+
   if (!TABS.includes(tab)) return <Navigate to="/settings" replace />
-  if (settings.data === undefined) return <QueryStatus query={settings} />
+  if (data === undefined) return <QueryStatus query={settings} />
   if (!doc) return <Center py="xl"><Loader /></Center>
-  const data = settings.data!
   const reload = async () => {
     save.reset()
     const fresh = await settings.refetch()
@@ -487,10 +514,15 @@ export function SettingsPage() {
       setText(fresh.data.raw)
     }
   }
-  const otherFile = tab === 'yaml' && yamlFile !== 'settings' ? yamlFile : null
-  const file = otherFile ? files.data?.find((f) => f.name === otherFile) : undefined
-  const fileText = otherFile && file ? fileEdits[otherFile] ?? file.raw : ''
-  const setFileText = (t: string) => otherFile && setFileEdits((e) => ({ ...e, [otherFile]: t }))
+  const setFileText = (t: string) => otherFile && setFileEdits((e) => {
+    // Back to the saved text — no unsaved edit left.
+    if (file && t === file.raw) {
+      const rest = { ...e }
+      delete rest[otherFile]
+      return rest
+    }
+    return { ...e, [otherFile]: t }
+  })
   const dropFileEdit = (name: YamlFile['name']) => setFileEdits((e) => {
     const rest = { ...e }
     delete rest[name]
@@ -501,9 +533,6 @@ export function SettingsPage() {
     setSearchParams(value === 'settings' ? {} : { file: value }, { replace: true })
   }
   const editable = tab === 'general' || tab === 'notifications' || tab === 'ranking' || (tab === 'yaml' && (!otherFile || !!file))
-  const dirty = otherFile
-    ? !!file && fileText !== file.raw
-    : tab === 'yaml' ? text !== data.raw : JSON.stringify(doc) !== JSON.stringify(data.document)
   const deadlineChanged = (doc.applications?.deadline_days ?? null) !== ((data.document as Doc).applications?.deadline_days ?? null)
   const onSave = () =>
     otherFile && file
@@ -553,7 +582,7 @@ export function SettingsPage() {
             <Tabs.Tab value="yaml">YAML</Tabs.Tab>
             {editable && (
               <Box ms="auto" pb={6}>
-                <SaveButtons dirty={dirty} saving={save.isPending} onSave={onSave} onCancel={onCancel} />
+                <SaveButtons dirty={pageDirty} saving={save.isPending} onSave={onSave} onCancel={onCancel} />
               </Box>
             )}
           </Tabs.List>
@@ -581,8 +610,8 @@ export function SettingsPage() {
         <Tabs.Panel value="specializations">{tab === 'specializations' && <SpecializationsTab />}</Tabs.Panel>
         <Tabs.Panel value="places">{tab === 'places' && <PlacesTab />}</Tabs.Panel>
         <Tabs.Panel value="companies">{tab === 'companies' && <CompaniesTab />}</Tabs.Panel>
-        <Tabs.Panel value="llm">{tab === 'llm' && <LlmTab />}</Tabs.Panel>
-        <Tabs.Panel value="chat">{tab === 'chat' && <ChatTab />}</Tabs.Panel>
+        <Tabs.Panel value="llm">{tab === 'llm' && <LlmTab onDirtyChange={setLlmDirty} />}</Tabs.Panel>
+        <Tabs.Panel value="chat">{tab === 'chat' && <ChatTab onDirtyChange={setChatDirty} />}</Tabs.Panel>
         <Tabs.Panel value="ranking"><RankingTab doc={doc} setDoc={setDoc} /></Tabs.Panel>
         <Tabs.Panel value="exclusions"><ExclusionsTab /></Tabs.Panel>
         <Tabs.Panel value="yaml">

@@ -12,6 +12,7 @@ import { CodeEditor } from '../components/cv/CodeEditor'
 import { CvPreview } from '../components/cv/Preview'
 import { PageHeader } from '../components/PageHeader'
 import { SplitView } from '../components/SplitView'
+import { useLeaveGuard } from '../lib/unsaved'
 import { QueryStatus } from '../components/QueryStatus'
 
 const ENGINE = { latex: 'LaTeX', html: 'HTML', markdown: 'Markdown', text: 'TXT' } as const
@@ -57,6 +58,7 @@ function TemplateEditor({ template, onCopy }: { template: CvTemplate; onCopy: ()
   const [error, setError] = useState<string | null>(null)
   const variant = variantId ?? (variants[0] ? String(variants[0].id) : null)
   const dirty = body !== template.body || name !== template.name
+  useLeaveGuard(dirty, { text: 'Несохранённые правки шаблона пропадут.' })
 
   const doSave = () => {
     if (template.builtin || !dirty) return

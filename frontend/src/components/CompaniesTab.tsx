@@ -31,6 +31,7 @@ import { SortHeader } from './CountSortHeader'
 import { clickHint, clickSort, type ColumnSort, type SortDir } from '../lib/tableSort'
 import { SaveErrors } from './SettingsForm'
 import { useCompanyFilter } from '../lib/synonyms'
+import { useDiscardGuard } from '../lib/unsaved'
 import { QueryStatus } from './QueryStatus'
 
 const PAGE = 100
@@ -242,8 +243,12 @@ function CompanyModal({ id, companies, onClose, onOpen }: ModalProps) {
   const edit = useEditCompany()
   const [name, setName] = useState<string | null>(null)
   const [mergeFrom, setMergeFrom] = useState<string | null>(null)
+  const [notesDirty, setNotesDirty] = useState(false)
   const c = company.data
-  const close = () => (setName(null), setMergeFrom(null), edit.reset(), onClose())
+  const dirty = !!c && ((name !== null && name.trim() !== c.name) || notesDirty)
+  const close = useDiscardGuard(dirty, () => (setName(null), setMergeFrom(null), setNotesDirty(false), edit.reset(), onClose()), {
+    text: 'Изменения компании не сохранены.',
+  })
   const others = useMemo(
     () => companies.filter((o) => o.id !== id).map((o) => ({ value: String(o.id), label: `${o.name} (${o.vacancies})` })),
     [companies, id],
@@ -292,7 +297,7 @@ function CompanyModal({ id, companies, onClose, onOpen }: ModalProps) {
           </div>
           <div>
             <Text size="sm" fw={500} mb={4}>Заметки</Text>
-            <CompanyNotesEditor key={c.id} companyId={c.id} notes={c.notes} />
+            <CompanyNotesEditor key={c.id} companyId={c.id} notes={c.notes} onDirtyChange={setNotesDirty} />
           </div>
           <Group align="end" gap="xs">
             <Select label="Объединить с компанией" description="Её написания, вакансии и заметки перейдут сюда"

@@ -38,12 +38,13 @@ export function ItemAccordion<T>({ items, keyOf, leading, title, summary, action
           </Accordion.Item>
         )
       })
+  // Closed panels stay mounted: their fields keep a draft while another item is open (spec 001 §8.0).
   return many ? (
-    <Accordion multiple value={many.value} onChange={many.onChange} chevronPosition="left" className="va-item-accordion">
+    <Accordion multiple keepMounted value={many.value} onChange={many.onChange} chevronPosition="left" className="va-item-accordion">
       {rows}
     </Accordion>
   ) : (
-    <Accordion value={value} onChange={onChange} chevronPosition="left" className="va-item-accordion">
+    <Accordion keepMounted value={value} onChange={onChange} chevronPosition="left" className="va-item-accordion">
       {rows}
     </Accordion>
   )

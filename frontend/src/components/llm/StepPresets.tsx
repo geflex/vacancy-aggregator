@@ -2,7 +2,7 @@ import { ActionIcon, Autocomplete, Button, Card, Group, SegmentedControl, Select
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
 import { IconPlus, IconTrash } from '@tabler/icons-react'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useState } from 'react'
 
 import { useSaveLlmConfig } from '../../api/llm'
 import type { LlmConfig } from '../../api/types'
@@ -44,10 +44,30 @@ const NEW = '__new__'
 
 /** Settings → «LLM» → presets of an agent: provider, model, params and a system prompt per step;
  * empty — the built-in one. */
-export function StepPresets({ config, kind }: { config: LlmConfig; kind: StepPresetKind }) {
+export function StepPresets({ config, kind, onDirtyChange }: {
+  config: LlmConfig
+  kind: StepPresetKind
+  onDirtyChange?: (dirty: boolean) => void
+}) {
   const save = useSaveLlmConfig()
   const [open, setOpen] = useState<string | null>(null)
   const [adding, setAdding] = useState<StepPreset | null>(null)
+  // Open editors of this list keep their drafts; any of them unsaved is a draft of the page.
+  const [dirtyEditors, setDirtyEditors] = useState<Set<string>>(new Set())
+  const dirty = dirtyEditors.size > 0
+  const report = useCallback((key: string, value: boolean) => {
+    setDirtyEditors((prev) => {
+      if (prev.has(key) === value) return prev
+      const next = new Set(prev)
+      if (value) next.add(key)
+      else next.delete(key)
+      return next
+    })
+  }, [])
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
   const presets = kind.presets(config)
   const defaultId = kind.defaultId(config)
 
@@ -98,10 +118,8 @@ export function StepPresets({ config, kind }: { config: LlmConfig; kind: StepPre
         items={items}
         keyOf={(p) => (p === adding ? NEW : p.id)}
         value={open}
-        onChange={(v) => {
-          if (open === NEW && v !== NEW) setAdding(null)
-          setOpen(v)
-        }}
+        // Another item opened: the new one stays in the list with its fields (spec 001 §8.0).
+        onChange={setOpen}
         title={(p) => (p === adding ? 'Новый пресет' : presetTitle(p))}
         summary={(p) => [
           `${p.provider} · ${p.model || '—'}`,
@@ -115,7 +133,7 @@ export function StepPresets({ config, kind }: { config: LlmConfig; kind: StepPre
       >
         {(p) => (
           <PresetEditor key={`${p === adding ? NEW : p.id}:${config.version}`} preset={p} isNew={p === adding} config={config} kind={kind}
-            saving={save.isPending}
+            dirtyKey={p === adding ? NEW : p.id} onDirtyChange={report} saving={save.isPending}
             onCancel={() => {
               setAdding(null)
               setOpen(null)
@@ -133,11 +151,13 @@ export function StepPresets({ config, kind }: { config: LlmConfig; kind: StepPre
   )
 }
 
-function PresetEditor({ preset, isNew, config, kind, saving, onSave, onCancel }: {
+function PresetEditor({ preset, isNew, config, kind, dirtyKey, onDirtyChange, saving, onSave, onCancel }: {
   preset: StepPreset
   isNew: boolean
   config: LlmConfig
   kind: StepPresetKind
+  dirtyKey: string
+  onDirtyChange: (key: string, dirty: boolean) => void
   saving: boolean
   onSave: (p: StepPreset) => void
   onCancel: () => void
@@ -153,6 +173,10 @@ function PresetEditor({ preset, isNew, config, kind, saving, onSave, onCancel }:
   const builtIn = kind.builtIn(config)[step] ?? ''
   const tool = kind.tools?.[step]
   const changed = JSON.stringify(p) !== JSON.stringify(preset)
+  useEffect(() => {
+    onDirtyChange(dirtyKey, changed)
+  }, [changed, dirtyKey, onDirtyChange])
+  useEffect(() => () => onDirtyChange(dirtyKey, false), [dirtyKey, onDirtyChange])
   return (
     <Stack gap="sm">
       <Group grow align="flex-start">

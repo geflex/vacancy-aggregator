@@ -26,6 +26,7 @@ import { useChatConfig, useSaveChatConfig } from '../../api/chat'
 import { ApiError } from '../../api/client'
 import { useLlmConfig } from '../../api/llm'
 import type { ChatCommand, ChatConfig, ChatConfigWrite, ChatPrompt, CommandKind, ContextBlock, LetterLang } from '../../api/types'
+import { useDiscardGuard } from '../../lib/unsaved'
 import { QueryStatus } from '../QueryStatus'
 
 const KINDS: { value: CommandKind; label: string }[] = [
@@ -47,7 +48,7 @@ const LANGS: { value: LetterLang; label: string }[] = [
 ]
 
 /** Settings → Chat (spec 045 §4.6): the commands, the prompt library and the context limits. */
-export function ChatTab() {
+export function ChatTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
   const config = useChatConfig()
   const llm = useLlmConfig()
   const save = useSaveChatConfig()
@@ -56,18 +57,23 @@ export function ChatTab() {
   const [commandNew, setCommandNew] = useState(false)
   const [prompt, setPrompt] = useState<ChatPrompt | null>(null)
   const [promptNew, setPromptNew] = useState(false)
+  const saved = config.data ? toDoc(config.data) : null
+  const dirty = !!doc && !!saved && JSON.stringify(doc) !== JSON.stringify(saved)
 
   useEffect(() => {
     if (!config.data) return
     setDoc(toDoc(config.data))
   }, [config.data])
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
 
   if (config.data === undefined) return <QueryStatus query={config} />
   if (llm.data === undefined) return <QueryStatus query={llm} />
   if (!doc) return null
   const data = config.data
   const model = llm.data
-  const dirty = JSON.stringify(doc) !== JSON.stringify(toDoc(data))
 
   const update = (patch: Partial<ChatConfigWrite>) => setDoc((current) => (current ? { ...current, ...patch } : current))
   const presetOptions = (kind: CommandKind) => {
@@ -297,8 +303,11 @@ function CommandModal({ item, isNew, prompts, presetOptions, onClose, onSave }: 
   const set = (patch: Partial<ChatCommand>) => setDraft({ ...draft, ...patch })
   const valid = draft.id.trim() && draft.name.trim() &&
     (draft.kind !== 'prompt' || !!draft.prompt) && /^[a-z0-9][a-z0-9_.-]*$/.test(draft.id)
+  const close = useDiscardGuard(JSON.stringify(draft) !== JSON.stringify(item), onClose, {
+    text: 'Изменения команды не сохранены.',
+  })
   return (
-    <Modal opened onClose={onClose} title={isNew ? 'Новая команда' : `Команда /${item.id}`} size="lg">
+    <Modal opened onClose={close} title={isNew ? 'Новая команда' : `Команда /${item.id}`} size="lg">
       <Stack gap="sm">
         <Group grow align="flex-start">
           <TextInput size="xs" label="id" description="латиница, цифры, «-», «_», «.»; не меняется"
@@ -326,7 +335,7 @@ function CommandModal({ item, isNew, prompts, presetOptions, onClose, onSave }: 
             onChange={(v) => v && set({ lang: v as LetterLang })} />
         )}
         <Group justify="flex-end">
-          <Button size="xs" variant="subtle" onClick={onClose}>Отмена</Button>
+          <Button size="xs" variant="subtle" onClick={close}>Отмена</Button>
           <Button size="xs" disabled={!valid} onClick={() => onSave({ ...draft, id: draft.id.trim() })}>Сохранить</Button>
         </Group>
       </Stack>
@@ -342,8 +351,11 @@ function PromptModal({ item, isNew, onClose, onSave }: {
 }) {
   const [draft, setDraft] = useState(item)
   const valid = /^[a-z0-9][a-z0-9_.-]*$/.test(draft.id) && draft.text.trim()
+  const close = useDiscardGuard(JSON.stringify(draft) !== JSON.stringify(item), onClose, {
+    text: 'Текст промпта не сохранён.',
+  })
   return (
-    <Modal opened onClose={onClose} title="Промпт" size="lg">
+    <Modal opened onClose={close} title="Промпт" size="lg">
       <Stack gap="sm">
         <Group grow align="flex-start">
           <TextInput size="xs" label="id" value={draft.id} disabled={!isNew} onChange={(e) => setDraft({ ...draft, id: e.currentTarget.value })} />
@@ -352,7 +364,7 @@ function PromptModal({ item, isNew, onClose, onSave }: {
         <Textarea size="xs" label="Текст" autosize minRows={10} maxRows={30} styles={{ input: { fontFamily: 'monospace' } }}
           value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.currentTarget.value })} />
         <Group justify="flex-end">
-          <Button size="xs" variant="subtle" onClick={onClose}>Отмена</Button>
+          <Button size="xs" variant="subtle" onClick={close}>Отмена</Button>
           <Button size="xs" disabled={!valid} onClick={() => onSave(draft)}>Сохранить</Button>
         </Group>
       </Stack>

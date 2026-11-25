@@ -81,22 +81,24 @@ const METADATA: StepPresetKind = {
   },
 }
 
+type PresetsProps = { config: LlmConfig; onDirtyChange?: (dirty: boolean) => void }
+
 /** Settings → «LLM» → presets of the analyst (spec 025 §6, §7.2). */
-export function AnalystPresets({ config }: { config: LlmConfig }) {
-  return <StepPresets config={config} kind={ANALYST} />
+export function AnalystPresets({ config, onDirtyChange }: PresetsProps) {
+  return <StepPresets config={config} kind={ANALYST} onDirtyChange={onDirtyChange} />
 }
 
 /** Settings → «LLM» → presets of the interview preparation (spec 026 §9). */
-export function InterviewPresets({ config }: { config: LlmConfig }) {
-  return <StepPresets config={config} kind={INTERVIEW} />
+export function InterviewPresets({ config, onDirtyChange }: PresetsProps) {
+  return <StepPresets config={config} kind={INTERVIEW} onDirtyChange={onDirtyChange} />
 }
 
 /** Settings → «LLM» → presets of resume tailoring (spec 037 §4.1). */
-export function TailorPresets({ config }: { config: LlmConfig }) {
-  return <StepPresets config={config} kind={TAILOR} />
+export function TailorPresets({ config, onDirtyChange }: PresetsProps) {
+  return <StepPresets config={config} kind={TAILOR} onDirtyChange={onDirtyChange} />
 }
 
 /** Settings → «LLM» → presets of the vacancy metadata fill (spec 047 §5.2). */
-export function MetadataPresets({ config }: { config: LlmConfig }) {
-  return <StepPresets config={config} kind={METADATA} />
+export function MetadataPresets({ config, onDirtyChange }: PresetsProps) {
+  return <StepPresets config={config} kind={METADATA} onDirtyChange={onDirtyChange} />
 }
