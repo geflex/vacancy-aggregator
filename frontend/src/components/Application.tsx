@@ -215,7 +215,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
     setDraftState('saving')
     const timer = window.setTimeout(() => void flush(), 700)
     return () => window.clearTimeout(timer)
-  }, [letter, opened, generating, draft.data?.lang])
+  }, [letter, opened, generating, draft.data?.lang, chosen])
   useEffect(() => {
     if (wasGenerating.current && !generating) {
       // The server writes the finished letter into the draft (spec 046 §3.2).
