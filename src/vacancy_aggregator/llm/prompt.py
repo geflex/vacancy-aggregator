@@ -58,14 +58,19 @@ def snapshot_text(resolved: dict[str, Any] | None) -> str | None:
     return resume_text(cv)
 
 
-def user_prompt(vacancy: VacancyInput, resume: str, lang: Lang) -> str:
+def user_prompt(vacancy: VacancyInput, resume: str, lang: Lang, wishes: str | None = None) -> str:
     """`resume` — the resume's text, or `PDF_PLACEHOLDER` when the PDF goes as a file.
 
     The resume goes first: with the system prompt it makes a prefix shared by generations for
     different vacancies, which providers with automatic prefix caching bill cheaper (spec §4.1).
+    `wishes` — the text after `/cl-write` in the chat (spec 045 §7.2); it does not cancel the letter
+    rules of the system prompt.
     """
-    return (
-        f"## Резюме\n\n{resume.strip()}\n\n"
-        f"## Вакансия\n\n{vacancy_block(vacancy)}\n\n"
-        f"## Язык письма\n\n{LANG_NAMES[lang]}"
-    )
+    parts = [
+        f"## Резюме\n\n{resume.strip()}",
+        f"## Вакансия\n\n{vacancy_block(vacancy)}",
+        f"## Язык письма\n\n{LANG_NAMES[lang]}",
+    ]
+    if wishes and wishes.strip():
+        parts.append(f"## Пожелания пользователя\n\n{wishes.strip()}")
+    return "\n\n".join(parts)

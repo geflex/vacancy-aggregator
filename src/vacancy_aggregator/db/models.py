@@ -944,3 +944,94 @@ class CompanyDistinctPair(Base):
         ForeignKey("companies.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     created_at: Mapped[datetime] = _now()
+
+
+class ChatThread(Base):
+    """One chat of a vacancy (spec 045 §8.1): its chosen resume and preset, the active branch."""
+
+    __tablename__ = "chat_threads"
+    __table_args__ = (
+        Index("ix_chat_threads_vacancy_updated", "vacancy_id", text("updated_at DESC")),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    vacancy_id: Mapped[int | None] = mapped_column(ForeignKey("vacancies.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(Text, server_default=text("'Новый чат'"))
+    cv_variant_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cv_variants.id", ondelete="SET NULL")
+    )
+    preset_id: Mapped[str | None] = mapped_column(Text)
+    # The active leaf; no FK: the message is checked on read and fixed if it is gone.
+    current_leaf_id: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+
+
+class ChatMessage(Base):
+    """One message of a chat (spec 045 §8.1); versions are siblings with the same parent."""
+
+    __tablename__ = "chat_messages"
+    __table_args__ = (
+        CheckConstraint("role IN ('user', 'assistant', 'note')", name="ck_chat_messages_role"),
+        CheckConstraint(
+            "kind IN ('text', 'clear', 'help', 'cover_letter', 'tailor', 'interview')",
+            name="ck_chat_messages_kind",
+        ),
+        CheckConstraint(
+            "status IN ('done', 'running', 'stopped', 'error')", name="ck_chat_messages_status"
+        ),
+        Index("ix_chat_messages_thread_created", "thread_id", text("created_at")),
+        Index("ix_chat_messages_parent", "parent_id"),
+        Index("ix_chat_messages_thread_kind", "thread_id", "kind"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    thread_id: Mapped[int] = mapped_column(ForeignKey("chat_threads.id", ondelete="CASCADE"))
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("chat_messages.id", ondelete="CASCADE")
+    )
+    role: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text)
+    content: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    command_id: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, server_default=text("'done'"))
+    error: Mapped[str | None] = mapped_column(Text)
+    preset_id: Mapped[str | None] = mapped_column(Text)
+    provider_id: Mapped[str | None] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(Text)
+    params: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    system_prompt: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    context: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    artifact: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = _now()
+
+
+class CoverLetterDraft(Base):
+    """The current letter draft of a vacancy (spec 046 §4): one row, shared with the chat."""
+
+    __tablename__ = "cover_letter_drafts"
+    __table_args__ = (
+        CheckConstraint("lang IN ('ru', 'en')", name="ck_cover_letter_drafts_lang"),
+        CheckConstraint(
+            "source IN ('manual', 'generation', 'chat')", name="ck_cover_letter_drafts_source"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    vacancy_id: Mapped[int] = mapped_column(
+        ForeignKey("vacancies.id", ondelete="CASCADE"), unique=True
+    )
+    text: Mapped[str] = mapped_column(Text)
+    lang: Mapped[str] = mapped_column(Text)
+    cv_variant_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cv_variants.id", ondelete="SET NULL")
+    )
+    source: Mapped[str] = mapped_column(Text)
+    generation_id: Mapped[int | None] = mapped_column(
+        ForeignKey("llm_generations.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()

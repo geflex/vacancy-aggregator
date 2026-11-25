@@ -42,6 +42,8 @@ class InterviewCreate(BaseModel):
     mode: Literal["train", "exam"] | None = None
     profile_context: Literal["none", "years", "full"] | None = None
     preset_id: str | None = None
+    # The user's wishes from the chat (spec 045 §7.4): data for the questions' prompt.
+    note: str | None = Field(None, max_length=4000)
 
 
 class InterviewReply(BaseModel):

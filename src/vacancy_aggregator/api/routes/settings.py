@@ -9,6 +9,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query
 
 from vacancy_aggregator.api.deps import (
+    ChatStoreDep,
     LlmStoreDep,
     PlaceStoreDep,
     SessionDep,
@@ -26,6 +27,7 @@ from vacancy_aggregator.api.schemas import (
     SettingsRaw,
     YamlFileOut,
 )
+from vacancy_aggregator.chat.config import ChatConfigError
 from vacancy_aggregator.config import ConfigError
 from vacancy_aggregator.config.store import ConfigStore, StaleConfigError, to_plain
 from vacancy_aggregator.domain.deletion import exclusions, remove_exclusions
@@ -116,12 +118,19 @@ class YamlStore(Protocol):
 
 def _yaml_stores(
     llm: LlmStoreDep,
+    chat: ChatStoreDep,
     skills: SkillStoreDep,
     specializations: SpecializationStoreDep,
     places: PlaceStoreDep,
 ) -> dict[str, YamlStore]:
     """The config files besides settings.yaml, in the tab's order; secrets are not among them."""
-    return {"llm": llm, "skills": skills, "specializations": specializations, "places": places}
+    return {
+        "llm": llm,
+        "chat": chat,
+        "skills": skills,
+        "specializations": specializations,
+        "places": places,
+    }
 
 
 def _yaml_out(name: str, store: YamlStore) -> YamlFileOut:
@@ -137,17 +146,19 @@ def _yaml_out(name: str, store: YamlStore) -> YamlFileOut:
 @router.get("/settings/yaml", response_model=list[YamlFileOut])
 async def get_yaml_files(
     llm: LlmStoreDep,
+    chat: ChatStoreDep,
     skills: SkillStoreDep,
     specializations: SpecializationStoreDep,
     places: PlaceStoreDep,
 ) -> list[YamlFileOut]:
-    stores = _yaml_stores(llm, skills, specializations, places)
+    stores = _yaml_stores(llm, chat, skills, specializations, places)
     return [_yaml_out(name, store) for name, store in stores.items()]
 
 
 @router.put("/settings/yaml/{name}", response_model=YamlFileOut)
 async def put_yaml_file(
     llm: LlmStoreDep,
+    chat: ChatStoreDep,
     skills: SkillStoreDep,
     specializations: SpecializationStoreDep,
     places: PlaceStoreDep,
@@ -155,7 +166,7 @@ async def put_yaml_file(
     body: SettingsRaw,
 ) -> YamlFileOut:
     """The whole file as typed: checked as on load; an invalid one is not written."""
-    store = _yaml_stores(llm, skills, specializations, places).get(name)
+    store = _yaml_stores(llm, chat, skills, specializations, places).get(name)
     if store is None:
         raise HTTPException(404, "нет такого файла")
     file = store.path.name
@@ -171,7 +182,7 @@ async def put_yaml_file(
                 "stale": True,
             },
         ) from exc
-    except (RegistryError, LlmConfigError) as exc:
+    except (RegistryError, LlmConfigError, ChatConfigError) as exc:
         raise HTTPException(422, {"message": f"{file} не сохранён", "errors": exc.errors}) from exc
     return _yaml_out(name, store)
 

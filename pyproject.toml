@@ -106,6 +106,7 @@ containers = ["vacancy_aggregator"]
 layers = [
     "cli",
     "api | scheduler",
+    "chat",
     "notify | interview | tailor",
     "analyst | runs",
     "domain",

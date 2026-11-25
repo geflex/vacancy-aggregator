@@ -54,8 +54,28 @@ def build_request(
     system: str,
     user: str,
     pdf: PdfFile | None = None,
+    messages: list[tuple[str, str]] | None = None,
 ) -> Request:
+    """`messages` — a multi-turn request (spec 045 §5.2); `user` is the single-turn shortcut."""
     if provider.protocol == "anthropic":
+        if messages is not None:
+            body: dict[str, Any] = {"model": model, "max_tokens": ANTHROPIC_MAX_TOKENS}
+            _merge(body, params)
+            if system.strip():
+                body["system"] = system
+            body["messages"] = [
+                {"role": role, "content": [{"type": "text", "text": text}]}
+                for role, text in messages
+            ]
+            body["stream"] = True
+            base = (provider.base_url or ANTHROPIC_URL).rstrip("/")
+            url = base if base.endswith("/messages") else f"{base}/v1/messages"
+            headers = {
+                "x-api-key": api_key,
+                "anthropic-version": ANTHROPIC_VERSION,
+                "content-type": "application/json",
+            }
+            return Request(url=url, headers=headers, body=body)
         content: list[dict[str, Any]] = []
         if pdf is not None:
             content.append(
@@ -70,7 +90,7 @@ def build_request(
                 }
             )
         content.append({"type": "text", "text": user})
-        body: dict[str, Any] = {"model": model, "max_tokens": ANTHROPIC_MAX_TOKENS}
+        body = {"model": model, "max_tokens": ANTHROPIC_MAX_TOKENS}
         _merge(body, params)
         if system.strip():
             body["system"] = system
@@ -85,6 +105,19 @@ def build_request(
         }
         return Request(url=url, headers=headers, body=body)
 
+    if messages is not None:
+        turns: list[dict[str, Any]] = []
+        if system.strip():
+            turns.append({"role": "system", "content": system})
+        turns.extend({"role": role, "content": text} for role, text in messages)
+        body = {"model": model, "stream_options": {"include_usage": True}}
+        _merge(body, params)
+        body["messages"] = turns
+        body["stream"] = True
+        url = f"{(provider.base_url or '').rstrip('/')}/chat/completions"
+        headers = {"authorization": f"Bearer {api_key}", "content-type": "application/json"}
+        return Request(url=url, headers=headers, body=body)
+
     user_content: str | list[dict[str, Any]] = user
     if pdf is not None:
         user_content = [
@@ -97,13 +130,13 @@ def build_request(
             },
             {"type": "text", "text": user},
         ]
-    messages: list[dict[str, Any]] = []
+    payload: list[dict[str, Any]] = []
     if system.strip():
-        messages.append({"role": "system", "content": system})
-    messages.append({"role": "user", "content": user_content})
+        payload.append({"role": "system", "content": system})
+    payload.append({"role": "user", "content": user_content})
     body = {"model": model, "stream_options": {"include_usage": True}}
     _merge(body, params)
-    body["messages"] = messages
+    body["messages"] = payload
     body["stream"] = True
     url = f"{(provider.base_url or '').rstrip('/')}/chat/completions"
     headers = {"authorization": f"Bearer {api_key}", "content-type": "application/json"}

@@ -46,8 +46,8 @@ from vacancy_aggregator.companies import registry
 from vacancy_aggregator.config.store import StaleConfigError
 from vacancy_aggregator.cv.model import LANGS
 from vacancy_aggregator.db.models import LlmGeneration, Vacancy
+from vacancy_aggregator.domain import cover_letter_draft, cv_documents, generations, vacancies
 from vacancy_aggregator.domain import cv as cv_domain
-from vacancy_aggregator.domain import cv_documents, generations, vacancies
 from vacancy_aggregator.domain import cv_library as library
 from vacancy_aggregator.domain.applications import RESUME_MAX_BYTES
 from vacancy_aggregator.domain.cv import CvError
@@ -365,6 +365,19 @@ async def generation_stream(
                     output_tokens=usage.output_tokens,
                     duration_ms=duration_ms,
                 )
+                # The letter becomes the vacancy's draft (spec 046 §3.2): the user confirmed the
+                # replacement before generating; an error leaves the draft as it was.
+                vacancy_id = record.get("vacancy_id")
+                if status != "error" and output.strip() and isinstance(vacancy_id, int):
+                    await cover_letter_draft.upsert(
+                        session,
+                        vacancy_id,
+                        text=output,
+                        lang=str(record.get("lang") or "ru"),
+                        cv_variant_id=record.get("cv_variant_id"),
+                        source="generation",
+                        generation_id=generation_id,
+                    )
 
         task = asyncio.create_task(save())
         _pending.add(task)
