@@ -117,6 +117,7 @@ async def _detail(session: Session, vacancy: Vacancy) -> VacancyDetail:
         source_metadata=vacancy.source_metadata,
         manual_metadata=vacancy.manual_metadata,
         metadata_origin=vacancy.metadata_origin,
+        filled_previous=vacancy.filled_previous or {},
         platform_title=vacancy.title,
         revisions_count=revisions_count,
         edited_at=edited_at,

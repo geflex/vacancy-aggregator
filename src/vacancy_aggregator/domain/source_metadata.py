@@ -14,8 +14,11 @@ __all__ = [
     "apply_place",
     "build_source_metadata",
     "canonical_manual_skills",
+    "keep_filled",
     "platform_skill_names",
 ]
+
+LLM = "llm"  # confirmed by the hand fill (spec 047 §6.2)
 
 
 def _is_empty(value: Any) -> bool:
@@ -50,6 +53,62 @@ def build_source_metadata(
     elif found:
         metadata["skills"], origin["skills"] = found, "extracted"
     return metadata, origin
+
+
+def _skill_names(value: Any) -> set[str]:
+    if not isinstance(value, list):
+        return set()
+    return {key(str(s.get("name", ""))) for s in value if isinstance(s, dict) and s.get("name")}
+
+
+def keep_filled(
+    old_source: dict[str, Any],
+    old_origin: dict[str, Any],
+    previous: dict[str, Any] | None,
+    new_source: dict[str, Any],
+    new_origin: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Keep the confirmed `llm` values over a new collection (spec 047 §6.3).
+
+    A field whose old origin is `llm` keeps its value and origin. The value the platform gives
+    this time becomes `filled_previous` — what «вернуть исходное» restores. Skills are merged:
+    the LLM's additions stay, the platform's skills are added after them, and the details of
+    the existing ones come from the new collection.
+    """
+    source, origin = dict(new_source), dict(new_origin)
+    filled = dict(previous or {})
+    for field, field_origin in (old_origin or {}).items():
+        if field_origin != LLM or field not in (old_source or {}):
+            continue
+        old_value = old_source[field]
+        if field == "skills" and isinstance(old_value, list):
+            added = _skill_names(old_value) - _skill_names(
+                (filled.get(field) or {}).get("value")
+                if isinstance(filled.get(field), dict)
+                else None
+            )
+            merged = [s for s in source.get("skills") or [] if isinstance(s, dict)]
+            have = _skill_names(merged)
+            for skill in old_value:
+                name = str(skill.get("name", "")) if isinstance(skill, dict) else ""
+                if name and key(name) in added and key(name) not in have:
+                    merged.append(skill)
+                    have.add(key(name))
+            if merged:
+                source["skills"] = merged
+                origin["skills"] = LLM if added else origin.get("skills") or "platform"
+            else:
+                source.pop("skills", None)
+                origin.pop("skills", None)
+            continue
+        platform_value = source.get(field)
+        if not _is_empty(platform_value):
+            known = filled.get(field)
+            if not isinstance(known, dict) or known.get("value") != platform_value:
+                filled[field] = {"value": platform_value, "origin": origin.get(field)}
+        source[field] = old_value
+        origin[field] = LLM
+    return source, origin, filled
 
 
 # Platform keys with a country (a code or a name) of the vacancy (spec 022 §3.1 p.2).

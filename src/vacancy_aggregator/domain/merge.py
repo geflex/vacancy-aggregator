@@ -229,7 +229,9 @@ def _confirmed_only(member: Member) -> dict[str, Any]:
         for k, v in member.source_metadata.items()
         if member.metadata_origin.get(k) != "extracted"
     }
-    if isinstance(source.get("skills"), list):  # skills from the text added to the platform's
+    # Skills from the text added to the platform's are not confirmed; skills added by the hand
+    # fill are — the user confirmed the whole list (spec 047 §6.3).
+    if isinstance(source.get("skills"), list) and member.metadata_origin.get("skills") != "llm":
         source["skills"] = [s for s in source["skills"] if not s.get("extracted")] or None
     return {**source, **member.manual_metadata}
 

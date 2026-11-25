@@ -46,6 +46,8 @@ class AnalystPresetIO(BaseModel):
 # the same shape, their own steps.
 InterviewPresetIO = AnalystPresetIO
 TailorPresetIO = AnalystPresetIO
+# The hand fill of the vacancy's metadata (spec 047 §5.1).
+MetadataPresetIO = AnalystPresetIO
 
 
 class LlmConfigOut(BaseModel):
@@ -66,6 +68,9 @@ class LlmConfigOut(BaseModel):
     tailor_presets: list[TailorPresetIO] = Field(default_factory=list)
     default_tailor_preset: str | None = None
     default_tailor_prompts: dict[str, str] = Field(default_factory=dict)
+    metadata_presets: list[MetadataPresetIO] = Field(default_factory=list)
+    default_metadata_preset: str | None = None
+    default_metadata_prompts: dict[str, str] = Field(default_factory=dict)
 
 
 class LlmConfigWrite(BaseModel):
@@ -80,6 +85,8 @@ class LlmConfigWrite(BaseModel):
     default_interview_preset: str | None = None
     tailor_presets: list[TailorPresetIO] | None = None
     default_tailor_preset: str | None = None
+    metadata_presets: list[MetadataPresetIO] | None = None
+    default_metadata_preset: str | None = None
 
 
 class LlmKeyWrite(BaseModel):

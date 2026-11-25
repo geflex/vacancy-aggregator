@@ -89,3 +89,4 @@ specs/
 | 044 | [Журнал событий в файлах: логи прогонов и предупреждений](044-run-log-files/spec.md) | Implemented |
 | 045 | [Чат по вакансии: свободные запросы, команды и ветки](045-vacancy-chat/spec.md) | Implemented |
 | 046 | [Черновик сопроводительного письма в БД (B94)](046-cover-letter-draft/spec.md) | Implemented |
+| 047 | [Дозаполнение метаданных вакансии LLM (B82)](047-metadata-fill/spec.md) | Implemented |

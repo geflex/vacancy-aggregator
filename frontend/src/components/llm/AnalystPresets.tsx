@@ -1,4 +1,4 @@
-import type { AnalystPreset, InterviewPreset, LlmConfig, TailorPreset } from '../../api/types'
+import type { AnalystPreset, InterviewPreset, LlmConfig, MetadataPreset, TailorPreset } from '../../api/types'
 import { type StepPresetKind, StepPresets } from './StepPresets'
 
 const ANALYST: StepPresetKind = {
@@ -64,6 +64,23 @@ const TAILOR: StepPresetKind = {
   },
 }
 
+const METADATA: StepPresetKind = {
+  title: 'Пресеты дозаполнения метаданных',
+  defaultLabel: 'По умолчанию в «Дозаполнении»',
+  help: 'По умолчанию промпт просит формат работы, страну удалёнки, минимальный опыт, английский и навыки. Остальные поля есть в схеме — добавьте их в промпт, чтобы заполнять. Пустой промпт — встроенный.',
+  empty: 'Пресетов нет — дозаполнение недоступно.',
+  deleteNote: 'Предложения не хранятся: история с этим пресетом не нужна.',
+  steps: [{ value: 'fill', label: 'Дозаполнение (fill)' }],
+  newParams: { max_tokens: 2000, temperature: 0 },
+  presets: (c) => c.metadata_presets,
+  defaultId: (c) => c.default_metadata_preset,
+  builtIn: (c) => c.default_metadata_prompts,
+  body: (presets, defaultId) => ({ metadata_presets: presets as MetadataPreset[], default_metadata_preset: defaultId }),
+  tools: {
+    fill: { name: 'MetadataFillReply', rule: 'Ответ — всегда вызов инструмента MetadataFillReply, без текста вокруг' },
+  },
+}
+
 /** Settings → «LLM» → presets of the analyst (spec 025 §6, §7.2). */
 export function AnalystPresets({ config }: { config: LlmConfig }) {
   return <StepPresets config={config} kind={ANALYST} />
@@ -77,4 +94,9 @@ export function InterviewPresets({ config }: { config: LlmConfig }) {
 /** Settings → «LLM» → presets of resume tailoring (spec 037 §4.1). */
 export function TailorPresets({ config }: { config: LlmConfig }) {
   return <StepPresets config={config} kind={TAILOR} />
+}
+
+/** Settings → «LLM» → presets of the vacancy metadata fill (spec 047 §5.2). */
+export function MetadataPresets({ config }: { config: LlmConfig }) {
+  return <StepPresets config={config} kind={METADATA} />
 }

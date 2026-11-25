@@ -107,7 +107,16 @@ from vacancy_aggregator.api.schemas.llm import (
     LlmKeyWrite,
     LlmPresetIO,
     LlmProviderIO,
+    MetadataPresetIO,
     TailorPresetIO,
+)
+from vacancy_aggregator.api.schemas.metadata_fill import (
+    FillAppliedOut,
+    FillApply,
+    FillFieldOut,
+    FillIn,
+    FillOut,
+    FillResetOut,
 )
 from vacancy_aggregator.api.schemas.notifications import (
     NotificationPreviewOut,
@@ -317,6 +326,12 @@ __all__ = [
     "FeedPageQuery",
     "FeedQuery",
     "FieldOut",
+    "FillAppliedOut",
+    "FillApply",
+    "FillFieldOut",
+    "FillIn",
+    "FillOut",
+    "FillResetOut",
     "GenerationDetail",
     "GenerationIds",
     "GenerationOut",
@@ -349,6 +364,7 @@ __all__ = [
     "LlmProviderIO",
     "MentionOut",
     "MetadataPatch",
+    "MetadataPresetIO",
     "NotificationPreviewOut",
     "NotificationPreviewRequest",
     "NotificationTemplateOut",

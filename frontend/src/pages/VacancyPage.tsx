@@ -43,7 +43,7 @@ import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'rea
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { api } from '../api/client'
-import { keys, useCvDocuments, useCvMatches, useCvVariants, useDeleteVacancy, useDuplicates, useFields, useInvalidateVacancies, useSettings, useVacancy } from '../api/hooks'
+import { keys, useCvDocuments, useCvMatches, useCvVariants, useDeleteVacancy, useDuplicates, useFields, useInvalidateVacancies, useResetMetadataFill, useSettings, useVacancy } from '../api/hooks'
 import type { DuplicatesCounts, FieldOut, SimilarItem, SkillSimilarItem, VacancyDetail, VacancyItem } from '../api/types'
 import { ApplicationBadges, ApplicationBlock, NotesEditor, PrioritySelect } from '../components/Application'
 import { ChatBlock } from '../components/chat/ChatBlock'
@@ -55,6 +55,7 @@ import { HideStateBadges, ReturnedNote } from '../components/HideReasons'
 import { HISTORY_ID, VacancyHistory } from '../components/VacancyHistory'
 import { MatchBadge } from '../components/MatchBadge'
 import { MetadataTable } from '../components/MetadataTable'
+import { MetadataFillButton } from '../components/MetadataFillModal'
 import { PickableDescription, PickerProvider, usePicker } from '../components/Picker'
 import { SALARY_KEYS, confirmUnlink, offerApplyToPosition } from '../components/Positions'
 import { PageHeader } from '../components/PageHeader'
@@ -575,6 +576,7 @@ function VacancyCard() {
   const vacancy = useVacancy(id)
   const fields = useFields()
   const mutate = useVacancyMutation(id)
+  const resetFill = useResetMetadataFill(id)
   const [hiding, hidingHandlers] = useDisclosure()
   const remove = useDeleteVacancy()
   const invalidate = useInvalidateVacancies()
@@ -743,10 +745,14 @@ function VacancyCard() {
               <Card withBorder>
                 <Group justify="space-between" mb="xs">
                   <Title order={5}>Метаданные</Title>
-                  <UndoButtons vacancyId={id} fields={fields.data ?? []} onApply={apply} />
+                  <Group gap="xs">
+                    <MetadataFillButton vacancyId={id} />
+                    <UndoButtons vacancyId={id} fields={fields.data ?? []} onApply={apply} />
+                  </Group>
                 </Group>
                 {fields.data && (
-                  <MetadataTable vacancy={v} fields={fields.data} saving={mutate.isPending} onSet={setField} onPatch={patchFields} />
+                  <MetadataTable vacancy={v} fields={fields.data} saving={mutate.isPending || resetFill.isPending}
+                    onSet={setField} onPatch={patchFields} onResetFill={(field) => resetFill.mutateAsync(field)} />
                 )}
               </Card>
             </>

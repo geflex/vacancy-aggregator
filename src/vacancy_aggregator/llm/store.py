@@ -66,6 +66,10 @@ def config_data(config: LlmConfig) -> dict[str, Any]:
         data["tailor_presets"] = [step_preset_data(p) for p in config.tailor_presets]
     if config.default_tailor_preset:
         data["default_tailor_preset"] = config.default_tailor_preset
+    if config.metadata_presets:
+        data["metadata_presets"] = [step_preset_data(p) for p in config.metadata_presets]
+    if config.default_metadata_preset:
+        data["default_metadata_preset"] = config.default_metadata_preset
     return data
 
 

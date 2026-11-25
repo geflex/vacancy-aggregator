@@ -63,6 +63,10 @@ class SpecializationRegistry:
         """Canonical names found in the title by the first mention; `fallback` — if none."""
         return self._main.find(title) or self._fallback.find(title)
 
+    def canonical(self, value: str) -> str | None:
+        """A value as a whole (a name or a synonym) -> the canonical name (spec 047 §4.2)."""
+        return self._main.canonical(value)
+
 
 _ENTRY_KEYS = ("name", "synonyms", "fallback")
 
