@@ -198,7 +198,7 @@ export function FeedPage() {
       <PageHeader title={title}>
         <Group gap="md" wrap="nowrap">
           <Title order={4} lineClamp={1} maw={280}>{title}</Title>
-          <HeaderFilterBadges filters={urlFilters} onChange={setFilters} sourceId={sourceId} defaultDays={defaultDays} />
+          <HeaderFilterBadges filters={urlFilters} onChange={setFilters} sourceId={sourceId} />
         </Group>
       </PageHeader>
       <Group justify="space-between">

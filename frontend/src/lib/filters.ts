@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react'
 import { useSearchParams } from 'react-router'
 
 import type { FeedFilters, TodayStats } from '../api/types'
-import { daysAgoPeriod, deadlinePeriodStart } from './deadline'
+import { daysAgoPeriod, deadlinePeriodStart, lastDaysAgoPeriod } from './deadline'
 import { filterBadges } from './filterBadges'
 
 const LIST_KEYS = ['company', 'place', 'work_format', 'remote_country', 'employment', 'seniority', 'specialization', 'skills', 'tags', 'language', 'stage', 'outcome', 'extra', 'missing', 'strict', 'exclude', 'confirmed', 'hide_reasons'] as const
@@ -68,8 +68,28 @@ export function useFeedFilters(policy?: TodayStats): [FeedFilters, SetFilters, n
       f.published_from = from
     } else if (f.published_to) {
       f.published_from = defaultFrom // a link with only «по», made before the relative mode
-    } else {
-      f.published_days_from = defaultDays
+    }
+    // The position's last publication (spec 048 §5): its own keys. A link made before this spec
+    // has no such keys and keeps no limit on the last date; a new link without date keys gets
+    // the default period on it.
+    const lastFrom = params.get('last_published_from')
+    const lastTo = params.get('last_published_to')
+    const lastDaysFrom = daysParam(params, 'last_published_days_from')
+    const lastDaysTo = daysParam(params, 'last_published_days_to')
+    const hasFirst = ['published_from', 'published_to', 'published_days_from', 'published_days_to'].some((k) => params.has(k))
+    const hasLast = ['last_published_from', 'last_published_to', 'last_published_days_from', 'last_published_days_to'].some((k) => params.has(k))
+    if (lastDaysFrom !== undefined || lastDaysTo !== undefined) {
+      f.last_published_days_from = lastDaysFrom
+      f.last_published_days_to = lastDaysTo
+    } else if (lastFrom === ANY_TIME) {
+      // Cleared on purpose: no limit on the last date either.
+    } else if (lastFrom) {
+      f.last_published_from = lastFrom
+      if (lastTo) f.last_published_to = lastTo
+    } else if (lastTo) {
+      f.last_published_to = lastTo
+    } else if (!hasFirst && !hasLast) {
+      f.last_published_days_from = defaultDays
     }
     // «Показывать скрытые» of old links and saved filters is «Видимость: все» (spec 029 §6.1).
     if (params.get('show_hidden') === 'true' && !f.visibility) f.visibility = 'all'
@@ -82,19 +102,23 @@ export function useFeedFilters(policy?: TodayStats): [FeedFilters, SetFilters, n
     (next: FeedFilters, options?: { push?: boolean }) => {
       const search = new URLSearchParams()
       const relative = next.published_days_from !== undefined || next.published_days_to !== undefined
-      const atDefault = next.published_days_from === defaultDays && next.published_days_to === undefined
+      const lastRelative = next.last_published_days_from !== undefined || next.last_published_days_to !== undefined
+      const lastAtDefault = next.last_published_days_from === defaultDays && next.last_published_days_to === undefined
       for (const [k, v] of Object.entries(next)) {
         if (k === 'source_id') continue // part of the path
-        // The default period is left out of the URL.
-        if ((k === 'published_days_from' || k === 'published_days_to') && atDefault) continue
+        // The default period is left out of the URL (spec 048 §5).
+        if ((k === 'last_published_days_from' || k === 'last_published_days_to') && lastAtDefault) continue
         // The dates don't apply in the relative mode; an empty «с» is written below.
         if ((k === 'published_from' || k === 'published_to') && relative) continue
+        if ((k === 'last_published_from' || k === 'last_published_to') && lastRelative) continue
         if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) continue
         if (Array.isArray(v)) v.forEach((x) => search.append(k, String(x)))
         else search.set(k, String(v))
       }
-      // Absent — the default period; `all` — cleared on purpose.
-      if (!relative && !next.published_from && defaultDays !== undefined) search.set('published_from', ANY_TIME)
+      // Absent — the default period; `all` — cleared on purpose. The first date's explicit «no
+      // limit» also keeps an old link from gaining the last date's default (spec 048 §4.3).
+      if (!relative && !next.published_from && !next.published_to && !lastAtDefault && defaultDays !== undefined) search.set('published_from', ANY_TIME)
+      if (!lastRelative && !next.last_published_from && !next.last_published_to && !lastAtDefault && defaultDays !== undefined) search.set('last_published_from', ANY_TIME)
       // An explicit action (applying the filters, a search) is a history entry of its own (B76).
       setParams(search, { replace: !options?.push })
     },
@@ -102,7 +126,7 @@ export function useFeedFilters(policy?: TodayStats): [FeedFilters, SetFilters, n
   )
 
   // The counter on «Фильтры» is the number of badges (spec §8.2, B59).
-  const active = useMemo(() => filterBadges(filters, defaultDays).length, [filters, defaultDays])
+  const active = useMemo(() => filterBadges(filters).length, [filters])
   return [filters, setFilters, active]
 }
 
@@ -127,11 +151,20 @@ export function feedQuery(f: FeedFilters, policy?: TodayStats): FeedFilters {
   // Archived ones and those with an outcome are hidden unless asked for (spec 001 §8.2); a chosen
   // outcome shows its positions by itself.
   const outcomeChosen = !!f.outcome?.some((o) => o !== 'none')
-  const { q_in, published_days_from: daysFrom, published_days_to: daysTo, ...rest } = f
+  const {
+    q_in,
+    published_days_from: daysFrom,
+    published_days_to: daysTo,
+    last_published_days_from: lastDaysFrom,
+    last_published_days_to: lastDaysTo,
+    ...rest
+  } = f
   const relative = daysFrom !== undefined || daysTo !== undefined
+  const lastRelative = lastDaysFrom !== undefined || lastDaysTo !== undefined
   return {
     ...rest,
     ...(relative ? daysAgoPeriod(policy, daysFrom, daysTo) : {}),
+    ...(lastRelative ? lastDaysAgoPeriod(policy, lastDaysFrom, lastDaysTo) : {}),
     ...(f.q ? { q_in } : {}),
     show_archived: !!f.show_archived,
     show_outcome: !!f.show_outcome || outcomeChosen,

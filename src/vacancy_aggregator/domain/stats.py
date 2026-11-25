@@ -21,6 +21,7 @@ from vacancy_aggregator.db.models import (
     VacancyGroup,
     VacancyRevision,
 )
+from vacancy_aggregator.domain import publications
 
 DEADLINE = "deadline_days"
 GOAL = "daily_goal"
@@ -133,7 +134,9 @@ async def expired_positions(
     longest = max(days for _, days in history)
     # A vacancy's last day is at most P + longest: earlier publications cannot reach `start`.
     since, _ = _bounds(settings, start - timedelta(days=longest + 1), start)
-    published = func.coalesce(Vacancy.published_at, Vacancy.first_seen_at)
+    # Spec 048 §4.4: the deadline counts from the position's last publication — a republication
+    # in another source renews it; the discovery date only when the position has no date at all.
+    published = publications.last_published()
     rows = await session.execute(
         select(Vacancy.group_id, _local_day(settings, published))
         .join(VacancyGroup, VacancyGroup.id == Vacancy.group_id)

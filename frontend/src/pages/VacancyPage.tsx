@@ -25,9 +25,9 @@ import {
   IconArrowBackUp,
   IconArrowForwardUp,
   IconArrowsDiff,
+  IconCalendar,
   IconCheck,
   IconChecks,
-  IconExternalLink,
   IconEye,
   IconEyeOff,
   IconLink,
@@ -43,7 +43,7 @@ import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'rea
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { api } from '../api/client'
-import { keys, useCvDocuments, useCvMatches, useCvVariants, useDeleteVacancy, useDuplicates, useFields, useInvalidateVacancies, useResetMetadataFill, useSettings, useVacancy } from '../api/hooks'
+import { keys, useCvDocuments, useCvMatches, useCvVariants, useDeleteVacancy, useDuplicates, useFields, useInvalidateVacancies, useResetMetadataFill, useSettings, useToday, useVacancy } from '../api/hooks'
 import type { DuplicatesCounts, FieldOut, SimilarItem, SkillSimilarItem, VacancyDetail, VacancyItem } from '../api/types'
 import { ApplicationBadges, ApplicationBlock, NotesEditor, PrioritySelect } from '../components/Application'
 import { ChatBlock } from '../components/chat/ChatBlock'
@@ -64,6 +64,7 @@ import { SplitView } from '../components/SplitView'
 import { DeadlineText, MetaBadges } from '../components/VacancyCard'
 import { PLATFORM_LABELS, formatDate, formatSalary } from '../lib/format'
 import { formatPlaces, usePlaceIndex } from '../lib/places'
+import { formatMoment, publicationHint, publicationRange } from '../lib/publication'
 import type { FieldState, FieldStates, Step } from '../lib/history'
 import { dialogOpen } from '../lib/dialogs'
 import { fieldState, record, takeRedo, takeUndo, useHistory } from '../lib/history'
@@ -582,6 +583,7 @@ function VacancyCard() {
   const invalidate = useInvalidateVacancies()
   const [params, setParams] = useSearchParams()
   const settings = useSettings()
+  const today = useToday().data
   const [textThreshold, setTextThreshold] = useState<number>()
   const [skillsThreshold, setSkillsThreshold] = useState<number>()
   const [skipGrade, setSkipGrade] = useState<boolean>()
@@ -678,24 +680,32 @@ function VacancyCard() {
             <ApplicationBadges v={v} />
           </Group>
           <PrioritySelect vacancy={v} />
-          <Group gap="md">
-            <Text size="sm" c="dimmed">
-              <Anchor component={Link} to={`/feed/${v.source_id}`} size="sm" title="Лента источника">{v.source_name}</Anchor>
-              {` · опубликовано ${formatDate(v.published_at)} · найдено ${formatDate(v.first_seen_at)}`}
-              {v.edited_at && (
-                <>
-                  {' · '}
-                  <Anchor size="sm" href={`#${HISTORY_ID}`} title="История на площадке"
-                    onClick={(e) => { e.preventDefault(); document.getElementById(HISTORY_ID)?.scrollIntoView({ behavior: 'smooth' }) }}>
-                    изменена работодателем {formatDate(v.edited_at)}
-                  </Anchor>
-                </>
+          <Group gap="md" align="center">
+            <Group gap={4} wrap="nowrap">
+              {v.url ? (
+                <Anchor href={v.url} target="_blank" rel="noopener noreferrer" size="sm" title="Открыть оригинал">
+                  {v.source_name}
+                </Anchor>
+              ) : (
+                <Text size="sm">{v.source_name}</Text>
               )}
-            </Text>
+              <Text size="sm" c="dimmed">·</Text>
+              <Tooltip multiline maw={360} label={
+                <Text size="sm" style={{ whiteSpace: 'pre-line' }}>
+                  {`${publicationHint(v.first_publication, v.last_publication)}\n\nЭтот источник (${v.source_name})\nопубликовано: ${formatMoment(v.published_at)}\nнайдено: ${formatMoment(v.first_seen_at)}`}
+                </Text>
+              }>
+                <Group gap={4} wrap="nowrap" style={{ cursor: 'help' }}>
+                  <IconCalendar size={14} />
+                  <Text size="sm" c="dimmed">{publicationRange(v.first_publication.at, v.last_publication.at, today)}</Text>
+                </Group>
+              </Tooltip>
+            </Group>
             <DeadlineText v={v} />
-            {v.url && (
-              <Anchor href={v.url} target="_blank" rel="noopener noreferrer" size="sm">
-                <Group gap={4}>Открыть оригинал <IconExternalLink size={14} /></Group>
+            {v.edited_at && (
+              <Anchor size="sm" href={`#${HISTORY_ID}`} title="История на площадке"
+                onClick={(e) => { e.preventDefault(); document.getElementById(HISTORY_ID)?.scrollIntoView({ behavior: 'smooth' }) }}>
+                изменена работодателем {formatDate(v.edited_at)}
               </Anchor>
             )}
           </Group>

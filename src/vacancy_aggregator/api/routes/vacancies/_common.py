@@ -10,6 +10,7 @@ from vacancy_aggregator.api.deps import (
 from vacancy_aggregator.api.schemas import (
     CompanyApplication,
     FeedQuery,
+    PublicationRef,
     VacancyItem,
 )
 from vacancy_aggregator.companies import registry
@@ -109,6 +110,14 @@ async def _items(
     ctx = await vacancy_views.item_context(session, vacancies, feed_key)
     sources, sizes, positions = ctx.sources, ctx.sizes, ctx.positions
     by_group, pending_groups, seen_at = ctx.applications, ctx.pending_groups, ctx.seen_at
+
+    def publication(at: Any, source_id: str) -> PublicationRef:
+        """A position's date with the source's name (spec 048 §4.1)."""
+        source = sources.get(source_id)
+        return PublicationRef(
+            at=at, source_id=source_id, source_name=source.name if source else source_id
+        )
+
     companies, _ = await company_fields(
         session, [(positions[v.group_id].merged.get("company"), v.group_id) for v in vacancies]
     )
@@ -118,6 +127,7 @@ async def _items(
         description = v.effective_description or ""
         application = by_group.get(v.group_id)
         position = positions[v.group_id]
+        group_dates = ctx.publications[v.group_id]
         items.append(
             VacancyItem(
                 id=v.id,
@@ -128,6 +138,8 @@ async def _items(
                 url=v.url,
                 published_at=v.published_at,
                 first_seen_at=v.first_seen_at,
+                first_publication=publication(group_dates.first_at, group_dates.first_source_id),
+                last_publication=publication(group_dates.last_at, group_dates.last_source_id),
                 snippet=description[:SNIPPET_LEN] + ("…" if len(description) > SNIPPET_LEN else ""),
                 metadata=position.merged,  # the position's values (spec 006 §3.4)
                 group_id=v.group_id,
