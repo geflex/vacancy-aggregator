@@ -17,7 +17,7 @@ from vacancy_aggregator.config.models import (
 )
 from vacancy_aggregator.config.store import current_language_settings
 from vacancy_aggregator.db.models import Exclusion, Vacancy, VacancyGroup
-from vacancy_aggregator.domain import groups, hide_watch, position_sync, revisions
+from vacancy_aggregator.domain import groups, hide_watch, position_sync, publications, revisions
 from vacancy_aggregator.domain.autolink import auto_link
 from vacancy_aggregator.domain.remote_country import apply_remote_country
 from vacancy_aggregator.domain.same_page import link_same_page
@@ -130,6 +130,9 @@ async def upsert_vacancy(
             source_id=source_id,
             external_id=item.external_id,
             raw=item.raw,
+            # Spec 048 §3.1: a new vacancy's range is the date the platform gave, if any.
+            first_published_at=item.published_at,
+            last_published_at=item.published_at,
             first_seen_at=now,
             last_seen_at=now,
             updated_at=now,
@@ -177,6 +180,8 @@ async def upsert_vacancy(
             return UpsertResult("updated", existing.id, first_seen_at=existing.first_seen_at)
         return UpsertResult("unchanged", existing.id, first_seen_at=existing.first_seen_at)
 
+    # Spec 048 §3.1: a republication widens the range, an empty date keeps it.
+    publications.remember(existing, item.published_at)
     changed = any(getattr(existing, f) != new_values[f] for f in _CONTENT_FIELDS)
     text_changed = (existing.title, existing.description_text) != (
         item.title,

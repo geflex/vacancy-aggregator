@@ -162,6 +162,10 @@ class Vacancy(Base):
     description_text: Mapped[str | None] = mapped_column(Text)
     description_html: Mapped[str | None] = mapped_column(Text)
     published_at: Mapped[datetime | None]
+    # Spec 048 §3.1: the earliest and latest platform publication date ever seen at the vacancy.
+    # Derived data: they never make the vacancy «updated» on their own (not `_CONTENT_FIELDS`).
+    first_published_at: Mapped[datetime | None]
+    last_published_at: Mapped[datetime | None]
     first_seen_at: Mapped[datetime] = _now()
     last_seen_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
