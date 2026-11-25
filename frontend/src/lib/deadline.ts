@@ -24,11 +24,12 @@ export function localDay(moment: string | Date, zone: string): string {
 
 /** No deadline once the position has an application or is hidden. */
 export function deadlineOf(
-  v: Pick<VacancyItem, 'published_at' | 'first_seen_at' | 'hidden' | 'stage'>,
+  v: Pick<VacancyItem, 'last_publication' | 'published_at' | 'first_seen_at' | 'hidden' | 'stage'>,
   policy: TodayStats | undefined,
 ): Deadline | null {
   if (!policy || v.stage !== null || v.hidden) return null
-  const published = localDay(v.published_at ?? v.first_seen_at, policy.timezone)
+  // Spec 048 §4.4: the deadline counts from the position's last publication.
+  const published = localDay(v.last_publication?.at ?? v.published_at ?? v.first_seen_at, policy.timezone)
   const last = dayjs(published).add(policy.deadline_days, 'day')
   const left = last.diff(dayjs(policy.day), 'day')
   const status = left < 0 ? 'overdue' : left === 0 ? 'today' : left <= policy.deadline_warn_days ? 'warn' : 'ok'
@@ -44,13 +45,24 @@ export function deadlinePeriodStart(policy: TodayStats | undefined): string | un
 }
 
 /** The dates of the relative «Опубликовано» (spec 001 §8.2): from the start of one day to the end of another. */
-export function daysAgoPeriod(policy: TodayStats | undefined, from?: number, to?: number): { published_from?: string; published_to?: string } {
+function periodDates(policy: TodayStats | undefined, from?: number, to?: number): { from?: string; to?: string } {
   if (!policy) return {}
   const ago = (n: number) => dayjs.tz(policy.day, policy.timezone).subtract(n, 'day')
   return {
-    published_from: from === undefined ? undefined : ago(from).startOf('day').toISOString(),
-    published_to: to === undefined ? undefined : ago(to).endOf('day').toISOString(),
+    from: from === undefined ? undefined : ago(from).startOf('day').toISOString(),
+    to: to === undefined ? undefined : ago(to).endOf('day').toISOString(),
   }
+}
+
+export function daysAgoPeriod(policy: TodayStats | undefined, from?: number, to?: number): { published_from?: string; published_to?: string } {
+  const { from: start, to: end } = periodDates(policy, from, to)
+  return { published_from: start, published_to: end }
+}
+
+/** The same for the position's last publication (spec 048 §4.3). */
+export function lastDaysAgoPeriod(policy: TodayStats | undefined, from?: number, to?: number): { last_published_from?: string; last_published_to?: string } {
+  const { from: start, to: end } = periodDates(policy, from, to)
+  return { last_published_from: start, last_published_to: end }
 }
 
 /** The colour of the progress against the daily goal (spec 014 §4). */
@@ -72,10 +84,19 @@ export function deadlineBadge(d: Deadline): string | null {
   return null
 }
 
+/** «ещё 2 дня», «сегодня», «просрочена 3 дня назад» — the compact deadline text (spec 048 §6.2). */
+export function deadlinePhrase(d: Deadline): string {
+  return d.left < 0 ? `просрочена ${plural(-d.left, 'день', 'дня', 'дней')} назад`
+    : d.left === 0 ? 'сегодня' : `ещё ${plural(d.left, 'день', 'дня', 'дней')}`
+}
+
 /** «6 нояб (ещё 2 дня)» for the vacancy's card. */
 export function deadlineText(d: Deadline): string {
-  const when = d.left < 0 ? `просрочена ${plural(-d.left, 'день', 'дня', 'дней')} назад`
-    : d.left === 0 ? 'сегодня' : `ещё ${plural(d.left, 'день', 'дня', 'дней')}`
-  return `${dayjs(d.last).format('D MMM')} (${when})`
+  return `${dayjs(d.last).format('D MMM')} (${deadlinePhrase(d)})`
+}
+
+/** The deadline's hint: the last day included (spec 048 §6.2). */
+export function deadlineHint(d: Deadline): string {
+  return `Откликнуться до: ${dayjs(d.last).format('DD.MM.YYYY')}, 23:59`
 }
 

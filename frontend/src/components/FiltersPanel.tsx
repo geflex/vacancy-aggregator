@@ -187,6 +187,65 @@ function RangeWrapper({ children, ...wrapper }: InputWrapperProps) {
   )
 }
 
+const dateValue = (value: string | null) => (value ? new Date(value).toISOString() : undefined)
+
+type PeriodKeys = {
+  from: 'published_from' | 'last_published_from'
+  to: 'published_to' | 'last_published_to'
+  daysFrom: 'published_days_from' | 'last_published_days_from'
+  daysTo: 'published_days_to' | 'last_published_days_to'
+}
+
+/** A publication-date filter (spec 048 §6.3): days back by default, exact dates by the label's
+ * icon, and «не задано». The same field twice — the first and the last publication. */
+function DatePeriodField({ label, field, keys, draft, set, missingProps }: {
+  label: string
+  field: string
+  keys: PeriodKeys
+  draft: FeedFilters
+  set: (patch: Partial<FeedFilters>) => void
+  missingProps: (label: string, field: string, extra?: ReactNode) => {
+    label: ReactNode
+    labelElement: 'div'
+    labelProps: { style: { width: string } }
+    className: string | undefined
+  }
+}) {
+  const [datesChosen, setDatesChosen] = useState(false)
+  const hasDays = draft[keys.daysFrom] !== undefined || draft[keys.daysTo] !== undefined
+  const hasDates = !!draft[keys.from] || !!draft[keys.to]
+  if (hasDays && datesChosen) setDatesChosen(false)
+  const dateMode = hasDates || (datesChosen && !hasDays)
+  const switchPeriod = (toDates: boolean) => {
+    setDatesChosen(toDates)
+    set({ [keys.from]: undefined, [keys.to]: undefined, [keys.daysFrom]: undefined, [keys.daysTo]: undefined } as Partial<FeedFilters>)
+  }
+  const props = missingProps(label, field,
+    <ModeToggle on={dateMode} onChange={switchPeriod} icon={<IconCalendar size={14} />} color="blue" help={DATES_HELP} />)
+  if (dateMode) {
+    const fromValue = draft[keys.from]
+    const toValue = draft[keys.to]
+    return (
+      <RangeWrapper {...props}>
+        <DateInput placeholder="с" disabled={draft.missing?.includes(field)} clearable valueFormat="DD.MM.YYYY"
+          value={fromValue ? new Date(fromValue) : null}
+          onChange={(v) => set({ [keys.from]: dateValue(v as string | null) } as Partial<FeedFilters>)} />
+        <DateInput placeholder="по" disabled={draft.missing?.includes(field)} clearable valueFormat="DD.MM.YYYY"
+          value={toValue ? new Date(toValue) : null}
+          onChange={(v) => set({ [keys.to]: dateValue(v as string | null) } as Partial<FeedFilters>)} />
+      </RangeWrapper>
+    )
+  }
+  return (
+    <RangeWrapper {...props}>
+      <NumberInput placeholder="от" suffix=" дн. назад" disabled={draft.missing?.includes(field)} min={0} allowDecimal={false} allowNegative={false}
+        value={draft[keys.daysFrom] ?? ''} onChange={(v) => set({ [keys.daysFrom]: v === '' ? undefined : Number(v) } as Partial<FeedFilters>)} />
+      <NumberInput placeholder="до" suffix=" дн. назад" disabled={draft.missing?.includes(field)} min={0} allowDecimal={false} allowNegative={false}
+        value={draft[keys.daysTo] ?? ''} onChange={(v) => set({ [keys.daysTo]: v === '' ? undefined : Number(v) } as Partial<FeedFilters>)} />
+    </RangeWrapper>
+  )
+}
+
 /** A segmented switch in the grid: labelled and as tall as an input, so the row stays level. */
 function SegmentedField({ label, className, ...props }: SegmentedControlProps & { label: string }) {
   return (
@@ -278,7 +337,7 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
   // The toolbar applies at once; the drawer fields change the draft.
   const setNow = (patch: Partial<FeedFilters>, push = false) => onChange({ ...filters, ...patch }, { push })
   // «Сбросить»: everything but the query, sorting and ranking; the period goes back to the default.
-  const cleared = (f: FeedFilters): FeedFilters => ({ q: f.q, q_in: f.q_in, sort: f.sort, order: f.order, rank_by: f.rank_by, rank_document: f.rank_document, published_days_from: defaultDays })
+  const cleared = (f: FeedFilters): FeedFilters => ({ q: f.q, q_in: f.q_in, sort: f.sort, order: f.order, rank_by: f.rank_by, rank_document: f.rank_document, last_published_days_from: defaultDays })
   const reset = () => onChange(cleared(filters), { push: true })
   // The default period counts as a filter, yet alone it leaves nothing to reset.
   const resettable = (f: FeedFilters) => feedKey(cleared(f)) !== feedKey(f)
@@ -331,7 +390,8 @@ export function FiltersPanel({ filters, onChange, activeCount, sourceId, default
           onChange={(v) => setNow({ sort: (v as FeedFilters['sort']) ?? undefined })}
           data={[
             { value: 'match', label: 'По совпадению навыков' },
-            { value: 'published', label: 'По дате публикации' },
+            { value: 'published', label: 'По дате первой публикации' },
+            { value: 'last_published', label: 'По дате последней публикации' },
             { value: 'first_seen', label: 'По дате обнаружения' },
             { value: 'relevance', label: 'По релевантности', disabled: !filters.q },
             { value: 'priority', label: 'По приоритету' },
@@ -423,14 +483,13 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, def
   const badgeLabels = useBadgeLabels(sourceId)
   const lit = new Set(filterBadges(draft, defaultDays, badgeLabels).map((b) => b.field))
   const hl = (field: string) => (lit.has(field) ? 'va-filter-set' : undefined)
-  const [datesChosen, setDatesChosen] = useState(false)
   const set = (patch: Partial<FeedFilters>) => setDraft((d) => ({ ...d, ...patch }))
   const missing = draft.missing ?? []
   const withMissing = (field: string, on: boolean) => [...missing.filter((m) => m !== field), ...(on ? [field] : [])]
   const withField = (list: string[], field: string, on: boolean) => [...list.filter((s) => s !== field), ...(on ? [field] : [])]
   const confirmed = draft.confirmed ?? []
   // «только подтверждённые» is for metadata fields only.
-  const confirmedOf = (field: string) => (field === 'priority' || field === 'published_at' || field === 'match' ? undefined : confirmed.includes(field))
+  const confirmedOf = (field: string) => (field === 'priority' || field === 'published_at' || field === 'last_published_at' || field === 'match' ? undefined : confirmed.includes(field))
   // Text and range draft: «не задано» replaces the value.
   const missingProps = (label: string, field: string, extra?: ReactNode) => ({
     label: (
@@ -467,18 +526,6 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, def
     labelProps: { style: { width: '100%' } },
     className: hl(field),
   })
-  const date = (value: string | null) => (value ? new Date(value).toISOString() : undefined)
-  // «Опубликовано»: days back by default, exact dates by the icon in the label (spec 001 §8.2).
-  const hasDays = draft.published_days_from !== undefined || draft.published_days_to !== undefined
-  const hasDates = !!draft.published_from || !!draft.published_to
-  if (hasDays && datesChosen) setDatesChosen(false)
-  const dateMode = hasDates || (datesChosen && !hasDays)
-  const switchPeriod = (toDates: boolean) => {
-    setDatesChosen(toDates)
-    set({ published_from: undefined, published_to: undefined, published_days_from: undefined, published_days_to: undefined })
-  }
-  const publishedProps = missingProps('Опубликовано', 'published_at',
-    <ModeToggle on={dateMode} onChange={switchPeriod} icon={<IconCalendar size={14} />} color="blue" help={DATES_HELP} />)
   const ranked = useRanked(draft)
   const matchOff = ranked.empty || missing.includes('match')
   const placeFilter = listProps('place', [])
@@ -524,17 +571,10 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId, def
         <NumberInput placeholder="от" disabled={missing.includes('experience_min')} min={0} value={draft.experience_min ?? ''} onChange={(v) => set({ experience_min: v === '' ? undefined : Number(v) })} />
         <NumberInput placeholder="до" disabled={missing.includes('experience_min')} min={0} value={draft.experience_max ?? ''} onChange={(v) => set({ experience_max: v === '' ? undefined : Number(v) })} />
       </RangeWrapper>
-      {dateMode ? (
-        <RangeWrapper {...publishedProps}>
-          <DateInput placeholder="с" disabled={missing.includes('published_at')} clearable valueFormat="DD.MM.YYYY" value={draft.published_from ? new Date(draft.published_from) : null} onChange={(v) => set({ published_from: date(v as string | null) })} />
-          <DateInput placeholder="по" disabled={missing.includes('published_at')} clearable valueFormat="DD.MM.YYYY" value={draft.published_to ? new Date(draft.published_to) : null} onChange={(v) => set({ published_to: date(v as string | null) })} />
-        </RangeWrapper>
-      ) : (
-        <RangeWrapper {...publishedProps}>
-          <NumberInput placeholder="от" suffix=" дн. назад" disabled={missing.includes('published_at')} min={0} allowDecimal={false} allowNegative={false} value={draft.published_days_from ?? ''} onChange={(v) => set({ published_days_from: v === '' ? undefined : Number(v) })} />
-          <NumberInput placeholder="до" suffix=" дн. назад" disabled={missing.includes('published_at')} min={0} allowDecimal={false} allowNegative={false} value={draft.published_days_to ?? ''} onChange={(v) => set({ published_days_to: v === '' ? undefined : Number(v) })} />
-        </RangeWrapper>
-      )}
+      <DatePeriodField label="Первая публикация" field="published_at" draft={draft} set={set} missingProps={missingProps}
+        keys={{ from: 'published_from', to: 'published_to', daysFrom: 'published_days_from', daysTo: 'published_days_to' }} />
+      <DatePeriodField label="Последняя публикация" field="last_published_at" draft={draft} set={set} missingProps={missingProps}
+        keys={{ from: 'last_published_from', to: 'last_published_to', daysFrom: 'last_published_days_from', daysTo: 'last_published_days_to' }} />
       <DateInput className={hl('expired_on')} label={<HelpLabel label="Истекли в день" help={EXPIRED_HELP} />} description="Без отклика к концу последнего дня" clearable valueFormat="DD.MM.YYYY"
         value={draft.expired_on ?? null} onChange={(v) => set({ expired_on: v ?? undefined })} />
       <MultiSelect {...listLabel('Теги', 'tags')} searchable limit={100} {...listProps('tags', options(fv.tags))} />

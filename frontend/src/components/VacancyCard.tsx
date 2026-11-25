@@ -1,6 +1,6 @@
 import { ActionIcon, Anchor, Badge, Card, Group, Stack, Text, Tooltip } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
-import { IconArrowForwardUp, IconCopy, IconEdit, IconLinkPlus, IconExternalLink, IconEye, IconEyeOff, IconLanguage, IconTrash } from '@tabler/icons-react'
+import { IconArrowForwardUp, IconClock, IconCopy, IconEdit, IconLinkPlus, IconExternalLink, IconEye, IconEyeOff, IconLanguage, IconTrash } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
@@ -12,10 +12,11 @@ import { HideModal } from './HideModal'
 import { HideStateBadges } from './HideReasons'
 import { MatchBadge } from './MatchBadge'
 import type { VacancyItem } from '../api/types'
-import { DEADLINE_COLORS, deadlineBadge, deadlineOf, deadlineText } from '../lib/deadline'
-import { PLATFORM_LABELS, asList, experienceLabel, formatSalary, fromNow, valueLabel } from '../lib/format'
+import { DEADLINE_COLORS, deadlineBadge, deadlineHint, deadlineOf, deadlinePhrase } from '../lib/deadline'
+import { PLATFORM_LABELS, asList, experienceLabel, formatSalary, valueLabel } from '../lib/format'
 import { languageBadges, languageName } from '../lib/languages'
 import { formatPlaces, usePlaceIndex } from '../lib/places'
+import { publicationHint, publicationRange } from '../lib/publication'
 import { vacancyLink } from '../lib/match'
 
 export function MetaBadges({ md }: { md: VacancyItem['metadata'] }) {
@@ -39,7 +40,7 @@ export function MetaBadges({ md }: { md: VacancyItem['metadata'] }) {
   return <>{badges}</>
 }
 
-type DeadlineSource = Pick<VacancyItem, 'published_at' | 'first_seen_at' | 'hidden' | 'stage'>
+type DeadlineSource = Pick<VacancyItem, 'last_publication' | 'published_at' | 'first_seen_at' | 'hidden' | 'stage'>
 
 /** The apply deadline when it is close or past (spec 014 §3.1). */
 export function DeadlineBadge({ v }: { v: DeadlineSource }) {
@@ -47,18 +48,25 @@ export function DeadlineBadge({ v }: { v: DeadlineSource }) {
   const label = deadline && deadlineBadge(deadline)
   if (!deadline || !label) return null
   return (
-    <Tooltip label={`Откликнуться до: ${deadlineText(deadline)}`}>
+    <Tooltip label={deadlineHint(deadline)}>
       <Badge size="sm" variant="light" color={DEADLINE_COLORS[deadline.status]} tt="none">{label}</Badge>
     </Tooltip>
   )
 }
 
-/** «Откликнуться до: 6 нояб (ещё 2 дня)» for the vacancy's card. */
+/** The compact deadline of the vacancy page: a clock and «ещё 9 дней» (spec 048 §6.2). */
 export function DeadlineText({ v }: { v: DeadlineSource }) {
   const deadline = deadlineOf(v, useToday().data)
   if (!deadline) return null
   const color = deadline.status === 'ok' ? 'dimmed' : `${DEADLINE_COLORS[deadline.status]}.7`
-  return <Text size="sm" c={color}>Откликнуться до: {deadlineText(deadline)}</Text>
+  return (
+    <Tooltip label={deadlineHint(deadline)}>
+      <Group gap={4} wrap="nowrap" style={{ cursor: 'help' }}>
+        <IconClock size={14} />
+        <Text size="sm" c={color}>{deadlinePhrase(deadline)}</Text>
+      </Group>
+    </Tooltip>
+  )
 }
 
 /** «ещё в N»: the linked duplicates; orange with a link icon while an auto link is unconfirmed
@@ -94,6 +102,7 @@ export function VacancyCard({ v, extra, rank }: { v: VacancyItem; extra?: ReactN
   const setHidden = useSetHidden()
   const [hiding, hidingHandlers] = useDisclosure()
   const remove = useDeleteVacancy()
+  const today = useToday().data
   const manual = v.platform === 'manual'
   // In the common feed a group's card is its canonical vacancy: only that one is deleted.
   const confirmDelete = () =>
@@ -178,7 +187,9 @@ export function VacancyCard({ v, extra, rank }: { v: VacancyItem; extra?: ReactN
           <MetaBadges md={v.metadata} />
           <ApplicationBadges v={v} />
           <DeadlineBadge v={v} />
-          <Text size="xs" c="dimmed" ml="auto">{fromNow(v.published_at ?? v.first_seen_at)}</Text>
+          <Tooltip multiline label={publicationHint(v.first_publication, v.last_publication)}>
+            <Text size="xs" c="dimmed" ml="auto">{publicationRange(v.first_publication.at, v.last_publication.at, today)}</Text>
+          </Tooltip>
         </Group>
         {v.snippet && (
           <Text size="sm" c="dimmed" lineClamp={3}>

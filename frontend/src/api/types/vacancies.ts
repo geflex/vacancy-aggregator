@@ -20,6 +20,13 @@ export interface ReturnedChange {
   manual: unknown // the manual value of the field, if set
 }
 
+/** A publication date of the position and the source that gave it (spec 048 §4.1). */
+export interface PublicationRef {
+  at: string
+  source_id: string
+  source_name: string
+}
+
 export interface VacancyItem {
   id: number
   source_id: string
@@ -29,6 +36,9 @@ export interface VacancyItem {
   url: string | null
   published_at: string | null
   first_seen_at: string
+  /** The position's first and last publication, each with the source that gave it (spec 048). */
+  first_publication: PublicationRef
+  last_publication: PublicationRef
   snippet: string
   metadata: Metadata // the position's (spec 006 §3.4)
   group_id: number // every vacancy has a position (spec 006 §2)
@@ -245,6 +255,11 @@ export interface FeedFilters {
   // Days back, the period's relative mode (spec 001 §8.2): resolved into the dates above by feedQuery.
   published_days_from?: number
   published_days_to?: number
+  /** The position's last publication (spec 048 §4.3): the same exact/relative modes. */
+  last_published_from?: string
+  last_published_to?: string
+  last_published_days_from?: number
+  last_published_days_to?: number
   only_overrides?: boolean
   edited?: boolean // edited by the employer on the platform (spec 028 §4.2)
   linked?: boolean | 'pending'
@@ -262,7 +277,7 @@ export interface FeedFilters {
   show_outcome?: boolean // the feed hides positions with an outcome unless true
   extra?: string[]
   dedup?: boolean
-  sort?: 'match' | 'published' | 'first_seen' | 'relevance' | 'priority'
+  sort?: 'match' | 'published' | 'last_published' | 'first_seen' | 'relevance' | 'priority'
   order?: 'asc' // the sort direction; none — descending (spec 001 §8.1)
   rank_by?: number // a resume variant to rank by; none — the profile (spec 011 §6.3)
   rank_document?: number // a TeX document to rank by, instead of a variant (spec 020 §5.1)

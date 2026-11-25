@@ -47,7 +47,7 @@ function CardBody({ v, applied }: { v: VacancyItem; applied?: BoardItem }) {
         <Text size="xs" c="dimmed">
           {applied
             ? `отклик ${fromNow(applied.applied_at)} · изменено ${fromNow(applied.last_event_at)}`
-            : `опубликовано ${fromNow(v.published_at ?? v.first_seen_at)}`}
+            : `опубликовано ${fromNow(v.last_publication.at)}`}
         </Text>
       </Stack>
     </Card>
