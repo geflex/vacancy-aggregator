@@ -32,7 +32,7 @@ import { QueryStatus } from '../QueryStatus'
 
 const KINDS: { value: CommandKind; label: string }[] = [
   { value: 'prompt', label: 'Промпт' },
-  { value: 'cover_letter', label: 'Письмо' },
+  { value: 'cover_letter', label: 'Сопроводительное' },
   { value: 'tailor', label: 'Адаптация резюме' },
   { value: 'interview', label: 'Подготовка к собеседованию' },
 ]
@@ -40,7 +40,7 @@ const KIND_LABEL = Object.fromEntries(KINDS.map((k) => [k.value, k.label])) as R
 const BLOCKS: { value: ContextBlock; label: string }[] = [
   { value: 'vacancy', label: 'Вакансия' },
   { value: 'resume', label: 'Резюме' },
-  { value: 'draft', label: 'Черновик письма' },
+  { value: 'draft', label: 'Черновик сопроводительного' },
 ]
 const LANGS: { value: LetterLang; label: string }[] = [
   { value: 'auto', label: 'как резюме' },
@@ -188,7 +188,7 @@ export function ChatTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =>
             ['history_chars', 'История после /clear'],
             ['vacancy_chars', 'Описание вакансии'],
             ['resume_chars', 'Резюме'],
-            ['draft_chars', 'Черновик письма'],
+            ['draft_chars', 'Черновик сопроводительного'],
           ] as const).map(([key, label]) => (
             <NumberInput key={key} size="xs" label={label} min={1000} step={1000}
               value={doc.limits[key]} onChange={(v) => update({ limits: { ...doc.limits, [key]: typeof v === 'number' ? v : doc.limits[key] } })} />
@@ -278,7 +278,7 @@ function CommandModal({ item, isNew, prompts, presetOptions, onClose, onSave }: 
           </>
         )}
         {draft.kind === 'cover_letter' && (
-          <Select size="xs" label="Язык письма" allowDeselect={false} data={LANGS} value={draft.lang}
+          <Select size="xs" label="Язык сопроводительного" allowDeselect={false} data={LANGS} value={draft.lang}
             onChange={(v) => v && set({ lang: v as LetterLang })} />
         )}
         <Group justify="flex-end">

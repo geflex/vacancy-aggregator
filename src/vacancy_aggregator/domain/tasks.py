@@ -168,7 +168,7 @@ async def _cover_letters(session: AsyncSession, limit: int) -> list[ActiveTask]:
     return [
         ActiveTask(
             kind="cover_letter",
-            title="Сопроводительное письмо",
+            title="Сопроводительное",
             status="running",
             detail=_clip(vacancy_title) or "Генерация по профилю",
             href="/generations",

@@ -157,7 +157,7 @@ export function GenerationsPage() {
       </Group>
 
       {list.data === undefined ? <QueryStatus query={list} /> : items.length === 0 ? (
-        <Text c="dimmed" size="sm">Генераций нет. Письмо генерируется в диалоге отклика на вакансию.</Text>
+        <Text c="dimmed" size="sm">Генераций нет. Сопроводительное генерируется в диалоге отклика на вакансию.</Text>
       ) : (
         <Table.ScrollContainer minWidth={1000}>
           <Table verticalSpacing={6} highlightOnHover>

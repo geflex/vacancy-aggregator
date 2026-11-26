@@ -50,7 +50,7 @@ export function CoverLetterGenerator(props: Props) {
   if (config.data.presets.length === 0) {
     return (
       <Text size="xs" c="dimmed">
-        Генерация письма: нет пресетов — <Anchor component={Link} to="/settings/llm" size="xs">настройки LLM</Anchor>.
+        Генерация сопроводительного: нет пресетов — <Anchor component={Link} to="/settings/llm" size="xs">настройки LLM</Anchor>.
       </Text>
     )
   }
@@ -156,7 +156,7 @@ function Generator({ vacancyId, resume, letter, setLetter, onGeneration, onBusy,
     if (!letter.trim()) return void run()
     modals.openConfirmModal({
       title: 'Заменить текущий текст?',
-      children: <Text size="sm">Текст в поле письма заменится новым черновиком.</Text>,
+      children: <Text size="sm">Текст в поле сопроводительного заменится новым черновиком.</Text>,
       labels: { confirm: 'Заменить', cancel: 'Отмена' },
       onConfirm: () => void run(),
     })
