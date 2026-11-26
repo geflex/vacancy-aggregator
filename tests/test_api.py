@@ -246,6 +246,11 @@ async def test_contacts_filter(client, db, monkeypatch) -> None:
     assert set(await ids(client, contacts=" HR@ACME.RU ")) == {only_mail, mail_tg}
     assert set(await ids(client, contacts_email="any")) == {only_mail, mail_tg}
     assert await ids(client, contacts_email="only") == [only_mail]
+    assert set(await ids(client, contacts_email="other")) == {
+        mail_tg,
+        phone,
+        "Senior Python Developer@tg",
+    }
     assert set(await ids(client, has_contacts="true")) == {
         only_mail,
         mail_tg,
@@ -261,6 +266,8 @@ async def test_contacts_filter(client, db, monkeypatch) -> None:
     everything = set(await ids(client))
     without_only_mail = set(await ids(client, exclude="contacts", contacts_email="only"))
     assert without_only_mail == everything - {only_mail}
+    without_other = set(await ids(client, exclude="contacts", contacts_email="other"))
+    assert without_other == everything - {mail_tg, phone, "Senior Python Developer@tg"}
     assert set(await ids(client, exclude="contacts", has_contacts="true")) == set(
         await ids(client, has_contacts="false")
     )

@@ -154,7 +154,9 @@ export function filterBadges(f: FeedFilters, labels: BadgeLabels = PLAIN): Filte
   // Contacts: values and the modes «есть», «нет», «почта», «только почта» (spec §8.2, #188).
   const contacts = [
     f.has_contacts === true ? 'есть' : f.has_contacts === false ? 'нет' : undefined,
-    f.contacts_email === 'only' ? 'только почта' : f.contacts_email === 'any' ? 'почта' : undefined,
+    f.contacts_email === 'only' ? 'только почта'
+      : f.contacts_email === 'other' ? 'есть, кроме почты'
+        : f.contacts_email === 'any' ? 'почта' : undefined,
     ...(f.contacts ?? []),
   ].filter((v): v is string => !!v)
   if (contacts.length) {
