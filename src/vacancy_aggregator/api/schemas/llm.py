@@ -27,12 +27,13 @@ class LlmPresetIO(BaseModel):
     provider: str
     model: str
     params: dict[str, Any] = Field(default_factory=dict)
-    system_prompt: str = ""
+    # The prompt library's id (spec 050 §4.1); empty — the built-in cover-letter prompt.
+    prompt: str | None = None
     pdf_input: bool | None = None
 
 
 class AnalystPresetIO(BaseModel):
-    """A preset of the analyst (spec 025 §6): a prompt per step, empty — the built-in one."""
+    """A preset of an agent (spec 025 §6): a prompt id per step, empty — the built-in one."""
 
     id: str
     name: str = ""
@@ -58,19 +59,14 @@ class LlmConfigOut(BaseModel):
     version: str
     keys: dict[str, LlmKeyStatus]
     known_params: dict[str, list[str]]
-    default_system_prompt: str
     analyst_presets: list[AnalystPresetIO] = Field(default_factory=list)
     default_analyst_preset: str | None = None
-    default_analyst_prompts: dict[str, str] = Field(default_factory=dict)  # step → built-in
     interview_presets: list[InterviewPresetIO] = Field(default_factory=list)
     default_interview_preset: str | None = None
-    default_interview_prompts: dict[str, str] = Field(default_factory=dict)
     tailor_presets: list[TailorPresetIO] = Field(default_factory=list)
     default_tailor_preset: str | None = None
-    default_tailor_prompts: dict[str, str] = Field(default_factory=dict)
     metadata_presets: list[MetadataPresetIO] = Field(default_factory=list)
     default_metadata_preset: str | None = None
-    default_metadata_prompts: dict[str, str] = Field(default_factory=dict)
 
 
 class LlmConfigWrite(BaseModel):
@@ -102,6 +98,7 @@ class GenerationOut(BaseModel):
     resume_mode: str
     resume_filename: str | None
     preset_id: str | None
+    prompt_id: str | None
     provider_id: str
     protocol: str
     model: str

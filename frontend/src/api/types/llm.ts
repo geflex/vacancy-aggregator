@@ -1,9 +1,9 @@
 // LLM cover letters and generations (spec 015).
 
-import type { AnalystPreset, AnalystStep } from './analyst'
-import type { InterviewPreset, InterviewStep } from './interview'
-import type { TailorPreset, TailorStep } from './cvTailorLlm'
-import type { MetadataPreset, MetadataStep } from './metadataFill'
+import type { AnalystPreset } from './analyst'
+import type { InterviewPreset } from './interview'
+import type { TailorPreset } from './cvTailorLlm'
+import type { MetadataPreset } from './metadataFill'
 
 export type LlmProtocol = 'anthropic' | 'openai'
 
@@ -23,7 +23,8 @@ export interface LlmPreset {
   model: string
   /** Request-body fields as the provider's API names them; sent as is, null — not sent. */
   params: Record<string, unknown>
-  system_prompt: string
+  /** The prompt library's id; null — the built-in cover-letter prompt. */
+  prompt: string | null
   /** null — the provider's flag. */
   pdf_input: boolean | null
 }
@@ -42,23 +43,14 @@ export interface LlmConfig {
   version: string
   keys: Record<string, LlmKeyStatus>
   known_params: Record<LlmProtocol, string[]>
-  default_system_prompt: string
   analyst_presets: AnalystPreset[]
   default_analyst_preset: string | null
-  /** The built-in prompt of each analyst step. */
-  default_analyst_prompts: Record<AnalystStep, string>
   interview_presets: InterviewPreset[]
   default_interview_preset: string | null
-  /** The built-in prompt of each interview step. */
-  default_interview_prompts: Record<InterviewStep, string>
   tailor_presets: TailorPreset[]
   default_tailor_preset: string | null
-  /** The built-in prompt of the tailoring step. */
-  default_tailor_prompts: Record<TailorStep, string>
   metadata_presets: MetadataPreset[]
   default_metadata_preset: string | null
-  /** The built-in prompt of the fill step. */
-  default_metadata_prompts: Record<MetadataStep, string>
 }
 
 export type GenerationStatus = 'running' | 'done' | 'stopped' | 'error'
@@ -72,6 +64,7 @@ export interface Generation {
   resume_mode: 'variant' | 'text' | 'pdf'
   resume_filename: string | null
   preset_id: string | null
+  prompt_id: string | null
   provider_id: string
   protocol: LlmProtocol
   model: string

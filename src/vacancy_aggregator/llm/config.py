@@ -8,7 +8,16 @@ provider's API names them; they are sent as is (§2.3).
 import re
 from typing import Any, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
+
+from vacancy_aggregator.prompts import Library, Use
 
 type Protocol = Literal["anthropic", "openai"]
 
@@ -69,6 +78,14 @@ def _check_id(value: str) -> str:
     return value
 
 
+def _check_prompt_ref(value: str) -> str:
+    if not value or not _ID.match(value):
+        raise ValueError(
+            "промпт задаётся ссылкой на id из prompts.yaml; текст промпта здесь не хранится"
+        )
+    return value
+
+
 class Provider(_Model):
     id: str
     name: str = ""
@@ -90,12 +107,28 @@ class Preset(_Model):
     provider: str
     model: str = Field(min_length=1)
     params: dict[str, Any] = Field(default_factory=dict)
-    system_prompt: str = ""
+    # The prompt library's id (spec 050 §4.1); empty — the built-in cover-letter prompt.
+    prompt: str | None = None
     pdf_input: bool | None = None  # None — the provider's flag
 
     _id = field_validator("id")(_check_id)
 
     _params = field_validator("params")(_check_params)
+
+    @field_validator("prompt")
+    @classmethod
+    def _prompt(cls, value: str | None) -> str | None:
+        return _check_prompt_ref(value) if value is not None else None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_inline_prompt(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "system_prompt" in data:
+            raise ValueError(
+                "промпт задаётся ссылкой prompt; перенесите текст в prompts.yaml "
+                "(va prompts migrate)"
+            )
+        return data
 
     @property
     def title(self) -> str:
@@ -122,12 +155,19 @@ class StepPreset(_Model):
     provider: str
     model: str = Field(min_length=1)
     params: dict[str, Any] = Field(default_factory=dict)
-    # Empty or missing: the built-in prompt of the step.
+    # The prompt library's ids per step; empty or missing — the built-in prompt of the step.
     prompts: dict[str, str] = Field(default_factory=dict)
 
     _id = field_validator("id")(_check_id)
 
     _params = field_validator("params")(_check_params)
+
+    @field_validator("prompts", mode="before")
+    @classmethod
+    def _drop_empty_steps(cls, value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: v for k, v in value.items() if v is not None}
+        return value
 
     @field_validator("prompts")
     @classmethod
@@ -137,6 +177,11 @@ class StepPreset(_Model):
             raise ValueError(
                 f"prompts: неизвестные шаги {', '.join(unknown)}; есть {', '.join(cls.STEPS)}"
             )
+        for step, ref in value.items():
+            try:
+                _check_prompt_ref(ref)
+            except ValueError as exc:
+                raise ValueError(f"prompts.{step}: {exc}") from exc
         return value
 
     @property
@@ -213,6 +258,31 @@ def _format(exc: ValidationError) -> list[str]:
         msg = err["msg"].removeprefix("Value error, ")
         out.append(f"{loc}: {msg}" if loc else msg)
     return out
+
+
+def prompt_uses(config: LlmConfig) -> list[Use]:
+    """Every place in llm.yaml where a prompt is chosen (spec 050 §4.4)."""
+    uses: list[Use] = []
+    for item in config.presets:
+        if item.prompt:
+            uses.append(Use(item.prompt, label=f"presets.{item.id}"))
+    groups: tuple[tuple[str, str, list[Any]], ...] = (
+        ("analyst_presets", "analyst", config.analyst_presets),
+        ("interview_presets", "interview", config.interview_presets),
+        ("tailor_presets", "tailor", config.tailor_presets),
+        ("metadata_presets", "metadata", config.metadata_presets),
+    )
+    for field, feature, presets in groups:
+        for item in presets:
+            for step, ref in item.prompts.items():
+                if ref:
+                    uses.append(Use(ref, f"{feature}.{step}", f"{field}.{item.id}.{step}"))
+    return uses
+
+
+def validate_prompts(config: LlmConfig, library: Library) -> list[str]:
+    """The prompt references of llm.yaml against the library; empty — everything resolves."""
+    return library.check_uses(prompt_uses(config))
 
 
 def parse_config(data: Any) -> LlmConfig:

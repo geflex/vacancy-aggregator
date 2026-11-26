@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_analyst_graph import FakeModel, draft, look, said
 
 from vacancy_aggregator.analyst import service
+from vacancy_aggregator.analyst.graph import DEFAULT_PROMPTS
 from vacancy_aggregator.analyst.models import ToolWriter
 from vacancy_aggregator.analyst.sandbox import Sandbox
 from vacancy_aggregator.config.env import EnvSettings
@@ -41,7 +42,7 @@ analyst_presets:
     provider: anthropic
     model: claude-haiku-5-5
     prompts:
-      answer: Отвечай кратко.
+      answer: builtin.analyst.answer
 default_analyst_preset: an
 """
 SQL = "select platform, count(*) n from analyst.vacancies group by 1 order by 2 desc"
@@ -167,14 +168,14 @@ async def test_run_stream_and_journal(client: httpx.AsyncClient, script: Script)
     assert done["tokens"]["input"] == 100 + 100 + 50
     # the preset's own prompt for «answer», the built-in one for «generate_sql»
     assert script.answerer is not None
-    assert script.answerer.seen[0][0].content == "Отвечай кратко."
+    assert script.answerer.seen[0][0].content == DEFAULT_PROMPTS["answer"]
 
     page = (await client.get("/api/analyst/runs")).json()
     assert [r["id"] for r in page["items"]] == [run_id] and page["next_before"] is None
     run = (await client.get(f"/api/analyst/runs/{run_id}")).json()
     assert run["status"] == "done" and run["answer"] == "Все три — с hh."
     assert len(run["attempts"]) == 2 and run["result"]["columns"] == ["platform", "n"]
-    assert run["prompts"]["answer"] == "Отвечай кратко."
+    assert run["prompts"]["answer"] == DEFAULT_PROMPTS["answer"]
     assert "SELECT" in run["prompts"]["generate_sql"]
     assert run["tokens"]["generate_sql"] == {"input": 200, "output": 20}
     marked = await client.patch(f"/api/analyst/runs/{run_id}", json={"wrong": True, "comment": "x"})
@@ -231,7 +232,6 @@ def settings_of(tmp_path: Path) -> Any:
 async def test_llm_config_keeps_analyst_presets(client: httpx.AsyncClient) -> None:
     config = (await client.get("/api/llm")).json()
     assert [p["id"] for p in config["analyst_presets"]] == ["an"]
-    assert set(config["default_analyst_prompts"]) == {"generate_sql", "answer"}
     # a form of the cover-letter presets sends no analyst fields: they stay as they are
     body = {k: config[k] for k in ("providers", "presets", "default_preset", "version")}
     saved = (await client.put("/api/llm", json=body)).json()

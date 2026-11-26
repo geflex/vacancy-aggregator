@@ -92,3 +92,4 @@ specs/
 | 047 | [Дозаполнение метаданных вакансии LLM (B82)](047-metadata-fill/spec.md) | Implemented |
 | 048 | [Первая и последняя публикация вакансии](048-vacancy-publication-dates/spec.md) | Implemented |
 | 049 | [Индикатор фоновых задач в боковой панели](049-background-tasks-indicator/spec.md) | Implemented |
+| 050 | [Библиотека промптов: отдельно от пресетов и моделей](050-prompt-library/spec.md) | Implemented |

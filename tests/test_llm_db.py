@@ -152,10 +152,8 @@ async def test_config_presets_and_keys(client) -> None:
     assert [p["id"] for p in cfg["presets"]] == ["a", "d"]
     assert cfg["keys"]["anthropic"] == {"set": False, "last4": None, "source": None}
     assert "reasoning_effort" in cfg["known_params"]["openai"]
-    assert cfg["default_system_prompt"]
     assert [p["id"] for p in cfg["tailor_presets"]] == ["t"]
     assert cfg["default_tailor_preset"] == "t"
-    assert "suggest" in cfg["default_tailor_prompts"]
 
     r = await client.put("/api/llm/keys/anthropic", json={"value": "sk-ant-secret-WXYZ"})
     assert r.json() == {"set": True, "last4": "WXYZ", "source": "settings"}
@@ -220,6 +218,7 @@ async def test_generate_by_variant_history_and_apply(client) -> None:
         5,
     )
     assert g["resume_mode"] == "variant" and g["vacancy_title"] == "Python-разработчик"
+    assert g["prompt_id"] is None  # the built-in letter prompt
     assert g["params"]["max_tokens"] == 300 and "messages" not in g["params"]
     assert "sk-ant" not in json.dumps(g)
 

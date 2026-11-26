@@ -48,7 +48,8 @@ export interface PresetDraft {
   provider: string
   model: string
   params: Record<string, unknown>
-  system_prompt: string
+  /** The prompt library's id; empty — the built-in prompt. */
+  prompt: string | null
   pdf_input: boolean | null
 }
 
@@ -56,7 +57,7 @@ export const draftOf = (p: LlmPreset): PresetDraft => ({
   provider: p.provider,
   model: p.model,
   params: p.params ?? {},
-  system_prompt: p.system_prompt ?? '',
+  prompt: p.prompt ?? null,
   pdf_input: p.pdf_input ?? null,
 })
 

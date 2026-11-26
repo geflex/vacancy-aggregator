@@ -31,7 +31,6 @@ from vacancy_aggregator.api.schemas.chat import (
     ChatMessageOut,
     ChatOut,
     ChatPatch,
-    ChatPromptIO,
     ChatRegenerate,
     ChatSend,
     DraftOut,
@@ -136,6 +135,12 @@ from vacancy_aggregator.api.schemas.positions import (
     PendingNext,
     ResolutionIn,
     ResolveAllIn,
+)
+from vacancy_aggregator.api.schemas.prompts import (
+    PromptConfigOut,
+    PromptConfigWrite,
+    PromptIO,
+    PromptOut,
 )
 from vacancy_aggregator.api.schemas.registries import (
     CompanyDetail,
@@ -265,7 +270,6 @@ __all__ = [
     "ChatMessageOut",
     "ChatOut",
     "ChatPatch",
-    "ChatPromptIO",
     "ChatRegenerate",
     "ChatSend",
     "CompanyApplication",
@@ -392,6 +396,10 @@ __all__ = [
     "PlaceSynonymIn",
     "PlaceWrite",
     "PlacesOut",
+    "PromptConfigOut",
+    "PromptConfigWrite",
+    "PromptIO",
+    "PromptOut",
     "PublicationRef",
     "ResolutionIn",
     "ResolveAllIn",

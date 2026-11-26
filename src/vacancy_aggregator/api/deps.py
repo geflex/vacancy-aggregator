@@ -17,6 +17,7 @@ from vacancy_aggregator.llm.client import make_http
 from vacancy_aggregator.llm.secrets import SecretStore, get_secret_store
 from vacancy_aggregator.llm.store import LlmStore, get_llm_store
 from vacancy_aggregator.places import PlaceStore, get_place_store
+from vacancy_aggregator.prompts.store import PromptStore, get_prompt_store
 from vacancy_aggregator.skills import SkillStore, get_skill_store
 from vacancy_aggregator.specializations import SpecializationStore, get_specialization_store
 
@@ -63,6 +64,7 @@ SpecializationStoreDep = Annotated[SpecializationStore, Depends(get_specializati
 PlaceStoreDep = Annotated[PlaceStore, Depends(get_place_store)]
 LlmStoreDep = Annotated[LlmStore, Depends(get_llm_store)]
 ChatStoreDep = Annotated[ChatConfigStore, Depends(get_chat_store)]
+PromptStoreDep = Annotated[PromptStore, Depends(get_prompt_store)]
 SecretStoreDep = Annotated[SecretStore, Depends(get_secret_store)]
 LlmHttpDep = Annotated[httpx.AsyncClient, Depends(get_llm_http)]
 SessionFactoryDep = Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)]

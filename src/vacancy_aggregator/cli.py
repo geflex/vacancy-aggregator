@@ -24,6 +24,8 @@ app.add_typer(db_app, name="db")
 app.add_typer(tg_app, name="tg")
 cv_app = typer.Typer(help="Resumes", no_args_is_help=True)
 app.add_typer(cv_app, name="cv")
+prompts_app = typer.Typer(help="prompts.yaml", no_args_is_help=True)
+app.add_typer(prompts_app, name="prompts")
 
 if TYPE_CHECKING:
     from alembic.script import ScriptDirectory
@@ -52,6 +54,27 @@ def _load(path: Path | None) -> LoadedConfig:
         for error in exc.errors:
             typer.echo(f"  - {error}", err=True)
         raise typer.Exit(1) from exc
+
+
+@prompts_app.command("migrate")
+def prompts_migrate(
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Show the plan only")] = False,
+) -> None:
+    """Move inline prompts of llm.yaml/chat.yaml into prompts.yaml (spec 050 §8.2)."""
+    from vacancy_aggregator.prompts.migrate import MigrationError, apply, summary
+
+    env = get_env()
+    try:
+        result = apply(env.llm_path, env.chat_path, env.prompts_path, dry_run=dry_run)
+    except MigrationError as exc:
+        typer.secho(f"✗ {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(summary(result))
+    if dry_run:
+        typer.echo("сухой прогон: файлы не изменены")
+        return
+    for backup in result.backups:
+        typer.echo(f"резервная копия: {backup}")
 
 
 @config_app.command("check")

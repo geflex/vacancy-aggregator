@@ -1,5 +1,6 @@
-import { Autocomplete, Button, Group, SegmentedControl, Select, Stack, Text, Textarea } from '@mantine/core'
+import { Autocomplete, Group, SegmentedControl, Select, Stack, Text } from '@mantine/core'
 
+import { usePrompts } from '../../api/prompts'
 import type { LlmConfig } from '../../api/types'
 import type { PresetDraft } from '../../lib/llm'
 import { ParamsEditor } from './ParamsEditor'
@@ -7,6 +8,7 @@ import { ParamsEditor } from './ParamsEditor'
 /** Provider, model, PDF input, parameters and system prompt of a preset (spec 015 §2.2):
  * the same fields in the cover-letter dialog and on the settings tab. */
 export function PresetFields({ config, value, onChange }: { config: LlmConfig; value: PresetDraft; onChange: (v: PresetDraft) => void }) {
+  const prompts = usePrompts()
   const provider = config.providers.find((p) => p.id === value.provider)
   const set = (patch: Partial<PresetDraft>) => onChange({ ...value, ...patch })
   const models = [...new Set(config.presets.filter((p) => p.provider === value.provider).map((p) => p.model))]
@@ -28,14 +30,13 @@ export function PresetFields({ config, value, onChange }: { config: LlmConfig; v
           ]} />
       </Group>
       <ParamsEditor value={value.params} onChange={(params) => set({ params })} known={config.known_params[provider?.protocol ?? 'openai'] ?? []} />
-      <Textarea size="xs" label="Системный промпт" autosize minRows={3} maxRows={16} resize="vertical"
-        description="Пусто — встроенный (показан серым); встроенный к своему не добавляется"
-        placeholder={config.default_system_prompt} value={value.system_prompt} onChange={(e) => set({ system_prompt: e.currentTarget.value })} />
-      {!value.system_prompt && (
-        <Group>
-          <Button size="compact-xs" variant="subtle" onClick={() => set({ system_prompt: config.default_system_prompt })}>Взять встроенный за основу</Button>
-        </Group>
-      )}
+      <Select size="xs" label="Системный промпт" clearable placeholder="встроенный"
+        description="Из библиотеки промптов; пусто — встроенный"
+        data={(prompts.data?.prompts ?? []).map((p) => ({
+          value: p.id,
+          label: `${p.name || p.id}${p.builtin ? ' · встроенный' : ''}`,
+        }))}
+        value={value.prompt} onChange={(v) => set({ prompt: v })} />
     </Stack>
   )
 }

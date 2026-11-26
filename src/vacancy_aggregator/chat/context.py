@@ -6,13 +6,11 @@ resume and the letter draft, in a fixed order; the history is the active branch 
 """
 
 from dataclasses import dataclass, field
-from importlib.resources import files
 
 from vacancy_aggregator.chat.config import ChatLimits, ContextBlock
+from vacancy_aggregator.prompts import CHAT_BASE, builtin_text
 
-BASE_PROMPT = (
-    files("vacancy_aggregator.chat").joinpath("default_prompt.txt").read_text("utf-8").strip()
-)
+BASE_PROMPT = builtin_text(CHAT_BASE)
 
 BLOCK_TITLES: dict[ContextBlock, str] = {
     "vacancy": "Вакансия",

@@ -27,8 +27,10 @@ class EnvSettings(BaseSettings):
     places_path_override: Path | None = Field(None, validation_alias="VA_PLACES_PATH")
     # LLM providers and presets (spec 015 §2); default: llm.yaml next to settings.yaml.
     llm_path_override: Path | None = Field(None, validation_alias="VA_LLM_PATH")
-    # The chat's commands and prompts (spec 045 §4.1); default: chat.yaml next to settings.yaml.
+    # The chat's commands (spec 045 §4.1); default: chat.yaml next to settings.yaml.
     chat_path_override: Path | None = Field(None, validation_alias="VA_CHAT_PATH")
+    # The prompt library (spec 050 §3.1); default: prompts.yaml next to settings.yaml.
+    prompts_path_override: Path | None = Field(None, validation_alias="VA_PROMPTS_PATH")
 
     # Log files in `data/logs` (spec 044): the level is read by `config.logs.setup_logging`,
     # the directory can be moved for tests and unusual deployments.
@@ -56,6 +58,10 @@ class EnvSettings(BaseSettings):
     @property
     def chat_path(self) -> Path:
         return self.chat_path_override or self.config_path.parent / "chat.yaml"
+
+    @property
+    def prompts_path(self) -> Path:
+        return self.prompts_path_override or self.config_path.parent / "prompts.yaml"
 
     @property
     def secrets_path(self) -> Path:

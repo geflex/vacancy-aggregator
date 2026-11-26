@@ -10,6 +10,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from vacancy_aggregator.prompts import Library, Use
+
 type CommandKind = Literal["prompt", "tailor", "cover_letter", "interview"]
 type ContextBlock = Literal["vacancy", "resume", "draft"]
 type LetterLang = Literal["auto", "ru", "en"]
@@ -36,25 +38,6 @@ def _check_id(value: str) -> str:
     if not _ID.match(value):
         raise ValueError("id: строчные латинские буквы, цифры, «-», «_», «.»")
     return value
-
-
-class ChatPrompt(_Model):
-    id: str
-    name: str = ""
-    text: str
-
-    _id = field_validator("id")(_check_id)
-
-    @field_validator("text")
-    @classmethod
-    def _text(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("текст промпта пустой")
-        return value
-
-    @property
-    def title(self) -> str:
-        return self.name or self.id
 
 
 class ChatCommand(_Model):
@@ -88,12 +71,8 @@ class ChatLimits(_Model):
 
 class ChatConfig(_Model):
     default_preset: str | None = None
-    prompts: list[ChatPrompt] = Field(default_factory=list)
     commands: list[ChatCommand] = Field(default_factory=list)
     limits: ChatLimits = Field(default_factory=ChatLimits)
-
-    def prompt(self, prompt_id: str) -> ChatPrompt | None:
-        return next((p for p in self.prompts if p.id == prompt_id), None)
 
     def command(self, command_id: str) -> ChatCommand | None:
         return next((c for c in self.commands if c.id == command_id), None)
@@ -116,18 +95,24 @@ def parse_chat_config(data: Any) -> ChatConfig:
     if data is None:
         return ChatConfig()
     if not isinstance(data, dict):
-        raise ChatConfigError(["ожидается словарь с prompts и commands"])
+        raise ChatConfigError(["ожидается словарь с commands и limits"])
+    if "prompts" in data:
+        raise ChatConfigError(
+            [
+                "раздел prompts переехал в prompts.yaml (va prompts migrate); "
+                "в chat.yaml только команды"
+            ]
+        )
     try:
         config = ChatConfig.model_validate(data)
     except ValidationError as exc:
         raise ChatConfigError(_format(exc)) from exc
     errors: list[str] = []
-    for kind, items in (("prompts", config.prompts), ("commands", config.commands)):
-        seen: set[str] = set()
-        for item in items:
-            if item.id in seen:
-                errors.append(f"{kind}: повторяется id {item.id!r}")
-            seen.add(item.id)
+    seen: set[str] = set()
+    for command in config.commands:
+        if command.id in seen:
+            errors.append(f"commands: повторяется id {command.id!r}")
+        seen.add(command.id)
     for command in config.commands:
         where = f"commands.{command.id}"
         if command.id in RESERVED_IDS:
@@ -135,8 +120,6 @@ def parse_chat_config(data: Any) -> ChatConfig:
         if command.kind == "prompt":
             if not command.prompt:
                 errors.append(f"{where}: для kind=prompt нужен prompt")
-            elif config.prompt(command.prompt) is None:
-                errors.append(f"{where}: нет промпта {command.prompt!r}")
         else:
             if command.prompt is not None:
                 errors.append(f"{where}: у фича-команды не задаётся prompt")
@@ -179,13 +162,22 @@ def command_data(command: ChatCommand) -> dict[str, Any]:
 
 def config_data(config: ChatConfig) -> dict[str, Any]:
     data: dict[str, Any] = {
-        "prompts": [
-            {**{"id": p.id}, **({"name": p.name} if p.name else {}), "text": p.text}
-            for p in config.prompts
-        ],
         "commands": [command_data(c) for c in config.commands],
         "limits": config.limits.model_dump(),
     }
     if config.default_preset:
         data["default_preset"] = config.default_preset
     return data
+
+
+def prompt_uses(config: ChatConfig) -> list[Use]:
+    """The commands that choose a prompt from the library (spec 050 §4.4)."""
+    return [
+        Use(c.prompt, label=f"commands.{c.id}")
+        for c in config.commands
+        if c.kind == "prompt" and c.prompt
+    ]
+
+
+def validate_prompts(config: ChatConfig, library: Library) -> list[str]:
+    return library.check_uses(prompt_uses(config))

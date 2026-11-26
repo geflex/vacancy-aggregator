@@ -43,7 +43,8 @@ providers:
     api_key_env: ZAI_API_KEY
 
 # params — поля тела запроса, как их называет API провайдера; отправляются как есть,
-# null — не отправлять. Пустой system_prompt — встроенный промпт.
+# null — не отправлять. prompt — id из библиотеки config/prompts.yaml (спека 050);
+# пусто — встроенный промпт письма.
 presets:
   - id: sonnet
     name: Claude Sonnet 5.5

@@ -112,7 +112,7 @@ layers = [
     "domain",
     "connectors | companies | similarity | llm | extract | matching",
     "cv | places | specializations | language",
-    "skills | db",
+    "skills | db | prompts",
     "config",
     "telegram_links | vacancy | fields",
     "language_names",

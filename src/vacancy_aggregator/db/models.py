@@ -758,6 +758,8 @@ class LlmGeneration(Base):
     resume_filename: Mapped[str | None] = mapped_column(Text)
     resume_sha256: Mapped[str | None] = mapped_column(Text)
     preset_id: Mapped[str | None] = mapped_column(Text)
+    # The prompt library's id at the moment of the call (spec 050 §5); no FK: the prompt may go.
+    prompt_id: Mapped[str | None] = mapped_column(Text)
     provider_id: Mapped[str] = mapped_column(Text)
     protocol: Mapped[str] = mapped_column(Text)
     model: Mapped[str] = mapped_column(Text)

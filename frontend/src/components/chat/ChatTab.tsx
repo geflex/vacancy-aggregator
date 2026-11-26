@@ -1,6 +1,7 @@
 import {
   ActionIcon,
   Alert,
+  Anchor,
   Button,
   Card,
   Group,
@@ -12,20 +13,20 @@ import {
   Switch,
   Table,
   Text,
-  Textarea,
   TextInput,
   Title,
-  Tooltip,
 } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
 import { IconEdit, IconPlus, IconTrash } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
 
 import { useChatConfig, useSaveChatConfig } from '../../api/chat'
 import { ApiError } from '../../api/client'
 import { useLlmConfig } from '../../api/llm'
-import type { ChatCommand, ChatConfig, ChatConfigWrite, ChatPrompt, CommandKind, ContextBlock, LetterLang } from '../../api/types'
+import { usePrompts } from '../../api/prompts'
+import type { ChatCommand, ChatConfig, ChatConfigWrite, CommandKind, ContextBlock, LetterLang, PromptOut } from '../../api/types'
 import { useDiscardGuard } from '../../lib/unsaved'
 import { QueryStatus } from '../QueryStatus'
 
@@ -51,12 +52,11 @@ const LANGS: { value: LetterLang; label: string }[] = [
 export function ChatTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
   const config = useChatConfig()
   const llm = useLlmConfig()
+  const prompts = usePrompts()
   const save = useSaveChatConfig()
   const [doc, setDoc] = useState<ChatConfigWrite | null>(null)
   const [command, setCommand] = useState<ChatCommand | null>(null)
   const [commandNew, setCommandNew] = useState(false)
-  const [prompt, setPrompt] = useState<ChatPrompt | null>(null)
-  const [promptNew, setPromptNew] = useState(false)
   const saved = config.data ? toDoc(config.data) : null
   const dirty = !!doc && !!saved && JSON.stringify(doc) !== JSON.stringify(saved)
 
@@ -71,9 +71,11 @@ export function ChatTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =>
 
   if (config.data === undefined) return <QueryStatus query={config} />
   if (llm.data === undefined) return <QueryStatus query={llm} />
+  if (prompts.data === undefined) return <QueryStatus query={prompts} />
   if (!doc) return null
   const data = config.data
   const model = llm.data
+  const promptOptions = prompts.data.prompts
 
   const update = (patch: Partial<ChatConfigWrite>) => setDoc((current) => (current ? { ...current, ...patch } : current))
   const presetOptions = (kind: CommandKind) => {
@@ -94,25 +96,6 @@ export function ChatTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =>
       confirmProps: { color: 'red' },
       onConfirm: () => update({ commands: doc.commands.filter((c) => c.id !== id) }),
     })
-  const savePrompt = (item: ChatPrompt) => {
-    const exists = doc.prompts.some((p) => p.id === item.id)
-    update({ prompts: exists ? doc.prompts.map((p) => (p.id === item.id ? item : p)) : [...doc.prompts, item] })
-    setPrompt(null)
-  }
-  const removePrompt = (id: string) => {
-    const used = doc.commands.filter((c) => c.prompt === id).map((c) => `/${c.id}`)
-    if (used.length) {
-      notifications.show({ color: 'orange', message: `Промпт используется командами: ${used.join(', ')}` })
-      return
-    }
-    modals.openConfirmModal({
-      title: 'Удалить промпт?',
-      children: <Text size="sm">Промпт «{id}» удалится из библиотеки.</Text>,
-      labels: { confirm: 'Удалить', cancel: 'Отмена' },
-      confirmProps: { color: 'red' },
-      onConfirm: () => update({ prompts: doc.prompts.filter((p) => p.id !== id) }),
-    })
-  }
   const onSave = () =>
     save.mutate(doc, {
       onSuccess: (data) => {
@@ -125,7 +108,10 @@ export function ChatTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =>
   return (
     <Stack>
       <Group justify="space-between">
-        <Text size="sm" c="dimmed">Команды и промпты чата; применяются без перезапуска. Файл: config/chat.yaml</Text>
+        <Text size="sm" c="dimmed">
+          Команды чата; применяются без перезапуска. Файл: config/chat.yaml. Промпты —{' '}
+          <Anchor component={Link} to="/settings/prompts" size="sm">в библиотеке</Anchor>.
+        </Text>
         <Group gap="xs">
           {dirty && <Text size="xs" c="orange">есть изменения</Text>}
           <Button size="xs" variant="subtle" disabled={!dirty} onClick={onCancel}>Отмена</Button>
@@ -196,44 +182,6 @@ export function ChatTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =>
       </Card>
 
       <Card withBorder>
-        <Group justify="space-between" mb="xs">
-          <Title order={5}>Библиотека промптов</Title>
-          <Button size="xs" variant="light" leftSection={<IconPlus size={14} />}
-            onClick={() => (setPromptNew(true), setPrompt({ id: '', name: '', text: '' }))}>Добавить</Button>
-        </Group>
-        <Table.ScrollContainer minWidth={560}>
-          <Table verticalSpacing={6}>
-            <Table.Thead>
-              <Table.Tr><Table.Th>Название</Table.Th><Table.Th>id</Table.Th><Table.Th>Где используется</Table.Th><Table.Th /></Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {doc.prompts.map((p) => {
-                const used = doc.commands.filter((c) => c.prompt === p.id).map((c) => `/${c.id}`)
-                return (
-                  <Table.Tr key={p.id}>
-                    <Table.Td><Text size="sm">{p.name || '—'}</Text></Table.Td>
-                    <Table.Td><Text size="sm">{p.id}</Text></Table.Td>
-                    <Table.Td><Text size="sm">{used.join(', ') || '—'}</Text></Table.Td>
-                    <Table.Td>
-                      <Group gap={2} justify="flex-end">
-                        <Tooltip label={used.length ? `Используется: ${used.join(', ')}` : 'Изменить'}>
-                          <ActionIcon size="sm" variant="subtle" onClick={() => (setPromptNew(false), setPrompt(p))}><IconEdit size={14} /></ActionIcon>
-                        </Tooltip>
-                        <ActionIcon size="sm" variant="subtle" color="red" onClick={() => removePrompt(p.id)} aria-label="Удалить"><IconTrash size={14} /></ActionIcon>
-                      </Group>
-                    </Table.Td>
-                  </Table.Tr>
-                )
-              })}
-              {doc.prompts.length === 0 && (
-                <Table.Tr><Table.Td colSpan={4}><Text size="sm" c="dimmed" ta="center" py="md">Промптов нет</Text></Table.Td></Table.Tr>
-              )}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
-      </Card>
-
-      <Card withBorder>
         <Title order={5} mb="sm">Ограничения контекста, символов</Title>
         <Group grow align="flex-start">
           {([
@@ -256,10 +204,9 @@ export function ChatTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =>
       </Card>
 
       {command && (
-        <CommandModal item={command} isNew={commandNew} prompts={doc.prompts} presetOptions={presetOptions}
+        <CommandModal item={command} isNew={commandNew} prompts={promptOptions} presetOptions={presetOptions}
           onClose={() => setCommand(null)} onSave={saveCommand} />
       )}
-      {prompt && <PromptModal item={prompt} isNew={promptNew} onClose={() => setPrompt(null)} onSave={savePrompt} />}
     </Stack>
   )
 }
@@ -267,7 +214,6 @@ export function ChatTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =>
 function toDoc(config: ChatConfig): ChatConfigWrite {
   return {
     default_preset: config.default_preset,
-    prompts: config.prompts.map((p) => ({ ...p })),
     commands: config.commands.map(({ unavailable: _unavailable, ...c }) => ({ ...c })),
     limits: { ...config.limits },
     version: config.version,
@@ -294,7 +240,7 @@ function emptyCommand(existing: ChatCommand[]): ChatCommand {
 function CommandModal({ item, isNew, prompts, presetOptions, onClose, onSave }: {
   item: ChatCommand
   isNew: boolean
-  prompts: ChatPrompt[]
+  prompts: PromptOut[]
   presetOptions: (kind: CommandKind) => { value: string; label: string }[]
   onClose: () => void
   onSave: (item: ChatCommand) => void
@@ -322,7 +268,8 @@ function CommandModal({ item, isNew, prompts, presetOptions, onClose, onSave }: 
         </Group>
         {draft.kind === 'prompt' && (
           <>
-            <Select size="xs" label="Промпт" allowDeselect={false} data={prompts.map((p) => ({ value: p.id, label: p.name || p.id }))}
+            <Select size="xs" label="Промпт" allowDeselect={false}
+              data={prompts.map((p) => ({ value: p.id, label: `${p.name || p.id}${p.builtin ? ' · встроенный' : ''}` }))}
               value={draft.prompt} onChange={(v) => set({ prompt: v })} />
             <MultiSelect size="xs" label="Блоки контекста" data={BLOCKS} value={draft.context}
               onChange={(v) => set({ context: v as ContextBlock[] })} />
@@ -337,35 +284,6 @@ function CommandModal({ item, isNew, prompts, presetOptions, onClose, onSave }: 
         <Group justify="flex-end">
           <Button size="xs" variant="subtle" onClick={close}>Отмена</Button>
           <Button size="xs" disabled={!valid} onClick={() => onSave({ ...draft, id: draft.id.trim() })}>Сохранить</Button>
-        </Group>
-      </Stack>
-    </Modal>
-  )
-}
-
-function PromptModal({ item, isNew, onClose, onSave }: {
-  item: ChatPrompt
-  isNew: boolean
-  onClose: () => void
-  onSave: (item: ChatPrompt) => void
-}) {
-  const [draft, setDraft] = useState(item)
-  const valid = /^[a-z0-9][a-z0-9_.-]*$/.test(draft.id) && draft.text.trim()
-  const close = useDiscardGuard(JSON.stringify(draft) !== JSON.stringify(item), onClose, {
-    text: 'Текст промпта не сохранён.',
-  })
-  return (
-    <Modal opened onClose={close} title="Промпт" size="lg">
-      <Stack gap="sm">
-        <Group grow align="flex-start">
-          <TextInput size="xs" label="id" value={draft.id} disabled={!isNew} onChange={(e) => setDraft({ ...draft, id: e.currentTarget.value })} />
-          <TextInput size="xs" label="Название" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.currentTarget.value })} />
-        </Group>
-        <Textarea size="xs" label="Текст" autosize minRows={10} maxRows={30} styles={{ input: { fontFamily: 'monospace' } }}
-          value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.currentTarget.value })} />
-        <Group justify="flex-end">
-          <Button size="xs" variant="subtle" onClick={close}>Отмена</Button>
-          <Button size="xs" disabled={!valid} onClick={() => onSave(draft)}>Сохранить</Button>
         </Group>
       </Stack>
     </Modal>

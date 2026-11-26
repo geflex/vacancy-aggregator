@@ -98,14 +98,14 @@ def test_metadata_presets_parse_and_check() -> None:
                     "id": "fill",
                     "provider": "anthropic",
                     "model": "claude-haiku-5-5",
-                    "prompts": {"fill": "Заполни метаданные"},
+                    "prompts": {"fill": "builtin.metadata.fill"},
                 }
             ],
             "default_metadata_preset": "fill",
         }
     )
     preset = config.metadata_preset("fill")
-    assert preset is not None and preset.prompts == {"fill": "Заполни метаданные"}
+    assert preset is not None and preset.prompts == {"fill": "builtin.metadata.fill"}
     assert config.preset("fill") is None  # the kinds do not mix
     assert config_data(config)["default_metadata_preset"] == "fill"
 
@@ -173,6 +173,33 @@ def test_store_save_whole_document(tmp_path: Path) -> None:
         store.save({**CONFIG, "default_preset": "zzz"})
 
 
+def test_inline_prompts_are_rejected() -> None:
+    preset = {"id": "a", "provider": "anthropic", "model": "m", "system_prompt": "свой текст"}
+    with pytest.raises(LlmConfigError, match="ссылкой prompt"):
+        parse_config({**CONFIG, "presets": [preset]})
+    step = {
+        "id": "t",
+        "provider": "anthropic",
+        "model": "m",
+        "prompts": {"suggest": "свой текст"},
+    }
+    with pytest.raises(LlmConfigError, match="ссылкой на id"):
+        parse_config({**CONFIG, "tailor_presets": [step]})
+
+
+def test_store_rejects_unknown_prompt(tmp_path: Path) -> None:
+    store = LlmStore(tmp_path / "llm.yaml")
+    with pytest.raises(LlmConfigError, match="нет промпта 'missing'"):
+        store.save(
+            {
+                **CONFIG,
+                "presets": [
+                    {"id": "a", "provider": "anthropic", "model": "m", "prompt": "missing"}
+                ],
+            }
+        )
+
+
 # --- analyst presets (spec 025 §6) ---------------------------------------------------------------
 
 
@@ -186,14 +213,14 @@ def test_analyst_presets_parse_and_check() -> None:
                     "provider": "anthropic",
                     "model": "claude-haiku-5-5",
                     "params": {"temperature": 0},
-                    "prompts": {"generate_sql": "Пиши SQL"},
+                    "prompts": {"generate_sql": "builtin.analyst.generate_sql"},
                 }
             ],
             "default_analyst_preset": "an",
         }
     )
     preset = config.analyst_preset("an")
-    assert preset is not None and preset.prompts == {"generate_sql": "Пиши SQL"}
+    assert preset is not None and preset.prompts == {"generate_sql": "builtin.analyst.generate_sql"}
     assert config.preset("an") is None  # the two kinds do not mix
 
     bad = {
@@ -228,7 +255,7 @@ def test_store_saves_analyst_presets(tmp_path: Path) -> None:
                     "id": "an",
                     "provider": "anthropic",
                     "model": "m",
-                    "prompts": {"generate_sql": "свой", "answer": "  "},
+                    "prompts": {"generate_sql": "builtin.analyst.generate_sql", "answer": None},
                 }
             ],
             "default_analyst_preset": "an",
@@ -239,7 +266,7 @@ def test_store_saves_analyst_presets(tmp_path: Path) -> None:
     assert "default_analyst_preset: an" in text
     assert "answer" not in text  # an empty prompt is the built-in one, not written
     saved = store.load().analyst_preset("an")
-    assert saved is not None and saved.prompts == {"generate_sql": "свой"}
+    assert saved is not None and saved.prompts == {"generate_sql": "builtin.analyst.generate_sql"}
 
 
 # --- interview presets (spec 026 §9) -------------------------------------------------------------
@@ -249,13 +276,18 @@ def test_interview_presets_parse_save_and_check(tmp_path: Path) -> None:
     data = {
         "providers": [{"id": "anthropic", "protocol": "anthropic"}],
         "interview_presets": [
-            {"id": "iv", "provider": "anthropic", "model": "m", "prompts": {"grade": "строго"}}
+            {
+                "id": "iv",
+                "provider": "anthropic",
+                "model": "m",
+                "prompts": {"grade": "builtin.interview.grade"},
+            }
         ],
         "default_interview_preset": "iv",
     }
     config = parse_config(data)
     preset = config.interview_preset("iv")
-    assert preset is not None and preset.prompts == {"grade": "строго"}
+    assert preset is not None and preset.prompts == {"grade": "builtin.interview.grade"}
     assert config.analyst_preset("iv") is None  # the kinds do not mix
 
     path = tmp_path / "llm.yaml"
@@ -292,13 +324,18 @@ def test_tailor_presets_parse_save_and_check(tmp_path: Path) -> None:
     data = {
         "providers": [{"id": "anthropic", "protocol": "anthropic"}],
         "tailor_presets": [
-            {"id": "t", "provider": "anthropic", "model": "m", "prompts": {"suggest": "строго"}}
+            {
+                "id": "t",
+                "provider": "anthropic",
+                "model": "m",
+                "prompts": {"suggest": "builtin.tailor.suggest"},
+            }
         ],
         "default_tailor_preset": "t",
     }
     config = parse_config(data)
     preset = config.tailor_preset("t")
-    assert preset is not None and preset.prompts == {"suggest": "строго"}
+    assert preset is not None and preset.prompts == {"suggest": "builtin.tailor.suggest"}
     assert config.interview_preset("t") is None  # the kinds do not mix
 
     path = tmp_path / "llm.yaml"

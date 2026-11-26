@@ -18,6 +18,7 @@ from vacancy_aggregator.db.models import InterviewSession, InterviewTopic, Sourc
 from vacancy_aggregator.domain import position_sync
 from vacancy_aggregator.interview import checkpoint, service
 from vacancy_aggregator.interview.graph import Reference
+from vacancy_aggregator.interview.prompts import DEFAULT_PROMPTS
 from vacancy_aggregator.llm.secrets import SecretStore
 from vacancy_aggregator.llm.store import LlmStore
 
@@ -33,7 +34,7 @@ interview_presets:
     provider: anthropic
     model: claude-haiku-5-5
     prompts:
-      grade: Строго.
+      grade: builtin.interview.grade
 default_interview_preset: iv
 """
 
@@ -153,7 +154,7 @@ async def test_session_through_the_api(client: httpx.AsyncClient, db) -> None:
     assert detail["state"] == "waiting" and detail["mode"] == "exam"
     assert detail["context"]["experience"] == {}  # profile_context none by default
     assert [a["answered_at"] for a in detail["answers"]] == [None]
-    assert detail["prompts"]["grade"] == "Строго."
+    assert detail["prompts"]["grade"] == DEFAULT_PROMPTS["grade"]
 
     r = await client.post(f"/api/interview/sessions/{sid}/answer", json={"answer": "  "})
     assert r.status_code == 422
@@ -317,7 +318,6 @@ async def test_abandoned_sessions(client: httpx.AsyncClient, db) -> None:
 async def test_llm_config_keeps_interview_presets(client: httpx.AsyncClient) -> None:
     config = (await client.get("/api/llm")).json()
     assert [p["id"] for p in config["interview_presets"]] == ["iv"]
-    assert set(config["default_interview_prompts"]) == {"ask", "grade", "dont_know"}
     # a form that does not send them leaves them as they are
     body = {k: config[k] for k in ("providers", "presets", "default_preset", "version")}
     saved = (await client.put("/api/llm", json=body)).json()
