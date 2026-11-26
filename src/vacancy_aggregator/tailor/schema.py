@@ -113,28 +113,102 @@ TARGETS: dict[str, str] = {
 
 
 class RawSuggestion(BaseModel):
-    """One operation as the model returns it: only the fields of its kind are read."""
+    """One operation as the model returns it: only the fields of its kind are read.
 
-    kind: SuggestionKind
-    company_id: str | None = None
-    achievement_id: str | None = None
-    category_id: str | None = None
-    position_id: str | None = None
-    wording_id: str | None = None  # a wording's id or `main`
-    text: str | None = None
-    name: str | None = None  # a new group's
-    order: list[str] = Field(default_factory=list)
-    skills_add: list[str] = Field(default_factory=list)
-    skills_remove: list[str] = Field(default_factory=list)
-    skills: list[str] = Field(default_factory=list)  # a new group's
-    after: str | None = None  # a new group's place
-    reason: str = ""
+    The descriptions reach the model in the tool schema: they say which kinds need a field, so
+    the flat schema is enough without a per-kind union (the built-in prompt has the same list).
+    """
+
+    kind: SuggestionKind = Field(
+        description="Вид правки; какие поля нужны каждому виду — в списке «вид → поля» промпта."
+    )
+    company_id: str | None = Field(
+        default=None,
+        description=(
+            "id компании из входа. Нужен видам company_hide/company_show, position, stack и всем "
+            "achievement_*; указывайте его явно, даже если компания видна из вложенности входа."
+        ),
+    )
+    achievement_id: str | None = Field(
+        default=None,
+        description=(
+            "id достижения этой компании. Нужен видам achievement_text, achievement_wording, "
+            "achievement_hide и achievement_show."
+        ),
+    )
+    category_id: str | None = Field(
+        default=None,
+        description=(
+            "id группы «Навыки». Нужен видам skill_order, group_name, group_hide/group_show, "
+            "group_skills и group_delete."
+        ),
+    )
+    position_id: str | None = Field(
+        default=None,
+        description=(
+            "id одной из должностей компании (её поле positions); только для position. "
+            "Вместо id можно дать свой текст в text."
+        ),
+    )
+    wording_id: str | None = Field(
+        default=None,
+        description=(
+            "id существующей формулировки достижения (его wordings) или main; только для "
+            "achievement_wording."
+        ),
+    )
+    text: str | None = Field(
+        default=None,
+        description=(
+            "Новый текст: title, about, position (если нет position_id), achievement_text, "
+            "group_name."
+        ),
+    )
+    name: str | None = Field(
+        default=None,
+        description=(
+            "Имя навыка для skill_hide/skill_show или название новой группы для group_new."
+        ),
+    )
+    order: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Новый порядок: id достижений для achievement_order, имена навыков для skill_order, "
+            "id групп для group_order."
+        ),
+    )
+    skills_add: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Какие навыки добавить: технологии компании для stack, навыки группы для group_skills."
+        ),
+    )
+    skills_remove: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Какие навыки убрать: технологии компании для stack, навыки группы для group_skills."
+        ),
+    )
+    skills: list[str] = Field(
+        default_factory=list,
+        description="Навыки новой группы (group_new), от 1 до 8 имён из резюме.",
+    )
+    after: str | None = Field(
+        default=None,
+        description=(
+            "id существующей группы, после которой вставить новую (group_new); пусто — в конец."
+        ),
+    )
+    reason: str = Field(default="", description="Короткая причина по-русски, одно предложение.")
 
 
 class TailorReply(BaseModel):
     """The tool call's payload; the function's name in the prompt is `TailorReply`."""
 
-    suggestions: list[RawSuggestion] = Field(default_factory=list)
+    suggestions: list[RawSuggestion] = Field(
+        default_factory=list,
+        description="Предложения в порядке важности, не больше 12.",
+    )
 
 
 class Suggestion(BaseModel):

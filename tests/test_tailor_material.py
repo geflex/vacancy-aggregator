@@ -161,11 +161,23 @@ def test_groups_origin_composition_and_hidden_skills() -> None:
     assert groups["backend"]["name"] == "Бэкенд и данные"
     assert groups["backend"]["origin"] == "профиль"
     assert groups["backend"]["skills"] == ["Redis", "FastAPI", "PostgreSQL"]
-    assert resume["hidden_in_skills"] == ["Pytest"]
+    assert resume["hidden_in_skills"] == ["Go", "Pytest"]
+    assert resume["not_in_groups"] == ["Go", "Pytest"]
     assert resume["unmentioned"] == ["Go"]
     mine = {s["name"]: s["years"] for s in resume["my_skills"]}
     assert mine["FastAPI"] is not None
     assert mine["Go"] is None
+
+
+def test_stack_skill_outside_groups_is_not_hidden_in_skills() -> None:
+    # Pytest is hidden by its flag; Jira is only removed from the group, so showing it changes
+    # nothing — the model gets a separate list for such skills (spec 037 §4.2).
+    resume = material.resume_material(
+        ctx({"skill_categories": {"tools": {"skills": {"Jira": False}}}})
+    )
+    assert "Jira" in resume["not_in_groups"]
+    assert "Jira" not in resume["hidden_in_skills"]
+    assert resume["hidden_in_skills"] == ["Go", "Pytest"]
 
 
 def test_parent_group_origin() -> None:

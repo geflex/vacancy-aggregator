@@ -133,6 +133,10 @@ def test_skill_hide_and_order() -> None:
     assert applied([{"kind": "skill_hide", "name": "FastAPI"}]) == {
         "skills": {"FastAPI": {"hide_in_skills": True}}
     }
+    # A skill without a mention is hidden by default: showing it is the variant's own choice.
+    assert applied([{"kind": "skill_show", "name": "Go"}]) == {
+        "skills": {"Go": {"hide_in_skills": False}}
+    }
     assert applied(
         [{"kind": "skill_order", "category_id": "backend", "order": ["Redis", "FastAPI"]}]
     ) == {"skill_order": {"backend": ["Redis", "FastAPI", "PostgreSQL"]}}
