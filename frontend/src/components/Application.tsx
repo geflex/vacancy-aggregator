@@ -228,7 +228,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
   const clearDraft = () =>
     modals.openConfirmModal({
       title: 'Очистить черновик?',
-      children: <Text size="sm">Текст черновика удалится. Письмо уже отправленного отклика это не затронет.</Text>,
+      children: <Text size="sm">Текст черновика удалится. Сопроводительное уже отправленного отклика это не затронет.</Text>,
       labels: { confirm: 'Очистить', cancel: 'Отмена' },
       confirmProps: { color: 'red' },
       onConfirm: () => {
@@ -382,7 +382,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
         )}
         <Stack gap={4}>
           <Group justify="space-between" align="center">
-            <Text size="sm" fw={500}>Сопроводительное письмо</Text>
+            <Text size="sm" fw={500}>Сопроводительное</Text>
             <Group gap="xs">
               {draftState === 'saving' && <Text size="xs" c="dimmed">Сохраняется…</Text>}
               {draftState === 'saved' && <Text size="xs" c="green">Сохранено</Text>}
@@ -418,7 +418,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
                     : null,
               }} />
           )}
-          <Textarea aria-label="Сопроводительное письмо" autosize minRows={6} resize="vertical" value={letter} readOnly={generating}
+          <Textarea aria-label="Сопроводительное" autosize minRows={6} resize="vertical" value={letter} readOnly={generating}
             onChange={(e) => setLetter(e.currentTarget.value)} />
         </Stack>
         <Group justify="flex-end">

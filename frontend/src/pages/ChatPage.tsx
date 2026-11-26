@@ -20,7 +20,7 @@ import {
 } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
-import { IconPlus, IconTrash } from '@tabler/icons-react'
+import { IconExternalLink, IconPlus, IconTrash } from '@tabler/icons-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
@@ -92,7 +92,9 @@ export function ChatPage() {
   const newDraftKey = chatDraftKey(vacancyId, 'new')
   const [newVariant, setNewVariant] = useState<number | null>(() => readChatDraft(newDraftKey).variant)
   const [newPreset, setNewPreset] = useState<string | null>(() => readChatDraft(newDraftKey).preset)
-  const [stream, setStream] = useState<Streaming | null>(null)
+  // A stream belongs to its chat: switching chats must not draw one chat's answer in another
+  // (issue #198). Each chat has at most one running turn.
+  const [streams, setStreams] = useState<Record<number, Streaming>>({})
   const [editing, setEditing] = useState<ChatMessage | null>(null)
   const [editText, setEditText] = useState('')
   const [interview, setInterview] = useState<Record<string, unknown> | null>(null)
@@ -101,7 +103,7 @@ export function ChatPage() {
   const closeEdit = useDiscardGuard(!!editing && editText !== editing.content, () => setEditing(null), {
     text: 'Изменения сообщения не отправлены.',
   })
-  const abort = useRef<AbortController | null>(null)
+  const aborts = useRef(new Map<number, AbortController>())
   const feed = useRef<HTMLDivElement | null>(null)
   // Whether the feed follows new content: false as soon as the user scrolls up (§10.2).
   const stick = useRef(true)
@@ -120,9 +122,11 @@ export function ChatPage() {
   const createdChat = useRef<number | null>(null)
 
   const detail = chat.data
+  // The header keeps the chat's name while its details load: the list already knows it.
+  const listed = chats.data?.find((c) => c.id === activeId) ?? null
   useEffect(() => {
-    if (detail) setTitle(detail.title)
-  }, [detail])
+    setTitle(detail?.title ?? listed?.title ?? '')
+  }, [detail, listed?.title])
 
   // A different chat starts at its newest message.
   useEffect(() => {
@@ -160,7 +164,9 @@ export function ChatPage() {
   if (llm.data === undefined) return <QueryStatus query={llm} />
   if (chats.data === undefined) return <QueryStatus query={chats} />
   if (vacancy.data === undefined) return <QueryStatus query={vacancy} />
-  if (activeId !== null && detail === undefined) return <QueryStatus query={chat} />
+  // The chat's own details load inside the feed: replacing the page here would unmount the header
+  // and the composer on every new message — the flicker of issue #198.
+  const loadingDetail = activeId !== null && detail === undefined
 
   const cfg = config.data
   const llmConfig = llm.data
@@ -169,8 +175,12 @@ export function ChatPage() {
   // A draft may outlive a deleted resume or a preset removed from llm.yaml: fall back, not fail.
   const draftedVariant = newVariant !== null && allVariants.some((v) => v.id === newVariant) ? newVariant : null
   const draftedPreset = newPreset !== null && llmConfig.presets.some((p) => p.id === newPreset) ? newPreset : null
-  const headerVariant = detail?.cv_variant_id ?? draftedVariant ?? bound[0]?.id ?? null
-  const headerPreset = detail?.preset_id ?? draftedPreset
+  // While the chat's details load, the list row already knows its resume and preset: the header
+  // must not jump to another value in between.
+  const headerVariant = detail
+    ? detail.cv_variant_id ?? draftedVariant ?? bound[0]?.id ?? null
+    : listed?.cv_variant_id ?? draftedVariant ?? bound[0]?.id ?? null
+  const headerPreset = detail ? detail.preset_id ?? draftedPreset : listed?.preset_id ?? draftedPreset
   const chatCommands = [...BUILTIN, ...cfg.commands.filter((c) => c.enabled)]
 
   const presetProvider = (id: string | null | undefined) =>
@@ -206,18 +216,18 @@ export function ChatPage() {
     })
   }
 
-  const streamEvents = (
-    onEvent: (e: ChatEvent) => void,
-  ) => (e: ChatEvent) => {
-    if ('delta' in e) setStream((s) => (s ? { ...s, text: s.text + e.delta } : s))
-    else if ('error' in e) setStream((s) => (s ? { ...s, error: e.error } : s))
-    else if ('user_message' in e) setStream((s) => (s ? { ...s, userId: e.user_message.id } : s))
-    else if ('assistant_message_id' in e) setStream((s) => (s ? { ...s, assistantId: e.assistant_message_id } : s))
+  const streamEvents = (chatId: number, onEvent: (e: ChatEvent) => void) => (e: ChatEvent) => {
+    const patch = (f: (s: Streaming) => Streaming) =>
+      setStreams((all) => (all[chatId] ? { ...all, [chatId]: f(all[chatId]) } : all))
+    if ('delta' in e) patch((s) => ({ ...s, text: s.text + e.delta }))
+    else if ('error' in e) patch((s) => ({ ...s, error: e.error }))
+    else if ('user_message' in e) patch((s) => ({ ...s, userId: e.user_message.id }))
+    else if ('assistant_message_id' in e) patch((s) => ({ ...s, assistantId: e.assistant_message_id }))
     onEvent(e)
   }
 
-  const finish = async (command: string | null) => {
-    abort.current = null
+  const finish = async (chatId: number, command: string | null) => {
+    aborts.current.delete(chatId)
     // The stream stays on screen until the saved messages arrive: removing it first would shrink
     // the feed for a moment, and the scroll event would mistake it for "the user is at the bottom".
     // The new chat's id appears after navigation: invalidate the whole chat group, not one key.
@@ -226,7 +236,11 @@ export function ChatPage() {
     // /cv-tailor may have created a variant under this vacancy (spec 045 §7.1): the header's
     // resume select must see it, or the new choice would have no label.
     if (command === 'cv-tailor') await queries.invalidateQueries({ queryKey: ['cv', 'variants'] })
-    setStream(null)
+    setStreams((all) => {
+      const next = { ...all }
+      delete next[chatId]
+      return next
+    })
     // A stopped stream is saved by the server a moment after the client goes away.
     window.setTimeout(() => {
       queries.invalidateQueries({ queryKey: ['chat'] })
@@ -234,28 +248,31 @@ export function ChatPage() {
     }, 1200)
   }
 
-  const run = async (id: number, text: string, command: string | null, parentId: number | null) => {
+  const run = async (chatId: number, text: string, command: string | null, parentId: number | null) => {
     const controller = new AbortController()
-    abort.current = controller
+    aborts.current.set(chatId, controller)
     stick.current = true
-    setStream({ user: text, command, userId: null, assistantId: null, text: '', error: null })
+    setStreams((all) => ({
+      ...all,
+      [chatId]: { user: text, command, userId: null, assistantId: null, text: '', error: null },
+    }))
     try {
       await sendMessage(
-        id,
+        chatId,
         { content: text, command, preset_id: headerPreset, parent_id: parentId },
-        streamEvents(() => undefined),
+        streamEvents(chatId, () => undefined),
         controller.signal,
       )
     } catch (error) {
       fail(error)
     } finally {
       const sent = command ?? text.trim().match(/^\/([\w-]+)/)?.[1] ?? null
-      await finish(sent)
+      await finish(chatId, sent)
     }
   }
 
   const send = async (text: string, command: string | null): Promise<boolean> => {
-    if (stream) return false
+    if (activeId !== null && streams[activeId]) return false
     let id = activeId
     try {
       if (id === null) {
@@ -265,6 +282,8 @@ export function ChatPage() {
         })
         id = created.id
         createdChat.current = created.id
+        // The header stays on screen while the details load: show the created chat's name at once.
+        setTitle(created.title)
         navigate(`/vacancies/${vacancyId}/chat/${id}`, { replace: true })
       }
       await run(id, text, command, null)
@@ -276,46 +295,54 @@ export function ChatPage() {
   }
 
   const regenerate = async (message: ChatMessage) => {
-    if (activeId === null || stream) return
+    if (activeId === null || streams[activeId]) return
+    const chatId = activeId
     const controller = new AbortController()
-    abort.current = controller
+    aborts.current.set(chatId, controller)
     stick.current = true
-    setStream({ user: null, command: null, userId: null, assistantId: null, text: '', error: null })
+    setStreams((all) => ({
+      ...all,
+      [chatId]: { user: null, command: null, userId: null, assistantId: null, text: '', error: null },
+    }))
     try {
-      await regenerateMessage(activeId, message.id, streamEvents(() => undefined), controller.signal)
+      await regenerateMessage(chatId, message.id, streamEvents(chatId, () => undefined), controller.signal)
     } catch (error) {
       fail(error)
     } finally {
-      await finish(message.command_id)
+      await finish(chatId, message.command_id)
     }
   }
 
   const edit = async () => {
-    if (!editing || activeId === null || !editText.trim() || stream) return
+    if (!editing || activeId === null || !editText.trim() || streams[activeId]) return
+    const chatId = activeId
     const source = editing
     setEditing(null)
     const controller = new AbortController()
-    abort.current = controller
+    aborts.current.set(chatId, controller)
     stick.current = true
-    setStream({ user: editText, command: source.command_id, userId: null, assistantId: null, text: '', error: null })
+    setStreams((all) => ({
+      ...all,
+      [chatId]: { user: editText, command: source.command_id, userId: null, assistantId: null, text: '', error: null },
+    }))
     try {
       await sendMessage(
-        activeId,
+        chatId,
         { content: editText, command: null, preset_id: headerPreset, parent_id: source.id },
-        streamEvents(() => undefined),
+        streamEvents(chatId, () => undefined),
         controller.signal,
       )
     } catch (error) {
       fail(error)
     } finally {
-      await finish(source.command_id)
+      await finish(chatId, source.command_id)
     }
   }
 
   const saveAsDraft = (message: ChatMessage) => {
     const current = draft.data
     const write = () => saveDraft.mutate(message.id, {
-      onSuccess: () => notifications.show({ message: 'Сохранено в черновик письма' }),
+      onSuccess: () => notifications.show({ message: 'Сохранено в черновик сопроводительного' }),
     })
     if (current && current.text.trim() && current.text.trim() !== message.content.trim()) {
       modals.openConfirmModal({
@@ -334,7 +361,7 @@ export function ChatPage() {
   const confirmDelete = () =>
     modals.openConfirmModal({
       title: 'Удалить чат?',
-      children: <Text size="sm">Сообщения чата удалятся. Адаптации, письма и сессии останутся в своих разделах.</Text>,
+      children: <Text size="sm">Сообщения чата удалятся. Адаптации, сопроводительные и сессии останутся в своих разделах.</Text>,
       labels: { confirm: 'Удалить', cancel: 'Отмена' },
       confirmProps: { color: 'red' },
       onConfirm: () => remove.mutate(activeId!, {
@@ -377,6 +404,8 @@ export function ChatPage() {
 
   const list = chats.data
   const messages = detail?.messages ?? []
+  // Only the active chat's turn is drawn: a stream in another chat keeps running unseen.
+  const stream = activeId !== null ? streams[activeId] : undefined
   // While a turn streams, its user message and running answer are already in the feed after the
   // new chat is fetched: draw them once, from the stream (issue #180).
   const hidden = new Set<number>()
@@ -438,6 +467,20 @@ export function ChatPage() {
                     items: allVariants.filter((v) => v.vacancy?.id !== vacancyId).map((v) => ({ value: String(v.id), label: v.name })),
                   }] : []),
                 ]} />
+              {headerVariant === null ? (
+                <Tooltip label="Сначала выберите резюме">
+                  <Box>
+                    <Button size="xs" variant="light" leftSection={<IconExternalLink size={14} />} disabled>
+                      Открыть резюме
+                    </Button>
+                  </Box>
+                </Tooltip>
+              ) : (
+                <Button size="xs" variant="light" leftSection={<IconExternalLink size={14} />}
+                  component={Link} to={`/cv/${headerVariant}`}>
+                  Открыть резюме
+                </Button>
+              )}
               <Group gap={4} ml="auto">
                 <Button size="xs" variant="subtle" component={Link} to={`/vacancies/${vacancyId}`}>К вакансии</Button>
                 {activeId !== null && (
@@ -468,12 +511,12 @@ export function ChatPage() {
           {draft.data && activeId !== null && (
             <Alert color="blue" variant="light" p="xs">
               <Group justify="space-between" wrap="nowrap">
-                <Text size="sm" lineClamp={1}>Есть черновик письма · {formatDate(draft.data.updated_at)}</Text>
+                <Text size="sm" lineClamp={1}>Есть черновик сопроводительного · {formatDate(draft.data.updated_at)}</Text>
                 <Group gap="xs">
                   <Anchor component={Link} to={`/vacancies/${vacancyId}?apply=1`} size="sm">Открыть отклик</Anchor>
                   <Button size="compact-xs" variant="subtle" color="gray" onClick={() => modals.openConfirmModal({
                     title: 'Очистить черновик?',
-                    children: <Text size="sm">Текст черновика удалится. Письмо отправленного отклика это не затронет.</Text>,
+                    children: <Text size="sm">Текст черновика удалится. Сопроводительное отправленного отклика это не затронет.</Text>,
                     labels: { confirm: 'Очистить', cancel: 'Отмена' },
                     confirmProps: { color: 'red' },
                     onConfirm: () => deleteDraft.mutate(),
@@ -485,7 +528,8 @@ export function ChatPage() {
 
           <Card withBorder p="sm" className="chat-feed-card">
             <Box ref={attachFeed} className="chat-feed" onScroll={onFeedScroll}>
-              {shown.length === 0 && !stream && (
+              {loadingDetail && !stream && <QueryStatus query={chat} />}
+              {!loadingDetail && shown.length === 0 && !stream && (
                 <Stack gap="xs" align="center" className="chat-empty">
                   <Title order={5}>Спросите что угодно о вакансии</Title>
                   <Text size="sm" c="dimmed" ta="center">Или начните с команды: / в поле ввода.</Text>
@@ -531,7 +575,9 @@ export function ChatPage() {
               seed={seed}
               onSeedUsed={() => setSeed(null)}
               onSend={send}
-              onStop={() => abort.current?.abort()}
+              onStop={() => {
+                if (activeId !== null) aborts.current.get(activeId)?.abort()
+              }}
             />
           </Card>
         </Box>

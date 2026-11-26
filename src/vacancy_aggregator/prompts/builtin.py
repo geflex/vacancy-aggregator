@@ -31,7 +31,7 @@ BUILTINS: dict[str, BuiltinPrompt] = {
     p.id: p
     for p in (
         BuiltinPrompt(CHAT_BASE, "Базовая инструкция чата", "chat.txt"),
-        BuiltinPrompt(DEFAULT_PRESET_PROMPT, "Сопроводительное письмо", "cover-letter.txt"),
+        BuiltinPrompt(DEFAULT_PRESET_PROMPT, "Сопроводительное", "cover-letter.txt"),
         BuiltinPrompt(
             "builtin.analyst.generate_sql",
             "Аналитик: SQL-запрос",

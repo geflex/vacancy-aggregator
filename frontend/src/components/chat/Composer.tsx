@@ -122,23 +122,27 @@ export function Composer({ commands, presets, presetId, onPreset, busy, draftKey
       {hints && query !== null && shown.length > 0 && (
         <Paper withBorder p={4} radius="md" shadow="md"
           style={{ position: 'absolute', left: 0, bottom: 'calc(100% + 8px)', width: 'min(560px, 100%)', zIndex: 30 }}>
-          <ScrollArea.Autosize mah={260}>
+          <ScrollArea.Autosize mah={260} scrollbars="y"
+            styles={{ viewport: { overflowX: 'hidden' }, content: { minWidth: 0 } }}>
             <Stack gap={0}>
               {shown.map((item, i) => {
                 const why = problem(item)
+                // A truncated name/description/reason stays readable in the hint.
+                const hint = [item.name, why ?? item.description].filter(Boolean).join(' · ')
                 return (
-                  <Tooltip key={item.id} label={why ?? item.description} disabled={!why && !item.description} multiline maw={420}>
+                  <Tooltip key={item.id} label={hint} disabled={!hint} multiline maw={420}>
                     <Button variant={i === active ? 'light' : 'subtle'} color={i === active ? 'lavender' : 'gray'}
                       justify="flex-start" size="compact-sm" radius="sm" disabled={!!why}
                       onMouseEnter={() => setActive(i)} onClick={() => pick(item)}
-                      style={{ width: '100%' }}>
-                      <Group gap={6} wrap="nowrap" w="100%">
-                        <Text size="sm" fw={600} style={{ whiteSpace: 'nowrap' }}>/{item.id}</Text>
-                        <Text size="sm" style={{ whiteSpace: 'nowrap' }}>{item.name}</Text>
+                      style={{ width: '100%', minWidth: 0 }}
+                      styles={{ inner: { overflow: 'hidden' }, label: { width: '100%', minWidth: 0 } }}>
+                      <Group gap={6} wrap="nowrap" w="100%" style={{ minWidth: 0 }}>
+                        <Text size="sm" fw={600} style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>/{item.id}</Text>
+                        <Text size="sm" truncate style={{ minWidth: 0 }}>{item.name}</Text>
                         {why ? (
-                          <Text size="xs" c="orange" style={{ marginLeft: 'auto', whiteSpace: 'nowrap' }}>{why}</Text>
+                          <Text size="xs" c="orange" truncate maw="55%" style={{ marginLeft: 'auto', flexShrink: 0 }}>{why}</Text>
                         ) : item.description ? (
-                          <Text size="xs" c="dimmed" truncate style={{ marginLeft: 'auto' }}>{item.description}</Text>
+                          <Text size="xs" c="dimmed" truncate maw="55%" style={{ marginLeft: 'auto', flexShrink: 0 }}>{item.description}</Text>
                         ) : null}
                       </Group>
                     </Button>

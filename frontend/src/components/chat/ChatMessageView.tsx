@@ -143,7 +143,7 @@ function AssistantActions({ chatId, message, actions }: {
         </Tooltip>
       )}
       {message.status === 'done' && message.content.trim() && (!isLetter || !draftUpdated) && (
-        <Tooltip label={isLetter ? 'Сделать черновиком письма' : 'Сохранить как черновик письма'}>
+        <Tooltip label={isLetter ? 'Сделать черновиком сопроводительного' : 'Сохранить как черновик сопроводительного'}>
           <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => actions.onSaveDraft(message)}>
             <IconDeviceFloppy size={14} />
           </ActionIcon>

@@ -21,15 +21,15 @@ commands:
     preset: null
 
   - id: cl-write
-    name: Написать письмо
+    name: Написать сопроводительное
     description: Черновик сопроводительного по вакансии и резюме
     kind: cover_letter
     preset: null
     lang: auto
 
   - id: cl-eval
-    name: Оценить письмо
-    description: Разбор текущего черновика письма
+    name: Оценить сопроводительное
+    description: Разбор текущего черновика сопроводительного
     kind: prompt
     prompt: cl-eval
     context: [vacancy, resume, draft]
