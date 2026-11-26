@@ -22,9 +22,9 @@ from vacancy_aggregator.db.models import CvAdaptation, CvVariant, Vacancy
 from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.llm.config import TAILOR_STEPS, LlmConfig, Provider, TailorPreset
 from vacancy_aggregator.llm.secrets import SecretStore
+from vacancy_aggregator.prompts import PromptMissing, get_library
 from vacancy_aggregator.skills.registry import Registry
 from vacancy_aggregator.tailor import material, store
-from vacancy_aggregator.tailor.prompts import DEFAULT_PROMPTS
 from vacancy_aggregator.tailor.schema import Suggestion, TailorReply
 
 ATTEMPTS = 3
@@ -49,11 +49,15 @@ class Prepared:
     api_key: str
 
     def prompts(self) -> dict[str, str]:
-        """The system prompt of the step as sent: the preset's or the built-in one."""
-        return {
-            step: (self.preset.prompts.get(step) or "").strip() or DEFAULT_PROMPTS[step]
-            for step in TAILOR_STEPS
-        }
+        """The system prompt of the step as sent: the preset's reference or the built-in one."""
+        library = get_library()
+        try:
+            return {
+                step: library.resolve_step(self.preset.prompts, f"tailor.{step}")
+                for step in TAILOR_STEPS
+            }
+        except PromptMissing as exc:
+            raise TailorUnavailable(str(exc)) from exc
 
 
 def prepare(config: LlmConfig, secrets: SecretStore, preset_id: str | None) -> Prepared:

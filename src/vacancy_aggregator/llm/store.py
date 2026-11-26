@@ -27,7 +27,9 @@ from vacancy_aggregator.llm.config import (
     Preset,
     StepPreset,
     parse_config,
+    validate_prompts,
 )
+from vacancy_aggregator.prompts import get_library
 
 
 def _clean(data: dict[str, Any]) -> dict[str, Any]:
@@ -107,7 +109,10 @@ class LlmStore:
             raise LlmConfigError([f"невалидный YAML: {exc}"]) from exc
         if doc is not None and not isinstance(doc, CommentedMap):
             raise LlmConfigError(["ожидается словарь с providers и presets"])
-        return doc, parse_config(to_plain(doc))
+        config = parse_config(to_plain(doc))
+        if errors := validate_prompts(config, get_library()):
+            raise LlmConfigError(errors)
+        return doc, config
 
     def load(self) -> LlmConfig:
         """The config in use; re-read when the file changes."""
@@ -157,6 +162,8 @@ class LlmStore:
             doc = CommentedMap()
         change(doc)
         config = parse_config(to_plain(doc))  # raises: the file stays as it was
+        if errors := validate_prompts(config, get_library()):
+            raise LlmConfigError(errors)
         write_atomic(self.path, dump(doc))
         self._stamp, self._config, self._errors = None, config, []
         return config

@@ -110,6 +110,7 @@ export function useYamlFiles(enabled: boolean) {
 const YAML_DEPENDENTS: Record<YamlFile['name'], (readonly unknown[])[]> = {
   llm: [['llm']],
   chat: [['chat']],
+  prompts: [['prompts'], ['llm'], ['chat']],
   skills: [keys.skills, ['facets']],
   specializations: [keys.specializations, ['facets']],
   places: [keys.places, ['facets']],

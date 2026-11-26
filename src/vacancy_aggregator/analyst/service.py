@@ -17,7 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.analyst import runs
 from vacancy_aggregator.analyst.graph import (
-    DEFAULT_PROMPTS,
     GRAPH,
     Attempt,
     Deps,
@@ -41,6 +40,7 @@ from vacancy_aggregator.domain.cv import ranking_experience
 from vacancy_aggregator.llm.config import ANALYST_STEPS, AnalystPreset, LlmConfig, Provider
 from vacancy_aggregator.llm.secrets import SecretStore
 from vacancy_aggregator.places.store import current_places
+from vacancy_aggregator.prompts import PromptMissing, get_library
 from vacancy_aggregator.skills.registry import Registry
 from vacancy_aggregator.specializations.store import current_specializations
 
@@ -67,11 +67,15 @@ class Prepared:
     match_floor: float = 0.0  # the skill match's floor, as in the feed (spec 011 §6.2)
 
     def prompts(self) -> dict[str, str]:
-        """The system prompt of each step as sent: the preset's or the built-in one."""
-        return {
-            step: (self.preset.prompts.get(step) or "").strip() or DEFAULT_PROMPTS[step]
-            for step in ANALYST_STEPS
-        }
+        """The system prompt of each step as sent: the preset's reference or the built-in one."""
+        library = get_library()
+        try:
+            return {
+                step: library.resolve_step(self.preset.prompts, f"analyst.{step}")
+                for step in ANALYST_STEPS
+            }
+        except PromptMissing as exc:
+            raise AnalystUnavailable(str(exc)) from exc
 
 
 def prepare(

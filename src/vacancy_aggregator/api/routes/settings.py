@@ -12,6 +12,7 @@ from vacancy_aggregator.api.deps import (
     ChatStoreDep,
     LlmStoreDep,
     PlaceStoreDep,
+    PromptStoreDep,
     SessionDep,
     SkillStoreDep,
     SpecializationStoreDep,
@@ -34,6 +35,7 @@ from vacancy_aggregator.domain.deletion import exclusions, remove_exclusions
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.stats import record_history, rewrite_deadline_history
 from vacancy_aggregator.llm.config import LlmConfigError
+from vacancy_aggregator.prompts.model import PromptConfigError
 from vacancy_aggregator.skills import RegistryError
 
 router = APIRouter(tags=["settings"])
@@ -119,6 +121,7 @@ class YamlStore(Protocol):
 def _yaml_stores(
     llm: LlmStoreDep,
     chat: ChatStoreDep,
+    prompts: PromptStoreDep,
     skills: SkillStoreDep,
     specializations: SpecializationStoreDep,
     places: PlaceStoreDep,
@@ -127,6 +130,7 @@ def _yaml_stores(
     return {
         "llm": llm,
         "chat": chat,
+        "prompts": prompts,
         "skills": skills,
         "specializations": specializations,
         "places": places,
@@ -147,11 +151,12 @@ def _yaml_out(name: str, store: YamlStore) -> YamlFileOut:
 async def get_yaml_files(
     llm: LlmStoreDep,
     chat: ChatStoreDep,
+    prompts: PromptStoreDep,
     skills: SkillStoreDep,
     specializations: SpecializationStoreDep,
     places: PlaceStoreDep,
 ) -> list[YamlFileOut]:
-    stores = _yaml_stores(llm, chat, skills, specializations, places)
+    stores = _yaml_stores(llm, chat, prompts, skills, specializations, places)
     return [_yaml_out(name, store) for name, store in stores.items()]
 
 
@@ -159,6 +164,7 @@ async def get_yaml_files(
 async def put_yaml_file(
     llm: LlmStoreDep,
     chat: ChatStoreDep,
+    prompts: PromptStoreDep,
     skills: SkillStoreDep,
     specializations: SpecializationStoreDep,
     places: PlaceStoreDep,
@@ -166,12 +172,21 @@ async def put_yaml_file(
     body: SettingsRaw,
 ) -> YamlFileOut:
     """The whole file as typed: checked as on load; an invalid one is not written."""
-    store = _yaml_stores(llm, chat, skills, specializations, places).get(name)
+    store = _yaml_stores(llm, chat, prompts, skills, specializations, places).get(name)
     if store is None:
         raise HTTPException(404, "нет такого файла")
     file = store.path.name
     try:
         store.check_version(body.version)
+        if name == "prompts":
+            from vacancy_aggregator.api.routes.prompts import _chat_uses, _llm_uses
+            from vacancy_aggregator.prompts import Library
+
+            config = store.parse_text(body.text)  # type: ignore[attr-defined]
+            library = Library(tuple(config.prompts))
+            uses = [*_llm_uses(llm.load()), *_chat_uses(chat.load())]
+            if errors := library.check_uses(uses):
+                raise PromptConfigError(errors)
         store.save_raw(body.text)
     except StaleConfigError as exc:
         raise HTTPException(
@@ -182,7 +197,7 @@ async def put_yaml_file(
                 "stale": True,
             },
         ) from exc
-    except (RegistryError, LlmConfigError, ChatConfigError) as exc:
+    except (RegistryError, LlmConfigError, ChatConfigError, PromptConfigError) as exc:
         raise HTTPException(422, {"message": f"{file} не сохранён", "errors": exc.errors}) from exc
     return _yaml_out(name, store)
 

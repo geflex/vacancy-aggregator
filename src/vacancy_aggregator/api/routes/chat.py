@@ -25,7 +25,6 @@ from vacancy_aggregator.api.schemas import (
     ChatMessageDetail,
     ChatOut,
     ChatPatch,
-    ChatPromptIO,
     ChatRegenerate,
     ChatSend,
     DraftOut,
@@ -36,7 +35,6 @@ from vacancy_aggregator.chat.config import (
     ChatCommand,
     ChatConfig,
     ChatConfigError,
-    ChatPrompt,
     config_data,
     parse_chat_config,
 )
@@ -71,7 +69,6 @@ def _config_out(store: ChatConfigStore, llm: Any) -> ChatConfigOut:
     config = store.load()
     return ChatConfigOut(
         default_preset=config.default_preset,
-        prompts=[ChatPromptIO(**p.model_dump()) for p in config.prompts],
         commands=[
             ChatCommandOut(
                 **ChatCommandIO(**c.model_dump()).model_dump(),
@@ -108,7 +105,6 @@ async def save_config(
 ) -> ChatConfigOut:
     config = ChatConfig(
         default_preset=body.default_preset or None,
-        prompts=[ChatPrompt(**p.model_dump()) for p in body.prompts],
         commands=[ChatCommand(**c.model_dump()) for c in body.commands],
         limits=body.limits,
     )

@@ -13,7 +13,6 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
-from vacancy_aggregator.analyst.graph import DEFAULT_PROMPTS as DEFAULT_ANALYST_PROMPTS
 from vacancy_aggregator.api.deps import (
     LlmHttpDep,
     LlmStoreDep,
@@ -52,7 +51,6 @@ from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.domain import cv_library as library
 from vacancy_aggregator.domain.applications import RESUME_MAX_BYTES
 from vacancy_aggregator.domain.cv import CvError
-from vacancy_aggregator.interview.prompts import DEFAULT_PROMPTS as DEFAULT_INTERVIEW_PROMPTS
 from vacancy_aggregator.llm import resume as resume_files
 from vacancy_aggregator.llm.client import stream
 from vacancy_aggregator.llm.config import (
@@ -67,7 +65,6 @@ from vacancy_aggregator.llm.config import (
     TailorPreset,
 )
 from vacancy_aggregator.llm.prompt import (
-    DEFAULT_SYSTEM_PROMPT,
     PDF_PLACEHOLDER,
     VacancyInput,
     resume_text,
@@ -77,8 +74,11 @@ from vacancy_aggregator.llm.prompt import (
 from vacancy_aggregator.llm.protocols import Delta, Failure, PdfFile, Request, Usage, build_request
 from vacancy_aggregator.llm.secrets import SecretStore
 from vacancy_aggregator.llm.store import LlmStore, PresetNotFound, config_data
-from vacancy_aggregator.metadata.prompts import DEFAULT_PROMPTS as DEFAULT_METADATA_PROMPTS
-from vacancy_aggregator.tailor.prompts import DEFAULT_PROMPTS as DEFAULT_TAILOR_PROMPTS
+from vacancy_aggregator.prompts import (
+    DEFAULT_PRESET_PROMPT,
+    PromptMissing,
+    get_library,
+)
 
 router = APIRouter(tags=["llm"])
 
@@ -115,19 +115,14 @@ def _config_out(store: LlmStore, secrets: SecretStore) -> LlmConfigOut:
         version=store.version(),
         keys=_keys(config, secrets),
         known_params={k: list(v) for k, v in KNOWN_PARAMS.items()},
-        default_system_prompt=DEFAULT_SYSTEM_PROMPT,
         analyst_presets=[AnalystPresetIO(**p.model_dump()) for p in config.analyst_presets],
         default_analyst_preset=config.default_analyst_preset,
-        default_analyst_prompts=DEFAULT_ANALYST_PROMPTS,
         interview_presets=[InterviewPresetIO(**p.model_dump()) for p in config.interview_presets],
         default_interview_preset=config.default_interview_preset,
-        default_interview_prompts=DEFAULT_INTERVIEW_PROMPTS,
         tailor_presets=[TailorPresetIO(**p.model_dump()) for p in config.tailor_presets],
         default_tailor_preset=config.default_tailor_preset,
-        default_tailor_prompts=DEFAULT_TAILOR_PROMPTS,
         metadata_presets=[MetadataPresetIO(**p.model_dump()) for p in config.metadata_presets],
         default_metadata_preset=config.default_metadata_preset,
-        default_metadata_prompts=DEFAULT_METADATA_PROMPTS,
     )
 
 
@@ -286,7 +281,7 @@ def _effective_preset(config: LlmConfig, preset_id: str | None, overrides: str |
             raise HTTPException(422, "overrides: невалидный JSON") from exc
         if not isinstance(changes, dict):
             raise HTTPException(422, "overrides: ожидается объект")
-        allowed = {"provider", "model", "params", "system_prompt", "pdf_input"}
+        allowed = {"provider", "model", "params", "prompt", "pdf_input"}
         data.update({k: v for k, v in changes.items() if k in allowed})
     try:
         return Preset(**data)
@@ -296,6 +291,13 @@ def _effective_preset(config: LlmConfig, preset_id: str | None, overrides: str |
             for e in exc.errors()
         ]
         raise HTTPException(422, {"message": "параметры генерации", "errors": errors}) from exc
+
+
+def _system_prompt(preset: Preset) -> str:
+    try:
+        return get_library().text(preset.prompt, DEFAULT_PRESET_PROMPT)
+    except PromptMissing as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 async def _vacancy_input(session: Session, vacancy: Vacancy) -> VacancyInput:
@@ -518,11 +520,12 @@ async def cover_letter(
         except resume_files.ResumeFileError as exc:
             raise HTTPException(422, f"резюме: {exc}") from exc
 
-    system = preset.system_prompt.strip() or DEFAULT_SYSTEM_PROMPT
+    system = _system_prompt(preset)
     user = user_prompt(await _vacancy_input(session, vacancy), text, lang)
     request = build_request(provider, found[0], preset.model, preset.params, system, user, pdf)
     record |= {
         "preset_id": preset_id,
+        "prompt_id": preset.prompt,
         "provider_id": provider.id,
         "protocol": provider.protocol,
         "model": preset.model,

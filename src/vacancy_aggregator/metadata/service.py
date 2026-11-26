@@ -16,9 +16,9 @@ from vacancy_aggregator.db.models import Vacancy
 from vacancy_aggregator.llm.config import METADATA_STEPS, LlmConfig, MetadataPreset, Provider
 from vacancy_aggregator.llm.secrets import SecretStore
 from vacancy_aggregator.metadata import material
-from vacancy_aggregator.metadata.prompts import DEFAULT_PROMPTS
 from vacancy_aggregator.metadata.schema import MetadataFillReply
 from vacancy_aggregator.places import PlaceRegistry
+from vacancy_aggregator.prompts import PromptMissing, get_library
 from vacancy_aggregator.skills import Registry
 from vacancy_aggregator.specializations import SpecializationRegistry
 
@@ -44,11 +44,15 @@ class Prepared:
     api_key: str
 
     def prompts(self) -> dict[str, str]:
-        """The system prompt of the step as sent: the preset's or the built-in one."""
-        return {
-            step: (self.preset.prompts.get(step) or "").strip() or DEFAULT_PROMPTS[step]
-            for step in METADATA_STEPS
-        }
+        """The system prompt of the step as sent: the preset's reference or the built-in one."""
+        library = get_library()
+        try:
+            return {
+                step: library.resolve_step(self.preset.prompts, f"metadata.{step}")
+                for step in METADATA_STEPS
+            }
+        except PromptMissing as exc:
+            raise FillUnavailable(str(exc)) from exc
 
 
 @dataclass(frozen=True)

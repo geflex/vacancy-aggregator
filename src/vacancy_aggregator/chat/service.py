@@ -35,6 +35,7 @@ from vacancy_aggregator.llm.protocols import (
     build_request,
 )
 from vacancy_aggregator.llm.secrets import SecretStore
+from vacancy_aggregator.prompts import DEFAULT_PRESET_PROMPT, PromptMissing, get_library
 from vacancy_aggregator.skills.registry import Registry
 from vacancy_aggregator.tailor import service as tailor_service
 from vacancy_aggregator.tailor.store import AdaptationNotFound
@@ -373,9 +374,12 @@ async def prepare(
                 regenerate=regenerate_message_id is not None,
             )
         if cmd.kind == "prompt":
-            prompt = chat.prompt(cmd.prompt or "")
+            prompt = get_library().get(cmd.prompt or "")
             if prompt is None:
-                raise ChatInvalid(f"у команды /{cmd.id} нет промпта: проверьте «Настройки → Чат»")
+                raise ChatInvalid(
+                    f"у команды /{cmd.id} нет промпта {cmd.prompt!r}: "
+                    "проверьте «Настройки → Промпты»"
+                )
             return await _prepare_text(
                 session,
                 thread,
@@ -541,7 +545,10 @@ async def _prepare_letter(
     variant, resume_text, variant_lang = await _resume(session, thread.cv_variant_id, registry)
     ready = _general_preset(llm, secrets, preset_id, thread.preset_id, chat.default_preset)
     lang = cmd.lang if cmd.lang in ("ru", "en") else variant_lang
-    system = ready.preset.system_prompt.strip() or letter_prompt.DEFAULT_SYSTEM_PROMPT
+    try:
+        system = get_library().text(ready.preset.prompt, DEFAULT_PRESET_PROMPT)
+    except PromptMissing as exc:
+        raise ChatUnavailable(str(exc)) from exc
     user = letter_prompt.user_prompt(
         await _vacancy_input(session, vacancy),
         resume_text,
@@ -556,6 +563,7 @@ async def _prepare_letter(
         "cv_variant_id": variant.id,
         "resume_mode": "variant",
         "preset_id": ready.preset.id,
+        "prompt_id": ready.preset.prompt,
         "provider_id": ready.provider.id,
         "protocol": ready.provider.protocol,
         "model": ready.preset.model,

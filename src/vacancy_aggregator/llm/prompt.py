@@ -5,7 +5,6 @@ The user message is assembled here in a fixed format; the system prompt comes fr
 """
 
 from dataclasses import dataclass
-from importlib.resources import files
 from typing import Any
 
 from pydantic import ValidationError
@@ -13,11 +12,11 @@ from pydantic import ValidationError
 from vacancy_aggregator.cv.model import Lang
 from vacancy_aggregator.cv.render import builtin_templates, render
 from vacancy_aggregator.cv.resolve import ResolvedCv
+from vacancy_aggregator.prompts import DEFAULT_PRESET_PROMPT, builtin_text
 
-# The built-in system prompt: a file, its lines are longer than the code's limit.
-DEFAULT_SYSTEM_PROMPT = (
-    files("vacancy_aggregator.llm").joinpath("default_prompt.txt").read_text("utf-8").strip()
-)
+# The built-in system prompt: a file in the prompt library, its lines are longer than the code's
+# limit.
+DEFAULT_SYSTEM_PROMPT = builtin_text(DEFAULT_PRESET_PROMPT)
 
 LANG_NAMES: dict[Lang, str] = {"ru": "русский", "en": "английский (English)"}
 PDF_PLACEHOLDER = "Резюме — во вложенном PDF-файле «{name}»."

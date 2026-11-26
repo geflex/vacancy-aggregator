@@ -81,8 +81,15 @@ async def client(tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
 
 async def test_yaml_files_api(client: httpx.AsyncClient, tmp_path: Path) -> None:
     files = (await client.get("/api/settings/yaml")).json()
-    assert [f["name"] for f in files] == ["llm", "chat", "skills", "specializations", "places"]
-    skills = files[2]
+    assert [f["name"] for f in files] == [
+        "llm",
+        "chat",
+        "prompts",
+        "skills",
+        "specializations",
+        "places",
+    ]
+    skills = next(f for f in files if f["name"] == "skills")
     assert skills["raw"] == SKILLS and skills["errors"] == []
     assert not any("secrets" in f["path"] for f in files)
 

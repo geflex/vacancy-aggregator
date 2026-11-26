@@ -14,7 +14,6 @@ const ANALYST: StepPresetKind = {
   newParams: { max_tokens: 2000, temperature: 0 },
   presets: (c) => c.analyst_presets,
   defaultId: (c) => c.default_analyst_preset,
-  builtIn: (c) => c.default_analyst_prompts,
   body: (presets, defaultId) => ({ analyst_presets: presets as AnalystPreset[], default_analyst_preset: defaultId }),
   tools: {
     generate_sql: {
@@ -38,11 +37,9 @@ const INTERVIEW: StepPresetKind = {
   newParams: { max_tokens: 2000, temperature: 0.3 },
   presets: (c) => c.interview_presets,
   defaultId: (c) => c.default_interview_preset,
-  builtIn: (c) => c.default_interview_prompts,
   body: (presets, defaultId) => ({ interview_presets: presets as InterviewPreset[], default_interview_preset: defaultId }),
   tools: {
     ask: { name: 'Question', rule: 'Ответ — всегда вызов инструмента Question (subtopic, question), без текста вокруг' },
-    grade: { name: 'Grade', rule: 'Ответ — всегда вызов инструмента Grade (correct, missing, reference, score), без текста вокруг' },
     dont_know: { name: 'Reference', rule: 'Ответ — всегда вызов инструмента Reference (reference), без текста вокруг' },
   },
 }
@@ -57,7 +54,6 @@ const TAILOR: StepPresetKind = {
   newParams: { max_tokens: 4000, temperature: 0.3 },
   presets: (c) => c.tailor_presets,
   defaultId: (c) => c.default_tailor_preset,
-  builtIn: (c) => c.default_tailor_prompts,
   body: (presets, defaultId) => ({ tailor_presets: presets as TailorPreset[], default_tailor_preset: defaultId }),
   tools: {
     suggest: { name: 'TailorReply', rule: 'Ответ — всегда вызов инструмента TailorReply (suggestions), без текста вокруг' },
@@ -74,7 +70,6 @@ const METADATA: StepPresetKind = {
   newParams: { max_tokens: 2000, temperature: 0 },
   presets: (c) => c.metadata_presets,
   defaultId: (c) => c.default_metadata_preset,
-  builtIn: (c) => c.default_metadata_prompts,
   body: (presets, defaultId) => ({ metadata_presets: presets as MetadataPreset[], default_metadata_preset: defaultId }),
   tools: {
     fill: { name: 'MetadataFillReply', rule: 'Ответ — всегда вызов инструмента MetadataFillReply, без текста вокруг' },

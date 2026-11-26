@@ -81,7 +81,7 @@ export type SourceDocument = Record<string, unknown> & {
 
 /** A config file besides settings.yaml, as text — the YAML tab of the settings (spec 001 §8.5). */
 export interface YamlFile {
-  name: 'llm' | 'chat' | 'skills' | 'specializations' | 'places'
+  name: 'llm' | 'chat' | 'prompts' | 'skills' | 'specializations' | 'places'
   path: string
   raw: string
   version: string

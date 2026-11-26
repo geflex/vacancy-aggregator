@@ -7,17 +7,10 @@ from pydantic import BaseModel, Field
 
 from vacancy_aggregator.chat.config import (
     ChatLimits,
-    ChatPrompt,
     CommandKind,
     ContextBlock,
     LetterLang,
 )
-
-
-class ChatPromptIO(BaseModel):
-    id: str
-    name: str = ""
-    text: str
 
 
 class ChatCommandIO(BaseModel):
@@ -41,7 +34,6 @@ class ChatCommandOut(ChatCommandIO):
 
 class ChatConfigOut(BaseModel):
     default_preset: str | None = None
-    prompts: list[ChatPromptIO]
     commands: list[ChatCommandOut]
     limits: ChatLimits
     errors: list[str]
@@ -51,7 +43,6 @@ class ChatConfigOut(BaseModel):
 
 class ChatConfigWrite(BaseModel):
     default_preset: str | None = None
-    prompts: list[ChatPromptIO] = Field(default_factory=list)
     commands: list[ChatCommandIO] = Field(default_factory=list)
     limits: ChatLimits = Field(default_factory=ChatLimits)
     version: str | None = None
@@ -151,7 +142,3 @@ class DraftWrite(BaseModel):
 class DraftSaved(BaseModel):
     draft: DraftOut | None
     message: ChatMessageOut
-
-
-def prompt_io(prompt: ChatPrompt) -> ChatPromptIO:
-    return ChatPromptIO(id=prompt.id, name=prompt.name, text=prompt.text)

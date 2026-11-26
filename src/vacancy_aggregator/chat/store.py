@@ -12,7 +12,12 @@ from typing import Any
 from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.error import YAMLError
 
-from vacancy_aggregator.chat.config import ChatConfig, ChatConfigError, parse_chat_config
+from vacancy_aggregator.chat.config import (
+    ChatConfig,
+    ChatConfigError,
+    parse_chat_config,
+    validate_prompts,
+)
 from vacancy_aggregator.config.env import get_env
 from vacancy_aggregator.config.loader import make_yaml
 from vacancy_aggregator.config.store import (
@@ -22,6 +27,7 @@ from vacancy_aggregator.config.store import (
     to_plain,
     write_atomic,
 )
+from vacancy_aggregator.prompts import get_library
 
 
 class ChatConfigStore:
@@ -45,8 +51,11 @@ class ChatConfigStore:
         except YAMLError as exc:
             raise ChatConfigError([f"невалидный YAML: {exc}"]) from exc
         if doc is not None and not isinstance(doc, CommentedMap):
-            raise ChatConfigError(["ожидается словарь с prompts и commands"])
-        return doc, parse_chat_config(to_plain(doc))
+            raise ChatConfigError(["ожидается словарь с commands и limits"])
+        config = parse_chat_config(to_plain(doc))
+        if errors := validate_prompts(config, get_library()):
+            raise ChatConfigError(errors)
+        return doc, config
 
     def load(self) -> ChatConfig:
         """The config in use; re-read when the file changes."""
@@ -97,6 +106,8 @@ class ChatConfigStore:
             doc = CommentedMap()
         merge_into(doc, data)
         config = parse_chat_config(to_plain(doc))
+        if errors := validate_prompts(config, get_library()):
+            raise ChatConfigError(errors)
         write_atomic(self.path, dump(doc))
         self._stamp, self._config, self._errors = None, config, []
         return config

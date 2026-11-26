@@ -182,7 +182,7 @@ function Generator({ vacancyId, resume, letter, setLetter, onGeneration, onBusy,
       provider: g.provider_id,
       model: g.model,
       params,
-      system_prompt: g.system_prompt === config.default_system_prompt ? '' : g.system_prompt,
+      prompt: g.prompt_id,
       pdf_input: draft.pdf_input,
     })
     setLang(g.lang)

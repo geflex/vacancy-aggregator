@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 
 import type { ApiError } from '../../api/client'
 import { useLlmConfig, useSaveLlmConfig, useSetLlmKey } from '../../api/llm'
+import { usePrompts } from '../../api/prompts'
 import type { LlmConfig, LlmPreset, LlmProvider } from '../../api/types'
 import { draftOf, paramsLine, type PresetDraft, presetTitle } from '../../lib/llm'
 import { useDiscardGuard } from '../../lib/unsaved'
@@ -17,6 +18,7 @@ import { QueryStatus } from '../QueryStatus'
 /** Settings → «LLM»: providers with their keys, presets, the default preset (spec 015 §6). */
 export function LlmTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
   const config = useLlmConfig()
+  const prompts = usePrompts()
   const save = useSaveLlmConfig()
   const [provider, setProvider] = useState<{ editing: LlmProvider | null } | null>(null)
   const [preset, setPreset] = useState<{ editing: LlmPreset | null } | null>(null)
@@ -173,7 +175,11 @@ export function LlmTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => 
                   </Table.Td>
                   <Table.Td><Text size="sm">{p.provider} · {p.model}</Text></Table.Td>
                   <Table.Td><Text size="xs" c="dimmed">{paramsLine(p.params) || '—'}</Text></Table.Td>
-                  <Table.Td><Text size="xs" c="dimmed">{p.system_prompt ? 'свой' : 'встроенный'}</Text></Table.Td>
+                  <Table.Td><Text size="xs" c="dimmed">
+                    {p.prompt
+                      ? prompts.data?.prompts.find((x) => x.id === p.prompt)?.name || p.prompt
+                      : 'встроенный'}
+                  </Text></Table.Td>
                   <Table.Td>
                     <Group gap={4} justify="flex-end" wrap="nowrap">
                       <ActionIcon variant="subtle" color="gray" onClick={() => setPreset({ editing: p })}><IconPencil size={14} /></ActionIcon>
@@ -256,7 +262,7 @@ function PresetModal({ state, config, onClose, onSave, saving }: {
   onSave: (p: LlmPreset, original: string | null) => void
   saving: boolean
 }) {
-  const blank = (): LlmPreset => ({ id: '', name: '', provider: config.providers[0]?.id ?? '', model: '', params: {}, system_prompt: '', pdf_input: null })
+  const blank = (): LlmPreset => ({ id: '', name: '', provider: config.providers[0]?.id ?? '', model: '', params: {}, prompt: null, pdf_input: null })
   const [head, setHead] = useState({ id: '', name: '' })
   const [draft, setDraft] = useState<PresetDraft>(draftOf(blank()))
   useEffect(() => {

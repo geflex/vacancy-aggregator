@@ -52,6 +52,7 @@ import { PlacesTab } from '../components/PlacesTab'
 import { SpecializationsTab } from '../components/SpecializationsTab'
 import { LlmTab } from '../components/llm/LlmTab'
 import { ChatTab } from '../components/chat/ChatTab'
+import { PromptsTab } from '../components/prompts/PromptsTab'
 import { formatDate } from '../lib/format'
 import { type Doc, setPath } from '../lib/settings'
 import { useLeaveGuard } from '../lib/unsaved'
@@ -331,6 +332,7 @@ const YAML_FILES: { value: 'settings' | YamlFile['name']; label: string }[] = [
   { value: 'settings', label: 'settings.yaml' },
   { value: 'llm', label: 'llm.yaml' },
   { value: 'chat', label: 'chat.yaml' },
+  { value: 'prompts', label: 'prompts.yaml' },
   { value: 'skills', label: 'skills.yaml' },
   { value: 'specializations', label: 'specializations.yaml' },
   { value: 'places', label: 'places.yaml' },
@@ -450,7 +452,7 @@ function ExclusionsTab() {
   )
 }
 
-const TABS = ['general', 'notifications', 'skills', 'specializations', 'places', 'companies', 'llm', 'chat', 'ranking', 'exclusions', 'yaml']
+const TABS = ['general', 'notifications', 'skills', 'specializations', 'places', 'companies', 'llm', 'prompts', 'chat', 'ranking', 'exclusions', 'yaml']
 
 export function SettingsPage() {
   const { tab: tabParam } = useParams()
@@ -471,6 +473,7 @@ export function SettingsPage() {
   // The chat and LLM tabs keep their own drafts; leaving them must ask first (spec 001 §8.0).
   const [chatDirty, setChatDirty] = useState(false)
   const [llmDirty, setLlmDirty] = useState(false)
+  const [promptsDirty, setPromptsDirty] = useState(false)
 
   useEffect(() => {
     if (settings.data) {
@@ -488,7 +491,7 @@ export function SettingsPage() {
       ? !!file && fileText !== file.raw
       : tab === 'yaml' ? text !== data.raw : JSON.stringify(doc) !== JSON.stringify(data.document)
   )
-  const localDraftDirty = (tab === 'chat' && chatDirty) || (tab === 'llm' && llmDirty)
+  const localDraftDirty = (tab === 'chat' && chatDirty) || (tab === 'llm' && llmDirty) || (tab === 'prompts' && promptsDirty)
   const unsaved = pageDirty || localDraftDirty || Object.keys(fileEdits).length > 0
   const tabPath = tab === 'general' ? '/settings' : `/settings/${tab}`
   useLeaveGuard(unsaved, {
@@ -576,6 +579,7 @@ export function SettingsPage() {
             <Tabs.Tab value="places">Локации</Tabs.Tab>
             <Tabs.Tab value="companies">Компании</Tabs.Tab>
             <Tabs.Tab value="llm">LLM</Tabs.Tab>
+            <Tabs.Tab value="prompts">Промпты</Tabs.Tab>
             <Tabs.Tab value="chat">Чат</Tabs.Tab>
             <Tabs.Tab value="ranking">Ранжирование</Tabs.Tab>
             <Tabs.Tab value="exclusions">Исключённые вакансии</Tabs.Tab>
@@ -611,6 +615,7 @@ export function SettingsPage() {
         <Tabs.Panel value="places">{tab === 'places' && <PlacesTab />}</Tabs.Panel>
         <Tabs.Panel value="companies">{tab === 'companies' && <CompaniesTab />}</Tabs.Panel>
         <Tabs.Panel value="llm">{tab === 'llm' && <LlmTab onDirtyChange={setLlmDirty} />}</Tabs.Panel>
+        <Tabs.Panel value="prompts">{tab === 'prompts' && <PromptsTab onDirtyChange={setPromptsDirty} />}</Tabs.Panel>
         <Tabs.Panel value="chat">{tab === 'chat' && <ChatTab onDirtyChange={setChatDirty} />}</Tabs.Panel>
         <Tabs.Panel value="ranking"><RankingTab doc={doc} setDoc={setDoc} /></Tabs.Panel>
         <Tabs.Panel value="exclusions"><ExclusionsTab /></Tabs.Panel>

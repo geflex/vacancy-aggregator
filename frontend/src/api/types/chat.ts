@@ -4,12 +4,6 @@ export type CommandKind = 'prompt' | 'tailor' | 'cover_letter' | 'interview'
 export type ContextBlock = 'vacancy' | 'resume' | 'draft'
 export type LetterLang = 'auto' | 'ru' | 'en'
 
-export interface ChatPrompt {
-  id: string
-  name: string
-  text: string
-}
-
 export interface ChatCommand {
   id: string
   name: string
@@ -36,7 +30,6 @@ export interface ChatLimits {
 
 export interface ChatConfig {
   default_preset: string | null
-  prompts: ChatPrompt[]
   commands: ChatCommandOut[]
   limits: ChatLimits
   errors: string[]
@@ -46,7 +39,6 @@ export interface ChatConfig {
 
 export interface ChatConfigWrite {
   default_preset: string | null
-  prompts: ChatPrompt[]
   commands: ChatCommand[]
   limits: ChatLimits
   version: string

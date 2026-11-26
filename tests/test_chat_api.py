@@ -37,13 +37,6 @@ default_tailor_preset: t
 """
 
 CHAT = """
-prompts:
-  - id: p1
-    name: Оценка
-    text: "Оцени это."
-  - id: p2
-    name: Письмо
-    text: "Оцени письмо."
 commands:
   - id: cv-eval
     name: Оценить
@@ -96,12 +89,14 @@ class Provider:
 
 
 @pytest.fixture
-async def client(db, tmp_path: Path):
+async def client(db, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import vacancy_aggregator.prompts.store as prompt_store_module
     from vacancy_aggregator.api.app import create_app
     from vacancy_aggregator.api.deps import (
         get_chat_store,
         get_llm_http,
         get_llm_store,
+        get_prompt_store,
         get_resumes,
         get_session,
         get_session_factory,
@@ -109,6 +104,7 @@ async def client(db, tmp_path: Path):
     )
     from vacancy_aggregator.domain.applications import ResumeStore
     from vacancy_aggregator.llm.secrets import get_secret_store
+    from vacancy_aggregator.prompts.store import PromptStore
     from vacancy_aggregator.skills import SkillStore
 
     (tmp_path / "skills.yaml").write_text(SKILLS, encoding="utf-8")
@@ -117,6 +113,16 @@ async def client(db, tmp_path: Path):
     llm = LlmStore(tmp_path / "llm.yaml")
     (tmp_path / "chat.yaml").write_text(CHAT, encoding="utf-8")
     chat = ChatConfigStore(tmp_path / "chat.yaml")
+    prompts = PromptStore(tmp_path / "prompts.yaml")
+    prompts.save(
+        {
+            "prompts": [
+                {"id": "p1", "name": "Оценка", "text": "Оцени это."},
+                {"id": "p2", "name": "Письмо", "text": "Оцени письмо."},
+            ]
+        }
+    )
+    monkeypatch.setattr(prompt_store_module, "get_prompt_store", lambda: prompts)
     secrets = SecretStore(tmp_path / "data" / "secrets.yaml")
     secrets.set("anthropic", "sk-test")
     provider = Provider()
@@ -133,6 +139,7 @@ async def client(db, tmp_path: Path):
     app.dependency_overrides[get_resumes] = lambda: ResumeStore(tmp_path)
     app.dependency_overrides[get_llm_store] = lambda: llm
     app.dependency_overrides[get_chat_store] = lambda: chat
+    app.dependency_overrides[get_prompt_store] = lambda: prompts
     app.dependency_overrides[get_secret_store] = lambda: secrets
     app.dependency_overrides[get_llm_http] = lambda: http
 
@@ -269,9 +276,8 @@ async def test_config_round_trip_and_errors(client) -> None:
 
     body = {
         "version": cfg["version"],
-        "prompts": cfg["prompts"] + [{"id": "p3", "name": "Новый", "text": "Текст"}],
         "commands": cfg["commands"]
-        + [{"id": "c2", "name": "Своя", "kind": "prompt", "prompt": "p3", "context": ["draft"]}],
+        + [{"id": "c2", "name": "Своя", "kind": "prompt", "prompt": "p1", "context": ["draft"]}],
         "limits": cfg["limits"],
     }
     r = await client.put("/api/chat/config", json=body)
@@ -287,7 +293,6 @@ async def test_config_round_trip_and_errors(client) -> None:
 
     bad = {
         "version": r.json()["version"],
-        "prompts": [],
         "commands": [{"id": "c3", "kind": "prompt", "prompt": "missing"}],
         "limits": cfg["limits"],
     }

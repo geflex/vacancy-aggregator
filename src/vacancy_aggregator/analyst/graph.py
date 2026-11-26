@@ -16,7 +16,6 @@ runtime context, so one compiled graph serves every run.
 import operator
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Annotated, Any, Literal, NotRequired, Protocol, TypedDict
 
 import httpx
@@ -41,11 +40,9 @@ from vacancy_aggregator.analyst.tools import (
 from vacancy_aggregator.analyst.validate import Checked, SqlError, validate
 from vacancy_aggregator.config.models import AnalystSettings
 from vacancy_aggregator.llm.config import ANALYST_STEPS
+from vacancy_aggregator.prompts import STEP_BUILTINS, builtin_text
 
-PROMPTS_DIR = Path(__file__).parent / "prompts"
-DEFAULT_PROMPTS = {
-    step: (PROMPTS_DIR / f"{step}.txt").read_text(encoding="utf-8") for step in ANALYST_STEPS
-}
+DEFAULT_PROMPTS = {step: builtin_text(STEP_BUILTINS[f"analyst.{step}"]) for step in ANALYST_STEPS}
 CELL_CHARS = 300  # a long text in the answer's prompt is cut
 EMPTY_RESULT = (
     "Результат пуст (0 строк): проверь значения и регистр в фильтрах; написание значений можно"

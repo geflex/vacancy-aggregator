@@ -42,7 +42,6 @@ from vacancy_aggregator.interview.graph import (
     build,
 )
 from vacancy_aggregator.interview.profile import ProfileContext, experience_text
-from vacancy_aggregator.interview.prompts import DEFAULT_PROMPTS
 from vacancy_aggregator.interview.topics import (
     Planned,
     Topic,
@@ -52,6 +51,7 @@ from vacancy_aggregator.interview.topics import (
 )
 from vacancy_aggregator.llm.config import INTERVIEW_STEPS, InterviewPreset, LlmConfig, Provider
 from vacancy_aggregator.llm.secrets import SecretStore
+from vacancy_aggregator.prompts import PromptMissing, get_library
 from vacancy_aggregator.skills.registry import NOT_SKILL, Registry, key
 
 type GraphState = Literal["new", "waiting", "pending", "finished"]
@@ -78,11 +78,15 @@ class Prepared:
     api_key: str
 
     def prompts(self) -> dict[str, str]:
-        """The system prompt of each step as sent: the preset's or the built-in one."""
-        return {
-            step: (self.preset.prompts.get(step) or "").strip() or DEFAULT_PROMPTS[step]
-            for step in INTERVIEW_STEPS
-        }
+        """The system prompt of each step as sent: the preset's reference or the built-in one."""
+        library = get_library()
+        try:
+            return {
+                step: library.resolve_step(self.preset.prompts, f"interview.{step}")
+                for step in INTERVIEW_STEPS
+            }
+        except PromptMissing as exc:
+            raise InterviewUnavailable(str(exc)) from exc
 
 
 def prepare(config: LlmConfig, secrets: SecretStore, preset_id: str | None) -> Prepared:

@@ -1,10 +1,11 @@
-import { ActionIcon, Autocomplete, Button, Card, Group, SegmentedControl, Select, Stack, Text, Textarea, TextInput, Title } from '@mantine/core'
+import { ActionIcon, Autocomplete, Button, Card, Group, SegmentedControl, Select, Stack, Text, TextInput, Title } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
 import { IconPlus, IconTrash } from '@tabler/icons-react'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 
 import { useSaveLlmConfig } from '../../api/llm'
+import { usePrompts } from '../../api/prompts'
 import type { LlmConfig } from '../../api/types'
 import { paramsLine, presetTitle } from '../../lib/llm'
 import { ItemAccordion } from '../ItemAccordion'
@@ -33,7 +34,6 @@ export interface StepPresetKind {
   newParams: Record<string, unknown>
   presets: (c: LlmConfig) => StepPreset[]
   defaultId: (c: LlmConfig) => string | null
-  builtIn: (c: LlmConfig) => Record<string, string>
   /** The body fields of `PUT /llm` for this kind. */
   body: (presets: StepPreset[], defaultId: string | null) => Record<string, unknown>
   /** A step answered by a tool call: its prompt must keep the rule (spec 025 §6.1). */
@@ -124,7 +124,7 @@ export function StepPresets({ config, kind, onDirtyChange }: {
         summary={(p) => [
           `${p.provider} · ${p.model || '—'}`,
           paramsLine(p.params),
-          Object.values(p.prompts).some((x) => x?.trim()) ? 'свои промпты' : 'встроенные промпты',
+          Object.values(p.prompts).some((x) => x?.trim()) ? 'выбранные промпты' : 'встроенные промпты',
           p.id === defaultId ? 'по умолчанию' : '',
         ].filter(Boolean).join(' · ')}
         actions={(p) => (p === adding ? null : (
@@ -162,6 +162,7 @@ function PresetEditor({ preset, isNew, config, kind, dirtyKey, onDirtyChange, sa
   onSave: (p: StepPreset) => void
   onCancel: () => void
 }) {
+  const prompts = usePrompts()
   const [p, setP] = useState(preset)
   const [step, setStep] = useState(kind.steps[0].value)
   const set = (patch: Partial<StepPreset>) => setP({ ...p, ...patch })
@@ -169,9 +170,18 @@ function PresetEditor({ preset, isNew, config, kind, dirtyKey, onDirtyChange, sa
   const others = [...kind.presets(config), ...config.presets].filter((x) => x.provider === p.provider)
   const models = [...new Set(others.map((x) => x.model))]
   const taken = isNew && kind.presets(config).some((x) => x.id === p.id.trim())
-  const prompt = p.prompts[step] ?? ''
-  const builtIn = kind.builtIn(config)[step] ?? ''
+  const prompt = p.prompts[step] ?? null
   const tool = kind.tools?.[step]
+  const promptOptions = (prompts.data?.prompts ?? []).map((x) => ({
+    value: x.id,
+    label: `${x.name || x.id}${x.builtin ? ' · встроенный' : ''}`,
+  }))
+  const setPrompt = (value: string | null) => {
+    const next = { ...p.prompts }
+    if (value) next[step] = value
+    else delete next[step]
+    set({ prompts: next })
+  }
   const changed = JSON.stringify(p) !== JSON.stringify(preset)
   useEffect(() => {
     onDirtyChange(dirtyKey, changed)
@@ -195,23 +205,14 @@ function PresetEditor({ preset, isNew, config, kind, dirtyKey, onDirtyChange, sa
           <Text size="xs" fw={500}>Системный промпт шага</Text>
           <SegmentedControl size="xs" value={step} onChange={setStep} data={kind.steps} />
         </Group>
-        <Textarea size="xs" autosize minRows={4} maxRows={16} resize="vertical" placeholder={builtIn} value={prompt}
+        <Select size="xs" clearable placeholder="встроенный" value={prompt} data={promptOptions}
           description={tool
-            ? `Пусто — встроенный (показан серым). В своём промпте оставьте правило «${tool.rule}»: модели с рассуждениями без него чаще отвечают текстом`
-            : 'Пусто — встроенный (показан серым)'}
-          onChange={(e) => set({ prompts: { ...p.prompts, [step]: e.currentTarget.value } })} />
-        {tool && prompt.trim() && !prompt.includes(tool.name) && (
-          <Text size="xs" c="orange.8">
-            В промпте нет {tool.name}. Добавьте правило «{tool.rule}» — как во встроенном.
-          </Text>
-        )}
-        <Group>
-          {prompt.trim() ? (
-            <Button size="compact-xs" variant="subtle" onClick={() => set({ prompts: { ...p.prompts, [step]: '' } })}>Вернуть встроенный</Button>
-          ) : (
-            <Button size="compact-xs" variant="subtle" onClick={() => set({ prompts: { ...p.prompts, [step]: builtIn } })}>Взять встроенный за основу</Button>
-          )}
-        </Group>
+            ? `Из библиотеки; пусто — встроенный. Требование шага: ${tool.rule}`
+            : 'Из библиотеки; пусто — встроенный'}
+          onChange={setPrompt} />
+        <Text size="xs" c="dimmed">
+          Свой промпт создаётся и правится в <b>Настройки → Промпты</b>.
+        </Text>
       </Stack>
       <Group justify="flex-end">
         {isNew && <Button size="xs" variant="subtle" onClick={onCancel}>Отмена</Button>}
