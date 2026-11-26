@@ -130,17 +130,19 @@
 
 ## 8. Правки после диагностики (2026-11-26)
 
-- [ ] `tailor/schema.py`: `Field(description=…)` у полей `RawSuggestion`; `company_id` — для
+- [x] `tailor/schema.py`: `Field(description=…)` у полей `RawSuggestion`; `company_id` — для
       компаний и достижений, `name` — навык или новая группа, и т. д.
-- [ ] `tailor/prompts/suggest.txt`: явный список «вид → поля»; тест сверяет его с `KINDS`.
-- [ ] `tailor/material.py`: проверки состояния учитывают показы/скрытия этого же ответа
+- [x] `tailor/prompts/suggest.txt`: явный список «вид → поля»; тест сверяет его с `KINDS`.
+- [x] `tailor/material.py`: проверки состояния учитывают показы/скрытия этого же ответа
       (текст + показ достижения в одном ответе, порядок по итоговому числу показанных).
-- [ ] `tailor/material.py`: поиск достижения по уникальному `achievement_id`, если `company_id`
+- [x] `tailor/material.py`: поиск достижения по уникальному `achievement_id`, если `company_id`
       не указан.
-- [ ] `tailor/material.py`: `hidden_in_skills` — по `hide_in_skills` (с учётом скрытости навыка
+- [x] `tailor/material.py`: `hidden_in_skills` — по `hide_in_skills` (с учётом скрытости навыка
       без упоминания по умолчанию), `not_in_groups` — навыки резюме вне групп; `_skill_state`
       считает так же.
-- [ ] `tests/test_tailor_validate.py`, `tests/test_tailor_material.py`: новые сценарии.
-- [ ] `uv run ruff check .`, `uv run ruff format .`, `uv run mypy`, `uv run lint-imports`,
-      `uv run pytest` — зелёные.
+- [x] `tests/test_tailor_validate.py`, `tests/test_tailor_material.py`: новые сценарии.
+- [x] `uv run ruff check .`, `uv run ruff format --check src tests`, `uv run mypy`,
+      `uv run lint-imports`, `uv run pytest tests/test_tailor_*.py` — зелёные. В полном
+      `uv run pytest` 3 падения (`test_notification_context_db.py`, `test_notify_template.py`),
+      они воспроизводятся на `main` и не связаны с веткой.
 - [ ] PR в `main` (`Closes #202`, `Closes #203`, `Closes #204`).
