@@ -145,4 +145,4 @@
       `uv run lint-imports`, `uv run pytest tests/test_tailor_*.py` — зелёные. В полном
       `uv run pytest` 3 падения (`test_notification_context_db.py`, `test_notify_template.py`),
       они воспроизводятся на `main` и не связаны с веткой.
-- [ ] PR в `main` (`Closes #202`, `Closes #203`, `Closes #204`).
+- [x] PR в `main` — #205 (`Closes #202`, `Closes #203`, `Closes #204`).
