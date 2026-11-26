@@ -75,6 +75,15 @@ def test_company_state_and_last_company() -> None:
     assert "последнюю компанию" in warnings[0]["reason"]
     suggestions, _ = check([{"kind": "company_hide", "company_id": "old"}])
     assert suggestions[0].value["include"] is False
+    # The state of earlier accepted hides counts: two hides cannot leave no companies.
+    suggestions, warnings = check(
+        [
+            {"kind": "company_hide", "company_id": "old"},
+            {"kind": "company_hide", "company_id": "acme"},
+        ]
+    )
+    assert kinds(suggestions) == ["company_hide"]
+    assert "последнюю компанию" in warnings[0]["reason"]
 
 
 def test_position_id_and_text() -> None:
@@ -212,6 +221,56 @@ def test_achievement_hidden_cannot_get_text() -> None:
     assert suggestions[0].value["include"] is True
 
 
+def test_achievement_text_with_show_in_same_reply() -> None:
+    hidden = {"companies": {"acme": {"achievements": {"mid": {"include": False}}}}}
+    text = {
+        "kind": "achievement_text",
+        "company_id": "acme",
+        "achievement_id": "mid",
+        "text": "Свой",
+    }
+    show = {"kind": "achievement_show", "company_id": "acme", "achievement_id": "mid"}
+    for items in ([text, show], [show, text]):
+        suggestions, warnings = check(items, overrides=hidden)
+        assert kinds(suggestions) == [item["kind"] for item in items]
+        assert warnings == []
+
+
+def test_achievement_text_with_hide_in_same_reply_is_dropped() -> None:
+    text = {
+        "kind": "achievement_text",
+        "company_id": "acme",
+        "achievement_id": "mid",
+        "text": "Свой",
+    }
+    hide = {"kind": "achievement_hide", "company_id": "acme", "achievement_id": "mid"}
+    suggestions, warnings = check([text, hide])
+    assert kinds(suggestions) == ["achievement_hide"]
+    assert "сначала предложите показать" in warnings[0]["reason"]
+
+
+def test_achievement_text_finds_a_unique_achievement_without_company() -> None:
+    suggestions, warnings = check(
+        [{"kind": "achievement_text", "achievement_id": "mid", "text": "Свой"}]
+    )
+    assert kinds(suggestions) == ["achievement_text"]
+    assert suggestions[0].value["company"] == "acme"
+    assert warnings == []
+
+
+def test_achievement_order_counts_a_show_in_same_reply() -> None:
+    hidden = {"companies": {"acme": {"achievements": {"cache": {"include": False}}}}}
+    suggestions, warnings = check(
+        [
+            {"kind": "achievement_show", "company_id": "acme", "achievement_id": "cache"},
+            {"kind": "achievement_order", "company_id": "acme", "order": ["cache", "mid"]},
+        ],
+        overrides=hidden,
+    )
+    assert kinds(suggestions) == ["achievement_show", "achievement_order"]
+    assert warnings == []
+
+
 def test_achievement_order_appends_missing_and_refuses_same() -> None:
     suggestions, _ = check(
         [{"kind": "achievement_order", "company_id": "acme", "order": ["cache"]}]
@@ -243,6 +302,21 @@ def test_skill_hide_and_show() -> None:
     assert suggestions[0].value["hide"] is False
     suggestions, _warnings = check([{"kind": "skill_hide", "name": "Kafka"}])
     assert suggestions == []
+
+
+def test_skill_show_uses_the_same_hidden_state_as_the_input() -> None:
+    # A skill without a mention is hidden in «Навыки» by default (018 §3.6): showing it changes
+    # the state, unlike a stack skill outside the groups.
+    suggestions, _ = check([{"kind": "skill_show", "name": "Go"}])
+    assert suggestions[0].value == {"kind": "skill", "skill": "Go", "hide": False}
+    outside = {"skill_categories": {"tools": {"skills": {"Jira": False}}}}
+    suggestions, warnings = check([{"kind": "skill_show", "name": "Jira"}], overrides=outside)
+    assert suggestions == []
+    assert "не меняется" in warnings[0]["reason"]
+    excluded = {"skills": {"FastAPI": {"exclude": True}}}
+    suggestions, warnings = check([{"kind": "skill_show", "name": "FastAPI"}], overrides=excluded)
+    assert suggestions == []
+    assert "исключён" in warnings[0]["reason"]
 
 
 def test_skill_order() -> None:

@@ -104,15 +104,6 @@ def _skill_options(profile: Profile, o: Overrides) -> dict[str, Any]:
     return values
 
 
-def _option(profile: Profile, o: Overrides, skill: str, field: str) -> bool:
-    options = _skill_options(profile, o).get(key(skill))
-    if options is None:
-        return False
-    if options.get("exclude") and field.startswith("hide_"):
-        return True
-    return bool(options.get(field))
-
-
 def _achievement_text(achievement: Achievement, own: AchievementOverride | None, lang: Lang) -> str:
     if own is not None and own.text is not None and not own.text.empty:
         return _text(own.text, lang)
@@ -184,9 +175,12 @@ def _group(profile: Profile, o: Overrides, lang: Lang, inherited_ids: set[str], 
     return next((g for g in _groups(profile, o, lang, inherited_ids) if g["id"] == group_id), None)
 
 
-def _candidates(profile: Profile, o: Overrides, resolution: Resolution) -> dict[str, str]:
-    """Skills of the resume's stacks and its unmentioned skills, by `key` (018 §3.6)."""
+def _resume_skills(
+    profile: Profile, o: Overrides, resolution: Resolution
+) -> tuple[dict[str, str], set[str]]:
+    """Skills of the resume by `key` and which of them are in the stacks (018 §3.6)."""
     names: dict[str, str] = {}
+    in_stacks: set[str] = set()
     by_id = {c.id: c for c in profile.companies}
     for rc in resolution.cv.companies:
         company = by_id.get(rc.id)
@@ -194,9 +188,17 @@ def _candidates(profile: Profile, o: Overrides, resolution: Resolution) -> dict[
             continue
         for skill in _effective_stack(company, o):
             names.setdefault(key(skill), skill)
+            in_stacks.add(key(skill))
     for skill in resolution.cv.core_skills:
         names.setdefault(key(skill), skill)
-    return names
+    return names, in_stacks
+
+
+def _hidden_in_skills(profile: Profile, o: Overrides, skill: str, *, in_stack: bool) -> bool:
+    """Whether a skill is hidden in «Навыки» by its flag (018 §3): a stack skill by the flag, a
+    skill without a mention by default unless the flag is explicitly off."""
+    value = _skill_options(profile, o).get(key(skill), {}).get("hide_in_skills")
+    return bool(value) if in_stack else value is not False
 
 
 def _included(resolution: Resolution) -> set[str]:
@@ -285,15 +287,18 @@ def resume_material(ctx: Context) -> dict[str, Any]:
         )
     inherited_ids = set((Overrides.model_validate(ctx.inherited).skill_categories or {}).keys())
     groups = _groups(ctx.profile, o, ctx.lang, inherited_ids)
-    shown_skills = {key(s) for group in cv.skills for s in group.names}
-    in_stacks: dict[str, str] = {}
-    for rc in cv.companies:
-        company = by_id.get(rc.id)
-        if company is not None:
-            for skill in _effective_stack(company, o):
-                in_stacks.setdefault(key(skill), skill)
+    resume_skills, in_stacks = _resume_skills(ctx.profile, o, ctx.resolution)
+    in_groups = {key(skill) for group in groups for skill in group["skills"]}
     hidden_in_skills = sorted(
-        (name for k, name in in_stacks.items() if k not in shown_skills),
+        (
+            name
+            for k, name in resume_skills.items()
+            if _hidden_in_skills(ctx.profile, o, name, in_stack=k in in_stacks)
+        ),
+        key=str.casefold,
+    )
+    not_in_groups = sorted(
+        (name for k, name in resume_skills.items() if k not in in_groups),
         key=str.casefold,
     )
     return {
@@ -303,6 +308,7 @@ def resume_material(ctx: Context) -> dict[str, Any]:
         "hidden_companies": hidden,
         "groups": groups,
         "hidden_in_skills": hidden_in_skills,
+        "not_in_groups": not_in_groups,
         "unmentioned": list(cv.core_skills),
         "my_skills": [
             {"name": s.name, "years": s.years, "shown": not s.hidden}
@@ -412,10 +418,15 @@ class _Validator:
         )
         self.groups = _groups(ctx.profile, self.o, ctx.lang, self.inherited_ids)
         self.group_by_id = {g["id"]: g for g in self.groups}
-        self.candidates = _candidates(ctx.profile, self.o, ctx.resolution)
+        self.candidates, self.stack_keys = _resume_skills(ctx.profile, self.o, ctx.resolution)
         self.my_skills = {key(s.name): s.name for s in my_skills(ctx.profile, ctx.today)}
         self.new_names: set[str] = set()
         self.new_count = 0
+        # The state as the reply leaves it: a show/hide accepted here changes the checks below
+        # (spec 037 §3.2), so the text may come before the show of its achievement.
+        self.planned_included = set(self.included)
+        self.planned_shown: dict[tuple[str, str], bool] = {}
+        self._plan_states()
 
     # -- bookkeeping --
 
@@ -448,23 +459,85 @@ class _Validator:
 
     # -- lookups --
 
-    def company(self, raw: RawSuggestion) -> Company | None:
+    def _company_of(self, raw: RawSuggestion) -> Company | None:
         company = self.by_company.get(raw.company_id or "")
+        if company is not None:
+            return company
+        # A model may omit `company_id` of a nested achievement; an id unique in the profile
+        # still tells which company it is (spec 037 §3.2).
+        if raw.kind.startswith("achievement_") and raw.achievement_id:
+            found = [
+                c
+                for c in self.ctx.profile.companies
+                if self._achievement_of(c, raw.achievement_id) is not None
+            ]
+            if len(found) == 1:
+                return found[0]
+        return None
+
+    def company(self, raw: RawSuggestion) -> Company | None:
+        company = self._company_of(raw)
         if company is None:
             self.warn(raw, f"нет компании {raw.company_id!r}")
         return company
 
+    def _achievement_of(self, company: Company, achievement_id: str | None) -> Achievement | None:
+        return next((a for a in company.achievements if a.id == achievement_id), None)
+
     def achievement(self, raw: RawSuggestion, company: Company) -> Achievement | None:
-        found = next((a for a in company.achievements if a.id == raw.achievement_id), None)
+        found = self._achievement_of(company, raw.achievement_id)
         if found is None:
             self.warn(raw, f"нет достижения {raw.achievement_id!r}")
         return found
 
-    def shown(self, company: Company, achievement: Achievement) -> bool:
+    def _shown_now(self, company: Company, achievement: Achievement) -> bool:
         state = self.ctx.resolution.elements.get(
             f"companies.{company.id}.achievements.{achievement.id}"
         )
         return bool(state and state.included)
+
+    def shown(self, company: Company, achievement: Achievement) -> bool:
+        planned = self.planned_shown.get((company.id, achievement.id))
+        return self._shown_now(company, achievement) if planned is None else planned
+
+    def _plan_states(self) -> None:
+        """The shows/hides the reply accepts, in its order: checks see the state they leave."""
+        seen: set[tuple] = set()
+        for raw in self.reply.suggestions:
+            if raw.kind in ("company_hide", "company_show"):
+                company = self._company_of(raw)
+                if company is None:
+                    continue
+                company_property = ("company", company.id, "include")
+                if company_property in seen:
+                    continue
+                seen.add(company_property)
+                hide = raw.kind == "company_hide"
+                included = company.id in self.planned_included
+                if included == (not hide):
+                    continue
+                if hide and len(self.planned_included) <= 1:
+                    continue
+                if hide:
+                    self.planned_included.discard(company.id)
+                else:
+                    self.planned_included.add(company.id)
+            elif raw.kind in ("achievement_hide", "achievement_show"):
+                company = self._company_of(raw)
+                if company is None or company.id not in self.planned_included:
+                    continue
+                achievement = self._achievement_of(company, raw.achievement_id)
+                if achievement is None:
+                    continue
+                achievement_property = ("achievement", company.id, achievement.id, "include")
+                if achievement_property in seen:
+                    continue
+                seen.add(achievement_property)
+                hide = raw.kind == "achievement_hide"
+                shown = self.shown(company, achievement)
+                if shown == (not hide):
+                    continue
+                self.planned_shown[(company.id, achievement.id)] = not hide
 
     def current_achievement_text(self, company: Company, achievement: Achievement) -> str:
         rc = self.cv_companies.get(company.id)
@@ -549,6 +622,10 @@ class _Validator:
             return self.warn(raw, "состояние компании не меняется")
         if hide and len(self.included) <= 1:
             return self.warn(raw, "нельзя скрыть последнюю компанию")
+        if hide:
+            self.included.discard(company.id)
+        else:
+            self.included.add(company.id)
         self.add(
             raw,
             ref=_company_name(company, self.ctx.lang),
@@ -561,7 +638,7 @@ class _Validator:
         company = self.company(raw)
         if company is None:
             return
-        if company.id not in self.included:
+        if company.id not in self.planned_included:
             return self.warn(raw, "компания скрыта: сначала покажите её")
         if self.conflict(raw, "company", company.id, "position"):
             return
@@ -596,7 +673,7 @@ class _Validator:
         company = self.company(raw)
         if company is None:
             return
-        if company.id not in self.included:
+        if company.id not in self.planned_included:
             return self.warn(raw, "компания скрыта: сначала покажите её")
         if self.conflict(raw, "company", company.id, "stack"):
             return
@@ -649,7 +726,7 @@ class _Validator:
 
     def _achievement_text(self, raw: RawSuggestion) -> None:
         company = self.company(raw)
-        if company is None or company.id not in self.included:
+        if company is None or company.id not in self.planned_included:
             return
         achievement = self.achievement(raw, company)
         if achievement is None:
@@ -679,7 +756,7 @@ class _Validator:
 
     def _achievement_wording(self, raw: RawSuggestion) -> None:
         company = self.company(raw)
-        if company is None or company.id not in self.included:
+        if company is None or company.id not in self.planned_included:
             return
         achievement = self.achievement(raw, company)
         if achievement is None:
@@ -727,14 +804,14 @@ class _Validator:
 
     def _achievement_state(self, raw: RawSuggestion, *, hide: bool) -> None:
         company = self.company(raw)
-        if company is None or company.id not in self.included:
+        if company is None or company.id not in self.planned_included:
             return
         achievement = self.achievement(raw, company)
         if achievement is None:
             return
         if self.conflict(raw, "achievement", company.id, achievement.id, "include"):
             return
-        shown = self.shown(company, achievement)
+        shown = self._shown_now(company, achievement)
         if shown == (not hide):
             return self.warn(raw, "состояние достижения не меняется")
         text = self.current_achievement_text(company, achievement)
@@ -753,7 +830,7 @@ class _Validator:
 
     def _achievement_order(self, raw: RawSuggestion) -> None:
         company = self.company(raw)
-        if company is None or company.id not in self.included:
+        if company is None or company.id not in self.planned_included:
             return
         if self.conflict(raw, "company", company.id, "achievement_order"):
             return
@@ -785,7 +862,12 @@ class _Validator:
             return self.warn(raw, f"навыка «{raw.name}» нет в резюме")
         if self.conflict(raw, "skill", key(name), "hide"):
             return
-        hidden = _option(self.ctx.profile, self.o, name, "hide_in_skills")
+        options = _skill_options(self.ctx.profile, self.o).get(key(name)) or {}
+        if options.get("exclude"):
+            return self.warn(raw, "навык исключён полностью: показ/скрытие в «Навыках» не меняется")
+        hidden = _hidden_in_skills(
+            self.ctx.profile, self.o, name, in_stack=key(name) in self.stack_keys
+        )
         if hidden == hide:
             return self.warn(raw, "состояние навыка не меняется")
         self.add(
@@ -1217,7 +1299,10 @@ def _apply(
     if kind == "skill":
         name = value["skill"]
         hide = bool(value["hide"])
-        base_hidden = _option(ctx.profile, base_o, name, "hide_in_skills")
+        _, base_stack_keys = _resume_skills(ctx.profile, base_o, base)
+        base_hidden = _hidden_in_skills(
+            ctx.profile, base_o, name, in_stack=key(name) in base_stack_keys
+        )
         path = ("skills", name, "hide_in_skills")
         if hide == base_hidden:
             _drop(work, *path)

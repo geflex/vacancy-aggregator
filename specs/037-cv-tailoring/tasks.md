@@ -127,3 +127,22 @@
       адаптация, PDF основы — `tests/test_tailor_db.py`.
 - [x] Проверки: `ruff`, `mypy`, `lint-imports`, `pytest`, `tsc -b`, `oxlint`.
 - [x] Спеки 037 и 032 обновлены; `CLAUDE.md` — правило не трогать стенд пользователя.
+
+## 8. Правки после диагностики (2026-11-26)
+
+- [x] `tailor/schema.py`: `Field(description=…)` у полей `RawSuggestion`; `company_id` — для
+      компаний и достижений, `name` — навык или новая группа, и т. д.
+- [x] `tailor/prompts/suggest.txt`: явный список «вид → поля»; тест сверяет его с `KINDS`.
+- [x] `tailor/material.py`: проверки состояния учитывают показы/скрытия этого же ответа
+      (текст + показ достижения в одном ответе, порядок по итоговому числу показанных).
+- [x] `tailor/material.py`: поиск достижения по уникальному `achievement_id`, если `company_id`
+      не указан.
+- [x] `tailor/material.py`: `hidden_in_skills` — по `hide_in_skills` (с учётом скрытости навыка
+      без упоминания по умолчанию), `not_in_groups` — навыки резюме вне групп; `_skill_state`
+      считает так же.
+- [x] `tests/test_tailor_validate.py`, `tests/test_tailor_material.py`: новые сценарии.
+- [x] `uv run ruff check .`, `uv run ruff format --check src tests`, `uv run mypy`,
+      `uv run lint-imports`, `uv run pytest tests/test_tailor_*.py` — зелёные. В полном
+      `uv run pytest` 3 падения (`test_notification_context_db.py`, `test_notify_template.py`),
+      они воспроизводятся на `main` и не связаны с веткой.
+- [x] PR в `main` — #205 (`Closes #202`, `Closes #203`, `Closes #204`).
