@@ -36,7 +36,7 @@ src/vacancy_aggregator/prompts/
   builtin.py         # каталог builtin.*: id, имя, шаг, requires, текст
   library.py         # Library: встроенные + свои, text(), usage checks, resolve_step()
   store.py           # PromptStore: mtime, последняя валидная версия, save, version
-  builtin/           # тексты встроенных промптов
+  builtin_texts/     # тексты встроенных промптов
     chat.txt
     cover-letter.txt
     analyst.generate_sql.txt
@@ -64,7 +64,7 @@ src/vacancy_aggregator/prompts/
 `builtin.py`:
 
 - таблица `BUILTINS: dict[str, BuiltinPrompt]`; тексты читаются через `importlib.resources`
-  (`files("vacancy_aggregator.prompts").joinpath("builtin/...")`).
+  (`files("vacancy_aggregator.prompts").joinpath("builtin_texts/...")`).
 - `BuiltinPrompt`: `id`, `name`, `step` (`None` для `builtin.chat`/`builtin.cover-letter`),
   `requires`, `text`.
 - `STEP_BUILTINS`: `feature.step` → `builtin.<feature>.<step>`; `DEFAULT_FOR_PRESET` =
@@ -98,7 +98,7 @@ src/vacancy_aggregator/prompts/
 ### 2.4 Тексты
 
 - Перенести файлы:
-  `chat/default_prompt.txt` → `prompts/builtin/chat.txt` (заодно исправить #197: оставить только
+  `chat/default_prompt.txt` → `prompts/builtin_texts/chat.txt` (заодно исправить #197: оставить только
   текст инструкции, без `ROLE =`/`"""`);
   `llm/default_prompt.txt` → `cover-letter.txt`;
   `analyst/prompts/*.txt`, `interview/prompts/*.txt`, `tailor/prompts/suggest.txt`,

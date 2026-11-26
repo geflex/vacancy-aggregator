@@ -1,6 +1,6 @@
 # 050 — Библиотека промптов: отдельно от пресетов и моделей
 
-- **Статус:** Approved (2026-11-26)
+- **Статус:** Implemented (2026-11-26)
 - **Создано:** 2026-11-26
 - **Автор:** geflex
 - **Основа:** [#138](https://github.com/geflex/vacancy-aggregator/issues/138) (B96);
@@ -102,21 +102,21 @@ prompts:
 
 ### 3.3 Встроенные промпты
 
-Встроенные тексты собраны в пакете `vacancy_aggregator.prompts/builtin/` и показываются в
+Встроенные тексты собраны в пакете `vacancy_aggregator.prompts/builtin_texts/` и показываются в
 библиотеке как записи `builtin.*`. Менять и удалять их нельзя; кнопка «Скопировать» создаёт
 **свой** промпт с тем же текстом и `requires`, новым `id` и названием.
 
 | id | Откуда | Где используется по умолчанию |
 |---|---|---|
-| `builtin.chat` | `prompts/builtin/chat.txt` | базовая инструкция всех чатов (всегда, не заменяется) |
-| `builtin.cover-letter` | `prompts/builtin/cover-letter.txt` | общий пресет письма без `prompt` |
-| `builtin.analyst.generate_sql` | `prompts/builtin/analyst.generate_sql.txt` | шаг `generate_sql` без ссылки |
-| `builtin.analyst.answer` | `prompts/builtin/analyst.answer.txt` | шаг `answer` без ссылки |
-| `builtin.interview.ask` | `prompts/builtin/interview.ask.txt` | шаг `ask` без ссылки |
-| `builtin.interview.grade` | `prompts/builtin/interview.grade.txt` | шаг `grade` без ссылки |
-| `builtin.interview.dont_know` | `prompts/builtin/interview.dont_know.txt` | шаг `dont_know` без ссылки |
-| `builtin.tailor.suggest` | `prompts/builtin/tailor.suggest.txt` | шаг `suggest` без ссылки |
-| `builtin.metadata.fill` | `prompts/builtin/metadata.fill.txt` | шаг `fill` без ссылки |
+| `builtin.chat` | `prompts/builtin_texts/chat.txt` | базовая инструкция всех чатов (всегда, не заменяется) |
+| `builtin.cover-letter` | `prompts/builtin_texts/cover-letter.txt` | общий пресет письма без `prompt` |
+| `builtin.analyst.generate_sql` | `prompts/builtin_texts/analyst.generate_sql.txt` | шаг `generate_sql` без ссылки |
+| `builtin.analyst.answer` | `prompts/builtin_texts/analyst.answer.txt` | шаг `answer` без ссылки |
+| `builtin.interview.ask` | `prompts/builtin_texts/interview.ask.txt` | шаг `ask` без ссылки |
+| `builtin.interview.grade` | `prompts/builtin_texts/interview.grade.txt` | шаг `grade` без ссылки |
+| `builtin.interview.dont_know` | `prompts/builtin_texts/interview.dont_know.txt` | шаг `dont_know` без ссылки |
+| `builtin.tailor.suggest` | `prompts/builtin_texts/tailor.suggest.txt` | шаг `suggest` без ссылки |
+| `builtin.metadata.fill` | `prompts/builtin_texts/metadata.fill.txt` | шаг `fill` без ссылки |
 
 Тексты встроенных промптов переезжают в пакет `vacancy_aggregator.prompts`, чтобы библиотека
 могла отдать любой из них и чтобы фичи не зависели от файлов друг друга. Старые импорты
@@ -387,12 +387,12 @@ tailor_presets:
 
 ### 8.3 Поставка
 
-- В `config/prompts.yaml` при обновлении переносятся три промпта из `config/chat.yaml`
-  (`cv-eval`, `cl-eval`, `hh-cover-letter`); команды чата начинают ссылаться на них из нового
-  файла.
+- В `config/prompts.yaml` при обновлении переносятся промпты из `config/chat.yaml` (в поставке —
+  `cv-eval` и `cl-eval`; добавленные пользователем, например `hh-cover-letter`, переносит
+  `va prompts migrate`); команды чата начинают ссылаться на них из нового файла.
 - В `config/llm.yaml` в поставке inline-промптов нет; формат конфига меняется только у полей
   `system_prompt`/`prompts` — если пользователь их не задавал, файл не меняется.
-- `chat/default_prompt.txt` переезжает в `prompts/builtin/chat.txt` и исправляется по #197:
+- `chat/default_prompt.txt` переезжает в `prompts/builtin_texts/chat.txt` и исправляется по #197:
   только текст инструкции, без `ROLE =` и кавычек кода.
 
 ## 9. Правки действующих спек
@@ -447,3 +447,8 @@ tailor_presets:
 
 - 2026-11-26 — создана спека: библиотека `config/prompts.yaml`, встроенные промпты только для
   чтения, ссылки из пресетов и команд, `requires`, миграция старого конфига.
+- 2026-11-26 — реализовано: пакет `prompts/` (встроенные тексты, `Library`, store), ссылки
+  `prompt`/`prompts.<шаг>` в `llm.yaml`, `chat.yaml` без библиотеки, `/api/prompts`, вкладка
+  «Настройки → Промпты», `llm_generations.prompt_id`, `va prompts migrate`; исправлен #197.
+  Тесты: конфиги, API, миграция; полный прогон — кроме трёх известных падений уведомлений,
+  которые воспроизводятся и на `main`.
