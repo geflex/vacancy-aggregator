@@ -127,3 +127,20 @@
       адаптация, PDF основы — `tests/test_tailor_db.py`.
 - [x] Проверки: `ruff`, `mypy`, `lint-imports`, `pytest`, `tsc -b`, `oxlint`.
 - [x] Спеки 037 и 032 обновлены; `CLAUDE.md` — правило не трогать стенд пользователя.
+
+## 8. Правки после диагностики (2026-11-26)
+
+- [ ] `tailor/schema.py`: `Field(description=…)` у полей `RawSuggestion`; `company_id` — для
+      компаний и достижений, `name` — навык или новая группа, и т. д.
+- [ ] `tailor/prompts/suggest.txt`: явный список «вид → поля»; тест сверяет его с `KINDS`.
+- [ ] `tailor/material.py`: проверки состояния учитывают показы/скрытия этого же ответа
+      (текст + показ достижения в одном ответе, порядок по итоговому числу показанных).
+- [ ] `tailor/material.py`: поиск достижения по уникальному `achievement_id`, если `company_id`
+      не указан.
+- [ ] `tailor/material.py`: `hidden_in_skills` — по `hide_in_skills` (с учётом скрытости навыка
+      без упоминания по умолчанию), `not_in_groups` — навыки резюме вне групп; `_skill_state`
+      считает так же.
+- [ ] `tests/test_tailor_validate.py`, `tests/test_tailor_material.py`: новые сценарии.
+- [ ] `uv run ruff check .`, `uv run ruff format .`, `uv run mypy`, `uv run lint-imports`,
+      `uv run pytest` — зелёные.
+- [ ] PR в `main` (`Closes #202`, `Closes #203`, `Closes #204`).
