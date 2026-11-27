@@ -968,6 +968,11 @@ class ChatThread(Base):
     cv_variant_id: Mapped[int | None] = mapped_column(
         ForeignKey("cv_variants.id", ondelete="SET NULL")
     )
+    # The vacancy a general chat puts into its context (spec 051 §4); always null for a chat of a
+    # vacancy, whose `vacancy_id` is both the owner and the context.
+    context_vacancy_id: Mapped[int | None] = mapped_column(
+        ForeignKey("vacancies.id", ondelete="SET NULL")
+    )
     preset_id: Mapped[str | None] = mapped_column(Text)
     # The active leaf; no FK: the message is checked on read and fixed if it is gone.
     current_leaf_id: Mapped[int | None] = mapped_column(BigInteger)

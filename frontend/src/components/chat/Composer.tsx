@@ -13,6 +13,8 @@ interface Props {
   busy: boolean
   draftKey: string
   disabled?: boolean
+  /** What the empty field says (the vacancy chat and the general chat differ, spec 051 §3.5). */
+  placeholder?: string
   /** Why a command cannot run here (`null` — it can). */
   problem: (command: ChatCommandOut) => string | null
   /** A command picked outside the field (the empty chat's command cards). */
@@ -27,7 +29,7 @@ interface Props {
  * The chat's input (spec 045 §10.4): a multi-line field, the command hints on `/` that float over
  * the feed, a command chip and the draft kept in the browser per chat.
  */
-export function Composer({ commands, presets, presetId, onPreset, busy, draftKey, disabled, problem, seed, onSeedUsed, onSend, onStop }: Props) {
+export function Composer({ commands, presets, presetId, onPreset, busy, draftKey, disabled, placeholder, problem, seed, onSeedUsed, onSend, onStop }: Props) {
   const [text, setText] = useState(() => readChatDraft(draftKey).text)
   const [command, setCommand] = useState<string | null>(() => readChatDraft(draftKey).command)
   const [hints, setHints] = useState(false)
@@ -176,7 +178,7 @@ export function Composer({ commands, presets, presetId, onPreset, busy, draftKey
             minRows={1}
             maxRows={8}
             aria-label="Сообщение"
-            placeholder={selected ? 'Уточнение к команде (необязательно)' : 'Спросите что угодно о вакансии или начните с команды /'}
+            placeholder={selected ? 'Уточнение к команде (необязательно)' : (placeholder ?? 'Спросите что угодно о вакансии или начните с команды /')}
             value={text}
             disabled={busy || disabled}
             styles={{ input: { minHeight: 36 } }}

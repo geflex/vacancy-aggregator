@@ -32,7 +32,8 @@ import type { ChatMessage, ChatMessageDetail } from '../../api/types'
 import { formatDate } from '../../lib/format'
 
 export interface MessageActions {
-  vacancyId: number
+  /** The chat's effective vacancy: absent in a general chat without one (spec 051 §3.3). */
+  vacancyId: number | null
   busy: boolean
   onRegenerate: (message: ChatMessage) => void
   onEdit: (message: ChatMessage) => void
@@ -142,7 +143,7 @@ function AssistantActions({ chatId, message, actions }: {
           </ActionIcon>
         </Tooltip>
       )}
-      {message.status === 'done' && message.content.trim() && (!isLetter || !draftUpdated) && (
+      {actions.vacancyId !== null && message.status === 'done' && message.content.trim() && (!isLetter || !draftUpdated) && (
         <Tooltip label={isLetter ? 'Сделать черновиком сопроводительного' : 'Сохранить как черновик сопроводительного'}>
           <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => actions.onSaveDraft(message)}>
             <IconDeviceFloppy size={14} />
@@ -247,9 +248,11 @@ export function ChatMessageView({ chatId, message, actions }: {
             <Stack gap="xs">
               <Box className="chat-letter">{message.content}</Box>
               <Group gap="xs">
-                <Button size="xs" variant="light" component={Link} to={`/vacancies/${actions.vacancyId}?apply=1`}>
-                  Открыть отклик
-                </Button>
+                {actions.vacancyId !== null && (
+                  <Button size="xs" variant="light" component={Link} to={`/vacancies/${actions.vacancyId}?apply=1`}>
+                    Открыть отклик
+                  </Button>
+                )}
                 {message.status === 'done' && draftUpdated && (
                   <Badge size="sm" variant="light" color="green">черновик обновлён</Badge>
                 )}

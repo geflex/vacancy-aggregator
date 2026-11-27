@@ -34,11 +34,16 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-async def list_(session: AsyncSession, vacancy_id: int) -> list[ThreadRow]:
+async def list_(session: AsyncSession, vacancy_id: int | None) -> list[ThreadRow]:
+    """Chats of a vacancy; `None` — the general chats, those without a vacancy (spec 051 §3.1)."""
     threads = list(
         await session.scalars(
             select(ChatThread)
-            .where(ChatThread.vacancy_id == vacancy_id)
+            .where(
+                ChatThread.vacancy_id.is_(None)
+                if vacancy_id is None
+                else ChatThread.vacancy_id == vacancy_id
+            )
             .order_by(ChatThread.updated_at.desc(), ChatThread.id.desc())
         )
     )
@@ -59,16 +64,18 @@ async def list_(session: AsyncSession, vacancy_id: int) -> list[ThreadRow]:
 
 async def create(
     session: AsyncSession,
-    vacancy_id: int,
+    vacancy_id: int | None,
     *,
     cv_variant_id: int | None = None,
     preset_id: str | None = None,
+    context_vacancy_id: int | None = None,
 ) -> ChatThread:
     row = ChatThread(
         vacancy_id=vacancy_id,
         title=DEFAULT_TITLE,
         cv_variant_id=cv_variant_id,
         preset_id=preset_id,
+        context_vacancy_id=context_vacancy_id,
     )
     session.add(row)
     await session.flush()
@@ -331,6 +338,7 @@ def thread_dict(row: ThreadRow) -> dict[str, Any]:
     return {
         "id": t.id,
         "vacancy_id": t.vacancy_id,
+        "context_vacancy_id": t.context_vacancy_id,
         "title": t.title,
         "cv_variant_id": t.cv_variant_id,
         "preset_id": t.preset_id,
@@ -342,7 +350,10 @@ def thread_dict(row: ThreadRow) -> dict[str, Any]:
 
 
 async def detail(
-    session: AsyncSession, thread: ChatThread, vacancy_title: str | None
+    session: AsyncSession,
+    thread: ChatThread,
+    vacancy_title: str | None,
+    context_vacancy_title: str | None = None,
 ) -> dict[str, Any]:
     """The thread with the active branch; each message carries its versions."""
     branch = await path(session, thread)
@@ -357,4 +368,9 @@ async def detail(
         .limit(1)
     )
     base = thread_dict(ThreadRow(thread, count or 0, last))
-    return {**base, "vacancy_title": vacancy_title, "messages": messages}
+    return {
+        **base,
+        "vacancy_title": vacancy_title,
+        "context_vacancy_title": context_vacancy_title,
+        "messages": messages,
+    }

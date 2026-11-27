@@ -145,15 +145,27 @@ async def list_chats(session: SessionDep, vacancy_id: int) -> list[ChatOut]:
     return [_chat_out(row) for row in await threads.list_(session, vacancy_id)]
 
 
-@router.post("/vacancies/{vacancy_id}/chats", response_model=ChatOut, status_code=201)
-async def create_chat(session: SessionDep, vacancy_id: int, body: ChatCreate) -> ChatOut:
-    await _vacancy(session, vacancy_id)
+@router.get("/chats", response_model=list[ChatOut])
+async def list_general_chats(session: SessionDep) -> list[ChatOut]:
+    """The general chats, those without a vacancy (spec 051 §3.1, §5)."""
+    return [_chat_out(row) for row in await threads.list_(session, None)]
+
+
+@router.post("/chats", response_model=ChatOut, status_code=201)
+async def create_general_chat(session: SessionDep, body: ChatCreate) -> ChatOut:
+    if body.context_vacancy_id is not None:
+        await _vacancy(session, body.context_vacancy_id)
     thread = await threads.create(
-        session, vacancy_id, cv_variant_id=body.cv_variant_id, preset_id=body.preset_id
+        session,
+        None,
+        cv_variant_id=body.cv_variant_id,
+        preset_id=body.preset_id,
+        context_vacancy_id=body.context_vacancy_id,
     )
     return ChatOut(
         id=thread.id,
-        vacancy_id=thread.vacancy_id,
+        vacancy_id=None,
+        context_vacancy_id=thread.context_vacancy_id,
         title=thread.title,
         cv_variant_id=thread.cv_variant_id,
         preset_id=thread.preset_id,
@@ -164,6 +176,33 @@ async def create_chat(session: SessionDep, vacancy_id: int, body: ChatCreate) ->
     )
 
 
+@router.post("/vacancies/{vacancy_id}/chats", response_model=ChatOut, status_code=201)
+async def create_chat(session: SessionDep, vacancy_id: int, body: ChatCreate) -> ChatOut:
+    await _vacancy(session, vacancy_id)
+    thread = await threads.create(
+        session, vacancy_id, cv_variant_id=body.cv_variant_id, preset_id=body.preset_id
+    )
+    return ChatOut(
+        id=thread.id,
+        vacancy_id=thread.vacancy_id,
+        context_vacancy_id=None,
+        title=thread.title,
+        cv_variant_id=thread.cv_variant_id,
+        preset_id=thread.preset_id,
+        created_at=thread.created_at,
+        updated_at=thread.updated_at,
+        message_count=0,
+        last_message=None,
+    )
+
+
+async def _context_vacancy_title(session: Any, thread: Any) -> str | None:
+    if thread.context_vacancy_id is None:
+        return None
+    vacancy = await vacancies.find(session, thread.context_vacancy_id)
+    return vacancy.effective_title if vacancy else None
+
+
 @router.get("/chats/{chat_id}", response_model=ChatDetail)
 async def get_chat(session: SessionDep, chat_id: int) -> ChatDetail:
     try:
@@ -171,7 +210,12 @@ async def get_chat(session: SessionDep, chat_id: int) -> ChatDetail:
     except threads.ChatNotFound as exc:
         raise HTTPException(404, "чат не найден") from exc
     vacancy = await vacancies.find(session, thread.vacancy_id) if thread.vacancy_id else None
-    data = await threads.detail(session, thread, vacancy.effective_title if vacancy else None)
+    data = await threads.detail(
+        session,
+        thread,
+        vacancy.effective_title if vacancy else None,
+        await _context_vacancy_title(session, thread),
+    )
     return ChatDetail(**data)
 
 
@@ -191,9 +235,15 @@ async def patch_chat(session: SessionDep, chat_id: int, body: ChatPatch) -> Chat
         fields["cv_variant_id"] = body.cv_variant_id
     if "preset_id" in body.model_fields_set:
         fields["preset_id"] = body.preset_id
+    if "context_vacancy_id" in body.model_fields_set:
+        if thread.vacancy_id is not None:
+            raise HTTPException(422, "у чата по вакансии контекст — его вакансия")
+        if body.context_vacancy_id is not None:
+            await _vacancy(session, body.context_vacancy_id)
+        fields["context_vacancy_id"] = body.context_vacancy_id
     if fields:
         await threads.patch(session, thread, fields=fields)
-    rows = await threads.list_(session, thread.vacancy_id) if thread.vacancy_id else []
+    rows = await threads.list_(session, thread.vacancy_id)
     row = next((r for r in rows if r.thread.id == thread.id), None)
     return (
         _chat_out(row)
@@ -201,6 +251,7 @@ async def patch_chat(session: SessionDep, chat_id: int, body: ChatPatch) -> Chat
         else ChatOut(
             id=thread.id,
             vacancy_id=thread.vacancy_id,
+            context_vacancy_id=thread.context_vacancy_id,
             title=thread.title,
             cv_variant_id=thread.cv_variant_id,
             preset_id=thread.preset_id,
@@ -320,7 +371,12 @@ async def activate(
         raise _http(exc) from exc
     thread = await threads.get(session, chat_id)
     vacancy = await vacancies.find(session, thread.vacancy_id) if thread.vacancy_id else None
-    data = await threads.detail(session, thread, vacancy.effective_title if vacancy else None)
+    data = await threads.detail(
+        session,
+        thread,
+        vacancy.effective_title if vacancy else None,
+        await _context_vacancy_title(session, thread),
+    )
     return ChatDetail(**data)
 
 

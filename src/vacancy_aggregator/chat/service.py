@@ -9,6 +9,7 @@ import asyncio
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, cast
 
 import httpx
@@ -19,6 +20,7 @@ from vacancy_aggregator.chat import context, threads
 from vacancy_aggregator.chat.commands import CLEAR, HELP, help_text, parse_input
 from vacancy_aggregator.chat.config import ChatCommand, ChatConfig, ContextBlock
 from vacancy_aggregator.companies import registry as company_registry
+from vacancy_aggregator.cv.resolve import resolve
 from vacancy_aggregator.db.models import ChatMessage, ChatThread, CvVariant, Vacancy
 from vacancy_aggregator.domain import cover_letter_draft as draft_domain
 from vacancy_aggregator.domain import cv as cv_domain
@@ -183,6 +185,21 @@ async def _resume(
     return variant, letter_prompt.resume_text(resolution.cv), resolution.cv.lang
 
 
+async def _profile(session: AsyncSession, registry: Registry) -> str:
+    """The current profile in the resume text, without contacts (spec 051 §3.2).
+
+    A general chat has no chosen resume by default: the profile is its resume layer."""
+    try:
+        row = await cv_domain.get_profile(session)
+        profile = cv_domain.parse_profile(row.document)
+    except CvError as exc:
+        raise ChatUnavailable(
+            "Профиль резюме не читается: проверьте его в «Резюме → Профиль»."
+        ) from exc
+    resolution = resolve(profile, {}, registry, date.today(), show_projects=True)
+    return letter_prompt.resume_text(resolution.cv)
+
+
 def _segment(rows: list[ChatMessage]) -> list[ChatMessage]:
     """Only what follows the last `/clear` goes to the model (spec 045 §3.5, §5.4)."""
     for index in range(len(rows) - 1, -1, -1):
@@ -278,11 +295,15 @@ async def prepare(
     """Checks the command, writes the user's message and the assistant's placeholder."""
     async with factory.begin() as session:
         thread = await threads.get(session, thread_id)
-        if thread.vacancy_id is None:
-            raise ChatInvalid("чат без вакансии: этот этап поддерживает только чаты по вакансии")
-        vacancy = await vacancies.find(session, thread.vacancy_id)
-        if vacancy is None:
-            raise ChatInvalid("вакансия не найдена")
+        # `vacancy` — the owner of the chat, `context_vacancy` — what its blocks see (spec 051).
+        vacancy: Vacancy | None = None
+        if thread.vacancy_id is not None:
+            vacancy = await vacancies.find(session, thread.vacancy_id)
+            if vacancy is None:
+                raise ChatInvalid("вакансия не найдена")
+        context_vacancy = vacancy
+        if context_vacancy is None and thread.context_vacancy_id is not None:
+            context_vacancy = await vacancies.find(session, thread.context_vacancy_id)
 
         command_id: str | None
         source_message: ChatMessage | None = None
@@ -348,14 +369,28 @@ async def prepare(
             cmd = chat.command(command_id)
             if cmd is None or not cmd.enabled:
                 raise ChatInvalid(f"неизвестная или отключённая команда /{command_id}")
+        # Feature commands open the vacancy's screens and create its records (spec 051 §3.3).
+        if cmd is not None and cmd.kind != "prompt" and vacancy is None:
+            raise ChatUnavailable("команда доступна только в чате по вакансии")
 
         assert user_message is not None or regenerate_message_id is not None
         if user_message is None:
             raise ChatInvalid("сообщение не найдено")
-        vacancy_data = await _vacancy_data(session, vacancy)
-        draft = await draft_domain.get(session, vacancy.id)
+        vacancy_data = (
+            await _vacancy_data(session, context_vacancy) if context_vacancy is not None else None
+        )
+        draft = (
+            await draft_domain.get(session, context_vacancy.id)
+            if context_vacancy is not None
+            else None
+        )
 
         if cmd is None:
+            # A general chat always has its resume layer: the profile when no variant is chosen.
+            if thread.vacancy_id is None:
+                kinds = ["resume"] + (["vacancy"] if context_vacancy is not None else [])
+            else:
+                kinds = ["vacancy", "resume"] if thread.cv_variant_id else ["vacancy"]
             return await _prepare_text(
                 session,
                 thread,
@@ -368,12 +403,14 @@ async def prepare(
                 secrets=secrets,
                 registry=registry,
                 command_prompt=None,
-                kinds=["vacancy", "resume"] if thread.cv_variant_id else ["vacancy"],
+                kinds=kinds,
                 history=True,
                 preset_id=preset_id,
                 regenerate=regenerate_message_id is not None,
             )
         if cmd.kind == "prompt":
+            if context_vacancy is None and any(k in ("vacancy", "draft") for k in cmd.context):
+                raise ChatUnavailable("выберите вакансию в шапке чата")
             prompt = get_library().get(cmd.prompt or "")
             if prompt is None:
                 raise ChatInvalid(
@@ -399,6 +436,7 @@ async def prepare(
                 command_id=cmd.id,
             )
         if cmd.kind == "cover_letter":
+            assert vacancy is not None
             return await _prepare_letter(
                 session,
                 thread,
@@ -414,6 +452,7 @@ async def prepare(
                 regenerate=regenerate_message_id is not None,
             )
         if cmd.kind == "tailor":
+            assert vacancy is not None
             return await _prepare_tailor(
                 session,
                 thread,
@@ -428,6 +467,7 @@ async def prepare(
                 regenerate=regenerate_message_id is not None,
             )
         # interview: only a card with the link to the existing session dialog (spec §7.4)
+        assert vacancy is not None
         card = await _assistant(
             session,
             thread,
@@ -458,7 +498,7 @@ async def _prepare_text(
     user_message: ChatMessage,
     *,
     assistant_parent: int,
-    vacancy_data: context.VacancyData,
+    vacancy_data: context.VacancyData | None,
     draft: Any,
     llm: LlmConfig,
     chat: ChatConfig,
@@ -473,8 +513,11 @@ async def _prepare_text(
 ) -> Plan:
     ready = _general_preset(llm, secrets, preset_id, thread.preset_id, chat.default_preset)
     resume_text: str | None = None
-    if "resume" in kinds and thread.cv_variant_id is not None:
-        _, resume_text, _ = await _resume(session, thread.cv_variant_id, registry)
+    if "resume" in kinds:
+        if thread.cv_variant_id is not None:
+            _, resume_text, _ = await _resume(session, thread.cv_variant_id, registry)
+        elif thread.vacancy_id is None:
+            resume_text = await _profile(session, registry)
     blocks = _blocks(
         kinds,
         vacancy=vacancy_data,
@@ -866,14 +909,16 @@ async def save_draft(
     """Saves a free assistant answer as the letter draft (spec §7.5)."""
     async with factory.begin() as session:
         thread = await threads.get(session, thread_id)
-        if thread.vacancy_id is None:
+        # A general chat saves into its context vacancy (spec 051 §3.3 p. 5).
+        vacancy_id = thread.vacancy_id or thread.context_vacancy_id
+        if vacancy_id is None:
             raise ChatInvalid("у чата нет вакансии")
         message = await threads.get_message(session, thread_id, message_id)
         if message.role != "assistant" or message.kind not in ("text", "cover_letter"):
             raise ChatInvalid("сохранить как черновик можно только ответ ассистента с текстом")
         if message.status == "error":
             raise ChatInvalid("нельзя сохранить ответ с ошибкой")
-        existing = await draft_domain.get(session, thread.vacancy_id)
+        existing = await draft_domain.get(session, vacancy_id)
         lang = existing.lang if existing is not None else "ru"
         if existing is None and thread.cv_variant_id is not None:
             try:
@@ -882,7 +927,7 @@ async def save_draft(
                 lang = "ru"
         draft = await draft_domain.upsert(
             session,
-            thread.vacancy_id,
+            vacancy_id,
             text=message.content,
             lang=lang,
             cv_variant_id=thread.cv_variant_id,

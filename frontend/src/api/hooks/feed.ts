@@ -38,8 +38,12 @@ export function useDedupStatus(sourceId?: string) {
   })
 }
 
-export function useVacancy(id: number) {
-  return useQuery({ queryKey: keys.vacancy(id), queryFn: () => api<VacancyDetail>(`/vacancies/${id}`) })
+export function useVacancy(id: number, enabled = true) {
+  return useQuery({
+    queryKey: keys.vacancy(id),
+    queryFn: () => api<VacancyDetail>(`/vacancies/${id}`),
+    enabled,
+  })
 }
 
 /** What the platform changed in the vacancy, newest first (spec 028 §5). */

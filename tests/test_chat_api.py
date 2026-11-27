@@ -426,3 +426,79 @@ async def test_cover_letter_writes_the_draft(client) -> None:
     body = client.provider.body()
     assert "## Черновик сопроводительного письма" in body["system"]
     assert "Ответ" in body["system"]
+
+
+# --- general chats (spec 051) --------------------------------------------------------------------
+
+
+async def _general(client, **body) -> int:
+    r = await client.post("/api/chats", json=body)
+    assert r.status_code == 201, r.text
+    data = r.json()
+    assert data["vacancy_id"] is None
+    return data["id"]
+
+
+async def test_general_chat_uses_the_profile_and_no_vacancy(client) -> None:
+    r = await client.put("/api/cv/profile", json={"document": PROFILE, "version": 1})
+    assert r.status_code == 200, r.text
+    chat_id = await _general(client)
+    detail = (await client.get(f"/api/chats/{chat_id}")).json()
+    assert detail["context_vacancy_id"] is None
+    assert detail["vacancy_title"] is None and detail["context_vacancy_title"] is None
+    assert [c["id"] for c in (await client.get("/api/chats")).json()] == [chat_id]
+    assert (await client.get(f"/api/vacancies/{client.vacancy_id}/chats")).json() == []
+
+    events = await _send(client, chat_id, "Что у меня с опытом?")
+    assert events[-1]["done"] is True
+    system = client.provider.body()["system"]
+    assert "Иван Петров" in system  # the profile is the general chat's resume layer
+    assert "## Вакансия" not in system  # no vacancy by default
+
+    # The context vacancy is optional: once chosen, both the block and the title are there.
+    r = await client.patch(f"/api/chats/{chat_id}", json={"context_vacancy_id": client.vacancy_id})
+    assert r.status_code == 200, r.text
+    assert r.json()["context_vacancy_id"] == client.vacancy_id
+    detail = (await client.get(f"/api/chats/{chat_id}")).json()
+    assert detail["context_vacancy_title"] == "Python-разработчик"
+    await _send(client, chat_id, "Сравни с вакансией")
+    system = client.provider.body()["system"]
+    assert "## Вакансия" in system and "Acme" in system
+
+
+async def test_general_chat_commands_need_a_vacancy(client) -> None:
+    chat_id = await _general(client)
+    for command in ("/cv-tailor", "/cl-write", "/interview-prepare", "/cv-eval"):
+        r = await client.post(f"/api/chats/{chat_id}/messages", json={"content": command})
+        assert r.status_code == 409, (command, r.text)
+    assert client.provider.requests == []
+
+    # /cl-eval is a prompt command: with a context vacancy it reads that vacancy's draft.
+    await client.patch(f"/api/chats/{chat_id}", json={"context_vacancy_id": client.vacancy_id})
+    r = await client.post(f"/api/chats/{chat_id}/messages", json={"content": "/cv-eval"})
+    assert r.status_code == 200, r.text
+    assert "## Вакансия" in client.provider.body()["system"]
+    # Feature commands stay unavailable even with the context vacancy.
+    r = await client.post(f"/api/chats/{chat_id}/messages", json={"content": "/cl-write"})
+    assert r.status_code == 409, r.text
+
+
+async def test_general_chat_saves_draft_to_the_context_vacancy(client) -> None:
+    chat_id = await _general(client, context_vacancy_id=client.vacancy_id)
+    events = await _send(client, chat_id, "Напиши письмо")
+    message_id = events[-1]["message"]["id"]
+    r = await client.post(f"/api/chats/{chat_id}/messages/{message_id}/save-draft")
+    assert r.status_code == 200, r.text
+    assert r.json()["draft"]["text"] == "Ответ"
+    assert (await client.get(f"/api/vacancies/{client.vacancy_id}/cover-letter-draft")).json()[
+        "text"
+    ] == "Ответ"
+
+
+async def test_vacancy_chat_has_no_context_vacancy(client) -> None:
+    chat_id = await _chat(client)
+    r = await client.patch(f"/api/chats/{chat_id}", json={"context_vacancy_id": client.vacancy_id})
+    assert r.status_code == 422, r.text
+    general_id = await _general(client)
+    r = await client.patch(f"/api/chats/{general_id}", json={"context_vacancy_id": 999_999})
+    assert r.status_code == 404, r.text

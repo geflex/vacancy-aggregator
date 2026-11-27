@@ -51,6 +51,8 @@ class ChatConfigWrite(BaseModel):
 class ChatOut(BaseModel):
     id: int
     vacancy_id: int | None
+    # The vacancy a general chat puts into its context (spec 051 §4); null for a chat of a vacancy.
+    context_vacancy_id: int | None
     title: str
     cv_variant_id: int | None
     preset_id: str | None
@@ -90,18 +92,21 @@ class ChatMessageDetail(ChatMessageOut):
 
 class ChatDetail(ChatOut):
     vacancy_title: str | None
+    context_vacancy_title: str | None = None
     messages: list[ChatMessageOut]
 
 
 class ChatCreate(BaseModel):
     cv_variant_id: int | None = None
     preset_id: str | None = None
+    context_vacancy_id: int | None = None
 
 
 class ChatPatch(BaseModel):
     title: str | None = None
     cv_variant_id: int | None = None
     preset_id: str | None = None
+    context_vacancy_id: int | None = None
 
 
 class ChatSend(BaseModel):
