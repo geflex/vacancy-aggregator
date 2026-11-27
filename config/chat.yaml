@@ -41,6 +41,21 @@ commands:
     kind: interview
     preset: null
 
+  # Разбор ленты (спека 052): самодостаточная команда со своим провайдером, моделью и
+  # промптами шагов. Запускается кнопкой ленты, в подсказке / не показывается.
+  - id: feed-review
+    name: Разобрать ленту
+    description: Разбор текущей выдачи ленты и предложения действий
+    kind: feed_review
+    provider: moonshot
+    model: kimi-k3.1-pro
+    params:
+      max_tokens: 4000
+      temperature: 0.2
+    prompts:
+      triage: builtin.feed-review.triage
+      decide: builtin.feed-review.decide
+
 limits:
   history_chars: 60000
   vacancy_chars: 12000

@@ -1,14 +1,23 @@
-import { Alert, Anchor, Button, Center, Checkbox, Group, Loader, Stack, Text, Title } from '@mantine/core'
+import { Alert, Anchor, Button, Center, Checkbox, Group, Loader, Stack, Text, Title, Tooltip } from '@mantine/core'
 import { useIntersection } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
-import { IconEyeOff, IconPlayerPlay, IconTrash } from '@tabler/icons-react'
+import { IconEyeOff, IconListSearch, IconPlayerPlay, IconTrash } from '@tabler/icons-react'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 
-import { api } from '../api/client'
-import { useDedupStatus, useFeed, useInvalidateVacancies, useMarkSeen, useRunSources, useSources, useToday } from '../api/hooks'
+import { ApiError, api } from '../api/client'
+import {
+  useDedupStatus,
+  useFeed,
+  useInvalidateVacancies,
+  useMarkSeen,
+  useRunSources,
+  useSources,
+  useStartFeedReview,
+  useToday,
+} from '../api/hooks'
 import type { FeedFilters, HideReason } from '../api/types'
 import { DeleteHint, DontExclude } from '../components/DontExclude'
 import { FiltersPanel } from '../components/FiltersPanel'
@@ -170,7 +179,32 @@ export function FeedPage() {
   const markSeen = useMarkSeen()
   const bulkDelete = useBulkDelete(filters)
   const bulkHide = useBulkHide(filters)
+  const review = useStartFeedReview()
+  const navigate = useNavigate()
   const source = sources.data?.find((s) => s.id === sourceId)
+  const startReview = () =>
+    review.mutate(
+      { filters, sort: urlFilters.sort ?? 'match' },
+      {
+        onSuccess: (data) => {
+          if (data.limited > 0) {
+            notifications.show({
+              message: `В прогон вошло ${data.counts.total ?? ''}; ещё ${data.limited} — следующий запуск продолжит.`,
+            })
+          }
+          navigate(`/chats/${data.thread_id}`)
+        },
+        onError: (error) => {
+          notifications.show({
+            color: 'red',
+            message:
+              error instanceof ApiError
+                ? error.message
+                : 'Не удалось запустить разбор ленты',
+          })
+        },
+      },
+    )
 
   // "New" badges are relative to the previous visit of this feed (spec §8.1).
   const feedKey = sourceId ? `source:${sourceId}` : 'all'
@@ -236,6 +270,17 @@ export function FeedPage() {
               Обновить источник
             </Button>
           )}
+          <Tooltip label="Разобрать текущую выдачу в чате; лимит — в «Настройки → Чат»">
+            <Button
+              size="xs"
+              variant="light"
+              leftSection={<IconListSearch size={14} />}
+              loading={review.isPending}
+              onClick={startReview}
+            >
+              Разобрать
+            </Button>
+          </Tooltip>
           <Button size="xs" variant="subtle" color="gray" leftSection={<IconEyeOff size={14} />} onClick={bulkHide}>
             Скрыть отфильтрованные
           </Button>

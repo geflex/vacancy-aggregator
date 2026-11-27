@@ -1,6 +1,6 @@
 // Vacancy chat and the cover letter draft (specs 045, 046).
 
-export type CommandKind = 'prompt' | 'tailor' | 'cover_letter' | 'interview'
+export type CommandKind = 'prompt' | 'tailor' | 'cover_letter' | 'interview' | 'feed_review'
 export type ContextBlock = 'vacancy' | 'resume' | 'draft'
 export type LetterLang = 'auto' | 'ru' | 'en'
 
@@ -14,6 +14,11 @@ export interface ChatCommand {
   history: boolean
   preset: string | null
   lang: LetterLang
+  /** A self-contained feed review command (spec 052 §6.1). */
+  provider: string | null
+  model: string | null
+  params: Record<string, unknown>
+  prompts: Record<string, string>
   enabled: boolean
 }
 
@@ -45,7 +50,7 @@ export interface ChatConfigWrite {
 }
 
 export type ChatRole = 'user' | 'assistant' | 'note'
-export type ChatKind = 'text' | 'clear' | 'help' | 'cover_letter' | 'tailor' | 'interview'
+export type ChatKind = 'text' | 'clear' | 'help' | 'cover_letter' | 'tailor' | 'interview' | 'feed_review'
 export type ChatStatus = 'done' | 'running' | 'stopped' | 'error'
 
 export interface ChatMessage {

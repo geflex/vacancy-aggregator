@@ -19,16 +19,30 @@ import { formatPlaces, usePlaceIndex } from '../lib/places'
 import { publicationHint, publicationRange } from '../lib/publication'
 import { vacancyLink } from '../lib/match'
 
-export function MetaBadges({ md }: { md: VacancyItem['metadata'] }) {
+const ORIGIN_LABELS: Record<string, string> = {
+  platform: 'площадка',
+  extracted: 'из текста',
+  llm: 'LLM',
+  manual: 'вручную',
+  mixed: 'смешано / из группы',
+  missing: 'не задано',
+}
+
+export function MetaBadges({ md, origins }: { md: VacancyItem['metadata']; origins?: Record<string, string> }) {
   const language = useLanguageSettings()
+  const withOrigin = (field: string, badge: ReactNode, key: string) => {
+    const origin = origins?.[field]
+    if (!origin) return badge
+    return <Tooltip key={key} label={`Источник: ${ORIGIN_LABELS[origin] ?? origin}`}>{badge}</Tooltip>
+  }
   // Spec 013 §4.1: specializations first; no employment, the minimal experience instead.
   const badges: ReactNode[] = []
-  for (const s of asList(md.specialization)) badges.push(<Badge key={`sp-${s}`} variant="light" color="indigo" tt="none">{s}</Badge>)
-  for (const f of asList(md.work_format)) badges.push(<Badge key={`wf-${f}`} variant="light" color="teal">{valueLabel('work_format', f)}</Badge>)
-  if (md.seniority) badges.push(<Badge key="sen" variant="light" color="grape">{valueLabel('seniority', String(md.seniority))}</Badge>)
+  for (const s of asList(md.specialization)) badges.push(withOrigin('specialization', <Badge key={`sp-${s}`} variant="light" color="indigo" tt="none">{s}</Badge>, `sp-${s}`))
+  for (const f of asList(md.work_format)) badges.push(withOrigin('work_format', <Badge key={`wf-${f}`} variant="light" color="teal">{valueLabel('work_format', f)}</Badge>, `wf-${f}`))
+  if (md.seniority) badges.push(withOrigin('seniority', <Badge key="sen" variant="light" color="grape">{valueLabel('seniority', String(md.seniority))}</Badge>, 'sen'))
   const experience = experienceLabel(md.experience_min)
-  if (experience) badges.push(<Badge key="exp" variant="light" color="gray" tt="none">{experience}</Badge>)
-  if (md.english_level) badges.push(<Badge key="en" variant="light" color="blue">EN {String(md.english_level)}</Badge>)
+  if (experience) badges.push(withOrigin('experience_min', <Badge key="exp" variant="light" color="gray" tt="none">{experience}</Badge>, 'exp'))
+  if (md.english_level) badges.push(withOrigin('english_level', <Badge key="en" variant="light" color="blue">EN {String(md.english_level)}</Badge>, 'en'))
   // The language of the text (spec 030 §6.1): all but the norm; not allowed ones in orange.
   for (const l of languageBadges(md.language, language.allowed)) {
     badges.push(
@@ -184,7 +198,7 @@ export function VacancyCard({ v, extra, rank }: { v: VacancyItem; extra?: ReactN
           <HideStateBadges v={v} />
           {v.hidden && <Badge size="sm" color="gray" variant="outline">скрыта</Badge>}
           {v.is_archived && <Badge size="sm" color="gray">архив</Badge>}
-          <MetaBadges md={v.metadata} />
+          <MetaBadges md={v.metadata} origins={v.metadata_origins} />
           <ApplicationBadges v={v} />
           <DeadlineBadge v={v} />
           <Tooltip multiline maw={360} label={

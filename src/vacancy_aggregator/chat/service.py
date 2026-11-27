@@ -56,6 +56,11 @@ class ChatInvalid(Exception):
     """An unknown command or an empty request."""
 
 
+def _shown_commands(config: ChatConfig) -> list[ChatCommand]:
+    """Commands of `/help`: a feed review is started from the feed, not from the prompt."""
+    return [c for c in config.enabled_commands() if c.kind != "feed_review"]
+
+
 @dataclass(frozen=True)
 class Ready:
     preset: Any  # Preset, TailorPreset or InterviewPreset
@@ -341,7 +346,10 @@ async def prepare(
                 return Plan(thread.id, note.id, "clear", None, None, {})
             if command_id == HELP:
                 note = await threads.note(
-                    session, thread, help_text(chat.enabled_commands()), kind=HELP
+                    session,
+                    thread,
+                    help_text(_shown_commands(chat)),
+                    kind=HELP,
                 )
                 return Plan(thread.id, note.id, "help", None, None, {})
             user_message = await threads.append(
@@ -359,9 +367,7 @@ async def prepare(
             note = await threads.clear(session, thread)
             return Plan(thread.id, note.id, "clear", None, None, {})
         if command_id == HELP:
-            note = await threads.note(
-                session, thread, help_text(chat.enabled_commands()), kind=HELP
-            )
+            note = await threads.note(session, thread, help_text(_shown_commands(chat)), kind=HELP)
             return Plan(thread.id, note.id, "help", None, None, {})
 
         cmd: ChatCommand | None = None
@@ -369,6 +375,8 @@ async def prepare(
             cmd = chat.command(command_id)
             if cmd is None or not cmd.enabled:
                 raise ChatInvalid(f"неизвестная или отключённая команда /{command_id}")
+        if cmd is not None and cmd.kind == "feed_review":
+            raise ChatUnavailable("Разбор ленты запускается кнопкой «Разобрать» в ленте.")
         # Feature commands open the vacancy's screens and create its records (spec 051 §3.3).
         if cmd is not None and cmd.kind != "prompt" and vacancy is None:
             raise ChatUnavailable("команда доступна только в чате по вакансии")

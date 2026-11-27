@@ -23,6 +23,11 @@ class ChatCommandIO(BaseModel):
     history: bool = True
     preset: str | None = None
     lang: LetterLang = "auto"
+    # Spec 052 §6.1: a self-contained feed review command.
+    provider: str | None = None
+    model: str | None = None
+    params: dict[str, Any] = Field(default_factory=dict)
+    prompts: dict[str, str] = Field(default_factory=dict)
     enabled: bool = True
 
 
@@ -70,7 +75,7 @@ class ChatMessageOut(BaseModel):
     id: int
     parent_id: int | None
     role: Literal["user", "assistant", "note"]
-    kind: Literal["text", "clear", "help", "cover_letter", "tailor", "interview"]
+    kind: Literal["text", "clear", "help", "cover_letter", "tailor", "interview", "feed_review"]
     content: str
     command_id: str | None
     status: Literal["done", "running", "stopped", "error"]

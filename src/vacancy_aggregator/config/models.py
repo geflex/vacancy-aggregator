@@ -443,6 +443,36 @@ SourceConfig = Annotated[
 PLATFORMS = ("hh", "talanto", "hirify", "rvc", "habr", "geekjob", "getmatch", "hirehi", "telegram")
 
 
+class FeedReviewConfirm(_Model):
+    """Which proposed action kinds wait for the user (spec 052 §6.2)."""
+
+    hide: bool = True
+    priority: bool = True
+    notes: bool = True
+    delete: bool = True
+    metadata: bool = True
+
+
+class FeedReviewSettings(_Model):
+    """The feed review run: one limit, reviewed marks, the tailoring policy, confirmation."""
+
+    max_items: int = Field(50, ge=1, le=500)
+    skip_reviewed: bool = True
+    no_tailor_platforms: list[str] = Field(default_factory=lambda: ["hh"])
+    confirm: FeedReviewConfirm = FeedReviewConfirm()
+
+    @field_validator("no_tailor_platforms")
+    @classmethod
+    def _platforms(cls, value: list[str]) -> list[str]:
+        cleaned = list(dict.fromkeys(v.strip() for v in value))
+        if any(not v for v in cleaned):
+            raise ValueError("no_tailor_platforms: пустая платформа")
+        unknown = [v for v in cleaned if v not in PLATFORMS]
+        if unknown:
+            raise ValueError(f"no_tailor_platforms: неизвестные платформы {', '.join(unknown)}")
+        return cleaned
+
+
 class Settings(_Model):
     keywords: list[str] = Field(min_length=1)
     exclude_keywords: list[str] = []
@@ -467,6 +497,7 @@ class Settings(_Model):
     analyst: AnalystSettings = AnalystSettings()
     ranking: RankingSettings = RankingSettings()
     interview: InterviewSettings = InterviewSettings()
+    feed_review: FeedReviewSettings = FeedReviewSettings()
     hiding: HidingSettings = HidingSettings()
     vacancy_language: VacancyLanguageSettings = VacancyLanguageSettings()
     sources: list[SourceConfig] = []

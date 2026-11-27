@@ -19,6 +19,7 @@ from vacancy_aggregator.api.routes import (
     companies,
     cv,
     drafts,
+    feed_review,
     interview,
     llm,
     meta,
@@ -54,6 +55,7 @@ from vacancy_aggregator.domain.errors import Conflict, DomainError, Invalid, Not
 from vacancy_aggregator.domain.generations import stop_stale
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.stats import record_history
+from vacancy_aggregator.feed_review import store as feed_review_store
 from vacancy_aggregator.skills import get_skill_store
 from vacancy_aggregator.tailor.store import stop_stale as stop_stale_adaptations
 
@@ -128,6 +130,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await stop_stale(session)  # spec 015: streams cut off by a restart
         await stop_stale_adaptations(session)  # spec 037: generations cut off by a restart
         await stop_stale_chat(session)  # spec 045: chat streams cut off by a restart
+        await feed_review_store.mark_interrupted(session)  # spec 052: runs cut off by a restart
     env = get_env()
     backup = StartupBackup(env.database_url, env.data_dir, enabled=env.db_backup)
     await startup_migrations(get_sessionmaker(), backup)
@@ -159,6 +162,7 @@ def create_app(
         cv,
         chat,
         drafts,
+        feed_review,
         llm,
         prompts,
         analyst,

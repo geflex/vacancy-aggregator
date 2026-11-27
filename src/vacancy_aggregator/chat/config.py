@@ -12,11 +12,17 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from vacancy_aggregator.prompts import Library, Use
 
-type CommandKind = Literal["prompt", "tailor", "cover_letter", "interview"]
+type CommandKind = Literal["prompt", "tailor", "cover_letter", "interview", "feed_review"]
 type ContextBlock = Literal["vacancy", "resume", "draft"]
 type LetterLang = Literal["auto", "ru", "en"]
 
-KINDS: tuple[CommandKind, ...] = ("prompt", "tailor", "cover_letter", "interview")
+KINDS: tuple[CommandKind, ...] = (
+    "prompt",
+    "tailor",
+    "cover_letter",
+    "interview",
+    "feed_review",
+)
 CONTEXT_BLOCKS: tuple[ContextBlock, ...] = ("vacancy", "resume", "draft")
 # Built-in commands are always available and cannot be redefined (spec §4.4).
 RESERVED_IDS = frozenset({"clear", "help"})
@@ -53,6 +59,11 @@ class ChatCommand(_Model):
     # for `tailor`/`interview`; None — the default of the feature / the chat.
     preset: str | None = None
     lang: LetterLang = "auto"  # `cover_letter` only
+    # `feed_review` only (spec 052 §6.1): its own provider, model, request params and step prompts.
+    provider: str | None = None
+    model: str | None = None
+    params: dict[str, Any] = Field(default_factory=dict)
+    prompts: dict[str, str] = Field(default_factory=dict)
     enabled: bool = True
 
     _id = field_validator("id")(_check_id)
@@ -127,10 +138,33 @@ def parse_chat_config(data: Any) -> ChatConfig:
                 errors.append(f"{where}: у фича-команды не задаётся context")
         if command.kind != "cover_letter" and command.lang != "auto":
             errors.append(f"{where}: lang — только у kind=cover_letter")
+        if command.kind == "feed_review":
+            if command.preset:
+                errors.append(f"{where}: у kind=feed_review не задаётся preset")
+            if not command.history:
+                errors.append(f"{where}: у kind=feed_review не задаётся history")
+            if not command.provider:
+                errors.append(f"{where}: для kind=feed_review нужен provider")
+            if not command.model:
+                errors.append(f"{where}: для kind=feed_review нужен model")
+            for step in ("triage", "decide"):
+                if not command.prompts.get(step):
+                    errors.append(f"{where}: для kind=feed_review нужен prompts.{step}")
+            unknown_steps = sorted(command.prompts.keys() - {"triage", "decide"})
+            if unknown_steps:
+                errors.append(
+                    f"{where}: prompts — неизвестные шаги {', '.join(unknown_steps)}; "
+                    "есть triage, decide"
+                )
+        elif command.provider or command.model or command.params or command.prompts:
+            errors.append(f"{where}: provider/model/params/prompts — только у kind=feed_review")
         if len(command.context) > 3:
             errors.append(f"{where}: context — не больше трёх блоков")
         if len(set(command.context)) != len(command.context):
             errors.append(f"{where}: context — блоки не повторяются")
+    enabled_reviews = [c for c in config.commands if c.kind == "feed_review" and c.enabled]
+    if len(enabled_reviews) > 1:
+        errors.append("commands: допускается только одна включённая команда kind=feed_review")
     if config.default_preset is not None and not config.default_preset.strip():
         errors.append("default_preset: пустой id")
     if errors:
@@ -155,6 +189,15 @@ def command_data(command: ChatCommand) -> dict[str, Any]:
         data["preset"] = command.preset
     if command.lang != "auto":
         data["lang"] = command.lang
+    if command.kind == "feed_review":
+        if command.provider:
+            data["provider"] = command.provider
+        if command.model:
+            data["model"] = command.model
+        if command.params:
+            data["params"] = dict(command.params)
+        if command.prompts:
+            data["prompts"] = dict(command.prompts)
     if not command.enabled:
         data["enabled"] = False
     return data
@@ -172,11 +215,17 @@ def config_data(config: ChatConfig) -> dict[str, Any]:
 
 def prompt_uses(config: ChatConfig) -> list[Use]:
     """The commands that choose a prompt from the library (spec 050 §4.4)."""
-    return [
+    uses = [
         Use(c.prompt, label=f"commands.{c.id}")
         for c in config.commands
         if c.kind == "prompt" and c.prompt
     ]
+    for command in config.commands:
+        if command.kind != "feed_review":
+            continue
+        for step, ref in command.prompts.items():
+            uses.append(Use(ref, f"feed_review.{step}", f"commands.{command.id}.{step}"))
+    return uses
 
 
 def validate_prompts(config: ChatConfig, library: Library) -> list[str]:

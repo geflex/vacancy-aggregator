@@ -52,7 +52,13 @@ def _invalid(errors: list[str]) -> HTTPException:
 
 
 def _unavailable(command: ChatCommand, llm: Any) -> str | None:
-    """Only a disappeared preset: keys and the resume are checked per chat (spec §4.6)."""
+    """Only a disappeared preset/provider: keys and the resume are checked per chat (§4.6)."""
+    if command.kind == "feed_review":
+        if command.provider and llm.provider(command.provider) is None:
+            return f"нет провайдера {command.provider!r}"
+        if not command.provider or not command.model:
+            return "не заданы провайдер или модель"
+        return None
     preset = command.preset
     if not preset:
         return None

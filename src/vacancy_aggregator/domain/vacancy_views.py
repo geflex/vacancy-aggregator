@@ -35,6 +35,45 @@ async def sources_by_id(session: AsyncSession) -> dict[str, Source]:
     return {s.id: s for s in await session.scalars(select(Source))}
 
 
+def origin_of(vacancy: Vacancy, field: str) -> str:
+    """Where one metadata value of a vacancy came from (spec 052 §3.10)."""
+    if field in (vacancy.manual_metadata or {}):
+        return "manual"
+    origin = (vacancy.metadata_origin or {}).get(field)
+    return str(origin) if origin in ("platform", "extracted", "llm") else "platform"
+
+
+def position_origins(group: VacancyGroup, members: list[Vacancy]) -> dict[str, str]:
+    """The origin of every merged field of a position: its source, manual, mixed or missing."""
+    out: dict[str, str] = {}
+    by_id = {v.id: v for v in members}
+    for field in group.merged or {}:
+        resolution = (group.resolutions or {}).get(field)
+        if isinstance(resolution, dict):
+            if resolution.get("from") is not None:
+                vacancy = by_id.get(int(resolution["from"]))
+                if vacancy is not None:
+                    out[field] = origin_of(vacancy, field)
+                    continue
+            if "value" in resolution:
+                out[field] = "manual"
+                continue
+        origins = {
+            origin_of(vacancy, field)
+            for vacancy in members
+            if field in (vacancy.effective_metadata or {})
+        }
+        if not origins:
+            out[field] = "missing"
+        elif len(origins) == 1:
+            out[field] = next(iter(origins))
+        else:
+            out[field] = "mixed"
+    for field in group.merged or {}:
+        out.setdefault(field, "missing")
+    return out
+
+
 @dataclass
 class ItemContext:
     """What feed items show besides the vacancy itself."""
@@ -156,6 +195,15 @@ async def match_page_ids(
 
 async def vacancies_by_id(session: AsyncSession, ids: Iterable[int]) -> dict[int, Vacancy]:
     return {v.id: v for v in await session.scalars(select(Vacancy).where(Vacancy.id.in_(ids)))}
+
+
+async def members_by_group(session: AsyncSession, group_ids: set[int]) -> dict[int, list[Vacancy]]:
+    out: dict[int, list[Vacancy]] = {}
+    for vacancy in await session.scalars(
+        select(Vacancy).where(Vacancy.group_id.in_(group_ids)).order_by(Vacancy.id)
+    ):
+        out.setdefault(vacancy.group_id, []).append(vacancy)
+    return out
 
 
 async def merged_by_group(session: AsyncSession, group_ids: set[int]) -> dict[int, dict[str, Any]]:
