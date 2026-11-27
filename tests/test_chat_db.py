@@ -1,5 +1,7 @@
 """Chats, messages and branches in the database (spec 045 §8)."""
 
+from datetime import UTC, datetime
+
 import pytest
 from sqlalchemy import delete, func, select
 
@@ -163,6 +165,7 @@ async def test_general_thread_is_outside_vacancy_lists(db, vacancy_id: int) -> N
     async with db.begin() as session:
         assert [row.thread.id for row in await threads.list_(session, vacancy_id)] == [own.id]
         assert [row.thread.id for row in await threads.list_(session, None)] == [general_id]
+        assert [row.thread.id for row in await threads.list_all(session)] == [general_id, own.id]
 
     # Deleting the context vacancy leaves the chat without it.
     async with db.begin() as session:
@@ -170,3 +173,35 @@ async def test_general_thread_is_outside_vacancy_lists(db, vacancy_id: int) -> N
     async with db.begin() as session:
         row = await threads.get(session, general_id)
         assert row.context_vacancy_id is None
+
+
+async def test_list_is_ordered_by_the_last_message(db, vacancy_id: int) -> None:
+    """The list moves on new messages only; renaming and empty chats keep their place (#206)."""
+    async with db.begin() as session:
+        first = await threads.create(session, vacancy_id)
+        second = await threads.create(session, vacancy_id)
+        first_msg = await threads.append(
+            session, first, parent_id=None, role="user", kind="text", content="Первое"
+        )
+        second_msg = await threads.append(
+            session, second, parent_id=None, role="user", kind="text", content="Второе"
+        )
+        # One transaction shares `now()`: set the times the list has to sort by.
+        second_msg.created_at = datetime(2026, 1, 1, tzinfo=UTC)
+        first_msg.created_at = datetime(2026, 1, 2, tzinfo=UTC)
+        empty = await threads.create(session, vacancy_id)
+        empty.created_at = datetime(2026, 1, 3, tzinfo=UTC)
+        empty_id = empty.id
+        await session.flush()
+
+        rows = await threads.list_(session, vacancy_id)
+        assert [row.thread.id for row in rows] == [empty_id, first.id, second.id]
+        assert rows[0].last_message_at is None  # an empty chat shows its creation time
+        assert rows[1].last_message_at == datetime(2026, 1, 2, tzinfo=UTC)
+        assert rows[1].vacancy_title == "Python-разработчик"
+
+        # Renaming does not move the chat and does not change its time.
+        await threads.patch(session, second, fields={"title": "Новое имя"})
+        rows = await threads.list_(session, vacancy_id)
+        assert [row.thread.id for row in rows] == [empty_id, first.id, second.id]
+        assert rows[2].last_message_at == datetime(2026, 1, 1, tzinfo=UTC)

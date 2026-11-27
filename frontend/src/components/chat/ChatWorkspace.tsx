@@ -39,11 +39,13 @@ import {
   usePatchChat,
   useSaveMessageDraft,
 } from '../../api/chat'
+import type { ChatFilter } from '../../api/chat'
 import { ApiError } from '../../api/client'
 import { useCvVariants, useVacancy } from '../../api/hooks'
 import { useLlmConfig } from '../../api/llm'
-import type { ChatCommandOut, ChatEvent, ChatMessage } from '../../api/types'
+import type { Chat, ChatCommandOut, ChatEvent, ChatMessage } from '../../api/types'
 import { ChatMessageView, StreamingAnswer } from './ChatMessageView'
+import { ChatVacancyFilter } from './ChatVacancyFilter'
 import { Composer } from './Composer'
 import { VacancyContextSelect } from './VacancyContextSelect'
 import { PageHeader } from '../PageHeader'
@@ -81,20 +83,49 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
   const general = mode === 'general'
   const basePath = general ? '/chats' : `/vacancies/${vacancyId}/chat`
   const navigate = useNavigate()
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const wantsNew = params.get('new') === '1'
+  // The list filter (issue #211): `all` on the general screen, this vacancy on its own screen.
+  const rawVacancy = params.get('vacancy')
+  const defaultFilter: ChatFilter = general ? 'all' : (vacancyId ?? 'all')
+  const filter: ChatFilter =
+    rawVacancy === 'all' || rawVacancy === 'none'
+      ? rawVacancy
+      : rawVacancy && /^\d+$/.test(rawVacancy)
+        ? Number(rawVacancy)
+        : defaultFilter
   const queries = useQueryClient()
   const config = useChatConfig()
   const llm = useLlmConfig()
-  const chats = useChats(vacancyId)
+  const chats = useChats(filter)
   const vacancy = useVacancy(vacancyId ?? 0, vacancyId !== null)
   const variants = useCvVariants()
-  const activeId = chatId ? Number(chatId) : wantsNew ? null : (chats.data?.[0]?.id ?? null)
+  // Without a chat in the URL the screen opens a chat of its own kind, not the newest one of the
+  // filtered list (an "all" list may hold another vacancy's chat).
+  const own = chats.data?.find((c) => c.vacancy_id === vacancyId) ?? null
+  const activeId = chatId ? Number(chatId) : wantsNew ? null : (own?.id ?? null)
+  // The filter lives in the URL without a history step; links keep it and open a chat on its own
+  // screen — the general one or the screen of its vacancy (issue #211).
+  const pageQuery = (extra?: Record<string, string>) =>
+    `?${new URLSearchParams({ vacancy: String(filter), ...extra }).toString()}`
+  const chatPath = (item: Chat) =>
+    item.vacancy_id === null
+      ? `/chats/${item.id}${pageQuery()}`
+      : `/vacancies/${item.vacancy_id}/chat/${item.id}${pageQuery()}`
+  const setFilter = (value: ChatFilter) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.set('vacancy', String(value))
+        return next
+      },
+      { replace: true },
+    )
   const chat = useChat(activeId)
   const create = useCreateChat(vacancyId)
-  const patch = usePatchChat(vacancyId)
-  const remove = useDeleteChat(vacancyId)
-  const activate = useActivateVersion(vacancyId)
+  const patch = usePatchChat()
+  const remove = useDeleteChat()
+  const activate = useActivateVersion()
   const saveDraft = useSaveMessageDraft(activeId ?? 0)
   const deleteDraft = useDeleteDraft(vacancyId ?? 0)
   const draft = useDraft(vacancyId ?? 0, vacancyId !== null && activeId !== null)
@@ -139,6 +170,18 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
   useEffect(() => {
     setTitle(detail?.title ?? listed?.title ?? '')
   }, [detail, listed?.title])
+
+  // A chat always opens on its own screen: a mismatched URL from a wide filter list goes to the
+  // canonical one and keeps the filter (issue #211).
+  useEffect(() => {
+    if (!detail || detail.vacancy_id === vacancyId) return
+    const path =
+      detail.vacancy_id === null
+        ? `/chats/${detail.id}`
+        : `/vacancies/${detail.vacancy_id}/chat/${detail.id}`
+    const search = new URLSearchParams({ vacancy: String(filter) }).toString()
+    navigate(`${path}?${search}`, { replace: true })
+  }, [detail, vacancyId, filter, navigate])
 
   // A different chat starts at its newest message.
   useEffect(() => {
@@ -314,7 +357,7 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
         createdChat.current = created.id
         // The header stays on screen while the details load: show the created chat's name at once.
         setTitle(created.title)
-        navigate(`${basePath}/${id}`, { replace: true })
+        navigate(`${basePath}/${id}${pageQuery()}`, { replace: true })
       }
       await run(id, text, command, null)
       return true
@@ -386,7 +429,7 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
     }
   }
 
-  const openNew = () => navigate(`${basePath}?new=1`)
+  const openNew = () => navigate(`${basePath}${pageQuery({ new: '1' })}`)
 
   const confirmDelete = () =>
     modals.openConfirmModal({
@@ -397,7 +440,7 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
       onConfirm: () => remove.mutate(activeId!, {
         onSuccess: () => {
           notifications.show({ message: 'Чат удалён' })
-          navigate(`${basePath}?new=1`, { replace: true })
+          navigate(`${basePath}${pageQuery({ new: '1' })}`, { replace: true })
         },
       }),
     })
@@ -443,6 +486,11 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
   }
 
   const list = chats.data
+  const filterTitle =
+    typeof filter === 'number'
+      ? (chats.data?.find((c) => c.vacancy_id === filter)?.vacancy_title ??
+        (filter === vacancyId ? (vacancy.data?.title ?? null) : null))
+      : null
   const messages = detail?.messages ?? []
   // Only the active chat's turn is drawn: a stream in another chat keeps running unseen.
   const stream = activeId !== null ? streams[activeId] : undefined
@@ -477,23 +525,25 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
 
   return (
     <Box className="chat-split">
-      <PageHeader title={general ? 'Чаты' : 'Чат по вакансии'}>
-        {general ? 'Чаты' : <Anchor component={Link} to={`/vacancies/${vacancyId}`} size="sm">{vacancy.data?.title}</Anchor>}
-      </PageHeader>
+      <PageHeader>{general ? 'Чаты' : `Чат: ${vacancy.data?.title ?? ''}`}</PageHeader>
       <Box className="chat-split-body">
         <Card withBorder p="xs" visibleFrom="md" className="chat-chats">
-          <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} fullWidth onClick={openNew}>
+          <ChatVacancyFilter value={filter} vacancyTitle={filterTitle} onChange={setFilter} />
+          <Button mt="xs" size="xs" variant="light" leftSection={<IconPlus size={14} />} fullWidth onClick={openNew}>
             Новый чат
           </Button>
           <Box className="chat-chats-list">
             <Stack gap={2} mt="xs">
               {list.map((item) => (
-                <UnstyledButton key={item.id} component={Link} to={`${basePath}/${item.id}`}
+                <UnstyledButton key={item.id} component={Link} to={chatPath(item)}
                   p="xs" style={{ borderRadius: 8, background: item.id === activeId ? 'var(--va-col-bg)' : undefined }}>
                   <Text size="sm" fw={item.id === activeId ? 600 : 500} lineClamp={1}>{item.title}</Text>
+                  {filter === 'all' && item.vacancy_title && (
+                    <Text size="xs" c="dimmed" lineClamp={1} title={item.vacancy_title}>{item.vacancy_title}</Text>
+                  )}
                   <Group gap={4} justify="space-between" wrap="nowrap">
                     <Text size="xs" c="dimmed" lineClamp={1}>{item.last_message ?? 'пусто'}</Text>
-                    <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>{fromNow(item.updated_at)}</Text>
+                    <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>{fromNow(item.last_message_at ?? item.created_at)}</Text>
                   </Group>
                 </UnstyledButton>
               ))}
@@ -551,12 +601,15 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
                 )}
               </Group>
             </Group>
+            <Box hiddenFrom="md" mt="xs">
+              <ChatVacancyFilter value={filter} vacancyTitle={filterTitle} onChange={setFilter} />
+            </Box>
             <Select mt="xs" size="xs" hiddenFrom="md" label="Чаты"
               value={activeId === null ? 'new' : String(activeId)}
               onChange={(v) => {
                 if (!v) return
                 if (v === 'new') openNew()
-                else navigate(`${basePath}/${v}`)
+                else navigate(`${basePath}/${v}${pageQuery()}`)
               }}
               data={[{ value: 'new', label: 'Новый чат' }, ...list.map((c) => ({ value: String(c.id), label: c.title }))]} />
           </Card>

@@ -439,6 +439,40 @@ async def _general(client, **body) -> int:
     return data["id"]
 
 
+async def test_chat_list_filter_and_last_message(client) -> None:
+    """The list of both screens (#206, #211): all, general or one vacancy, by the last message."""
+    vacancy_chat = await _chat(client)
+    general = await _general(client)
+
+    all_chats = (await client.get("/api/chats")).json()
+    assert {c["id"] for c in all_chats} == {vacancy_chat, general}
+    assert [c["id"] for c in (await client.get("/api/chats?vacancy=none")).json()] == [general]
+    assert [
+        c["id"] for c in (await client.get(f"/api/chats?vacancy={client.vacancy_id}")).json()
+    ] == [vacancy_chat]
+    assert (await client.get("/api/chats?vacancy=nope")).status_code == 422
+    row = next(c for c in all_chats if c["id"] == vacancy_chat)
+    assert row["vacancy_title"] == "Python-разработчик"
+    assert row["last_message_at"] is None and row["last_message"] is None
+
+    # Renaming changes neither the order nor the visible time of an empty chat.
+    order = [c["id"] for c in all_chats]
+    r = await client.patch(f"/api/chats/{vacancy_chat}", json={"title": "Переименован"})
+    assert r.status_code == 200, r.text
+    renamed = (await client.get("/api/chats")).json()
+    assert [c["id"] for c in renamed] == order
+    assert next(c for c in renamed if c["id"] == vacancy_chat)["last_message_at"] is None
+
+    # A new message raises the chat and becomes its visible time.
+    await _send(client, vacancy_chat, "Вопрос")
+    rows = (await client.get("/api/chats")).json()
+    assert rows[0]["id"] == vacancy_chat
+    assert rows[0]["last_message"] == "Ответ"
+    assert rows[0]["last_message_at"] is not None
+    listed = (await client.get(f"/api/vacancies/{client.vacancy_id}/chats")).json()
+    assert listed[0]["last_message_at"] == rows[0]["last_message_at"]
+
+
 async def test_general_chat_uses_the_profile_and_no_vacancy(client) -> None:
     r = await client.put("/api/cv/profile", json={"document": PROFILE, "version": 1})
     assert r.status_code == 200, r.text
@@ -446,7 +480,7 @@ async def test_general_chat_uses_the_profile_and_no_vacancy(client) -> None:
     detail = (await client.get(f"/api/chats/{chat_id}")).json()
     assert detail["context_vacancy_id"] is None
     assert detail["vacancy_title"] is None and detail["context_vacancy_title"] is None
-    assert [c["id"] for c in (await client.get("/api/chats")).json()] == [chat_id]
+    assert [c["id"] for c in (await client.get("/api/chats?vacancy=none")).json()] == [chat_id]
     assert (await client.get(f"/api/vacancies/{client.vacancy_id}/chats")).json() == []
 
     events = await _send(client, chat_id, "Что у меня с опытом?")

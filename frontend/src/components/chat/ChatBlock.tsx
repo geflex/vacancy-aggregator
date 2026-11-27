@@ -11,7 +11,7 @@ export function ChatBlock({ vacancyId }: { vacancyId: number }) {
   const items = chats.data ?? []
   const last = items[0]
   const line = items.length
-    ? `Чатов: ${items.length}${last ? ` · последний ${fromNow(last.updated_at)}` : ''}`
+    ? `Чатов: ${items.length}${last ? ` · последний ${fromNow(last.last_message_at ?? last.created_at)}` : ''}`
     : 'Чат по вакансии'
   return (
     <Card withBorder py="xs">

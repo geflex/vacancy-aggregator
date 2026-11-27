@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vacancy_aggregator.db.models import ChatMessage, ChatThread
+from vacancy_aggregator.db.models import ChatMessage, ChatThread, Vacancy
 from vacancy_aggregator.db.session import rowcount
 
 DEFAULT_TITLE = "Новый чат"
@@ -28,27 +28,39 @@ class ThreadRow:
     thread: ChatThread
     message_count: int
     last_message: str | None
+    # The time the list is ordered by (issue #206): the newest message; null while the chat is
+    # empty.
+    last_message_at: datetime | None
+    # The chat's own vacancy title; null for a general chat.
+    vacancy_title: str | None
 
 
 def _now() -> datetime:
     return datetime.now(UTC)
 
 
-async def list_(session: AsyncSession, vacancy_id: int | None) -> list[ThreadRow]:
-    """Chats of a vacancy; `None` — the general chats, those without a vacancy (spec 051 §3.1)."""
-    threads = list(
-        await session.scalars(
-            select(ChatThread)
-            .where(
-                ChatThread.vacancy_id.is_(None)
-                if vacancy_id is None
-                else ChatThread.vacancy_id == vacancy_id
-            )
-            .order_by(ChatThread.updated_at.desc(), ChatThread.id.desc())
-        )
+def _last_message_at() -> Any:
+    """The newest message of the thread, as a correlated subquery (issue #206)."""
+    return (
+        select(func.max(ChatMessage.created_at))
+        .where(ChatMessage.thread_id == ChatThread.id)
+        .correlate(ChatThread)
+        .scalar_subquery()
+    )
+
+
+async def _rows(session: AsyncSession, *conditions: Any) -> list[ThreadRow]:
+    last_at = _last_message_at()
+    result = await session.execute(
+        select(ChatThread, Vacancy.effective_title, last_at.label("last_message_at"))
+        .outerjoin(Vacancy, Vacancy.id == ChatThread.vacancy_id)
+        .where(*conditions)
+        # A chat rises on a new message; renaming or changing the resume does not move it (#206).
+        # An empty chat keeps the place of its creation.
+        .order_by(func.coalesce(last_at, ChatThread.created_at).desc(), ChatThread.id.desc())
     )
     out = []
-    for thread in threads:
+    for thread, vacancy_title, last_message_at in result.all():
         count = await session.scalar(
             select(func.count()).select_from(ChatMessage).where(ChatMessage.thread_id == thread.id)
         )
@@ -58,8 +70,23 @@ async def list_(session: AsyncSession, vacancy_id: int | None) -> list[ThreadRow
             .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
             .limit(1)
         )
-        out.append(ThreadRow(thread, count or 0, last))
+        out.append(ThreadRow(thread, count or 0, last, last_message_at, vacancy_title))
     return out
+
+
+async def list_(session: AsyncSession, vacancy_id: int | None) -> list[ThreadRow]:
+    """Chats of a vacancy; `None` — the general chats, those without a vacancy (spec 051 §3.1)."""
+    return await _rows(
+        session,
+        ChatThread.vacancy_id.is_(None)
+        if vacancy_id is None
+        else ChatThread.vacancy_id == vacancy_id,
+    )
+
+
+async def list_all(session: AsyncSession) -> list[ThreadRow]:
+    """Every chat of both screens, filtered on the client side by the request (issue #211)."""
+    return await _rows(session)
 
 
 async def create(
@@ -340,12 +367,14 @@ def thread_dict(row: ThreadRow) -> dict[str, Any]:
         "vacancy_id": t.vacancy_id,
         "context_vacancy_id": t.context_vacancy_id,
         "title": t.title,
+        "vacancy_title": row.vacancy_title,
         "cv_variant_id": t.cv_variant_id,
         "preset_id": t.preset_id,
         "created_at": t.created_at,
         "updated_at": t.updated_at,
         "message_count": row.message_count,
         "last_message": row.last_message,
+        "last_message_at": row.last_message_at,
     }
 
 
@@ -367,10 +396,12 @@ async def detail(
         .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
         .limit(1)
     )
-    base = thread_dict(ThreadRow(thread, count or 0, last))
+    last_at = await session.scalar(
+        select(func.max(ChatMessage.created_at)).where(ChatMessage.thread_id == thread.id)
+    )
+    base = thread_dict(ThreadRow(thread, count or 0, last, last_at, vacancy_title))
     return {
         **base,
-        "vacancy_title": vacancy_title,
         "context_vacancy_title": context_vacancy_title,
         "messages": messages,
     }
