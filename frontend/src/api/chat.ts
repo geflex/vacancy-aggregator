@@ -14,10 +14,15 @@ import { readNdjson } from '../lib/llm'
 
 export const chatKeys = {
   config: ['chat', 'config'] as const,
-  chats: (vacancyId: number) => ['chat', 'chats', vacancyId] as const,
+  /** `null` — the general chats (spec 051 §3.1). */
+  chats: (vacancyId: number | null) =>
+    ['chat', 'chats', vacancyId === null ? 'general' : vacancyId] as const,
   chat: (id: number) => ['chat', 'chat', id] as const,
   drafts: (vacancyId: number) => ['draft', vacancyId] as const,
 }
+
+const chatsPath = (vacancyId: number | null) =>
+  vacancyId === null ? '/chats' : `/vacancies/${vacancyId}/chats`
 
 export function useChatConfig() {
   return useQuery({ queryKey: chatKeys.config, queryFn: () => api<ChatConfig>('/chat/config') })
@@ -33,10 +38,10 @@ export function useSaveChatConfig() {
   })
 }
 
-export function useChats(vacancyId: number) {
+export function useChats(vacancyId: number | null) {
   return useQuery({
     queryKey: chatKeys.chats(vacancyId),
-    queryFn: () => api<Chat[]>(`/vacancies/${vacancyId}/chats`),
+    queryFn: () => api<Chat[]>(chatsPath(vacancyId)),
   })
 }
 
@@ -48,23 +53,31 @@ export function useChat(id: number | null) {
   })
 }
 
-export function useCreateChat(vacancyId: number) {
+export function useCreateChat(vacancyId: number | null) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: { cv_variant_id?: number | null; preset_id?: string | null }) =>
-      api<Chat>(`/vacancies/${vacancyId}/chats`, { method: 'POST', json: body }),
+    mutationFn: (body: {
+      cv_variant_id?: number | null
+      preset_id?: string | null
+      context_vacancy_id?: number | null
+    }) => api<Chat>(chatsPath(vacancyId), { method: 'POST', json: body }),
     onSuccess: () => qc.invalidateQueries({ queryKey: chatKeys.chats(vacancyId) }),
   })
 }
 
-export function usePatchChat(vacancyId: number) {
+export function usePatchChat(vacancyId: number | null) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({
       id,
       ...body
-    }: { id: number; title?: string; cv_variant_id?: number | null; preset_id?: string | null }) =>
-      api<Chat>(`/chats/${id}`, { method: 'PATCH', json: body }),
+    }: {
+      id: number
+      title?: string
+      cv_variant_id?: number | null
+      preset_id?: string | null
+      context_vacancy_id?: number | null
+    }) => api<Chat>(`/chats/${id}`, { method: 'PATCH', json: body }),
     onSuccess: (data) => {
       qc.setQueryData(chatKeys.chat(data.id), (old: ChatDetail | undefined) =>
         old ? { ...old, ...data } : old,
@@ -74,7 +87,7 @@ export function usePatchChat(vacancyId: number) {
   })
 }
 
-export function useDeleteChat(vacancyId: number) {
+export function useDeleteChat(vacancyId: number | null) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => api<void>(`/chats/${id}`, { method: 'DELETE' }),
@@ -83,7 +96,7 @@ export function useDeleteChat(vacancyId: number) {
 }
 
 /** The active branch switch: a normal API call, not a stream. */
-export function useActivateVersion(vacancyId: number) {
+export function useActivateVersion(vacancyId: number | null) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ chatId, messageId }: { chatId: number; messageId: number }) =>

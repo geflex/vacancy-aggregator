@@ -1,7 +1,7 @@
 """Chats, messages and branches in the database (spec 045 §8)."""
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from vacancy_aggregator.chat import threads
 from vacancy_aggregator.db.models import ChatMessage, ChatThread, Source, Vacancy, VacancyGroup
@@ -151,3 +151,22 @@ async def test_patch_and_broken_leaf(db, vacancy_id: int) -> None:
         thread.current_leaf_id = 999_999
         await session.flush()
         assert len(await threads.path(session, thread)) == 1
+
+
+async def test_general_thread_is_outside_vacancy_lists(db, vacancy_id: int) -> None:
+    """A chat without a vacancy lives in its own list and keeps an optional context one (051 §4)."""
+    async with db.begin() as session:
+        own = await threads.create(session, vacancy_id)
+        general = await threads.create(session, None, context_vacancy_id=vacancy_id)
+        general_id = general.id
+        assert general.vacancy_id is None and general.context_vacancy_id == vacancy_id
+    async with db.begin() as session:
+        assert [row.thread.id for row in await threads.list_(session, vacancy_id)] == [own.id]
+        assert [row.thread.id for row in await threads.list_(session, None)] == [general_id]
+
+    # Deleting the context vacancy leaves the chat without it.
+    async with db.begin() as session:
+        await session.execute(delete(Vacancy).where(Vacancy.id == vacancy_id))
+    async with db.begin() as session:
+        row = await threads.get(session, general_id)
+        assert row.context_vacancy_id is None

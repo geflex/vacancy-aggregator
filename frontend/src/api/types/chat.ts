@@ -83,6 +83,8 @@ export interface ChatMessageDetail extends ChatMessage {
 export interface Chat {
   id: number
   vacancy_id: number | null
+  /** The vacancy a general chat puts into its context (spec 051); null for a chat of a vacancy. */
+  context_vacancy_id: number | null
   title: string
   cv_variant_id: number | null
   preset_id: string | null
@@ -94,6 +96,7 @@ export interface Chat {
 
 export interface ChatDetail extends Chat {
   vacancy_title: string | null
+  context_vacancy_title: string | null
   messages: ChatMessage[]
 }
 

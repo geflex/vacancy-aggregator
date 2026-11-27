@@ -1,0 +1,679 @@
+import {
+  ActionIcon,
+  Alert,
+  Anchor,
+  Badge,
+  Box,
+  Button,
+  Card,
+  Group,
+  Modal,
+  Select,
+  SimpleGrid,
+  Stack,
+  Text,
+  Textarea,
+  TextInput,
+  Title,
+  Tooltip,
+  UnstyledButton,
+} from '@mantine/core'
+import { useQueryClient } from '@tanstack/react-query'
+import { modals } from '@mantine/modals'
+import { notifications } from '@mantine/notifications'
+import { IconExternalLink, IconPlus, IconTrash } from '@tabler/icons-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+
+import {
+  regenerateMessage,
+  sendMessage,
+  useActivateVersion,
+  useChat,
+  useChatConfig,
+  useChats,
+  useCreateChat,
+  useDeleteChat,
+  useDeleteDraft,
+  useDraft,
+  usePatchChat,
+  useSaveMessageDraft,
+} from '../../api/chat'
+import { ApiError } from '../../api/client'
+import { useCvVariants, useVacancy } from '../../api/hooks'
+import { useLlmConfig } from '../../api/llm'
+import type { ChatCommandOut, ChatEvent, ChatMessage } from '../../api/types'
+import { ChatMessageView, StreamingAnswer } from './ChatMessageView'
+import { Composer } from './Composer'
+import { VacancyContextSelect } from './VacancyContextSelect'
+import { PageHeader } from '../PageHeader'
+import { QueryStatus } from '../QueryStatus'
+import { StartSessionModal } from '../interview/StartSessionModal'
+import { chatDraftKey, clearChatDraft, patchChatDraft, readChatDraft } from '../../lib/chatDraft'
+import { formatDate, fromNow } from '../../lib/format'
+import { useDiscardGuard } from '../../lib/unsaved'
+
+const BUILTIN: ChatCommandOut[] = [
+  { id: 'clear', name: 'Очистить контекст', description: 'История остаётся видимой, но следующие запросы идут без неё', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', enabled: true, unavailable: null },
+  { id: 'help', name: 'Команды', description: 'Список доступных команд', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', enabled: true, unavailable: null },
+]
+
+interface Streaming {
+  user: string | null
+  command: string | null
+  /** Server ids of the turn: the feed must not draw them a second time while it streams. */
+  userId: number | null
+  assistantId: number | null
+  text: string
+  error: string | null
+}
+
+export interface ChatWorkspaceProps {
+  /** `vacancy` — the chats belong to a vacancy; `general` — the chats without one (spec 051). */
+  mode: 'vacancy' | 'general'
+  /** The chat's vacancy; null for a general chat. */
+  vacancyId: number | null
+  chatId: string | undefined
+}
+
+/** The chat page of a vacancy and the general chats: one screen, two context sources (spec 051 §6). */
+export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
+  const general = mode === 'general'
+  const basePath = general ? '/chats' : `/vacancies/${vacancyId}/chat`
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const wantsNew = params.get('new') === '1'
+  const queries = useQueryClient()
+  const config = useChatConfig()
+  const llm = useLlmConfig()
+  const chats = useChats(vacancyId)
+  const vacancy = useVacancy(vacancyId ?? 0, vacancyId !== null)
+  const variants = useCvVariants()
+  const activeId = chatId ? Number(chatId) : wantsNew ? null : (chats.data?.[0]?.id ?? null)
+  const chat = useChat(activeId)
+  const create = useCreateChat(vacancyId)
+  const patch = usePatchChat(vacancyId)
+  const remove = useDeleteChat(vacancyId)
+  const activate = useActivateVersion(vacancyId)
+  const saveDraft = useSaveMessageDraft(activeId ?? 0)
+  const deleteDraft = useDeleteDraft(vacancyId ?? 0)
+  const draft = useDraft(vacancyId ?? 0, vacancyId !== null && activeId !== null)
+
+  const newDraftKey = chatDraftKey(vacancyId ?? 'general', 'new')
+  const [newVariant, setNewVariant] = useState<number | null>(() => readChatDraft(newDraftKey).variant)
+  const [newPreset, setNewPreset] = useState<string | null>(() => readChatDraft(newDraftKey).preset)
+  const [newContext, setNewContext] = useState<number | null>(() => readChatDraft(newDraftKey).vacancy)
+  const [newContextTitle, setNewContextTitle] = useState<string | null>(() => readChatDraft(newDraftKey).vacancyTitle)
+  // A stream belongs to its chat: switching chats must not draw one chat's answer in another
+  // (issue #198). Each chat has at most one running turn.
+  const [streams, setStreams] = useState<Record<number, Streaming>>({})
+  const [editing, setEditing] = useState<ChatMessage | null>(null)
+  const [editText, setEditText] = useState('')
+  const [interview, setInterview] = useState<Record<string, unknown> | null>(null)
+  const [title, setTitle] = useState('')
+  const [seed, setSeed] = useState<{ id: string } | null>(null)
+  const closeEdit = useDiscardGuard(!!editing && editText !== editing.content, () => setEditing(null), {
+    text: 'Изменения сообщения не отправлены.',
+  })
+  const aborts = useRef(new Map<number, AbortController>())
+  const feed = useRef<HTMLDivElement | null>(null)
+  // Whether the feed follows new content: false as soon as the user scrolls up (§10.2).
+  const stick = useRef(true)
+  // A feed resize (window, composer growing) keeps it at the bottom while the user follows.
+  const feedResize = useRef<ResizeObserver | null>(null)
+  const attachFeed = useCallback((node: HTMLDivElement | null) => {
+    feedResize.current?.disconnect()
+    feed.current = node
+    if (!node) return
+    feedResize.current = new ResizeObserver(() => {
+      if (stick.current) node.scrollTop = node.scrollHeight
+    })
+    feedResize.current.observe(node)
+  }, [])
+  // The chat created from the new-chat screen: its draft's resume and preset are now in the row.
+  const createdChat = useRef<number | null>(null)
+
+  const detail = chat.data
+  // The header keeps the chat's name while its details load: the list already knows it.
+  const listed = chats.data?.find((c) => c.id === activeId) ?? null
+  useEffect(() => {
+    setTitle(detail?.title ?? listed?.title ?? '')
+  }, [detail, listed?.title])
+
+  // A different chat starts at its newest message.
+  useEffect(() => {
+    stick.current = true
+  }, [activeId])
+
+  // The feed scrolls by its own height, never by `scrollIntoView`: the page itself stays put and a
+  // finished stream does not throw the feed back to the start (issue #180). Runs after every commit:
+  // the feed may mount later than the chat data (other queries), and then the height is final.
+  useLayoutEffect(() => {
+    const el = feed.current
+    if (el && stick.current) el.scrollTop = el.scrollHeight
+  })
+
+  const onFeedScroll = () => {
+    const el = feed.current
+    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+  }
+
+  // A new chat's draft holds the chosen resume, preset and context vacancy until the chat exists.
+  useEffect(() => {
+    if (activeId !== null) return
+    const stored = readChatDraft(newDraftKey)
+    setNewVariant(stored.variant)
+    setNewPreset(stored.preset)
+    setNewContext(stored.vacancy)
+    setNewContextTitle(stored.vacancyTitle)
+  }, [activeId, newDraftKey])
+
+  useEffect(() => {
+    if (activeId === null || createdChat.current !== activeId) return
+    createdChat.current = null
+    clearChatDraft(newDraftKey)
+  }, [activeId, newDraftKey])
+
+  if (config.data === undefined) return <QueryStatus query={config} />
+  if (llm.data === undefined) return <QueryStatus query={llm} />
+  if (chats.data === undefined) return <QueryStatus query={chats} />
+  if (vacancy.data === undefined && vacancyId !== null) return <QueryStatus query={vacancy} />
+  // The chat's own details load inside the feed: replacing the page here would unmount the header
+  // and the composer on every new message — the flicker of issue #198.
+  const loadingDetail = activeId !== null && detail === undefined
+
+  const cfg = config.data
+  const llmConfig = llm.data
+  const allVariants = variants.data ?? []
+  // The vacancy the header groups resumes by: the chat's own or the chosen context one (spec 051).
+  const contextVacancy = general
+    ? (detail ? detail.context_vacancy_id : (listed?.context_vacancy_id ?? newContext))
+    : vacancyId
+  const contextTitle = detail?.context_vacancy_title ?? newContextTitle
+  const bound = allVariants.filter((v) => contextVacancy !== null && v.vacancy?.id === contextVacancy)
+  // A draft may outlive a deleted resume or a preset removed from llm.yaml: fall back, not fail.
+  const draftedVariant = newVariant !== null && allVariants.some((v) => v.id === newVariant) ? newVariant : null
+  const draftedPreset = newPreset !== null && llmConfig.presets.some((p) => p.id === newPreset) ? newPreset : null
+  // While the chat's details load, the list row already knows its resume and preset: the header
+  // must not jump to another value in between. A general chat has no default resume: the profile.
+  const headerVariant = detail
+    ? detail.cv_variant_id ?? draftedVariant ?? (general ? null : (bound[0]?.id ?? null))
+    : listed?.cv_variant_id ?? draftedVariant ?? (general ? null : (bound[0]?.id ?? null))
+  const headerPreset = detail ? detail.preset_id ?? draftedPreset : listed?.preset_id ?? draftedPreset
+  const chatCommands = [...BUILTIN, ...cfg.commands.filter((c) => c.enabled)]
+  const effectiveVacancyId = vacancyId ?? contextVacancy
+
+  const presetProvider = (id: string | null | undefined) =>
+    llmConfig.presets.find((p) => p.id === id)?.provider
+
+  const problem = (command: ChatCommandOut): string | null => {
+    if (command.id === 'clear' || command.id === 'help') return null
+    if (command.unavailable) return command.unavailable
+    // Feature commands open the vacancy's screens and create its records (spec 051 §3.3).
+    if (general && command.kind !== 'prompt') return 'только в чате по вакансии'
+    if (
+      command.kind === 'prompt' &&
+      (command.context.includes('vacancy') || command.context.includes('draft')) &&
+      effectiveVacancyId === null
+    ) {
+      return 'выберите вакансию в шапке'
+    }
+    if (command.kind === 'tailor' || command.kind === 'cover_letter') {
+      if (headerVariant === null) return 'нужен вариант резюме'
+    }
+    const own = command.preset
+    let provider: string | undefined
+    if (command.kind === 'tailor') {
+      provider = llmConfig.tailor_presets.find((p) => p.id === (own ?? llmConfig.default_tailor_preset))?.provider
+    } else if (command.kind === 'interview') {
+      provider = llmConfig.interview_presets.find((p) => p.id === (own ?? llmConfig.default_interview_preset))?.provider
+    } else {
+      provider = presetProvider(own ?? headerPreset ?? cfg.default_preset ?? llmConfig.default_preset)
+    }
+    if (provider && !llmConfig.keys[provider]?.set) return 'нет ключа API провайдера'
+    return null
+  }
+
+  const fail = (error: unknown) => {
+    if ((error as Error).name === 'AbortError') return
+    const e = error as ApiError
+    notifications.show({
+      color: 'red',
+      title: 'Не удалось отправить',
+      message: [e.message, ...(e.errors ?? [])].join('\n'),
+      autoClose: 10000,
+    })
+  }
+
+  const streamEvents = (chatId: number, onEvent: (e: ChatEvent) => void) => (e: ChatEvent) => {
+    const patch = (f: (s: Streaming) => Streaming) =>
+      setStreams((all) => (all[chatId] ? { ...all, [chatId]: f(all[chatId]) } : all))
+    if ('delta' in e) patch((s) => ({ ...s, text: s.text + e.delta }))
+    else if ('error' in e) patch((s) => ({ ...s, error: e.error }))
+    else if ('user_message' in e) patch((s) => ({ ...s, userId: e.user_message.id }))
+    else if ('assistant_message_id' in e) patch((s) => ({ ...s, assistantId: e.assistant_message_id }))
+    onEvent(e)
+  }
+
+  const finish = async (chatId: number, command: string | null) => {
+    aborts.current.delete(chatId)
+    // The stream stays on screen until the saved messages arrive: removing it first would shrink
+    // the feed for a moment, and the scroll event would mistake it for "the user is at the bottom".
+    // The new chat's id appears after navigation: invalidate the whole chat group, not one key.
+    await queries.invalidateQueries({ queryKey: ['chat'] })
+    if (!general) await queries.invalidateQueries({ queryKey: ['draft'] })
+    // /cv-tailor may have created a variant under this vacancy (spec 045 §7.1): the header's
+    // resume select must see it, or the new choice would have no label.
+    if (command === 'cv-tailor') await queries.invalidateQueries({ queryKey: ['cv', 'variants'] })
+    setStreams((all) => {
+      const next = { ...all }
+      delete next[chatId]
+      return next
+    })
+    // A stopped stream is saved by the server a moment after the client goes away.
+    window.setTimeout(() => {
+      queries.invalidateQueries({ queryKey: ['chat'] })
+      if (!general) queries.invalidateQueries({ queryKey: ['draft'] })
+    }, 1200)
+  }
+
+  const run = async (chatId: number, text: string, command: string | null, parentId: number | null) => {
+    const controller = new AbortController()
+    aborts.current.set(chatId, controller)
+    stick.current = true
+    setStreams((all) => ({
+      ...all,
+      [chatId]: { user: text, command, userId: null, assistantId: null, text: '', error: null },
+    }))
+    try {
+      await sendMessage(
+        chatId,
+        { content: text, command, preset_id: headerPreset, parent_id: parentId },
+        streamEvents(chatId, () => undefined),
+        controller.signal,
+      )
+    } catch (error) {
+      fail(error)
+    } finally {
+      const sent = command ?? text.trim().match(/^\/([\w-]+)/)?.[1] ?? null
+      await finish(chatId, sent)
+    }
+  }
+
+  const send = async (text: string, command: string | null): Promise<boolean> => {
+    if (activeId !== null && streams[activeId]) return false
+    let id = activeId
+    try {
+      if (id === null) {
+        const created = await create.mutateAsync({
+          cv_variant_id: headerVariant,
+          preset_id: headerPreset,
+          ...(general ? { context_vacancy_id: newContext } : {}),
+        })
+        id = created.id
+        createdChat.current = created.id
+        // The header stays on screen while the details load: show the created chat's name at once.
+        setTitle(created.title)
+        navigate(`${basePath}/${id}`, { replace: true })
+      }
+      await run(id, text, command, null)
+      return true
+    } catch (error) {
+      fail(error)
+      return false
+    }
+  }
+
+  const regenerate = async (message: ChatMessage) => {
+    if (activeId === null || streams[activeId]) return
+    const chatId = activeId
+    const controller = new AbortController()
+    aborts.current.set(chatId, controller)
+    stick.current = true
+    setStreams((all) => ({
+      ...all,
+      [chatId]: { user: null, command: null, userId: null, assistantId: null, text: '', error: null },
+    }))
+    try {
+      await regenerateMessage(chatId, message.id, streamEvents(chatId, () => undefined), controller.signal)
+    } catch (error) {
+      fail(error)
+    } finally {
+      await finish(chatId, message.command_id)
+    }
+  }
+
+  const edit = async () => {
+    if (!editing || activeId === null || !editText.trim() || streams[activeId]) return
+    const chatId = activeId
+    const source = editing
+    setEditing(null)
+    const controller = new AbortController()
+    aborts.current.set(chatId, controller)
+    stick.current = true
+    setStreams((all) => ({
+      ...all,
+      [chatId]: { user: editText, command: source.command_id, userId: null, assistantId: null, text: '', error: null },
+    }))
+    try {
+      await sendMessage(
+        chatId,
+        { content: editText, command: null, preset_id: headerPreset, parent_id: source.id },
+        streamEvents(chatId, () => undefined),
+        controller.signal,
+      )
+    } catch (error) {
+      fail(error)
+    } finally {
+      await finish(chatId, source.command_id)
+    }
+  }
+
+  const saveAsDraft = (message: ChatMessage) => {
+    const current = draft.data
+    const write = () => saveDraft.mutate(message.id, {
+      onSuccess: () => notifications.show({ message: 'Сохранено в черновик сопроводительного' }),
+    })
+    if (current && current.text.trim() && current.text.trim() !== message.content.trim()) {
+      modals.openConfirmModal({
+        title: 'Заменить черновик?',
+        children: <Text size="sm">В черновике уже есть текст. Он будет заменён этим ответом.</Text>,
+        labels: { confirm: 'Заменить', cancel: 'Отмена' },
+        onConfirm: write,
+      })
+    } else {
+      write()
+    }
+  }
+
+  const openNew = () => navigate(`${basePath}?new=1`)
+
+  const confirmDelete = () =>
+    modals.openConfirmModal({
+      title: 'Удалить чат?',
+      children: <Text size="sm">Сообщения чата удалятся. Адаптации, сопроводительные и сессии останутся в своих разделах.</Text>,
+      labels: { confirm: 'Удалить', cancel: 'Отмена' },
+      confirmProps: { color: 'red' },
+      onConfirm: () => remove.mutate(activeId!, {
+        onSuccess: () => {
+          notifications.show({ message: 'Чат удалён' })
+          navigate(`${basePath}?new=1`, { replace: true })
+        },
+      }),
+    })
+
+  const setVariant = (value: string | null) => {
+    const variant = value ? Number(value) : null
+    if (activeId !== null) {
+      patch.mutate({ id: activeId, cv_variant_id: variant })
+    } else {
+      setNewVariant(variant)
+      patchChatDraft(newDraftKey, { variant })
+    }
+  }
+
+  const setPreset = (value: string | null) => {
+    if (activeId !== null) {
+      patch.mutate({ id: activeId, preset_id: value })
+    } else {
+      setNewPreset(value)
+      patchChatDraft(newDraftKey, { preset: value })
+    }
+  }
+
+  const setContextVacancy = (id: number | null, label: string | null) => {
+    setNewContextTitle(label)
+    if (activeId !== null) {
+      patch.mutate({ id: activeId, context_vacancy_id: id })
+    } else {
+      setNewContext(id)
+      patchChatDraft(newDraftKey, { vacancy: id, vacancyTitle: label })
+    }
+  }
+
+  const saveTitle = () => {
+    const next = title.trim()
+    if (activeId === null || !next || next === detail?.title) return
+    patch.mutate({ id: activeId, title: next })
+  }
+
+  const pickCommand = (command: ChatCommandOut) => {
+    if (problem(command)) return
+    setSeed({ id: command.id })
+  }
+
+  const list = chats.data
+  const messages = detail?.messages ?? []
+  // Only the active chat's turn is drawn: a stream in another chat keeps running unseen.
+  const stream = activeId !== null ? streams[activeId] : undefined
+  // While a turn streams, its user message and running answer are already in the feed after the
+  // new chat is fetched: draw them once, from the stream (issue #180).
+  const hidden = new Set<number>()
+  if (stream?.userId != null) hidden.add(stream.userId)
+  if (stream?.assistantId != null) hidden.add(stream.assistantId)
+  const shown = hidden.size ? messages.filter((m) => !hidden.has(m.id)) : messages
+  const actions = {
+    vacancyId: effectiveVacancyId,
+    busy: !!stream,
+    onRegenerate: (m: ChatMessage) => void regenerate(m),
+    onEdit: (m: ChatMessage) => (setEditing(m), setEditText(m.content)),
+    onActivate: (m: ChatMessage) => activate.mutate({ chatId: activeId!, messageId: m.siblings[0] }),
+    onSaveDraft: saveAsDraft,
+    onStartInterview: (artifact: Record<string, unknown>) => setInterview(artifact),
+  }
+  const resumeOptions = [
+    ...(bound.length ? [{ group: 'Под вакансию', items: bound.map((v) => ({ value: String(v.id), label: v.name })) }] : []),
+    ...(allVariants.filter((v) => !bound.some((b) => b.id === v.id)).length ? [{
+      group: bound.length ? 'Другие' : 'Резюме',
+      items: allVariants.filter((v) => !bound.some((b) => b.id === v.id)).map((v) => ({ value: String(v.id), label: v.name })),
+    }] : []),
+  ]
+  const emptyTitle = general
+    ? 'Спросите что угодно о профиле, опыте или планах'
+    : 'Спросите что угодно о вакансии'
+  const composerPlaceholder = general
+    ? 'Спросите что угодно или начните с команды /'
+    : undefined
+
+  return (
+    <Box className="chat-split">
+      <PageHeader title={general ? 'Чаты' : 'Чат по вакансии'}>
+        {general ? 'Чаты' : <Anchor component={Link} to={`/vacancies/${vacancyId}`} size="sm">{vacancy.data?.title}</Anchor>}
+      </PageHeader>
+      <Box className="chat-split-body">
+        <Card withBorder p="xs" visibleFrom="md" className="chat-chats">
+          <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} fullWidth onClick={openNew}>
+            Новый чат
+          </Button>
+          <Box className="chat-chats-list">
+            <Stack gap={2} mt="xs">
+              {list.map((item) => (
+                <UnstyledButton key={item.id} component={Link} to={`${basePath}/${item.id}`}
+                  p="xs" style={{ borderRadius: 8, background: item.id === activeId ? 'var(--va-col-bg)' : undefined }}>
+                  <Text size="sm" fw={item.id === activeId ? 600 : 500} lineClamp={1}>{item.title}</Text>
+                  <Group gap={4} justify="space-between" wrap="nowrap">
+                    <Text size="xs" c="dimmed" lineClamp={1}>{item.last_message ?? 'пусто'}</Text>
+                    <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>{fromNow(item.updated_at)}</Text>
+                  </Group>
+                </UnstyledButton>
+              ))}
+              {list.length === 0 && <Text size="sm" c="dimmed" p="xs">Чатов пока нет</Text>}
+            </Stack>
+          </Box>
+        </Card>
+
+        <Box className="chat-dialog">
+          <Card withBorder p="sm">
+            <Group gap="xs" wrap="wrap" align="flex-end">
+              {activeId !== null ? (
+                <TextInput size="xs" flex={1} miw={180} label="Название" value={title}
+                  onChange={(e) => setTitle(e.currentTarget.value)} onBlur={saveTitle}
+                  onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget.blur(), saveTitle())} />
+              ) : (
+                <Badge size="lg" variant="light">Новый чат</Badge>
+              )}
+              {general && (
+                <VacancyContextSelect value={contextVacancy} title={contextTitle}
+                  onChange={setContextVacancy} />
+              )}
+              {general && contextVacancy !== null && (
+                <Button size="xs" variant="light" leftSection={<IconExternalLink size={14} />}
+                  component={Link} to={`/vacancies/${contextVacancy}`}>
+                  Открыть вакансию
+                </Button>
+              )}
+              <Select size="xs" label="Резюме" w={230} searchable clearable placeholder="Не выбран" value={headerVariant === null ? null : String(headerVariant)}
+                onChange={setVariant} data={resumeOptions} />
+              {headerVariant === null ? (
+                <Tooltip label="Сначала выберите резюме">
+                  <Box>
+                    <Button size="xs" variant="light" leftSection={<IconExternalLink size={14} />} disabled>
+                      Открыть резюме
+                    </Button>
+                  </Box>
+                </Tooltip>
+              ) : (
+                <Button size="xs" variant="light" leftSection={<IconExternalLink size={14} />}
+                  component={Link} to={`/cv/${headerVariant}`}>
+                  Открыть резюме
+                </Button>
+              )}
+              <Group gap={4} ml="auto">
+                {!general && (
+                  <Button size="xs" variant="subtle" component={Link} to={`/vacancies/${vacancyId}`}>К вакансии</Button>
+                )}
+                {activeId !== null && (
+                  <Tooltip label="Удалить чат">
+                    <ActionIcon variant="subtle" color="red" onClick={confirmDelete} loading={remove.isPending}>
+                      <IconTrash size={16} />
+                    </ActionIcon>
+                  </Tooltip>
+                )}
+              </Group>
+            </Group>
+            <Select mt="xs" size="xs" hiddenFrom="md" label="Чаты"
+              value={activeId === null ? 'new' : String(activeId)}
+              onChange={(v) => {
+                if (!v) return
+                if (v === 'new') openNew()
+                else navigate(`${basePath}/${v}`)
+              }}
+              data={[{ value: 'new', label: 'Новый чат' }, ...list.map((c) => ({ value: String(c.id), label: c.title }))]} />
+          </Card>
+
+          {cfg.errors.length > 0 && (
+            <Alert color="red" title="Ошибки chat.yaml — работает последняя валидная версия">
+              {cfg.errors.map((e) => <Text key={e} size="sm">{e}</Text>)}
+            </Alert>
+          )}
+
+          {draft.data && activeId !== null && !general && (
+            <Alert color="blue" variant="light" p="xs">
+              <Group justify="space-between" wrap="nowrap">
+                <Text size="sm" lineClamp={1}>Есть черновик сопроводительного · {formatDate(draft.data.updated_at)}</Text>
+                <Group gap="xs">
+                  <Anchor component={Link} to={`/vacancies/${vacancyId}?apply=1`} size="sm">Открыть отклик</Anchor>
+                  <Button size="compact-xs" variant="subtle" color="gray" onClick={() => modals.openConfirmModal({
+                    title: 'Очистить черновик?',
+                    children: <Text size="sm">Текст черновика удалится. Сопроводительное отправленного отклика это не затронет.</Text>,
+                    labels: { confirm: 'Очистить', cancel: 'Отмена' },
+                    confirmProps: { color: 'red' },
+                    onConfirm: () => deleteDraft.mutate(),
+                  })}>Очистить</Button>
+                </Group>
+              </Group>
+            </Alert>
+          )}
+
+          <Card withBorder p="sm" className="chat-feed-card">
+            <Box ref={attachFeed} className="chat-feed" onScroll={onFeedScroll}>
+              {loadingDetail && !stream && <QueryStatus query={chat} />}
+              {!loadingDetail && shown.length === 0 && !stream && (
+                <Stack gap="xs" align="center" className="chat-empty">
+                  <Title order={5}>{emptyTitle}</Title>
+                  <Text size="sm" c="dimmed" ta="center">Или начните с команды: / в поле ввода.</Text>
+                  <SimpleGrid cols={{ base: 1, sm: 2 }} w="100%">
+                    {chatCommands.map((c) => (
+                      <CommandCard key={c.id} command={c} why={problem(c)} onPick={() => pickCommand(c)} />
+                    ))}
+                  </SimpleGrid>
+                </Stack>
+              )}
+              {shown.map((message) => (
+                <ChatMessageView key={message.id} chatId={activeId!} message={message} actions={actions} />
+              ))}
+              {stream && (
+                <>
+                  {stream.user !== null && (
+                    <Box className="chat-msg chat-msg-user">
+                      <Box className="chat-bubble">
+                        <Box className="chat-msg-content">
+                          <Box className="chat-msg-text" component="div">
+                            {stream.command && <Badge className="chat-cmd-chip" size="sm" variant="light">/{stream.command}</Badge>}
+                            {stream.user}
+                          </Box>
+                        </Box>
+                      </Box>
+                    </Box>
+                  )}
+                  <StreamingAnswer text={stream.text} error={stream.error} />
+                </>
+              )}
+            </Box>
+          </Card>
+
+          <Card withBorder p="sm" className="chat-composer-card">
+            <Composer
+              commands={chatCommands}
+              presets={llmConfig.presets.map((p) => ({ value: p.id, label: p.name || p.id }))}
+              presetId={headerPreset}
+              onPreset={setPreset}
+              busy={!!stream}
+              draftKey={activeId === null ? newDraftKey : chatDraftKey(vacancyId ?? 'general', activeId)}
+              placeholder={composerPlaceholder}
+              problem={problem}
+              seed={seed}
+              onSeedUsed={() => setSeed(null)}
+              onSend={send}
+              onStop={() => {
+                if (activeId !== null) aborts.current.get(activeId)?.abort()
+              }}
+            />
+          </Card>
+        </Box>
+      </Box>
+
+      <Modal opened={editing !== null} onClose={closeEdit} title="Изменить сообщение">
+        <Stack gap="sm">
+          <Textarea autosize minRows={3} maxRows={12} value={editText} onChange={(e) => setEditText(e.currentTarget.value)} data-autofocus />
+          <Text size="xs" c="dimmed">Ответ создаст новую ветку; старая останется в переключателе версий.</Text>
+          <Group justify="flex-end">
+            <Button variant="subtle" onClick={closeEdit}>Отмена</Button>
+            <Button disabled={!editText.trim()} onClick={() => void edit()}>Отправить</Button>
+          </Group>
+        </Stack>
+      </Modal>
+
+      <StartSessionModal
+        vacancyId={vacancyId ?? 0}
+        opened={interview !== null}
+        onClose={() => setInterview(null)}
+        presetId={typeof interview?.preset_id === 'string' ? interview.preset_id : null}
+        note={typeof interview?.wishes === 'string' ? interview.wishes : null}
+      />
+    </Box>
+  )
+}
+
+function CommandCard({ command, why, onPick }: { command: ChatCommandOut; why: string | null; onPick: () => void }) {
+  return (
+    <UnstyledButton className="chat-cmd-card" onClick={onPick} disabled={!!why}>
+      <Group gap={6} wrap="wrap">
+        <Text size="sm" fw={600} style={{ whiteSpace: 'nowrap' }}>/{command.id}</Text>
+        <Text size="sm">{command.name}</Text>
+        {why && <Badge size="xs" color="orange" variant="light">{why}</Badge>}
+      </Group>
+      {command.description && <Text size="xs" c="dimmed" mt={2}>{command.description}</Text>}
+    </UnstyledButton>
+  )
+}
