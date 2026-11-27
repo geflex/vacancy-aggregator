@@ -86,16 +86,19 @@ export interface Chat {
   /** The vacancy a general chat puts into its context (spec 051); null for a chat of a vacancy. */
   context_vacancy_id: number | null
   title: string
+  /** The chat's own vacancy title; null for a general chat (issue #211). */
+  vacancy_title: string | null
   cv_variant_id: number | null
   preset_id: string | null
   created_at: string
   updated_at: string
   message_count: number
   last_message: string | null
+  /** The newest message's time; null while the chat is empty (issue #206). */
+  last_message_at: string | null
 }
 
 export interface ChatDetail extends Chat {
-  vacancy_title: string | null
   context_vacancy_title: string | null
   messages: ChatMessage[]
 }

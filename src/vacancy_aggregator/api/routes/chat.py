@@ -140,15 +140,41 @@ async def _vacancy(session: Any, vacancy_id: int) -> Any:
 
 
 @router.get("/vacancies/{vacancy_id}/chats", response_model=list[ChatOut])
-async def list_chats(session: SessionDep, vacancy_id: int) -> list[ChatOut]:
+async def list_vacancy_chats(session: SessionDep, vacancy_id: int) -> list[ChatOut]:
     await _vacancy(session, vacancy_id)
     return [_chat_out(row) for row in await threads.list_(session, vacancy_id)]
 
 
 @router.get("/chats", response_model=list[ChatOut])
-async def list_general_chats(session: SessionDep) -> list[ChatOut]:
-    """The general chats, those without a vacancy (spec 051 §3.1, §5)."""
-    return [_chat_out(row) for row in await threads.list_(session, None)]
+async def list_chats(session: SessionDep, vacancy: str | None = None) -> list[ChatOut]:
+    """The list of both chat screens (issue #211): `vacancy=all` (default), `none` or an id."""
+    if vacancy in (None, "", "all"):
+        rows = await threads.list_all(session)
+    elif vacancy == "none":
+        rows = await threads.list_(session, None)
+    else:
+        try:
+            vacancy_id = int(vacancy)
+        except ValueError as exc:
+            raise HTTPException(422, "vacancy: all, none или id вакансии") from exc
+        rows = await threads.list_(session, vacancy_id)
+    return [_chat_out(row) for row in rows]
+
+
+def _created_chat_out(thread: Any, vacancy_title: str | None) -> ChatOut:
+    return ChatOut(
+        id=thread.id,
+        vacancy_id=thread.vacancy_id,
+        context_vacancy_id=thread.context_vacancy_id,
+        title=thread.title,
+        vacancy_title=vacancy_title,
+        cv_variant_id=thread.cv_variant_id,
+        preset_id=thread.preset_id,
+        created_at=thread.created_at,
+        updated_at=thread.updated_at,
+        message_count=0,
+        last_message=None,
+    )
 
 
 @router.post("/chats", response_model=ChatOut, status_code=201)
@@ -162,38 +188,16 @@ async def create_general_chat(session: SessionDep, body: ChatCreate) -> ChatOut:
         preset_id=body.preset_id,
         context_vacancy_id=body.context_vacancy_id,
     )
-    return ChatOut(
-        id=thread.id,
-        vacancy_id=None,
-        context_vacancy_id=thread.context_vacancy_id,
-        title=thread.title,
-        cv_variant_id=thread.cv_variant_id,
-        preset_id=thread.preset_id,
-        created_at=thread.created_at,
-        updated_at=thread.updated_at,
-        message_count=0,
-        last_message=None,
-    )
+    return _created_chat_out(thread, None)
 
 
 @router.post("/vacancies/{vacancy_id}/chats", response_model=ChatOut, status_code=201)
 async def create_chat(session: SessionDep, vacancy_id: int, body: ChatCreate) -> ChatOut:
-    await _vacancy(session, vacancy_id)
+    vacancy = await _vacancy(session, vacancy_id)
     thread = await threads.create(
         session, vacancy_id, cv_variant_id=body.cv_variant_id, preset_id=body.preset_id
     )
-    return ChatOut(
-        id=thread.id,
-        vacancy_id=thread.vacancy_id,
-        context_vacancy_id=None,
-        title=thread.title,
-        cv_variant_id=thread.cv_variant_id,
-        preset_id=thread.preset_id,
-        created_at=thread.created_at,
-        updated_at=thread.updated_at,
-        message_count=0,
-        last_message=None,
-    )
+    return _created_chat_out(thread, vacancy.effective_title)
 
 
 async def _context_vacancy_title(session: Any, thread: Any) -> str | None:

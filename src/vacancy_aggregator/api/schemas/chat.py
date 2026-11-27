@@ -54,12 +54,16 @@ class ChatOut(BaseModel):
     # The vacancy a general chat puts into its context (spec 051 §4); null for a chat of a vacancy.
     context_vacancy_id: int | None
     title: str
+    # The chat's own vacancy title; null for a general chat (issue #211).
+    vacancy_title: str | None = None
     cv_variant_id: int | None
     preset_id: str | None
     created_at: datetime
     updated_at: datetime
     message_count: int
     last_message: str | None
+    # The time of the newest message; null while the chat is empty (issue #206).
+    last_message_at: datetime | None = None
 
 
 class ChatMessageOut(BaseModel):
@@ -91,7 +95,6 @@ class ChatMessageDetail(ChatMessageOut):
 
 
 class ChatDetail(ChatOut):
-    vacancy_title: str | None
     context_vacancy_title: str | None = None
     messages: list[ChatMessageOut]
 
