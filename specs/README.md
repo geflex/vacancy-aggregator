@@ -94,4 +94,4 @@ specs/
 | 049 | [Индикатор фоновых задач в боковой панели](049-background-tasks-indicator/spec.md) | Implemented |
 | 050 | [Библиотека промптов: отдельно от пресетов и моделей](050-prompt-library/spec.md) | Implemented |
 | 051 | [Общий чат без привязки к вакансии](051-general-chat/spec.md) | Implemented |
-| 052 | [Разбор ленты: пакетный сценарий в чате с предложенными действиями](052-feed-review/spec.md) | Approved |
+| 052 | [Разбор ленты: пакетный сценарий в чате с предложенными действиями](052-feed-review/spec.md) | Implemented |
