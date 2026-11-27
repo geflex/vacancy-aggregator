@@ -247,8 +247,8 @@ export interface FeedFilters {
   /** Contact values, case and edge spaces ignored (spec 001 §8.2, #188). */
   contacts?: string[]
   has_contacts?: boolean
-  /** «Почта» (any e-mail among the contacts) or «только почта» (all of them are e-mails). */
-  contacts_email?: 'any' | 'only'
+  /** «Почта» (any e-mail), «только почта» (all are e-mails), «есть, кроме почты» (some is not). */
+  contacts_email?: 'any' | 'only' | 'other'
   priority?: number[]
   has_application?: boolean
   applied_to_company?: boolean // another position of the company has an application (spec 021 §4.3)

@@ -94,19 +94,23 @@ const CONTACT_HAS = '__contact_has__'
 const CONTACT_NONE = '__contact_none__'
 const CONTACT_EMAIL = '__contact_email__'
 const CONTACT_ONLY_EMAIL = '__contact_only_email__'
-const CONTACT_MODES = new Set([CONTACT_HAS, CONTACT_NONE, CONTACT_EMAIL, CONTACT_ONLY_EMAIL])
+const CONTACT_OTHER = '__contact_other__'
+const CONTACT_MODES = new Set([CONTACT_HAS, CONTACT_NONE, CONTACT_EMAIL, CONTACT_ONLY_EMAIL, CONTACT_OTHER])
 const CONTACT_MODE_ITEMS = [
   { value: CONTACT_HAS, label: 'есть' },
   { value: CONTACT_NONE, label: 'нет' },
   { value: CONTACT_EMAIL, label: 'почта' },
   { value: CONTACT_ONLY_EMAIL, label: 'только почта' },
+  { value: CONTACT_OTHER, label: 'есть, кроме почты' },
 ]
 
 /** The contact modes of the filters; at most one, a new one replaces the selected one. */
 function contactModes(f: FeedFilters): string[] {
   return [
     ...(f.has_contacts === true ? [CONTACT_HAS] : f.has_contacts === false ? [CONTACT_NONE] : []),
-    ...(f.contacts_email === 'only' ? [CONTACT_ONLY_EMAIL] : f.contacts_email === 'any' ? [CONTACT_EMAIL] : []),
+    ...(f.contacts_email === 'only' ? [CONTACT_ONLY_EMAIL]
+      : f.contacts_email === 'other' ? [CONTACT_OTHER]
+        : f.contacts_email === 'any' ? [CONTACT_EMAIL] : []),
   ]
 }
 
@@ -599,10 +603,11 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId }: {
         value={draft.expired_on ?? null} onChange={(v) => set({ expired_on: v ?? undefined })} />
       <MultiSelect {...listLabel('Теги', 'tags')} searchable limit={100} {...listProps('tags', options(fv.tags))} />
       <MultiSelect {...listLabel('Приоритет', 'priority', false)} {...listProps('priority', (catalog?.priorities ?? []).map((p) => ({ value: String(p.value), label: p.label })))} />
-      {/* Contact values and modes: «только почта» + «исключить» hides e-mail-only positions (§8.2, #188). */}
+      {/* Contact values and modes: «только почта» + «исключить» hides e-mail-only positions,
+          «есть, кроме почты» keeps the ones with a non-e-mail contact (§8.2, #188, #208). */}
       <MultiSelect
         {...listLabel('Контакты', 'contacts', false)}
-        description="«Только почта» — почта и никаких других способов связи"
+        description="«Только почта» — почта и никаких других способов связи; «есть, кроме почты» — контакты есть и среди них не только почта"
         searchable
         limit={100}
         data={[...CONTACT_MODE_ITEMS, ...options(fv.contacts)]}
@@ -615,7 +620,9 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId }: {
           set({
             contacts: values.length ? values : undefined,
             has_contacts: mode === CONTACT_HAS ? true : mode === CONTACT_NONE ? false : undefined,
-            contacts_email: mode === CONTACT_EMAIL ? 'any' : mode === CONTACT_ONLY_EMAIL ? 'only' : undefined,
+            contacts_email: mode === CONTACT_EMAIL ? 'any'
+              : mode === CONTACT_ONLY_EMAIL ? 'only'
+                : mode === CONTACT_OTHER ? 'other' : undefined,
           })
         }}
       />

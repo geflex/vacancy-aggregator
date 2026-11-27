@@ -157,7 +157,7 @@ class FeedQuery(BaseModel):
     tags: list[str] = []
     contacts: list[str] = []  # contact values, case and edge spaces ignored (spec §8.2, #188)
     has_contacts: bool | None = None
-    contacts_email: Literal["any", "only"] | None = None  # some e-mail / only e-mails
+    contacts_email: Literal["any", "only", "other"] | None = None  # e-mail / only / not only
     priority: list[int] = []
     has_application: bool | None = None
     applied_to_company: bool | None = None
@@ -227,7 +227,7 @@ class FeedFilters:
     tags: list[str] = field(default_factory=list)
     contacts: list[str] = field(default_factory=list)  # spec §8.2, #188
     has_contacts: bool | None = None
-    contacts_email: Literal["any", "only"] | None = None  # some e-mail / only e-mails
+    contacts_email: Literal["any", "only", "other"] | None = None  # e-mail / only / not only
     priority: list[int] = field(default_factory=list)
     has_application: bool | None = None
     applied_to_company: bool | None = None  # spec 021 §4.3
@@ -457,8 +457,10 @@ def _field_conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
 
         if f.contacts_email == "any":
             add("contacts", _contact_exists(MD, is_email))
-        else:  # only e-mails: at least one contact and no other way to reach out
+        elif f.contacts_email == "only":  # at least one contact, no other way to reach out
             add("contacts", and_(_contacts_count(MD) > 0, ~_contact_exists(MD, is_not_email)))
+        else:  # not only e-mails: at least one contact is something else (#208)
+            add("contacts", _contact_exists(MD, is_not_email))
     if f.contacts:
         wanted = [value.strip().lower() for value in f.contacts]
 
