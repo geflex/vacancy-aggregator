@@ -75,8 +75,9 @@ export function FeedReviewSettings({ doc, set }: { doc: Doc; set: Set }) {
           </Alert>
         )}
         <Text size="xs" c="dimmed">
-          Модель и промпты — в команде <Anchor component={Link} to="/settings/chat" size="xs">feed-review</Anchor>{' '}
-          и в <Anchor component={Link} to="/settings/llm" size="xs">настройках LLM</Anchor>.
+          Модель, параметры и промпты — в команде <Anchor component={Link} to="/settings/chat" size="xs">feed-review</Anchor>{' '}
+          в таблице ниже, на этой же вкладке. Ключ провайдера — в{' '}
+          <Anchor component={Link} to="/settings/llm" size="xs">настройках LLM</Anchor>.
         </Text>
       </Stack>
     </Card>
