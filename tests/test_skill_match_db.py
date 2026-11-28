@@ -56,6 +56,14 @@ async def test_score_against_many(session) -> None:
     assert await score_against(session, skills, [], 0) == []
 
 
+async def test_nul_key_is_dropped(session) -> None:
+    """A skill key with a NUL character (the «not a skill» marker once leaked in, #216) cannot
+    be stored by `jsonb`: it is dropped instead of failing the query."""
+    mine = {"\x00not-skill": None, "python": 6.0}
+    assert (await _score(session, [{"name": "Python"}], mine)).score == 100
+    assert await _score(session, [{"name": "Python"}], {"\x00not-skill": None}) is None
+
+
 async def test_few_skills(session) -> None:
     """Spec 011 §6.2, criterion 18: the missing weight is divided by at least 4."""
 

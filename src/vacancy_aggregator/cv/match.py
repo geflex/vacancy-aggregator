@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from vacancy_aggregator.cv.model import Profile
 from vacancy_aggregator.cv.resolve import Resolution, _interval, union_months
 from vacancy_aggregator.cv.skills import my_skills
-from vacancy_aggregator.skills.registry import Registry, key
+from vacancy_aggregator.skills.registry import NOT_SKILL, Registry, key
 
 # The weights of a required and an optional skill (§6.2), as in `va_skill_match`.
 REQUIRED, OPTIONAL = 1.0, 0.5
@@ -34,8 +34,14 @@ class Match(BaseModel):
     short: list[Short]  # skills with less experience than asked
 
 
-def _canonical_key(name: str, registry: Registry) -> str:
-    return key(registry.canonical(name) or name)
+def skill_key(name: str, registry: Registry) -> str | None:
+    """The match key of a skill name; None for a «not a skill» (007 §3.2) — it is not claimed
+    (011 §6.1). The `NOT_SKILL` marker must never get here as a key: it holds a NUL character,
+    which `jsonb` cannot store (feed and `cv-matches` would fail)."""
+    canonical = registry.canonical(name)
+    if canonical == NOT_SKILL:
+        return None
+    return key(canonical or name)
 
 
 def profile_experience(profile: Profile, registry: Registry, today: date) -> Experience:
@@ -45,7 +51,8 @@ def profile_experience(profile: Profile, registry: Registry, today: date) -> Exp
     for skill in my_skills(profile, today):
         if key(skill.name) in excluded:  # spec 018 §3.2
             continue
-        k = _canonical_key(skill.name, registry)
+        if (k := skill_key(skill.name, registry)) is None:
+            continue
         out[k] = longer(out.get(k), None if skill.months is None else skill.months / 12)
     return out
 
@@ -71,10 +78,13 @@ def variant_experience(
             continue
         interval = _interval(company, today)
         for skill in shown.skills:
-            periods.setdefault(_canonical_key(skill, registry), []).append(interval)
+            if (k := skill_key(skill, registry)) is not None:
+                periods.setdefault(k, []).append(interval)
     out: Experience = {k: union_months(v) / 12 for k, v in periods.items()}
     for skill in cv.core_skills:
-        out.setdefault(_canonical_key(skill, registry), None)
+        if (k := skill_key(skill, registry)) is not None:
+            out.setdefault(k, None)
     for skill in cv.excluded_from_match:  # spec 018 §3.2
-        out.pop(_canonical_key(skill, registry), None)
+        if (k := skill_key(skill, registry)) is not None:
+            out.pop(k, None)
     return out

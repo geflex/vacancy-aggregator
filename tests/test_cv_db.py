@@ -23,6 +23,7 @@ skills:
   - {name: FastAPI, synonyms: []}
   - {name: PostgreSQL, synonyms: [postgres]}
   - {name: Kafka, synonyms: []}
+  - {name: English, not_skill: true}
 """
 
 
@@ -568,16 +569,33 @@ async def test_cv_matches(client, db) -> None:
     found = await matches(1)
     assert found["profile"]["score"] == 33 and found["profile"]["missing"] == ["Kafka", "Go"]
     assert [(x["variant_id"], x["match"]["score"]) for x in found["variants"]] == [(v["id"], 100)]
+    # «Не навык» among a variant's core skills (spec 007 §3.2) breaks nothing (#216): no NUL key
+    # reaches the score's `jsonb` parameter.
+    extra = {"core_skills": {"English": True, "Go": True}}
+    other = (
+        await client.post(
+            "/api/cv/variants", json={"name": "B", "vacancy_id": 1, "overrides": extra}
+        )
+    ).json()
+    found = await matches(1)
+    scores = {x["variant_id"]: x["match"]["score"] for x in found["variants"]}
+    assert scores == {v["id"]: 100, other["id"]: 67}  # PostgreSQL and Go, no Kafka
     # The same as the feed ranked by the variant.
     feed = (await client.get("/api/vacancies", params={"rank_by": v["id"]})).json()
     assert {x["id"]: x["match"]["score"] for x in feed["items"] if x["match"]}[1] == 100
     # A vacancy without skills: no scores.
     none = await matches(2)
-    assert none["profile"] is None and none["variants"] == [{"variant_id": v["id"], "match": None}]
+    assert none["profile"] is None
+    assert {x["variant_id"]: x["match"] for x in none["variants"]} == {
+        v["id"]: None,
+        other["id"]: None,
+    }
 
     # Linked with a FastAPI vacancy: the position's skills count, in the score and the panel.
     assert (await client.post("/api/vacancies/1/links", json={"other_id": 3})).status_code == 200
     linked = await matches(1)
-    assert linked["variants"][0]["match"]["score"] == 100  # PostgreSQL, Kafka, Go, FastAPI
+    scores = {x["variant_id"]: x["match"]["score"] for x in linked["variants"]}
+    # A: PostgreSQL, Kafka, Go, FastAPI; B misses Kafka.
+    assert scores == {v["id"]: 100, other["id"]: 75}
     panel = (await client.get(f"/api/cv/variants/{v['id']}/vacancy-skills")).json()
     assert "FastAPI" in [s["name"] for s in panel]

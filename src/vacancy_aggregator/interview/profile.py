@@ -8,7 +8,7 @@ other sections of the profile in any mode.
 from datetime import date
 from typing import Literal
 
-from vacancy_aggregator.cv.match import Experience, profile_experience
+from vacancy_aggregator.cv.match import Experience, profile_experience, skill_key
 from vacancy_aggregator.cv.model import Profile, Text
 from vacancy_aggregator.skills.registry import Registry, key
 
@@ -47,7 +47,7 @@ def years_line(topic: str, mine: Experience) -> str:
 
 
 def _canonical(name: str, registry: Registry) -> str:
-    return key(registry.canonical(name) or name)
+    return skill_key(name, registry) or ""  # «not a skill» matches nothing (007 §3.2)
 
 
 def experience_text(
