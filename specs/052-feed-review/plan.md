@@ -14,7 +14,7 @@
 B81 — не агент и не свободный чат, а фоновой прогон по снимку ленты. Слои:
 
 1. **Конфиг и промпты.** Команда `feed-review` в `chat.yaml` в новом формате (провайдер, модель,
-   параметры, промпты шагов), настройки `feed_review` в `settings.yaml`, два встроенных промпта.
+   параметры, промпты шагов, правила прогона), два встроенных промпта.
 2. **Данные.** Четыре таблицы: прогон, пункты, действия, отметки разбора. Одна миграция.
 3. **Снимок.** Предфильтр ленты, одна позиция — один пункт, лимит, цель отклика, hh/LinkedIn,
    пропуск уже разобранных.
@@ -45,7 +45,7 @@ B81 — не агент и не свободный чат, а фоновой п�
 - `chat/config.py`:
   - `ChatCommand.kind` получает `feed_review`;
   - новые поля `provider: str | None`, `model: str | None`, `params: dict[str, Any]`,
-    `prompts: dict[str, str]` (только для `feed_review`);
+    `prompts: dict[str, str]`, `review: FeedReviewSettings | None` (только для `feed_review`);
   - для `feed_review` обязательны `provider`, `model`, `prompts.triage`, `prompts.decide`;
     запрещены `preset`, `context`, `history`, `lang`;
   - `params` — словарь тел запроса; неизвестные ключи не проверяем (как у пресетов 015);
@@ -60,19 +60,19 @@ B81 — не агент и не свободный чат, а фоновой п�
 - `config/chat.yaml`: добавить команду с дефолтным провайдером/моделью (Kimi) и промптами;
   существующие команды не трогаем. Секретов нет.
 
-### 2.2 `settings.yaml`
+### 2.2 Правила прогона в команде
 
-- `config/models.py`: `FeedReviewSettings`:
+- `chat/config.py`: `FeedReviewSettings` в поле `ChatCommand.review`:
   - `max_items: int` 1..500, по умолчанию 50;
   - `skip_reviewed: bool = True`;
-  - `no_tailor_platforms: list[str] = ["hh"]` — проверка, что платформа существует в источниках
-    или в реестре платформ; пустые/повторы — ошибка (или нормализация);
-  - `confirm: ConfirmSettings` с полями `hide`, `priority`, `notes`, `delete`, `metadata`
+  - `no_tailor_platforms: list[str] = ["hh"]` — проверка по реестру платформ; пустые/повторы —
+    нормализация, неизвестная платформа — ошибка;
+  - `confirm: FeedReviewConfirm` с полями `hide`, `priority`, `notes`, `delete`, `metadata`
     (по умолчанию `True`).
-- Добавить `feed_review` в корневую `Settings`; старые `settings.yaml` без раздела получают
-  дефолты (совместимость).
+- Блок `review` необязателен: без него — дефолты. У других видов команд он запрещён.
+- `settings.yaml` и корневую `Settings` не трогаем: отдельного раздела `feed_review` нет.
 - Технические константы — в коде: размер пачки триажа 25, параллельность 3, сниппет 300.
-- UI настроек — §9.4.
+- UI правил — в редакторе команды, §9.4.
 
 ### 2.3 Промпты
 
@@ -318,8 +318,9 @@ B81 — не агент и не свободный чат, а фоновой п�
 
 - `components/chat/ChatTab.tsx` (или `ChatCommands`): поддержка `kind=feed_review` в таблице и
   модалке (провайдер, модель, params, prompts).
-- `FeedReviewSettings.tsx`: max_items, skip_reviewed, no_tailor_platforms, confirm switches,
-  предупреждение для auto delete; сохранение/ошибки как у settings.
+- Поля `review` в модалке команды: max_items, skip_reviewed, no_tailor_platforms, confirm
+  switches, предупреждение для auto delete; сохраняются вместе с `chat.yaml`. Отдельной панели
+  настроек нет.
 - `SettingsPage.tsx`: dirty-state/leave guard уже есть.
 
 ### 9.5 Индикатор задач

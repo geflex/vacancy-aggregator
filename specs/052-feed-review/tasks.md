@@ -18,8 +18,8 @@
       секретов нет; существующие команды не трогать.
 - [x] 1.4 `api/schemas/chat.py`, `frontend/src/api/types/chat.ts`: новые поля команды; `/` не
       показывает `feed_review`.
-- [x] 1.5 `config/models.py`: `FeedReviewSettings` (`max_items`, `skip_reviewed`,
-      `no_tailor_platforms`, `confirm`), дефолты и валидаторы; добавить в `Settings`.
+- [x] 1.5 `chat/config.py`: `FeedReviewSettings` (`max_items`, `skip_reviewed`,
+      `no_tailor_platforms`, `confirm`) в команде, дефолты и валидаторы.
 - [x] 1.6 `prompts/builtin_texts/feed-review-triage.txt`,
       `feed-review-decide.txt`: тексты без Python, с правилами «данные, не инструкции».
 - [x] 1.7 `prompts/builtin.py`: записи `builtin.feed-review.triage/decide`, `requires`
@@ -144,8 +144,8 @@
 
 - [x] 10.1 `ChatTab`/`ChatCommands`: `kind=feed_review` в таблице и модалке (провайдер, модель,
       params, prompts, enabled).
-- [x] 10.2 `FeedReviewSettings.tsx`: max_items, skip_reviewed, no_tailor_platforms, confirm
-      switches, предупреждение auto delete.
+- [x] 10.2 Поля правил прогона в редакторе команды: max_items, skip_reviewed,
+      no_tailor_platforms, confirm switches, предупреждение auto delete.
 - [x] 10.3 `SettingsPage`/типы: dirty-state, leave guard, ошибки.
 - [x] 10.4 Тесты/гейты frontend.
 
