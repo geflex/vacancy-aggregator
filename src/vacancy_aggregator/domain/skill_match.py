@@ -35,8 +35,14 @@ def match_floor(settings: Settings) -> float:
     return FEW_SKILLS if settings.ranking.soften_few_skills else 0.0
 
 
+def _known(mine: Experience) -> Experience:
+    """The skills `jsonb` can hold: a key with a NUL character is dropped — one such key would
+    fail the whole query (feed, `cv-matches`)."""
+    return {k: v for k, v in mine.items() if "\x00" not in k}
+
+
 def _mine(mine: Experience) -> Any:
-    return bindparam(None, mine, type_=JSONB)
+    return bindparam(None, _known(mine), type_=JSONB)
 
 
 def match_of(
@@ -89,7 +95,7 @@ async def score_against(
     if not mines:
         return []
     each = (
-        func.jsonb_array_elements(bindparam(None, mines, type_=JSONB))
+        func.jsonb_array_elements(bindparam(None, [_known(m) for m in mines], type_=JSONB))
         .table_valued("value", with_ordinality="i")
         .render_derived("each")
     )

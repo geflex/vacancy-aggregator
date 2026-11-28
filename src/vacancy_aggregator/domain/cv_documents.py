@@ -14,13 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.cv import latex
 from vacancy_aggregator.cv.cache import get_cache
-from vacancy_aggregator.cv.match import Experience, _canonical_key, longer, variant_experience
+from vacancy_aggregator.cv.match import Experience, longer, skill_key, variant_experience
 from vacancy_aggregator.cv.pdf import page_count
 from vacancy_aggregator.db.models import CvDocument, CvSnapshot, CvVariant, Vacancy
 from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.domain.applications import ResumeStore
 from vacancy_aggregator.domain.cv import CvError
-from vacancy_aggregator.skills.registry import Registry, key
+from vacancy_aggregator.skills.registry import NOT_SKILL, Registry, key
 
 type Origin = Literal["empty", "variant", "snapshot", "document"]
 
@@ -94,10 +94,14 @@ def source_name(document: CvDocument) -> str:
 def _named(
     experience: Experience, names: dict[str, str], registry: Registry
 ) -> dict[str, float | None]:
-    """Keyed experience → by names: the name it was written with, else the registry's."""
+    """Keyed experience → by names: the name it was written with, else the registry's; «not a
+    skill» is dropped (007 §3.2)."""
     out: dict[str, float | None] = {}
     for k, years in experience.items():
-        name = names.get(k) or registry.canonical(k) or k
+        canonical = registry.canonical(k)
+        if canonical == NOT_SKILL:
+            continue
+        name = names.get(k) or canonical or k
         out[name] = None if years is None else round(years, 2)
     return out
 
@@ -113,8 +117,10 @@ def _names_of(cv: Any, registry: Registry) -> dict[str, str]:
         if isinstance(company, dict):
             raw += company.get("skills") or []
     for name in raw:
-        if isinstance(name, str) and name.strip():
-            names.setdefault(_canonical_key(name, registry), registry.canonical(name) or name)
+        if not (isinstance(name, str) and name.strip()):
+            continue
+        if (k := skill_key(name, registry)) is not None:  # «not a skill» is not stored (007 §3.2)
+            names.setdefault(k, registry.canonical(name) or name)
     return names
 
 
@@ -122,7 +128,8 @@ def experience(document: CvDocument, registry: Registry) -> Experience:
     """The document's «my skills» keyed as the match wants them."""
     out: Experience = {}
     for name, years in (document.experience or {}).items():
-        k = _canonical_key(name, registry)
+        if (k := skill_key(name, registry)) is None:
+            continue
         out[k] = longer(out.get(k), None if years is None else float(years))
     return out
 
@@ -140,7 +147,9 @@ def clean_experience(raw: dict[str, Any], registry: Registry) -> dict[str, float
             not isinstance(years, int | float) or isinstance(years, bool) or years < 0
         ):
             raise CvError(422, f"опыт навыка {name}: число лет ≥ 0 или пусто")
-        name = registry.canonical(name) or name
+        if (canonical := registry.canonical(name)) == NOT_SKILL:
+            continue
+        name = canonical or name
         if (k := key(name)) in seen:
             continue
         seen.add(k)

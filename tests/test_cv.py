@@ -641,6 +641,23 @@ def test_profile_and_variant_experience() -> None:
     assert "redis" not in variant_experience(profile, res, REGISTRY, TODAY)
 
 
+def test_not_a_skill_is_not_claimed() -> None:
+    """«Не навык» (007 §3.2) never becomes a key of «my skills» (#216): its marker
+    (`NOT_SKILL`) holds a NUL character, which `jsonb` cannot store — the feed and `cv-matches`
+    failed on such a key."""
+    from vacancy_aggregator.cv.match import profile_experience, variant_experience
+
+    profile = PROFILE.model_copy(deep=True)
+    profile.core_skills = ["Python", "Английский язык"]
+    profile.companies[0].stack.append("Английский язык")
+    mine = profile_experience(profile, REGISTRY, TODAY)
+    assert "python" in mine and all("\x00" not in k for k in mine)
+    overrides = clean({"core_skills": {"Английский язык": True, "Go": True}})
+    res = resolve(profile, overrides, REGISTRY, TODAY)
+    claimed = variant_experience(profile, res, REGISTRY, TODAY)
+    assert "go" in claimed and all("\x00" not in k for k in claimed)
+
+
 # --- spec 018: skill options, stack order, categories in the profile ------------------------------
 
 
