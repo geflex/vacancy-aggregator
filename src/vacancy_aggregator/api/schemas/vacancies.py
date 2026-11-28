@@ -65,6 +65,8 @@ class VacancyItem(BaseModel):
     last_publication: PublicationRef
     snippet: str
     metadata: dict[str, Any]  # the position's (spec 006 §3.4)
+    # Spec 052 §3.10: platform / extracted / llm / manual / mixed / missing per field.
+    metadata_origins: dict[str, str] = Field(default_factory=dict)
     group_id: int
     group_size: int = 1
     group_conflicts: int = 0  # unresolved metadata conflicts of the position (spec 006 §3.4)

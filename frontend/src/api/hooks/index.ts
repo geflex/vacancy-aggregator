@@ -2,6 +2,7 @@
 
 export * from './keys'
 export * from './feed'
+export * from './feedReview'
 export * from './sources'
 export * from './board'
 export * from './dictionaries'

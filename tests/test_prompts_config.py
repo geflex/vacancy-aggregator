@@ -63,6 +63,8 @@ def test_builtins_are_complete() -> None:
         "interview.dont_know",
         "tailor.suggest",
         "metadata.fill",
+        "feed_review.triage",
+        "feed_review.decide",
     }
     library = Library()
     for step, builtin_id in STEP_BUILTINS.items():

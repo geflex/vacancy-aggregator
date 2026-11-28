@@ -78,6 +78,20 @@ BUILTINS: dict[str, BuiltinPrompt] = {
             step="metadata.fill",
             requires=("MetadataFillReply",),
         ),
+        BuiltinPrompt(
+            "builtin.feed-review.triage",
+            "Разбор ленты: триаж",
+            "feed-review-triage.txt",
+            step="feed_review.triage",
+            requires=("FeedTriageReply",),
+        ),
+        BuiltinPrompt(
+            "builtin.feed-review.decide",
+            "Разбор ленты: решение",
+            "feed-review-decide.txt",
+            step="feed_review.decide",
+            requires=("FeedDecisionReply",),
+        ),
     )
 }
 
@@ -90,6 +104,8 @@ STEP_MENTIONS: dict[str, tuple[str, ...]] = {
     "analyst.generate_sql": ("run_sql", "lookup", "cannot_answer"),
     "interview.ask": ("Question",),
     "interview.dont_know": ("Reference",),
+    "feed_review.triage": ("FeedTriageReply",),
+    "feed_review.decide": ("FeedDecisionReply",),
 }
 
 

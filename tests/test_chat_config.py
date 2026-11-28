@@ -45,6 +45,53 @@ def test_good_file() -> None:
     assert config.limits == ChatLimits()
 
 
+def test_feed_review_rules_live_in_the_command() -> None:
+    command = ChatCommand(
+        id="feed-review",
+        kind="feed_review",
+        provider="moonshot",
+        model="kimi",
+        prompts={"triage": "builtin.feed-review.triage", "decide": "builtin.feed-review.decide"},
+        review={
+            "max_items": 20,
+            "skip_reviewed": False,
+            "no_tailor_platforms": ["hh", "telegram"],
+            "confirm": {"delete": False},
+        },
+    )
+    config = parse_chat_config({"commands": [command.model_dump()]})
+    saved = config_data(config)["commands"][0]
+    assert saved["review"]["max_items"] == 20
+    assert saved["review"]["confirm"]["delete"] is False
+    assert saved["review"]["confirm"]["hide"] is True
+
+
+def test_feed_review_rules_are_only_for_feed_review() -> None:
+    with pytest.raises(ChatConfigError, match="review — только у kind=feed_review"):
+        parse_chat_config(
+            {
+                "commands": [
+                    {"id": "t1", "kind": "tailor", "review": {"max_items": 10}},
+                ]
+            }
+        )
+    with pytest.raises(ChatConfigError, match="неизвестные платформы"):
+        parse_chat_config(
+            {
+                "commands": [
+                    {
+                        "id": "feed-review",
+                        "kind": "feed_review",
+                        "provider": "p",
+                        "model": "m",
+                        "prompts": {"triage": "x", "decide": "y"},
+                        "review": {"no_tailor_platforms": ["nope"]},
+                    }
+                ]
+            }
+        )
+
+
 def test_prompts_section_moved() -> None:
     with pytest.raises(ChatConfigError, match=r"переехал в prompts\.yaml"):
         parse_chat_config(

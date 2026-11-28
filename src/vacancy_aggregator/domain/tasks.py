@@ -19,6 +19,7 @@ from vacancy_aggregator.db.models import (
     ChatMessage,
     ChatThread,
     CvAdaptation,
+    FeedReviewRun,
     LlmGeneration,
     Run,
     Source,
@@ -245,6 +246,32 @@ async def _tailoring(session: AsyncSession, limit: int) -> list[ActiveTask]:
     ]
 
 
+async def _feed_reviews(session: AsyncSession, limit: int) -> list[ActiveTask]:
+    rows = list(
+        await session.scalars(
+            select(FeedReviewRun)
+            .where(FeedReviewRun.status.in_(("queued", "running")))
+            .order_by(FeedReviewRun.created_at.desc(), FeedReviewRun.id.desc())
+            .limit(limit)
+        )
+    )
+    out = []
+    for run in rows:
+        total = int((run.counts or {}).get("total") or 0)
+        done = int((run.counts or {}).get("processed") or 0)
+        out.append(
+            ActiveTask(
+                kind="feed_review",
+                title="Разбор ленты",
+                status=run.status,
+                detail=f"обработано {done} из {total}" if total else None,
+                progress=TaskProgress(done=done, total=total or None),
+                href=f"/chats/{run.thread_id}",
+            )
+        )
+    return out
+
+
 async def active_tasks(
     session: AsyncSession,
     settings: Settings,
@@ -270,6 +297,7 @@ async def active_tasks(
             await _analyst(session, left, now),
             await _chats(session, left),
             await _tailoring(session, left),
+            await _feed_reviews(session, left),
         ):
             tasks.extend(group)
     return ActiveTasks(runs=runs, tasks=tasks[:LIMIT])

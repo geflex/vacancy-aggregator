@@ -121,6 +121,7 @@ async def _items(
     companies, _ = await company_fields(
         session, [(positions[v.group_id].merged.get("company"), v.group_id) for v in vacancies]
     )
+    members = await vacancy_views.members_by_group(session, set(positions))
     items = []
     for v, company in zip(vacancies, companies, strict=True):
         source = sources[v.source_id]
@@ -142,6 +143,9 @@ async def _items(
                 last_publication=publication(group_dates.last_at, group_dates.last_source_id),
                 snippet=description[:SNIPPET_LEN] + ("…" if len(description) > SNIPPET_LEN else ""),
                 metadata=position.merged,  # the position's values (spec 006 §3.4)
+                metadata_origins=vacancy_views.position_origins(
+                    position, members.get(v.group_id, [v])
+                ),
                 group_id=v.group_id,
                 group_size=sizes.get(v.group_id, 1),
                 group_conflicts=len(position.conflicts or []),

@@ -987,7 +987,8 @@ class ChatMessage(Base):
     __table_args__ = (
         CheckConstraint("role IN ('user', 'assistant', 'note')", name="ck_chat_messages_role"),
         CheckConstraint(
-            "kind IN ('text', 'clear', 'help', 'cover_letter', 'tailor', 'interview')",
+            "kind IN ('text', 'clear', 'help', 'cover_letter', 'tailor', 'interview', "
+            "'feed_review')",
             name="ck_chat_messages_kind",
         ),
         CheckConstraint(
@@ -1020,6 +1021,112 @@ class ChatMessage(Base):
     output_tokens: Mapped[int | None] = mapped_column(Integer)
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = _now()
+
+
+class FeedReviewRun(Base):
+    """One feed review run over a feed snapshot (spec 052 §4.1)."""
+
+    __tablename__ = "feed_review_runs"
+    __table_args__ = (Index("ix_feed_review_runs_status", "status"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    thread_id: Mapped[int] = mapped_column(ForeignKey("chat_threads.id", ondelete="CASCADE"))
+    command_id: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, server_default=text("'queued'"))
+    filters: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    settings: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    model: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    counts: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    error: Mapped[str | None] = mapped_column(Text)
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    cached_input_tokens: Mapped[int | None] = mapped_column(Integer)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _now()
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class FeedReviewItem(Base):
+    """One position of a run (spec 052 §4.2)."""
+
+    __tablename__ = "feed_review_items"
+    __table_args__ = (
+        UniqueConstraint("run_id", "position_id", name="uq_feed_review_items_run_position"),
+        Index("ix_feed_review_items_run_state", "run_id", "state"),
+        Index("ix_feed_review_items_position", "position_id"),
+        Index("ix_feed_review_items_target", "run_id", "target_vacancy_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("feed_review_runs.id", ondelete="CASCADE"))
+    position_id: Mapped[int] = mapped_column(ForeignKey("vacancy_groups.id", ondelete="CASCADE"))
+    target_vacancy_id: Mapped[int | None] = mapped_column(
+        ForeignKey("vacancies.id", ondelete="SET NULL")
+    )
+    target_reason: Mapped[str] = mapped_column(Text, server_default=text("'canonical'"))
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    state: Mapped[str] = mapped_column(Text, server_default=text("'new'"))
+    waiting_for: Mapped[str | None] = mapped_column(Text)
+    waiting_ref: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    triage: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    decision: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    cv_variant_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cv_variants.id", ondelete="SET NULL")
+    )
+    adaptation_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cv_adaptations.id", ondelete="SET NULL")
+    )
+    generation_id: Mapped[int | None] = mapped_column(
+        ForeignKey("llm_generations.id", ondelete="SET NULL")
+    )
+    error: Mapped[str | None] = mapped_column(Text)
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    cached_input_tokens: Mapped[int | None] = mapped_column(Integer)
+    system_prompt: Mapped[str | None] = mapped_column(Text)
+    context: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class FeedReviewAction(Base):
+    """A proposed action of a run (spec 052 §4.3)."""
+
+    __tablename__ = "feed_review_actions"
+    __table_args__ = (
+        Index("ix_feed_review_actions_item_status", "item_id", "status"),
+        Index("ix_feed_review_actions_run_status", "run_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("feed_review_runs.id", ondelete="CASCADE"))
+    item_id: Mapped[int] = mapped_column(ForeignKey("feed_review_items.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(Text)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    before: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(Text, server_default=text("'pending'"))
+    auto: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    error: Mapped[str | None] = mapped_column(Text)
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _now()
+
+
+class FeedReviewMark(Base):
+    """The review mark of a position, independent of the run (spec 052 §4.4)."""
+
+    __tablename__ = "feed_review_marks"
+
+    position_id: Mapped[int] = mapped_column(
+        ForeignKey("vacancy_groups.id", ondelete="CASCADE"), primary_key=True
+    )
+    last_run_id: Mapped[int | None] = mapped_column(
+        ForeignKey("feed_review_runs.id", ondelete="SET NULL")
+    )
+    reviewed_at: Mapped[datetime] = _now()
+    fingerprint: Mapped[str] = mapped_column(Text)
 
 
 class CoverLetterDraft(Base):

@@ -30,6 +30,7 @@ import { Link } from 'react-router'
 import { api } from '../../api/client'
 import type { ChatMessage, ChatMessageDetail } from '../../api/types'
 import { formatDate } from '../../lib/format'
+import { FeedReviewCard } from './FeedReviewCard'
 
 export interface MessageActions {
   /** The chat's effective vacancy: absent in a general chat without one (spec 051 §3.3). */
@@ -204,6 +205,18 @@ export function ChatMessageView({ chatId, message, actions }: {
   message: ChatMessage
   actions: MessageActions
 }) {
+  if (message.kind === 'feed_review') {
+    const runId = Number(message.artifact?.feed_review_id)
+    return (
+      <Box className="chat-note">
+        {Number.isFinite(runId) && runId > 0 ? (
+          <FeedReviewCard runId={runId} />
+        ) : (
+          <Text size="sm" c="red">Разбор ленты недоступен</Text>
+        )}
+      </Box>
+    )
+  }
   if (message.role === 'note') {
     return message.kind === 'clear'
       ? <Divider my="xs" label={message.content} labelPosition="center" />

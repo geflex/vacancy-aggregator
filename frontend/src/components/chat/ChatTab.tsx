@@ -13,6 +13,7 @@ import {
   Switch,
   Table,
   Text,
+  Textarea,
   TextInput,
   Title,
 } from '@mantine/core'
@@ -26,7 +27,8 @@ import { useChatConfig, useSaveChatConfig } from '../../api/chat'
 import { ApiError } from '../../api/client'
 import { useLlmConfig } from '../../api/llm'
 import { usePrompts } from '../../api/prompts'
-import type { ChatCommand, ChatConfig, ChatConfigWrite, CommandKind, ContextBlock, LetterLang, PromptOut } from '../../api/types'
+import type { ChatCommand, ChatConfig, ChatConfigWrite, CommandKind, ContextBlock, FeedReviewSettings, LetterLang, PromptOut } from '../../api/types'
+import { PLATFORM_LABELS } from '../../lib/format'
 import { useDiscardGuard } from '../../lib/unsaved'
 import { QueryStatus } from '../QueryStatus'
 
@@ -35,8 +37,18 @@ const KINDS: { value: CommandKind; label: string }[] = [
   { value: 'cover_letter', label: 'Сопроводительное' },
   { value: 'tailor', label: 'Адаптация резюме' },
   { value: 'interview', label: 'Подготовка к собеседованию' },
+  { value: 'feed_review', label: 'Разбор ленты' },
 ]
 const KIND_LABEL = Object.fromEntries(KINDS.map((k) => [k.value, k.label])) as Record<CommandKind, string>
+const REVIEW_DEFAULT: FeedReviewSettings = {
+  max_items: 50,
+  skip_reviewed: true,
+  no_tailor_platforms: ['hh'],
+  confirm: { hide: true, priority: true, notes: true, delete: true, metadata: true },
+}
+const REVIEW_PLATFORMS = Object.entries(PLATFORM_LABELS)
+  .filter(([id]) => id !== 'telegraph' && id !== 'manual')
+  .map(([value, label]) => ({ value, label }))
 const BLOCKS: { value: ContextBlock; label: string }[] = [
   { value: 'vacancy', label: 'Вакансия' },
   { value: 'resume', label: 'Резюме' },
@@ -83,6 +95,7 @@ export function ChatTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =>
     if (kind === 'interview') return model.interview_presets.map((p) => ({ value: p.id, label: p.name || p.id }))
     return model.presets.map((p) => ({ value: p.id, label: p.name || p.id }))
   }
+  const providerOptions = model.providers.map((p) => ({ value: p.id, label: p.name || p.id }))
   const saveCommand = (item: ChatCommand) => {
     const exists = doc.commands.some((c) => c.id === item.id)
     update({ commands: exists ? doc.commands.map((c) => (c.id === item.id ? item : c)) : [...doc.commands, item] })
@@ -157,7 +170,11 @@ export function ChatTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =>
                   <Table.Td><Text size="sm">{KIND_LABEL[c.kind]}</Text></Table.Td>
                   <Table.Td>
                     <Text size="sm">
-                      {c.kind === 'prompt' ? (c.prompt ?? '—') : (c.preset ?? `по умолчанию${c.kind === 'cover_letter' ? `, ${c.lang}` : ''}`)}
+                      {c.kind === 'prompt'
+                        ? (c.prompt ?? '—')
+                        : c.kind === 'feed_review'
+                          ? `${c.provider ?? '—'} · ${c.model ?? '—'}`
+                          : (c.preset ?? `по умолчанию${c.kind === 'cover_letter' ? `, ${c.lang}` : ''}`)}
                     </Text>
                   </Table.Td>
                   <Table.Td><Text size="sm">{c.context.map((b) => BLOCKS.find((x) => x.value === b)?.label).join(', ') || '—'}</Text></Table.Td>
@@ -205,6 +222,7 @@ export function ChatTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =>
 
       {command && (
         <CommandModal item={command} isNew={commandNew} prompts={promptOptions} presetOptions={presetOptions}
+          providerOptions={providerOptions}
           onClose={() => setCommand(null)} onSave={saveCommand} />
       )}
     </Stack>
@@ -233,22 +251,35 @@ function emptyCommand(existing: ChatCommand[]): ChatCommand {
     history: true,
     preset: null,
     lang: 'auto',
+    provider: null,
+    model: null,
+    params: {},
+    prompts: {},
+    review: null,
     enabled: true,
   }
 }
 
-function CommandModal({ item, isNew, prompts, presetOptions, onClose, onSave }: {
+function CommandModal({ item, isNew, prompts, presetOptions, providerOptions, onClose, onSave }: {
   item: ChatCommand
   isNew: boolean
   prompts: PromptOut[]
   presetOptions: (kind: CommandKind) => { value: string; label: string }[]
+  providerOptions: { value: string; label: string }[]
   onClose: () => void
   onSave: (item: ChatCommand) => void
 }) {
   const [draft, setDraft] = useState(item)
   const set = (patch: Partial<ChatCommand>) => setDraft({ ...draft, ...patch })
+  const review = draft.review ?? REVIEW_DEFAULT
+  const setReview = (patch: Partial<FeedReviewSettings>) =>
+    set({ review: { ...review, ...patch } })
   const valid = draft.id.trim() && draft.name.trim() &&
-    (draft.kind !== 'prompt' || !!draft.prompt) && /^[a-z0-9][a-z0-9_.-]*$/.test(draft.id)
+    (draft.kind !== 'prompt' || !!draft.prompt) &&
+    (draft.kind !== 'feed_review' || (!!draft.provider && !!draft.model &&
+      !!draft.prompts.triage && !!draft.prompts.decide)) &&
+    /^[a-z0-9][a-z0-9_.-]*$/.test(draft.id)
+  const promptOptions = prompts.map((p) => ({ value: p.id, label: `${p.name || p.id}${p.builtin ? ' · встроенный' : ''}` }))
   const close = useDiscardGuard(JSON.stringify(draft) !== JSON.stringify(item), onClose, {
     text: 'Изменения команды не сохранены.',
   })
@@ -262,9 +293,22 @@ function CommandModal({ item, isNew, prompts, presetOptions, onClose, onSave }: 
         </Group>
         <TextInput size="xs" label="Описание" value={draft.description} onChange={(e) => set({ description: e.currentTarget.value })} />
         <Group grow align="flex-start">
-          <Select size="xs" label="Вид" allowDeselect={false} data={KINDS} value={draft.kind} onChange={(v) => v && set({ kind: v as CommandKind, prompt: v === 'prompt' ? draft.prompt : null })} />
-          <Select size="xs" label="Пресет" clearable placeholder="по умолчанию" data={presetOptions(draft.kind)}
-            value={draft.preset} onChange={(v) => set({ preset: v })} />
+          <Select size="xs" label="Вид" allowDeselect={false} data={KINDS} value={draft.kind}
+            onChange={(v) => {
+              if (!v) return
+              const kind = v as CommandKind
+              set({
+                kind,
+                prompt: kind === 'prompt' ? draft.prompt : null,
+                ...(kind === 'feed_review'
+                  ? {}
+                  : { provider: null, model: null, params: {}, prompts: {}, review: null }),
+              })
+            }} />
+          {draft.kind !== 'feed_review' && (
+            <Select size="xs" label="Пресет" clearable placeholder="по умолчанию" data={presetOptions(draft.kind)}
+              value={draft.preset} onChange={(v) => set({ preset: v })} />
+          )}
         </Group>
         {draft.kind === 'prompt' && (
           <>
@@ -280,6 +324,70 @@ function CommandModal({ item, isNew, prompts, presetOptions, onClose, onSave }: 
         {draft.kind === 'cover_letter' && (
           <Select size="xs" label="Язык сопроводительного" allowDeselect={false} data={LANGS} value={draft.lang}
             onChange={(v) => v && set({ lang: v as LetterLang })} />
+        )}
+        {draft.kind === 'feed_review' && (
+          <>
+            <Group grow align="flex-start">
+              <Select size="xs" label="Провайдер" allowDeselect={false} data={providerOptions}
+                value={draft.provider} onChange={(v) => set({ provider: v })} />
+              <TextInput size="xs" label="Модель" value={draft.model ?? ''}
+                onChange={(e) => set({ model: e.currentTarget.value })} />
+            </Group>
+            <Group grow align="flex-start">
+              <Select size="xs" label="Промпт триажа" allowDeselect={false} data={promptOptions}
+                value={draft.prompts.triage ?? null}
+                onChange={(v) => v && set({ prompts: { ...draft.prompts, triage: v } })} />
+              <Select size="xs" label="Промпт решения" allowDeselect={false} data={promptOptions}
+                value={draft.prompts.decide ?? null}
+                onChange={(v) => v && set({ prompts: { ...draft.prompts, decide: v } })} />
+            </Group>
+            <Textarea size="xs" label="Параметры (JSON)" autosize minRows={2}
+              defaultValue={JSON.stringify(draft.params, null, 2)}
+              onBlur={(e) => {
+                try {
+                  const parsed = JSON.parse(e.currentTarget.value || '{}')
+                  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) set({ params: parsed })
+                } catch {
+                  notifications.show({ color: 'red', message: 'Параметры: ожидается JSON-объект' })
+                }
+              }} />
+            <Group grow align="flex-start">
+              <NumberInput size="xs" label="Вакансий за прогон" min={1} max={500}
+                value={review.max_items}
+                onChange={(v) => typeof v === 'number' && setReview({ max_items: v })} />
+              <MultiSelect size="xs" label="Платформы без адаптации" data={REVIEW_PLATFORMS}
+                value={review.no_tailor_platforms}
+                onChange={(v) => setReview({ no_tailor_platforms: v })} />
+            </Group>
+            <Switch size="xs" label="Пропускать уже разобранные"
+              description="Без изменений у работодателя и состава группы"
+              checked={review.skip_reviewed}
+              onChange={(e) => setReview({ skip_reviewed: e.currentTarget.checked })} />
+            <Text size="xs" fw={500}>Подтверждение действий</Text>
+            <Group>
+              {([
+                ['hide', 'Скрытие'],
+                ['priority', 'Приоритет'],
+                ['notes', 'Заметки'],
+                ['delete', 'Удаление'],
+                ['metadata', 'Метаданные'],
+              ] as const).map(([kind, label]) => (
+                <Switch key={kind} size="xs" label={label}
+                  checked={review.confirm[kind]}
+                  onChange={(e) =>
+                    setReview({
+                      confirm: { ...review.confirm, [kind]: e.currentTarget.checked },
+                    })
+                  } />
+              ))}
+            </Group>
+            {!review.confirm.delete && (
+              <Alert color="red">
+                Удаление без подтверждения: мусор будет удаляться сразу после решения, отменить
+                удаление нельзя.
+              </Alert>
+            )}
+          </>
         )}
         <Group justify="flex-end">
           <Button size="xs" variant="subtle" onClick={close}>Отмена</Button>

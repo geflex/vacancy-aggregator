@@ -56,8 +56,8 @@ import { formatDate, fromNow } from '../../lib/format'
 import { useDiscardGuard } from '../../lib/unsaved'
 
 const BUILTIN: ChatCommandOut[] = [
-  { id: 'clear', name: 'Очистить контекст', description: 'История остаётся видимой, но следующие запросы идут без неё', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', enabled: true, unavailable: null },
-  { id: 'help', name: 'Команды', description: 'Список доступных команд', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', enabled: true, unavailable: null },
+  { id: 'clear', name: 'Очистить контекст', description: 'История остаётся видимой, но следующие запросы идут без неё', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', provider: null, model: null, params: {}, prompts: {}, review: null, enabled: true, unavailable: null },
+  { id: 'help', name: 'Команды', description: 'Список доступных команд', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', provider: null, model: null, params: {}, prompts: {}, review: null, enabled: true, unavailable: null },
 ]
 
 interface Streaming {
@@ -243,7 +243,11 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
     ? detail.cv_variant_id ?? draftedVariant ?? (general ? null : (bound[0]?.id ?? null))
     : listed?.cv_variant_id ?? draftedVariant ?? (general ? null : (bound[0]?.id ?? null))
   const headerPreset = detail ? detail.preset_id ?? draftedPreset : listed?.preset_id ?? draftedPreset
-  const chatCommands = [...BUILTIN, ...cfg.commands.filter((c) => c.enabled)]
+  // A feed review is started from the feed: it needs the feed's filters, not a `/` command.
+  const chatCommands = [
+    ...BUILTIN,
+    ...cfg.commands.filter((c) => c.enabled && c.kind !== 'feed_review'),
+  ]
   const effectiveVacancyId = vacancyId ?? contextVacancy
 
   const presetProvider = (id: string | null | undefined) =>
@@ -252,6 +256,9 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
   const problem = (command: ChatCommandOut): string | null => {
     if (command.id === 'clear' || command.id === 'help') return null
     if (command.unavailable) return command.unavailable
+    if (command.kind === 'feed_review') {
+      return 'запускается кнопкой «Разобрать» в ленте'
+    }
     // Feature commands open the vacancy's screens and create its records (spec 051 §3.3).
     if (general && command.kind !== 'prompt') return 'только в чате по вакансии'
     if (

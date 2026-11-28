@@ -40,7 +40,9 @@ export interface VacancyItem {
   first_publication: PublicationRef
   last_publication: PublicationRef
   snippet: string
-  metadata: Metadata // the position's (spec 006 §3.4)
+  metadata: Metadata
+  /** Spec 052 §3.10: platform / extracted / llm / manual / mixed / missing per field. */
+  metadata_origins: Record<string, string> // the position's (spec 006 §3.4)
   group_id: number // every vacancy has a position (spec 006 §2)
   group_size: number
   group_conflicts: number // unresolved metadata conflicts of the position
