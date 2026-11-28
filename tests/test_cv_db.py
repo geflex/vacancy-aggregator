@@ -490,6 +490,18 @@ async def test_few_skills_flag(client) -> None:
     assert r.json()["total"] == 1
 
 
+async def test_not_a_skill_in_the_profile(client) -> None:
+    """A «not a skill» (spec 007 §3.2) in the profile's stack or core skills breaks neither the
+    feed nor `cv-matches` and adds nothing to «my skills» (#216)."""
+    company = {**PROFILE["companies"][0], "stack": ["FastAPI", "PostgreSQL", "English"]}
+    profile = {**PROFILE, "companies": [company], "core_skills": ["English"]}
+    assert (await client.put("/api/cv/profile", json={"document": profile})).status_code == 200
+    item = next(x for x in (await client.get("/api/vacancies")).json()["items"] if x["id"] == 1)
+    assert item["match"]["score"] == 33  # PostgreSQL of PostgreSQL, Kafka, Go
+    found = (await client.get("/api/vacancies/1/cv-matches")).json()
+    assert found["profile"]["score"] == 33
+
+
 async def test_text_templates(client) -> None:
     """Markdown and TXT through the variant's own templates (spec 010 §4.1)."""
     await client.put("/api/cv/profile", json={"document": PROFILE})
