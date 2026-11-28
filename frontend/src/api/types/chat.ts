@@ -1,9 +1,10 @@
 // Vacancy chat and the cover letter draft (specs 045, 046, 052).
 
 import type { FeedReviewSettings } from './feedReview'
+import type { LlmContextUsed } from './llmContext'
 
 export type CommandKind = 'prompt' | 'tailor' | 'cover_letter' | 'interview' | 'feed_review'
-export type ContextBlock = 'vacancy' | 'resume' | 'draft'
+export type ContextBlock = 'vacancy' | 'resume' | 'draft' | 'profile-extra'
 export type LetterLang = 'auto' | 'ru' | 'en'
 
 export interface ChatCommand {
@@ -54,7 +55,7 @@ export interface ChatConfigWrite {
 }
 
 export type ChatRole = 'user' | 'assistant' | 'note'
-export type ChatKind = 'text' | 'clear' | 'help' | 'cover_letter' | 'tailor' | 'interview' | 'feed_review'
+export type ChatKind = 'text' | 'clear' | 'help' | 'cover_letter' | 'tailor' | 'interview' | 'feed_review' | 'memory' | 'profile_extra'
 export type ChatStatus = 'done' | 'running' | 'stopped' | 'error'
 
 export interface ChatMessage {
@@ -86,6 +87,8 @@ export interface ChatMessageDetail extends ChatMessage {
     blocks?: ContextBlock[]
     history_sent?: number
     history_dropped?: number
+    memory?: LlmContextUsed
+    profile_extra?: LlmContextUsed
   }
 }
 
@@ -116,6 +119,7 @@ export interface ChatDetail extends Chat {
 export type ChatEvent =
   | { user_message: ChatMessage }
   | { assistant_message_id: number }
+  | { open: 'memory' | 'profile-extra'; seed: string }
   | { delta: string }
   | { status: string }
   | { done: true; message: ChatMessage; usage?: { input_tokens: number | null; output_tokens: number | null } }

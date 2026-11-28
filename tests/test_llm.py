@@ -427,6 +427,32 @@ def test_user_prompt() -> None:
     assert prompt.index("## Резюме") < prompt.index("## Вакансия") < prompt.index("## Язык письма")
 
 
+def test_user_prompt_memory_and_extra_profile() -> None:
+    """Spec 053 §4.1: resume → vacancy → extra facts → language → wishes → memory."""
+    v = VacancyInput(title="Python dev")
+    plain = user_prompt(v, "Резюме тут", "ru")
+    assert "Дополнительные сведения" not in plain and "Память пользователя" not in plain
+    prompt = user_prompt(
+        v,
+        "Резюме тут",
+        "ru",
+        "сделай короче",
+        "письма всегда на английском",
+        "Пет-проект: бот",
+    )
+    order = [
+        prompt.index("## Резюме"),
+        prompt.index("## Вакансия"),
+        prompt.index("## Дополнительные сведения профиля"),
+        prompt.index("## Язык письма"),
+        prompt.index("## Пожелания пользователя"),
+        prompt.index("## Память пользователя"),
+    ]
+    assert order == sorted(order)
+    assert "Пет-проект: бот" in prompt and "письма всегда на английском" in prompt
+    assert "приоритет у них" in prompt and "факты резюме не меняются" in prompt
+
+
 # --- resume files --------------------------------------------------------------------------------
 
 

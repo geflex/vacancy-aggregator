@@ -44,6 +44,12 @@ commands:
     prompt: p1
     context: [vacancy]
     history: false
+  - id: with-extra
+    name: С фактами
+    kind: prompt
+    prompt: p1
+    context: [profile-extra]
+    history: false
   - id: cl-eval
     name: Письмо
     kind: prompt
@@ -267,6 +273,7 @@ async def test_config_round_trip_and_errors(client) -> None:
     cfg = (await client.get("/api/chat/config")).json()
     assert [c["id"] for c in cfg["commands"]] == [
         "cv-eval",
+        "with-extra",
         "cl-eval",
         "cv-tailor",
         "cl-write",
@@ -284,6 +291,7 @@ async def test_config_round_trip_and_errors(client) -> None:
     assert r.status_code == 200, r.text
     assert [c["id"] for c in r.json()["commands"]] == [
         "cv-eval",
+        "with-extra",
         "cl-eval",
         "cv-tailor",
         "cl-write",
@@ -428,6 +436,32 @@ async def test_cover_letter_writes_the_draft(client) -> None:
     assert "Ответ" in body["system"]
 
 
+async def test_cover_letter_prompt_carries_memory_and_extra(client) -> None:
+    await _set_context(
+        client, memory="письма всегда на английском", profile_extra="Пет-проект: бот"
+    )
+    variant_id = await _variant(client)
+    chat_id = await _chat(client)
+    await client.patch(f"/api/chats/{chat_id}", json={"cv_variant_id": variant_id})
+    events = await _send(client, chat_id, "/cl-write")
+    message = events[-1]["message"]
+    generation = (await client.get("/api/llm/generations?limit=1")).json()["items"][0]
+    detail = (await client.get(f"/api/llm/generations/{generation['id']}")).json()
+    prompt = detail["user_prompt"]
+    order = [
+        prompt.index("## Резюме"),
+        prompt.index("## Вакансия"),
+        prompt.index("## Дополнительные сведения профиля"),
+        prompt.index("## Язык письма"),
+        prompt.index("## Память пользователя"),
+    ]
+    assert order == sorted(order)
+    assert "Пет-проект: бот" in prompt and "письма всегда на английском" in prompt
+    shown = (await client.get(f"/api/chats/{chat_id}/messages/{message['id']}")).json()["context"]
+    assert shown["memory"]["included"] is True
+    assert shown["profile_extra"]["included"] is True
+
+
 # --- general chats (spec 051) --------------------------------------------------------------------
 
 
@@ -536,3 +570,112 @@ async def test_vacancy_chat_has_no_context_vacancy(client) -> None:
     general_id = await _general(client)
     r = await client.patch(f"/api/chats/{general_id}", json={"context_vacancy_id": 999_999})
     assert r.status_code == 404, r.text
+
+
+# --- memory and extra profile (spec 053) ----------------------------------------------------------
+
+
+async def _set_context(client, **changes) -> dict:
+    doc = (await client.get("/api/llm-context")).json()
+    body = {
+        key: doc[key] for key in ("memory", "memory_enabled", "profile_extra", "usage", "version")
+    }
+    body |= changes
+    r = await client.put("/api/llm-context", json=body)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_memory_and_extra_commands_open_the_editor(client) -> None:
+    chat_id = await _chat(client)
+    r = await client.post(
+        f"/api/chats/{chat_id}/messages", json={"content": "/memory не предлагать геймдев"}
+    )
+    events = _lines(r)
+    assert events[0] == {"open": "memory", "seed": "не предлагать геймдев"}
+    note = events[-1]["message"]
+    assert (note["role"], note["kind"], note["content"]) == ("note", "memory", "Память")
+    assert note["artifact"] == {"target": "memory"}
+    detail = (await client.get(f"/api/chats/{chat_id}")).json()
+    assert [m["kind"] for m in detail["messages"]] == ["memory"]  # no user message
+    assert client.provider.requests == []  # no model call
+
+    r = await client.post(
+        f"/api/chats/{chat_id}/messages", json={"content": "/profile-extra Пет-проекты: бот"}
+    )
+    events = _lines(r)
+    assert events[0] == {"open": "profile-extra", "seed": "Пет-проекты: бот"}
+    note = events[-1]["message"]
+    assert (note["kind"], note["content"]) == ("profile_extra", "Дополнительные сведения профиля")
+    assert note["artifact"] == {"target": "profile-extra"}
+    # The note is not history: a following request sees no turns from the commands.
+    await _send(client, chat_id, "Привет")
+    assert [m["role"] for m in client.provider.body()["messages"]] == ["user"]
+    help_text = (await _send(client, chat_id, "/help"))[-1]["message"]["content"]
+    assert "/memory" in help_text and "/profile-extra" in help_text
+
+
+async def test_memory_and_extra_go_to_the_next_request(client) -> None:
+    await _set_context(
+        client, memory="письма всегда на английском", profile_extra="Пет-проект: бот"
+    )
+    chat_id = await _chat(client)
+    await _send(client, chat_id, "Привет")
+    system = client.provider.body()["system"]
+    assert "письма всегда на английском" in system and "Пет-проект: бот" in system
+    assert system.index("## Память пользователя") > system.index(
+        "## Дополнительные сведения профиля"
+    )
+    detail = (await client.get(f"/api/chats/{chat_id}")).json()
+    answer = detail["messages"][-1]
+    message = (await client.get(f"/api/chats/{chat_id}/messages/{answer['id']}")).json()
+    assert message["context"]["blocks"] == ["vacancy", "profile-extra"]
+    assert message["context"]["memory"] == {
+        "included": True,
+        "chars": len("письма всегда на английском"),
+        "truncated": False,
+    }
+    assert message["context"]["profile_extra"]["included"] is True
+    assert "Память пользователя" in message["system_prompt"]
+
+
+async def test_switches_and_boxes_remove_the_blocks(client) -> None:
+    await _set_context(
+        client,
+        memory="уникальная-инструкция-zz",
+        memory_enabled=False,
+        profile_extra="уникальные-факты-zz",
+        usage={"chats": False, "cover_letter": False, "tailor": False, "interview": False},
+    )
+    chat_id = await _chat(client)
+    await _send(client, chat_id, "Привет")
+    system = client.provider.body()["system"]
+    assert "уникальная-инструкция-zz" not in system and "уникальные-факты-zz" not in system
+    detail = (await client.get(f"/api/chats/{chat_id}")).json()
+    message = (
+        await client.get(f"/api/chats/{chat_id}/messages/{detail['messages'][-1]['id']}")
+    ).json()
+    assert message["context"]["memory"]["included"] is False
+    assert message["context"]["profile_extra"]["included"] is False
+
+
+async def test_prompt_command_gets_extra_only_from_its_context(client) -> None:
+    await _set_context(client, memory="память-текст", profile_extra="факты-текст")
+    chat_id = await _chat(client)
+    await _send(client, chat_id, "/cv-eval")
+    system = client.provider.body()["system"]
+    assert "память-текст" in system and "факты-текст" not in system
+    await _send(client, chat_id, "/with-extra")
+    system = client.provider.body()["system"]
+    assert "память-текст" in system and "факты-текст" in system
+
+
+async def test_clear_keeps_memory_and_extra(client) -> None:
+    await _set_context(client, memory="память-текст", profile_extra="факты-текст")
+    chat_id = await _chat(client)
+    await _send(client, chat_id, "Первый")
+    await _send(client, chat_id, "/clear")
+    await _send(client, chat_id, "После очистки")
+    body = client.provider.body()
+    assert len(body["messages"]) == 1
+    assert "память-текст" in body["system"] and "факты-текст" in body["system"]

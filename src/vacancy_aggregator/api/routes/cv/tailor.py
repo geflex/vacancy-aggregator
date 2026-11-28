@@ -17,6 +17,7 @@ from vacancy_aggregator.api.schemas import (
 )
 from vacancy_aggregator.db.models import CvAdaptation
 from vacancy_aggregator.domain import cv as cv_domain
+from vacancy_aggregator.domain import llm_context
 from vacancy_aggregator.tailor import service as tailor
 from vacancy_aggregator.tailor import store as tailor_store
 from vacancy_aggregator.tailor.service import TailorError, TailorUnavailable
@@ -80,8 +81,17 @@ async def generate_adaptation(
     except TailorUnavailable as exc:
         raise _unavailable(exc) from exc
     writer = tailor.writer_for(prepared)
+    stored = await llm_context.get(session)
     try:
-        row = await tailor.generate(session, variant, store.load(), prepared, writer)
+        row = await tailor.generate(
+            session,
+            variant,
+            store.load(),
+            prepared,
+            writer,
+            memory=stored.effective_memory(),
+            profile_extra=stored.effective_profile_extra("tailor"),
+        )
     except TailorError as exc:
         raise HTTPException(exc.status, str(exc)) from exc
     return _row_detail(row)

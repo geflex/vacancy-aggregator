@@ -136,6 +136,8 @@ async def generate(
     writer: Any,
     *,
     wishes: str | None = None,
+    memory: str | None = None,
+    profile_extra: str | None = None,
 ) -> CvAdaptation:
     """Generate the suggestions for a variant: `running` → `pending` or `error` (spec §4.4)."""
     vacancy = await cv_domain.find_vacancy(session, variant.vacancy_id)
@@ -165,7 +167,7 @@ async def generate(
         session, vacancy, base.profile, base.merged, resolution, registry, company
     )
     system = prompts["suggest"]
-    user = material.user_prompt(resume, vacancy_data, lang, wishes)
+    user = material.user_prompt(resume, vacancy_data, lang, wishes, memory, profile_extra)
     record: dict[str, Any] = {
         "variant_id": variant.id,
         "vacancy_id": vacancy.id,

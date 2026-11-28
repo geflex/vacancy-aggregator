@@ -3,6 +3,7 @@
 from vacancy_aggregator.chat.commands import Parsed, help_text, parse_input
 from vacancy_aggregator.chat.config import ChatCommand, ChatLimits
 from vacancy_aggregator.chat.context import (
+    MEMORY_CHARS,
     Block,
     Turn,
     VacancyData,
@@ -75,6 +76,69 @@ def test_help_text_lists_commands() -> None:
     text = help_text(commands)
     assert "/cv-eval · Оценить — Кратко" in text
     assert "/clear" in text
+    assert "/memory" in text and "/profile-extra" in text
+
+
+def test_profile_extra_and_memory_go_in_order() -> None:
+    """Spec 053 §3.4: vacancy → resume → extra profile → draft, memory last."""
+    limits = ChatLimits()
+    blocks = [
+        Block("draft", "письмо"),
+        Block("profile-extra", "Пет-проект: бот"),
+        Block("vacancy", VacancyData("Разработчик").text()),
+        Block("resume", "Резюме"),
+    ]
+    system, kinds = system_part("Инструкция", blocks, limits, memory="не предлагать геймдев")
+    assert kinds == ["vacancy", "resume", "profile-extra", "draft"]
+    order = [
+        system.index("## Вакансия"),
+        system.index("## Резюме"),
+        system.index("## Дополнительные сведения профиля"),
+        system.index("## Черновик"),
+    ]
+    assert order == sorted(order)
+    assert system.index("## Черновик") < system.index("## Память пользователя")
+    assert "не предлагать геймдев" in system and "приоритет у них" in system
+
+
+def test_empty_documents_add_no_blocks() -> None:
+    limits = ChatLimits()
+    assembled = assemble(
+        command=None,
+        blocks=[],
+        limits=limits,
+        turns=[Turn("user", "x")],
+    )
+    assert "## Дополнительные сведения профиля" not in assembled.system
+    assert assembled.profile_extra.included is False
+    assert assembled.memory.included is False
+
+
+def test_meta_counts_and_truncation() -> None:
+    limits = ChatLimits()
+    assembled = assemble(
+        command=None,
+        blocks=[Block("profile-extra", "p" * 10)],
+        limits=limits,
+        turns=[Turn("user", "x")],
+        memory="m" * 10,
+    )
+    assert assembled.memory.as_dict() == {"included": True, "chars": 10, "truncated": False}
+    assert assembled.profile_extra.as_dict() == {
+        "included": True,
+        "chars": 10,
+        "truncated": False,
+    }
+    long = assemble(
+        command=None,
+        blocks=[],
+        limits=limits,
+        turns=[Turn("user", "x")],
+        memory="m" * (MEMORY_CHARS + 1),
+    )
+    assert long.memory.truncated is True
+    assert long.memory.chars == MEMORY_CHARS
+    assert "обрезано" in long.system
 
 
 def test_wishes_go_after_the_letter_rules() -> None:

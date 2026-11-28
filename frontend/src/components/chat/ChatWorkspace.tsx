@@ -51,6 +51,7 @@ import { VacancyContextSelect } from './VacancyContextSelect'
 import { PageHeader } from '../PageHeader'
 import { QueryStatus } from '../QueryStatus'
 import { StartSessionModal } from '../interview/StartSessionModal'
+import { LlmContextModal, type LlmContextTarget } from '../memory/LlmContextModal'
 import { chatDraftKey, clearChatDraft, patchChatDraft, readChatDraft } from '../../lib/chatDraft'
 import { formatDate, fromNow } from '../../lib/format'
 import { useDiscardGuard } from '../../lib/unsaved'
@@ -58,7 +59,12 @@ import { useDiscardGuard } from '../../lib/unsaved'
 const BUILTIN: ChatCommandOut[] = [
   { id: 'clear', name: 'Очистить контекст', description: 'История остаётся видимой, но следующие запросы идут без неё', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', provider: null, model: null, params: {}, prompts: {}, review: null, enabled: true, unavailable: null },
   { id: 'help', name: 'Команды', description: 'Список доступных команд', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', provider: null, model: null, params: {}, prompts: {}, review: null, enabled: true, unavailable: null },
+  { id: 'memory', name: 'Память', description: 'открывает редактор памяти', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', provider: null, model: null, params: {}, prompts: {}, review: null, enabled: true, unavailable: null },
+  { id: 'profile-extra', name: 'Доп. сведения', description: 'открывает редактор дополнительных сведений профиля', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', provider: null, model: null, params: {}, prompts: {}, review: null, enabled: true, unavailable: null },
 ]
+
+/** The built-ins that need no resume, preset or vacancy (spec 053 §3.3). */
+const ALWAYS = new Set(['clear', 'help', 'memory', 'profile-extra'])
 
 interface Streaming {
   user: string | null
@@ -143,10 +149,17 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
   const [interview, setInterview] = useState<Record<string, unknown> | null>(null)
   const [title, setTitle] = useState('')
   const [seed, setSeed] = useState<{ id: string } | null>(null)
+  // The memory/extra-profile editor: opened by the command's stream event or by a note's button.
+  const [editor, setEditor] = useState<{ target: LlmContextTarget; seed: string } | null>(null)
   const closeEdit = useDiscardGuard(!!editing && editText !== editing.content, () => setEditing(null), {
     text: 'Изменения сообщения не отправлены.',
   })
   const aborts = useRef(new Map<number, AbortController>())
+  // The chat on screen right now: a stream event of another chat opens no editor (spec 053 §3.3).
+  const activeRef = useRef<number | null>(activeId)
+  useEffect(() => {
+    activeRef.current = activeId
+  }, [activeId])
   const feed = useRef<HTMLDivElement | null>(null)
   // Whether the feed follows new content: false as soon as the user scrolls up (§10.2).
   const stick = useRef(true)
@@ -254,7 +267,7 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
     llmConfig.presets.find((p) => p.id === id)?.provider
 
   const problem = (command: ChatCommandOut): string | null => {
-    if (command.id === 'clear' || command.id === 'help') return null
+    if (ALWAYS.has(command.id)) return null
     if (command.unavailable) return command.unavailable
     if (command.kind === 'feed_review') {
       return 'запускается кнопкой «Разобрать» в ленте'
@@ -302,6 +315,9 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
     else if ('error' in e) patch((s) => ({ ...s, error: e.error }))
     else if ('user_message' in e) patch((s) => ({ ...s, userId: e.user_message.id }))
     else if ('assistant_message_id' in e) patch((s) => ({ ...s, assistantId: e.assistant_message_id }))
+    else if ('open' in e && activeRef.current === chatId) {
+      setEditor({ target: e.open, seed: e.seed })
+    }
     onEvent(e)
   }
 
@@ -362,6 +378,7 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
         })
         id = created.id
         createdChat.current = created.id
+        activeRef.current = created.id
         // The header stays on screen while the details load: show the created chat's name at once.
         setTitle(created.title)
         navigate(`${basePath}/${id}${pageQuery()}`, { replace: true })
@@ -515,6 +532,7 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
     onActivate: (m: ChatMessage) => activate.mutate({ chatId: activeId!, messageId: m.siblings[0] }),
     onSaveDraft: saveAsDraft,
     onStartInterview: (artifact: Record<string, unknown>) => setInterview(artifact),
+    onOpenEditor: (target: LlmContextTarget) => setEditor({ target, seed: '' }),
   }
   const resumeOptions = [
     ...(bound.length ? [{ group: 'Под вакансию', items: bound.map((v) => ({ value: String(v.id), label: v.name })) }] : []),
@@ -720,6 +738,13 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
         onClose={() => setInterview(null)}
         presetId={typeof interview?.preset_id === 'string' ? interview.preset_id : null}
         note={typeof interview?.wishes === 'string' ? interview.wishes : null}
+      />
+
+      <LlmContextModal
+        target={editor?.target ?? 'memory'}
+        seed={editor?.seed ?? ''}
+        opened={editor !== null}
+        onClose={() => setEditor(null)}
       />
     </Box>
   )

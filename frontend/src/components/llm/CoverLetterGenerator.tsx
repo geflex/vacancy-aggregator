@@ -11,6 +11,7 @@ import type { GenerationDetail, LlmConfig, LlmPreset } from '../../api/types'
 import { formatDate } from '../../lib/format'
 import { draftOf, fileProblem, paramsLine, type PresetDraft, presetTitle, sameDraft, STATUS_COLORS, STATUS_LABELS, streamCoverLetter } from '../../lib/llm'
 import { PresetFields } from './PresetFields'
+import { MemoryHint } from '../memory/MemoryHint'
 
 export interface ResumeChoice {
   /** The chosen resume: a variant, a TeX document, a library snapshot, an uploaded file or a library file (spec 034). */
@@ -214,6 +215,7 @@ function Generator({ vacancyId, resume, letter, setLetter, onGeneration, onBusy,
           }}
           onLoad={(id) => void loadFrom(id)} />
       </Group>
+      <MemoryHint usage="cover_letter" />
       {problem === 'нет ключа API провайдера' && (
         <Text size="xs" c="dimmed">
           Ключ задаётся в <Anchor component={Link} to="/settings/llm" size="xs">настройках LLM</Anchor>.

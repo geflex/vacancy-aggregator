@@ -23,6 +23,7 @@ from vacancy_aggregator.config.models import InterviewSettings, parse_duration
 from vacancy_aggregator.cv.match import REQUIRED
 from vacancy_aggregator.cv.model import Profile
 from vacancy_aggregator.db.models import InterviewSession, Vacancy
+from vacancy_aggregator.domain import llm_context
 from vacancy_aggregator.domain.cv import get_profile, ranking_experience
 from vacancy_aggregator.interview import checkpoint, store
 from vacancy_aggregator.interview.graph import (
@@ -248,6 +249,7 @@ async def create(
                 )
             )
         }
+        stored = await llm_context.get(session)
         row = await store.create(
             session,
             kind="vacancy" if vacancy else "review",
@@ -264,6 +266,9 @@ async def create(
                 "per_topic": per_topic,
                 # The user's wishes from the chat (spec 045 §7.4): data for the questions.
                 "note": (note or "").strip() or None,
+                # Fixed now (spec 053 §4.3): a later edit of the documents changes no session.
+                "memory": stored.effective_memory(),
+                "profile_extra": stored.effective_profile_extra("interview"),
             },
             preset_id=prepared.preset.id,
             provider_id=prepared.provider.id,
@@ -310,6 +315,8 @@ def _deps(
             vacancy=context.get("vacancy"),
             experience=context.get("experience") or {},
             note=context.get("note"),
+            memory=context.get("memory"),
+            profile_extra=context.get("profile_extra"),
             history=context.get("history") or {},
         )
 

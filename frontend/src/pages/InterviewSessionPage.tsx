@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Box, Button, Card, Group, Loader, Stack, Switch, Table, Text, Textarea, Title, Tooltip } from '@mantine/core'
+import { Alert, Anchor, Badge, Box, Button, Card, Code, Group, Loader, Stack, Switch, Table, Text, Textarea, Title, Tooltip } from '@mantine/core'
 import { useQueryClient } from '@tanstack/react-query'
 import { IconArrowRight, IconFlag, IconQuestionMark, IconRefresh, IconSend } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
@@ -13,6 +13,7 @@ import { SessionTopics } from '../components/interview/TopicBadges'
 import { TopicQuestionsDrawer } from '../components/interview/TopicQuestionsDrawer'
 import { QuestionUsage, SessionUsage } from '../components/interview/Usage'
 import { ItemAccordion } from '../components/ItemAccordion'
+import { FoldCard } from '../components/FoldCard'
 import { PageHeader } from '../components/PageHeader'
 import { formatDay } from '../lib/format'
 import { dots, formatScore, MODE_LABELS, scoreColor, sortRows, STATUS, STEP_LABELS } from '../lib/interview'
@@ -121,6 +122,29 @@ export function InterviewSessionPage() {
           <SessionTopics topics={s.topics} asked={asked} review={s.kind === 'review'} onOpen={setTopicOpen} />
         </Box>
       </Card>
+
+      {(s.context.memory || s.context.profile_extra) && (
+        <FoldCard title="Память и доп. сведения">
+          <Stack gap="xs">
+            {s.context.memory && (
+              <>
+                <Text size="xs" fw={600}>Память</Text>
+                <Code block mah={200} style={{ overflow: 'auto', whiteSpace: 'pre-wrap' }}>
+                  {s.context.memory}
+                </Code>
+              </>
+            )}
+            {s.context.profile_extra && (
+              <>
+                <Text size="xs" fw={600}>Дополнительные сведения профиля</Text>
+                <Code block mah={200} style={{ overflow: 'auto', whiteSpace: 'pre-wrap' }}>
+                  {s.context.profile_extra}
+                </Code>
+              </>
+            )}
+          </Stack>
+        </FoldCard>
+      )}
 
       {past.length > 0 && (
         <Card withBorder>

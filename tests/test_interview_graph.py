@@ -1,6 +1,7 @@
 """Spec 026 §4: the interview graph on fake writers and an in-memory checkpointer — no network,
 no database. The pause for the answer is `interrupt()`; each run goes to the next question."""
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -171,6 +172,35 @@ async def test_question_pause_answer_grade() -> None:
         "tries": 3,
     }
     assert out["tokens"]["dont_know"]["input"] == 100 and "ms" in out["tokens"]["dont_know"]
+
+
+async def test_memory_and_extra_are_only_in_the_question() -> None:
+    """Spec 053 §4.3: the extra facts and the memory go to `ask`, never to `grade`."""
+    s = Session(PLAN, questions=2)
+    s.data = replace(
+        s.data,
+        memory="не упоминать текущего работодателя",
+        profile_extra="Пет-проект: телеграм-бот",
+    )
+    asker = Writer(q("MVCC"), q("кэш"))
+    grader = Writer(g(3))
+    deps = s.deps(asker, grader)
+    graph = build(NO_RETRY, InMemorySaver())
+    await step(graph, deps, {"session_id": 1, "tokens": {}})
+    prompt = asker.seen[0][1].content
+    order = [
+        prompt.index("<experience>"),
+        prompt.index("<vacancy>"),
+        prompt.index("<profile-extra>"),
+        prompt.index("<memory>"),
+    ]
+    assert order == sorted(order)
+    assert "телеграм-бот" in prompt and "не упоминать" in prompt
+    assert "формат вопросов и оценки не меняются" in prompt
+
+    await step(graph, deps, Command(resume={"answer": "Версии строк"}))
+    graded = grader.seen[0][1].content
+    assert "телеграм-бот" not in graded and "не упоминать" not in graded
 
 
 async def test_finish_early() -> None:

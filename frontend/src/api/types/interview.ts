@@ -120,7 +120,13 @@ export interface InterviewSession extends Omit<InterviewSessionSummary, 'topics'
   profile_context: ProfileContext
   preset_id: string | null
   topics: InterviewSessionTopic[]
-  context: { vacancy?: string | null; experience?: Record<string, string>; history?: Record<string, string[]> }
+  context: {
+    vacancy?: string | null
+    experience?: Record<string, string>
+    history?: Record<string, string[]>
+    memory?: string | null
+    profile_extra?: string | null
+  }
   prompts: Record<string, string>
   summary: { topics: InterviewSummaryTopic[]; reason: string | null } | null
   state: InterviewGraphState
