@@ -1,8 +1,9 @@
-import { Alert, Anchor, Card, MultiSelect, NumberInput, Stack, Switch, Text, Title } from '@mantine/core'
+import { Alert, Anchor, Card, Group, MultiSelect, NumberInput, Stack, Switch, Text, Title } from '@mantine/core'
 import { Link } from 'react-router'
 
 import { PLATFORM_LABELS } from '../../lib/format'
 import type { Doc } from '../../lib/settings'
+import { SaveButtons } from '../SettingsForm'
 
 type Set = (path: string, value: unknown, keepNull?: boolean) => void
 
@@ -14,7 +15,14 @@ const DEFAULTS = {
 }
 
 /** Настройки → Чат: разбор ленты (spec 052 §6.3). */
-export function FeedReviewSettings({ doc, set }: { doc: Doc; set: Set }) {
+export function FeedReviewSettings({ doc, set, dirty, saving, onSave, onCancel }: {
+  doc: Doc
+  set: Set
+  dirty: boolean
+  saving: boolean
+  onSave: () => void
+  onCancel: () => void
+}) {
   const value = { ...DEFAULTS, ...(doc.feed_review as Record<string, unknown> | undefined) }
   const confirm = {
     ...DEFAULTS.confirm,
@@ -24,7 +32,10 @@ export function FeedReviewSettings({ doc, set }: { doc: Doc; set: Set }) {
     set(`feed_review.confirm.${kind}`, !confirm[kind])
   return (
     <Card withBorder>
-      <Title order={5} mb="sm">Разбор ленты</Title>
+      <Group justify="space-between" mb="sm">
+        <Title order={5}>Разбор ленты: параметры прогона</Title>
+        <SaveButtons dirty={dirty} saving={saving} onSave={onSave} onCancel={onCancel} />
+      </Group>
       <Stack gap="sm">
         <NumberInput
           size="xs"
@@ -75,8 +86,10 @@ export function FeedReviewSettings({ doc, set }: { doc: Doc; set: Set }) {
           </Alert>
         )}
         <Text size="xs" c="dimmed">
-          Модель, параметры и промпты — в команде <Anchor component={Link} to="/settings/chat" size="xs">feed-review</Anchor>{' '}
-          в таблице ниже, на этой же вкладке. Ключ провайдера — в{' '}
+          Эти параметры хранятся в settings.yaml и сохраняются своей кнопкой. Модель, параметры
+          запроса и промпты команды — в команде{' '}
+          <Anchor component={Link} to="/settings/chat" size="xs">feed-review</Anchor> в таблице
+          ниже (chat.yaml, своя кнопка «Сохранить»). Ключ провайдера — в{' '}
           <Anchor component={Link} to="/settings/llm" size="xs">настройках LLM</Anchor>.
         </Text>
       </Stack>
