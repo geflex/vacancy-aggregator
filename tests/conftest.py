@@ -125,7 +125,7 @@ async def db(engine: AsyncEngine) -> AsyncIterator[async_sessionmaker[AsyncSessi
                 " dedup_state, cv_profile, cv_variants, cv_snapshots, cv_files,"
                 " cv_profile_versions, setting_history, companies, saved_filters, analyst_runs,"
                 " interview_sessions, interview_topics, run_vacancies, notification_digest_state,"
-                " chat_threads, cover_letter_drafts"
+                " chat_threads, cover_letter_drafts, user_llm_context"
                 " RESTART IDENTITY CASCADE"
             )
         )

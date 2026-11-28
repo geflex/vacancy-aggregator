@@ -10,10 +10,16 @@ COMMAND_RE = re.compile(r"^/([a-z0-9][a-z0-9_.-]*)(?:\s+([\s\S]*))?$")
 
 CLEAR = "clear"
 HELP = "help"
-BUILTIN = (CLEAR, HELP)
+MEMORY = "memory"
+PROFILE_EXTRA = "profile-extra"
+BUILTIN = (CLEAR, HELP, MEMORY, PROFILE_EXTRA)
 
 CLEAR_TEXT = "Контекст очищен"
 HELP_TITLE = "Доступные команды"
+MEMORY_TEXT = "Память"
+PROFILE_EXTRA_TEXT = "Дополнительные сведения профиля"
+EDITOR_TARGETS: dict[str, str] = {MEMORY: "memory", PROFILE_EXTRA: "profile-extra"}
+EDITOR_TEXTS: dict[str, str] = {MEMORY: MEMORY_TEXT, PROFILE_EXTRA: PROFILE_EXTRA_TEXT}
 
 
 @dataclass(frozen=True)
@@ -40,5 +46,7 @@ def help_text(commands: list[ChatCommand]) -> str:
         "",
         f"/{CLEAR} — очистить контекст (история остаётся видимой)",
         f"/{HELP} — этот список команд",
+        f"/{MEMORY} — открывает редактор памяти",
+        f"/{PROFILE_EXTRA} — открывает редактор дополнительных сведений профиля",
     ]
     return "\n".join(lines)

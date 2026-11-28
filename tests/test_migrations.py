@@ -188,6 +188,29 @@ def test_0009_positions(temporary_database) -> None:
         ]
 
 
+def test_0049_user_llm_context(temporary_database) -> None:
+    """Spec 053 §5: the table appears and goes away with the revision."""
+
+    async def exists(url: str) -> bool:
+        conn = await asyncpg.connect(_dsn(url))
+        try:
+            return bool(
+                await conn.fetchval("SELECT to_regclass('public.user_llm_context') IS NOT NULL")
+            )
+        finally:
+            await conn.close()
+
+    with temporary_database() as url:
+        cfg = _alembic(url)
+        command.upgrade(cfg, "head")
+        assert asyncio.run(exists(url))
+        asyncio.run(_execute(url, "INSERT INTO user_llm_context (id) VALUES (1)"))
+        command.downgrade(cfg, "83d4788fbdf1")
+        assert not asyncio.run(exists(url))
+        command.upgrade(cfg, "head")
+        assert asyncio.run(exists(url))
+
+
 async def test_models_match_migrations(engine) -> None:
     from alembic.autogenerate import compare_metadata
     from alembic.migration import MigrationContext

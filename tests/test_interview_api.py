@@ -337,3 +337,41 @@ def _days(n: int) -> Any:
     from datetime import timedelta
 
     return timedelta(days=n)
+
+
+async def test_session_keeps_memory_and_extra(client: httpx.AsyncClient) -> None:
+    """Spec 053 §4.3: the documents are fixed in the session's context when it is made."""
+    doc = (await client.get("/api/llm-context")).json()
+    body = {
+        "memory": "не упоминать текущего работодателя",
+        "memory_enabled": True,
+        "profile_extra": "Пет-проект: телеграм-бот",
+        "usage": doc["usage"],
+        "version": doc["version"],
+    }
+    assert (await client.put("/api/llm-context", json=body)).status_code == 200
+    models: Models = client.models  # type: ignore[attr-defined]
+    models.asker.replies = [q("MVCC"), q("кэш")]
+    events = await _events(client, "/api/interview/sessions", {"vacancy_id": 1})
+    sid = events[0]["session_id"]
+    detail = (await client.get(f"/api/interview/sessions/{sid}")).json()
+    assert detail["context"]["memory"] == "не упоминать текущего работодателя"
+    assert detail["context"]["profile_extra"] == "Пет-проект: телеграм-бот"
+    prompt = models.asker.seen[0][1].content
+    assert "<memory>" in prompt and "<profile-extra>" in prompt
+
+    # A later edit changes nothing in the session, but the next one reads the new text.
+    changed = {
+        **body,
+        "memory": "другие инструкции",
+        "profile_extra": "",
+        "version": (await client.get("/api/llm-context")).json()["version"],
+    }
+    assert (await client.put("/api/llm-context", json=changed)).status_code == 200
+    detail = (await client.get(f"/api/interview/sessions/{sid}")).json()
+    assert detail["context"]["memory"] == "не упоминать текущего работодателя"
+    assert detail["context"]["profile_extra"] == "Пет-проект: телеграм-бот"
+    events = await _events(client, "/api/interview/sessions", {"vacancy_id": 1})
+    next_detail = (await client.get(f"/api/interview/sessions/{events[0]['session_id']}")).json()
+    assert next_detail["context"]["memory"] == "другие инструкции"
+    assert next_detail["context"]["profile_extra"] is None

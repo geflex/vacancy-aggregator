@@ -46,7 +46,13 @@ from vacancy_aggregator.companies import registry
 from vacancy_aggregator.config.store import StaleConfigError
 from vacancy_aggregator.cv.model import LANGS
 from vacancy_aggregator.db.models import LlmGeneration, Vacancy
-from vacancy_aggregator.domain import cover_letter_draft, cv_documents, generations, vacancies
+from vacancy_aggregator.domain import (
+    cover_letter_draft,
+    cv_documents,
+    generations,
+    llm_context,
+    vacancies,
+)
 from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.domain import cv_library as library
 from vacancy_aggregator.domain.applications import RESUME_MAX_BYTES
@@ -521,7 +527,14 @@ async def cover_letter(
             raise HTTPException(422, f"резюме: {exc}") from exc
 
     system = _system_prompt(preset)
-    user = user_prompt(await _vacancy_input(session, vacancy), text, lang)
+    stored = await llm_context.get(session)
+    user = user_prompt(
+        await _vacancy_input(session, vacancy),
+        text,
+        lang,
+        memory=stored.effective_memory(),
+        profile_extra=stored.effective_profile_extra("cover_letter"),
+    )
     request = build_request(provider, found[0], preset.model, preset.params, system, user, pdf)
     record |= {
         "preset_id": preset_id,

@@ -123,6 +123,12 @@ from vacancy_aggregator.api.schemas.llm import (
     MetadataPresetIO,
     TailorPresetIO,
 )
+from vacancy_aggregator.api.schemas.llm_context import (
+    LlmContextLimits,
+    LlmContextOut,
+    LlmContextUsage,
+    LlmContextWrite,
+)
 from vacancy_aggregator.api.schemas.metadata_fill import (
     FillAppliedOut,
     FillApply,
@@ -398,6 +404,10 @@ __all__ = [
     "LinkSource",
     "LlmConfigOut",
     "LlmConfigWrite",
+    "LlmContextLimits",
+    "LlmContextOut",
+    "LlmContextUsage",
+    "LlmContextWrite",
     "LlmKeyStatus",
     "LlmKeyWrite",
     "LlmPresetIO",

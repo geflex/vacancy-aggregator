@@ -45,6 +45,27 @@ def test_good_file() -> None:
     assert config.limits == ChatLimits()
 
 
+def test_profile_extra_is_a_context_block() -> None:
+    config = parse_chat_config(
+        {
+            "commands": [
+                {
+                    "id": "c1",
+                    "kind": "prompt",
+                    "prompt": "builtin.cover-letter",
+                    "context": ["vacancy", "resume", "draft", "profile-extra"],
+                }
+            ]
+        }
+    )
+    assert config.command("c1").context == [  # type: ignore[union-attr]
+        "vacancy",
+        "resume",
+        "draft",
+        "profile-extra",
+    ]
+
+
 def test_feed_review_rules_live_in_the_command() -> None:
     command = ChatCommand(
         id="feed-review",
@@ -115,6 +136,14 @@ def test_errors_are_all_reported() -> None:
                 "prompt": "builtin.cover-letter",
                 "context": ["vacancy", "vacancy"],
             },
+            {"id": "memory", "kind": "prompt", "prompt": "builtin.cover-letter"},
+            {"id": "profile-extra", "kind": "prompt", "prompt": "builtin.cover-letter"},
+            {
+                "id": "f",
+                "kind": "prompt",
+                "prompt": "builtin.cover-letter",
+                "context": ["vacancy", "resume", "draft", "profile-extra", "resume"],
+            },
         ],
     }
     with pytest.raises(ChatConfigError) as exc:
@@ -126,6 +155,7 @@ def test_errors_are_all_reported() -> None:
     assert "не задаётся context" in errors
     assert "только у kind=cover_letter" in errors
     assert "блоки не повторяются" in errors
+    assert "не больше четырёх блоков" in errors
 
 
 def test_missing_prompt_is_a_store_error(tmp_path: Path) -> None:

@@ -1,6 +1,7 @@
 import {
   ActionIcon,
   Alert,
+  Anchor,
   Badge,
   Box,
   Button,
@@ -28,6 +29,7 @@ import Markdown from 'react-markdown'
 import { Link } from 'react-router'
 
 import { api } from '../../api/client'
+import { useLlmContext } from '../../api/llmContext'
 import type { ChatMessage, ChatMessageDetail } from '../../api/types'
 import { formatDate } from '../../lib/format'
 import { FeedReviewCard } from './FeedReviewCard'
@@ -41,6 +43,7 @@ export interface MessageActions {
   onActivate: (message: ChatMessage) => void
   onSaveDraft: (message: ChatMessage) => void
   onStartInterview: (artifact: Record<string, unknown>) => void
+  onOpenEditor: (target: 'memory' | 'profile-extra') => void
 }
 
 function Versions({ message, onActivate, busy }: {
@@ -88,7 +91,30 @@ function Details({ chatId, message }: { chatId: number; message: ChatMessage }) 
     queryFn: () => api<ChatMessageDetail>(`/chats/${chatId}/messages/${message.id}`),
     enabled: opened,
   })
+  const doc = useLlmContext().data
   const d = detail.data
+  const memory = d?.context.memory
+  const extra = d?.context.profile_extra
+  const memoryLine = memory?.included
+    ? `Память: ${memory.chars} символов${memory.truncated ? ' (обрезано)' : ''}`
+    : doc && !doc.memory_enabled
+      ? 'Память выключена'
+      : 'Память не задана'
+  const usageKey =
+    message.kind === 'cover_letter'
+      ? 'cover_letter'
+      : message.kind === 'tailor'
+        ? 'tailor'
+        : message.kind === 'interview'
+          ? 'interview'
+          : 'chats'
+  const extraLine = extra?.included
+    ? `Доп. сведения: ${extra.chars} символов${extra.truncated ? ' (обрезано)' : ''}`
+    : doc && !doc.usage[usageKey]
+      ? 'Доп. сведения выключены'
+      : doc?.profile_extra.trim()
+        ? 'Доп. сведения не добавлены'
+        : 'Доп. сведения не заданы'
   return (
     <Popover opened={opened} onChange={setOpened} width={560} position="bottom-start" shadow="md" withArrow>
       <Popover.Target>
@@ -111,6 +137,24 @@ function Details({ chatId, message }: { chatId: number; message: ChatMessage }) 
               {' '}история: {d.context.history_sent ?? 0}
               {d.context.history_dropped ? ` (опущено ${d.context.history_dropped})` : ''}
             </Text>
+            <Text size="xs" c="dimmed">{memoryLine}</Text>
+            <Text size="xs" c="dimmed">{extraLine}</Text>
+            {message.kind === 'cover_letter' && message.artifact?.generation_id != null && (
+              <Anchor component={Link} to="/generations" size="xs">
+                Открыть генерацию
+              </Anchor>
+            )}
+            {message.kind === 'tailor'
+              && message.artifact?.adaptation_id != null
+              && message.artifact?.variant_id != null && (
+                <Anchor
+                  component={Link}
+                  to={`/cv/${message.artifact.variant_id}/tailor?adaptation=${message.artifact.adaptation_id}`}
+                  size="xs"
+                >
+                  Открыть адаптацию
+                </Anchor>
+              )}
             {Object.keys(d.params).length > 0 && (
               <Text size="xs" c="dimmed">{Object.entries(d.params).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' · ')}</Text>
             )}
@@ -218,13 +262,27 @@ export function ChatMessageView({ chatId, message, actions }: {
     )
   }
   if (message.role === 'note') {
-    return message.kind === 'clear'
-      ? <Divider my="xs" label={message.content} labelPosition="center" />
-      : (
+    if (message.kind === 'clear') {
+      return <Divider my="xs" label={message.content} labelPosition="center" />
+    }
+    if (message.kind === 'memory' || message.kind === 'profile_extra') {
+      const target = message.kind === 'memory' ? 'memory' : 'profile-extra'
+      return (
         <Box className="chat-note">
-          <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{message.content}</Text>
+          <Group justify="space-between" gap="xs" wrap="nowrap">
+            <Text size="sm" fw={500}>{message.content}</Text>
+            <Button size="compact-xs" variant="light" onClick={() => actions.onOpenEditor(target)}>
+              Открыть
+            </Button>
+          </Group>
         </Box>
       )
+    }
+    return (
+      <Box className="chat-note">
+        <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{message.content}</Text>
+      </Box>
+    )
   }
   if (message.role === 'user') {
     return (

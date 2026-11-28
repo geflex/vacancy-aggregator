@@ -9,6 +9,7 @@ import { interviewKeys, startSession, useInterviewStatus, useVacancyPlan } from 
 import { ApiError } from '../../api/client'
 import type { InterviewMode, InterviewPlannedTopic, ProfileContext } from '../../api/types'
 import { dots, MODE_HINTS, MODE_LABELS, PROFILE_HINTS, PROFILE_LABELS, STEP_LABELS } from '../../lib/interview'
+import { MemoryHint } from '../memory/MemoryHint'
 
 const MODES: InterviewMode[] = ['train', 'exam']
 const CONTEXTS: ProfileContext[] = ['none', 'years', 'full']
@@ -102,6 +103,7 @@ export function StartSessionModal({ vacancyId, opened, onClose, presetId, note }
             <Text size="xs">Пожелания из чата: {note}</Text>
           </Alert>
         )}
+        <MemoryHint usage="interview" />
         {isReview ? (
           <Text size="sm">Темы, которые пора повторить: {s?.due_topics ?? 0}. По два вопроса на тему, сложность — с последней.</Text>
         ) : (

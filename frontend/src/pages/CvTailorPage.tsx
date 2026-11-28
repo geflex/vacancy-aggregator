@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   Checkbox,
+  Code,
   Group,
   Loader,
   Modal,
@@ -42,6 +43,8 @@ import type {
   VacancyDetail,
 } from '../api/types'
 import { ItemAccordion } from '../components/ItemAccordion'
+import { FoldCard } from '../components/FoldCard'
+import { MemoryHint } from '../components/memory/MemoryHint'
 import { PageHeader } from '../components/PageHeader'
 import { QueryErrorAlert, QueryStatus } from '../components/QueryStatus'
 import { SplitView } from '../components/SplitView'
@@ -425,6 +428,7 @@ export function CvTailorPage() {
                     <Anchor component={Link} to={`/vacancies/${v.vacancy.id}`} size="xs">Вакансия</Anchor>
                   )}
                 </Group>
+                <MemoryHint usage="tailor" />
                 {current && (
                   <Group gap="xs">
                     <Badge color={STATUS[current.status].color} variant="light">{STATUS[current.status].label}</Badge>
@@ -457,6 +461,20 @@ export function CvTailorPage() {
                 )}
               </Stack>
             </Card>
+            {loaded && (
+              <FoldCard title="Что ушло провайдеру">
+                <Stack gap="xs">
+                  <Text size="xs" fw={600}>Системная инструкция</Text>
+                  <Code block mah={220} style={{ overflow: 'auto', whiteSpace: 'pre-wrap' }}>
+                    {loaded.system_prompt}
+                  </Code>
+                  <Text size="xs" fw={600}>Сообщение пользователя</Text>
+                  <Code block mah={220} style={{ overflow: 'auto', whiteSpace: 'pre-wrap' }}>
+                    {loaded.user_prompt}
+                  </Code>
+                </Stack>
+              </FoldCard>
+            )}
             {generate.error && (
               <Alert color="red" title="Не удалось сгенерировать">
                 <Text size="sm">{generate.error.message}</Text>

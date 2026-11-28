@@ -14,7 +14,7 @@ from vacancy_aggregator.config.models import PLATFORMS
 from vacancy_aggregator.prompts import Library, Use
 
 type CommandKind = Literal["prompt", "tailor", "cover_letter", "interview", "feed_review"]
-type ContextBlock = Literal["vacancy", "resume", "draft"]
+type ContextBlock = Literal["vacancy", "resume", "draft", "profile-extra"]
 type LetterLang = Literal["auto", "ru", "en"]
 
 KINDS: tuple[CommandKind, ...] = (
@@ -24,9 +24,9 @@ KINDS: tuple[CommandKind, ...] = (
     "interview",
     "feed_review",
 )
-CONTEXT_BLOCKS: tuple[ContextBlock, ...] = ("vacancy", "resume", "draft")
-# Built-in commands are always available and cannot be redefined (spec §4.4).
-RESERVED_IDS = frozenset({"clear", "help"})
+CONTEXT_BLOCKS: tuple[ContextBlock, ...] = ("vacancy", "resume", "draft", "profile-extra")
+# Built-in commands are always available and cannot be redefined (spec §4.4, 053 §3.3).
+RESERVED_IDS = frozenset({"clear", "help", "memory", "profile-extra"})
 
 _ID = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 
@@ -203,8 +203,8 @@ def parse_chat_config(data: Any) -> ChatConfig:
             errors.append(
                 f"{where}: provider/model/params/prompts/review — только у kind=feed_review"
             )
-        if len(command.context) > 3:
-            errors.append(f"{where}: context — не больше трёх блоков")
+        if len(command.context) > len(CONTEXT_BLOCKS):
+            errors.append(f"{where}: context — не больше четырёх блоков")
         if len(set(command.context)) != len(command.context):
             errors.append(f"{where}: context — блоки не повторяются")
     enabled_reviews = [c for c in config.commands if c.kind == "feed_review" and c.enabled]

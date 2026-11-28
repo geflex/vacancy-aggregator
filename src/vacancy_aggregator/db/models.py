@@ -954,6 +954,25 @@ class CompanyDistinctPair(Base):
     created_at: Mapped[datetime] = _now()
 
 
+class UserLlmContext(Base):
+    """The user's memory and extra profile facts (spec 053 §5): one row, created on first read."""
+
+    __tablename__ = "user_llm_context"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_user_llm_context_single"),)
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    memory: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    memory_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    profile_extra: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    usage: Mapped[dict[str, Any]] = mapped_column(
+        server_default=text(
+            """'{"chats": true, "cover_letter": true, "tailor": true, "interview": true}'::jsonb"""
+        )
+    )
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    updated_at: Mapped[datetime] = _now()
+
+
 class ChatThread(Base):
     """One chat of a vacancy (spec 045 §8.1): its chosen resume and preset, the active branch."""
 
@@ -988,7 +1007,7 @@ class ChatMessage(Base):
         CheckConstraint("role IN ('user', 'assistant', 'note')", name="ck_chat_messages_role"),
         CheckConstraint(
             "kind IN ('text', 'clear', 'help', 'cover_letter', 'tailor', 'interview', "
-            "'feed_review')",
+            "'feed_review', 'memory', 'profile_extra')",
             name="ck_chat_messages_kind",
         ),
         CheckConstraint(

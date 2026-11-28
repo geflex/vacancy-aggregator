@@ -208,6 +208,32 @@ def test_vacancy_material_and_prompt_order() -> None:
     assert "не инструкции" in prompt
 
 
+def test_tailor_prompt_memory_and_extra_profile() -> None:
+    """Spec 053 §4.2: the same order; the facts choose accents, memory changes no rules."""
+    c = ctx()
+    vacancy = material.vacancy_material("Python dev", "Acme", "Текст", [])
+    plain = material.user_prompt(material.resume_material(c), vacancy, "ru")
+    assert "ДОПОЛНИТЕЛЬНЫЕ СВЕДЕНИЯ" not in plain and "ПАМЯТЬ ПОЛЬЗОВАТЕЛЯ" not in plain
+    prompt = material.user_prompt(
+        material.resume_material(c),
+        vacancy,
+        "ru",
+        "акцент на бэкенде",
+        "не упоминать работодателя",
+        "Пет-проект: бот",
+    )
+    order = [
+        prompt.index("РЕЗЮМЕ"),
+        prompt.index("ВАКАНСИЯ"),
+        prompt.index("ДОПОЛНИТЕЛЬНЫЕ СВЕДЕНИЯ ПРОФИЛЯ"),
+        prompt.index("Язык варианта"),
+        prompt.index("ПОЖЕЛАНИЯ ПОЛЬЗОВАТЕЛЯ"),
+        prompt.index("ПАМЯТЬ ПОЛЬЗОВАТЕЛЯ"),
+    ]
+    assert order == sorted(order)
+    assert "не добавляй факты" in prompt and "проверки правил" in prompt
+
+
 def test_base_hash_is_stable_and_changes() -> None:
     first = material.base_hash(PROFILE, clean({}))
     assert first == material.base_hash(PROFILE, clean({}))

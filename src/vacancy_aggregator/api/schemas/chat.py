@@ -78,7 +78,17 @@ class ChatMessageOut(BaseModel):
     id: int
     parent_id: int | None
     role: Literal["user", "assistant", "note"]
-    kind: Literal["text", "clear", "help", "cover_letter", "tailor", "interview", "feed_review"]
+    kind: Literal[
+        "text",
+        "clear",
+        "help",
+        "cover_letter",
+        "tailor",
+        "interview",
+        "feed_review",
+        "memory",
+        "profile_extra",
+    ]
     content: str
     command_id: str | None
     status: Literal["done", "running", "stopped", "error"]

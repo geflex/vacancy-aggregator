@@ -17,14 +17,22 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.chat import context, threads
-from vacancy_aggregator.chat.commands import CLEAR, HELP, help_text, parse_input
+from vacancy_aggregator.chat.commands import (
+    CLEAR,
+    EDITOR_TARGETS,
+    EDITOR_TEXTS,
+    HELP,
+    MEMORY,
+    help_text,
+    parse_input,
+)
 from vacancy_aggregator.chat.config import ChatCommand, ChatConfig, ContextBlock
 from vacancy_aggregator.companies import registry as company_registry
 from vacancy_aggregator.cv.resolve import resolve
 from vacancy_aggregator.db.models import ChatMessage, ChatThread, CvVariant, Vacancy
 from vacancy_aggregator.domain import cover_letter_draft as draft_domain
 from vacancy_aggregator.domain import cv as cv_domain
-from vacancy_aggregator.domain import generations, vacancies
+from vacancy_aggregator.domain import generations, llm_context, vacancies
 from vacancy_aggregator.domain.cv import CvError
 from vacancy_aggregator.llm import prompt as letter_prompt
 from vacancy_aggregator.llm.client import stream
@@ -341,6 +349,20 @@ async def prepare(
                 parent = current.id if current else None
             if command_id is None and not text:
                 raise ChatInvalid("пустой запрос")
+            if command_id in EDITOR_TARGETS:
+                # A built-in editor (spec 053 §3.3): a note in the feed, no user message, no model.
+                kind = "memory" if command_id == MEMORY else "profile_extra"
+                note = await threads.note(session, thread, EDITOR_TEXTS[command_id], kind=kind)
+                note.artifact = {"target": EDITOR_TARGETS[command_id]}
+                await session.flush()
+                return Plan(
+                    thread.id,
+                    note.id,
+                    kind,
+                    None,
+                    None,
+                    {"target": EDITOR_TARGETS[command_id], "seed": text},
+                )
             if command_id == CLEAR:
                 note = await threads.clear(session, thread)
                 return Plan(thread.id, note.id, "clear", None, None, {})
@@ -415,6 +437,7 @@ async def prepare(
                 history=True,
                 preset_id=preset_id,
                 regenerate=regenerate_message_id is not None,
+                profile_extra=True,
             )
         if cmd.kind == "prompt":
             if context_vacancy is None and any(k in ("vacancy", "draft") for k in cmd.context):
@@ -437,11 +460,12 @@ async def prepare(
                 secrets=secrets,
                 registry=registry,
                 command_prompt=prompt.text,
-                kinds=list(cmd.context),
+                kinds=[kind for kind in cmd.context if kind != "profile-extra"],
                 history=cmd.history,
                 preset_id=cmd.preset or preset_id,
                 regenerate=regenerate_message_id is not None,
                 command_id=cmd.id,
+                profile_extra="profile-extra" in cmd.context,
             )
         if cmd.kind == "cover_letter":
             assert vacancy is not None
@@ -476,6 +500,9 @@ async def prepare(
             )
         # interview: only a card with the link to the existing session dialog (spec §7.4)
         assert vacancy is not None
+        stored = await llm_context.get(session)
+        memory = stored.effective_memory()
+        extra = stored.effective_profile_extra("interview")
         card = await _assistant(
             session,
             thread,
@@ -484,6 +511,10 @@ async def prepare(
             command_id=cmd.id,
             content="Подготовка к собеседованию: темы по вакансии и тренировочная сессия.",
             status="done",
+            context_meta={
+                "memory": context.memory_used(memory).as_dict(),
+                "profile_extra": context.profile_used(extra).as_dict(),
+            },
             artifact={
                 "vacancy_id": vacancy.id,
                 "preset_id": cmd.preset or llm.default_interview_preset,
@@ -518,6 +549,7 @@ async def _prepare_text(
     preset_id: str | None,
     regenerate: bool,
     command_id: str | None = None,
+    profile_extra: bool = False,
 ) -> Plan:
     ready = _general_preset(llm, secrets, preset_id, thread.preset_id, chat.default_preset)
     resume_text: str | None = None
@@ -532,10 +564,20 @@ async def _prepare_text(
         resume=resume_text,
         draft=(draft.text if draft is not None else None),
     )
+    # The memory goes to every chat; the extra profile only when its box is on (spec 053 §3.4).
+    stored = await llm_context.get(session)
+    memory = stored.effective_memory()
+    extra = stored.effective_profile_extra("chats") if profile_extra else None
+    if extra:
+        blocks.append(context.Block("profile-extra", extra))
     rows = _segment(await threads.path_to(session, user_message))
     turns = _turns(rows, current_id=user_message.id if not history else None)
     assembled = context.assemble(
-        command=command_prompt, blocks=blocks, limits=chat.limits, turns=turns
+        command=command_prompt,
+        blocks=blocks,
+        limits=chat.limits,
+        turns=turns,
+        memory=memory,
     )
     if not assembled.messages:
         raise ChatInvalid("пустой запрос")
@@ -552,6 +594,8 @@ async def _prepare_text(
         "blocks": assembled.blocks,
         "history_sent": assembled.history_sent,
         "history_dropped": assembled.history_dropped,
+        "memory": assembled.memory.as_dict(),
+        "profile_extra": assembled.profile_extra.as_dict(),
     }
     assistant = await _assistant(
         session,
@@ -600,11 +644,16 @@ async def _prepare_letter(
         system = get_library().text(ready.preset.prompt, DEFAULT_PRESET_PROMPT)
     except PromptMissing as exc:
         raise ChatUnavailable(str(exc)) from exc
+    stored = await llm_context.get(session)
+    memory = stored.effective_memory()
+    extra = stored.effective_profile_extra("cover_letter")
     user = letter_prompt.user_prompt(
         await _vacancy_input(session, vacancy),
         resume_text,
         lang,
         (user_message.content or "").strip() or None,
+        memory,
+        extra,
     )
     request = build_request(
         ready.provider, ready.api_key, ready.preset.model, ready.preset.params, system, user
@@ -633,7 +682,11 @@ async def _prepare_letter(
         command_id=cmd.id,
         ready=ready,
         system=system,
-        context_meta={"blocks": ["vacancy", "resume"]},
+        context_meta={
+            "blocks": ["vacancy", "resume"],
+            "memory": context.memory_used(memory).as_dict(),
+            "profile_extra": context.profile_used(extra).as_dict(),
+        },
         params=request.sent_params(),
         artifact={
             "generation_id": generation.id,
@@ -702,6 +755,9 @@ async def _prepare_tailor(
         ready = tailor_service.prepare(llm, secrets, preset_id)
     except tailor_service.TailorUnavailable as exc:
         raise ChatUnavailable(str(exc)) from exc
+    stored = await llm_context.get(session)
+    memory = stored.effective_memory()
+    extra = stored.effective_profile_extra("tailor")
     assistant = await _assistant(
         session,
         thread,
@@ -709,6 +765,10 @@ async def _prepare_tailor(
         kind="tailor",
         command_id=cmd.id,
         ready=Ready(ready.preset, ready.provider, ready.api_key),
+        context_meta={
+            "memory": context.memory_used(memory).as_dict(),
+            "profile_extra": context.profile_used(extra).as_dict(),
+        },
     )
     return Plan(
         thread.id,
@@ -722,6 +782,8 @@ async def _prepare_tailor(
             "ready": ready,
             "writer": tailor_service.writer_for(ready),
             "wishes": (user_message.content or "").strip() or None,
+            "memory": memory,
+            "profile_extra": extra,
         },
     )
 
@@ -739,6 +801,9 @@ async def stream_plan(
     factory: SessionFactory, http: httpx.AsyncClient, plan: Plan
 ) -> AsyncIterator[bytes]:
     """NDJSON: the user's message, the assistant's id, `delta`s, then `done`/`error`."""
+    if plan.kind in ("memory", "profile_extra"):
+        # The editor opens at once; `seed` is not stored, a reload does not bring it back.
+        yield _line({"open": plan.data["target"], "seed": plan.data.get("seed") or ""})
     if plan.user_message_id is not None:
         async with factory() as session:
             row = await threads.get_message(session, plan.thread_id, plan.user_message_id)
@@ -773,6 +838,8 @@ async def _tailor_events(factory: SessionFactory, plan: Plan) -> AsyncIterator[d
                 data["ready"],
                 data["writer"],
                 wishes=data["wishes"],
+                memory=data.get("memory"),
+                profile_extra=data.get("profile_extra"),
             )
     except (CvError, AdaptationNotFound) as exc:
         error = str(exc)
