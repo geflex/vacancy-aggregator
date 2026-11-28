@@ -11,7 +11,7 @@ from vacancy_aggregator.db.models import (
     VacancyGroup,
 )
 from vacancy_aggregator.domain.feed import FeedFilters
-from vacancy_aggregator.feed_review import actions, marks, snapshot
+from vacancy_aggregator.feed_review import actions, marks, snapshot, store
 from vacancy_aggregator.places import get_place_store
 from vacancy_aggregator.skills import get_skill_store
 from vacancy_aggregator.specializations import get_specialization_store
@@ -100,3 +100,27 @@ async def test_hide_action_applies_and_marks_the_position(db) -> None:
         assert await marks.reviewed(session, group_id)
         # idempotent
         assert (await actions.apply_one(session, action, deps)).status == "applied"
+
+
+async def test_item_update_keeps_updated_at_loaded(db) -> None:
+    """Правка пункта не оставляет updated_at протухшим (issue #222)."""
+    group_id, vacancy_id = await _seed(db)
+    async with db.begin() as session:
+        from vacancy_aggregator.chat import threads
+
+        thread = await threads.create(session, None)
+        run = FeedReviewRun(thread_id=thread.id, command_id="feed-review", status="running")
+        session.add(run)
+        await session.flush()
+        item = FeedReviewItem(
+            run_id=run.id,
+            position_id=group_id,
+            target_vacancy_id=vacancy_id,
+            snapshot={},
+        )
+        session.add(item)
+        await session.flush()
+        item.state = "decided"
+        await store.flush(session)
+        # чтение после flush не должно требовать нового запроса в БД
+        assert item.updated_at is not None
