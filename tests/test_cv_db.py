@@ -490,6 +490,53 @@ async def test_few_skills_flag(client) -> None:
     assert r.json()["total"] == 1
 
 
+async def test_not_a_skill_in_the_profile(client) -> None:
+    """A «not a skill» (spec 007 §3.2) in the profile's stack or core skills breaks neither the
+    feed nor `cv-matches` and adds nothing to «my skills» (#216)."""
+    company = {**PROFILE["companies"][0], "stack": ["FastAPI", "PostgreSQL", "English"]}
+    profile = {**PROFILE, "companies": [company], "core_skills": ["English"]}
+    assert (await client.put("/api/cv/profile", json={"document": profile})).status_code == 200
+    item = next(x for x in (await client.get("/api/vacancies")).json()["items"] if x["id"] == 1)
+    assert item["match"]["score"] == 33  # PostgreSQL of PostgreSQL, Kafka, Go
+    found = (await client.get("/api/vacancies/1/cv-matches")).json()
+    assert found["profile"]["score"] == 33
+
+
+async def test_apply_dialog_scores_resumes_with_a_not_a_skill(client) -> None:
+    """The apply dialog ranks the variants, documents and snapshots by their `cv-matches` score
+    (spec 011 §6.6); a «not a skill» (007 §3.2) in a variant breaks neither the document made
+    from it nor the apply (#216)."""
+    await client.put("/api/cv/profile", json={"document": PROFILE})
+    extra = {"core_skills": {"English": True, "Go": True}}
+    v = (await client.post("/api/cv/variants", json={"name": "B", "overrides": extra})).json()
+    # A TeX document from the variant: its skill list follows the variant without the «not a skill».
+    r = await client.post(
+        "/api/cv/documents", json={"origin": "variant", "source_id": v["id"], "vacancy_id": 1}
+    )
+    assert r.status_code == 201, r.text
+    document = r.json()
+    assert document["skills"] == {"FastAPI": 2.0, "PostgreSQL": 2.0, "Go": None}
+
+    async def scores() -> tuple[dict[int, int], dict[int, int], list[int | None]]:
+        found = (await client.get("/api/vacancies/1/cv-matches")).json()
+        return (
+            {x["variant_id"]: x["match"]["score"] for x in found["variants"]},
+            {x["document_id"]: x["match"]["score"] for x in found["documents"]},
+            [x["match"]["score"] if x["match"] else None for x in found["snapshots"]],
+        )
+
+    variants, documents, snapshots = await scores()
+    assert variants == {v["id"]: 67}  # PostgreSQL and Go, no Kafka
+    assert documents == {document["id"]: 67} and snapshots == []
+    # The apply saves a snapshot of the variant: the same score in the dialog's list.
+    try:
+        r = await client.post("/api/vacancies/1/application", data={"cv_variant_id": str(v["id"])})
+    except Exception as exc:  # no browser installed
+        pytest.skip(f"no Chromium: {exc}")
+    assert r.status_code == 201, r.text
+    assert (await scores())[2] == [67]
+
+
 async def test_text_templates(client) -> None:
     """Markdown and TXT through the variant's own templates (spec 010 §4.1)."""
     await client.put("/api/cv/profile", json={"document": PROFILE})
