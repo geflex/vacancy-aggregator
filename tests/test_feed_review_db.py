@@ -2,7 +2,7 @@
 
 import pytest
 
-from vacancy_aggregator.config.models import FeedReviewSettings
+from vacancy_aggregator.chat.config import FeedReviewSettings
 from vacancy_aggregator.db.models import (
     FeedReviewItem,
     FeedReviewRun,

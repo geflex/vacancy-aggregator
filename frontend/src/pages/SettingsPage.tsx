@@ -52,7 +52,6 @@ import { PlacesTab } from '../components/PlacesTab'
 import { SpecializationsTab } from '../components/SpecializationsTab'
 import { LlmTab } from '../components/llm/LlmTab'
 import { ChatTab } from '../components/chat/ChatTab'
-import { FeedReviewSettings } from '../components/chat/FeedReviewSettings'
 import { PromptsTab } from '../components/prompts/PromptsTab'
 import { formatDate } from '../lib/format'
 import { type Doc, setPath } from '../lib/settings'
@@ -566,17 +565,6 @@ export function SettingsPage() {
     else if (tab === 'yaml') setText(data.raw)
     else setDoc(data.document)
   }
-  const savedFeedReview = data?.document.feed_review
-  const feedReviewDirty =
-    !!doc &&
-    JSON.stringify(doc.feed_review ?? {}) !== JSON.stringify(savedFeedReview ?? {})
-  const cancelFeedReview = () => {
-    if (!doc) return
-    const next = structuredClone(doc)
-    if (savedFeedReview === undefined) delete next.feed_review
-    else next.feed_review = structuredClone(savedFeedReview)
-    setDoc(next)
-  }
 
   return (
     <Stack maw={1200}>
@@ -628,23 +616,7 @@ export function SettingsPage() {
         <Tabs.Panel value="companies">{tab === 'companies' && <CompaniesTab />}</Tabs.Panel>
         <Tabs.Panel value="llm">{tab === 'llm' && <LlmTab onDirtyChange={setLlmDirty} />}</Tabs.Panel>
         <Tabs.Panel value="prompts">{tab === 'prompts' && <PromptsTab onDirtyChange={setPromptsDirty} />}</Tabs.Panel>
-        <Tabs.Panel value="chat">
-          {tab === 'chat' && (
-            <Stack>
-              <FeedReviewSettings
-                doc={doc}
-                dirty={feedReviewDirty}
-                saving={save.isPending}
-                onSave={onSave}
-                onCancel={cancelFeedReview}
-                set={(path, value, keepNull) =>
-                  setDoc(setPath(doc, path.split('.'), value, keepNull))
-                }
-              />
-              <ChatTab onDirtyChange={setChatDirty} />
-            </Stack>
-          )}
-        </Tabs.Panel>
+        <Tabs.Panel value="chat">{tab === 'chat' && <ChatTab onDirtyChange={setChatDirty} />}</Tabs.Panel>
         <Tabs.Panel value="ranking"><RankingTab doc={doc} setDoc={setDoc} /></Tabs.Panel>
         <Tabs.Panel value="exclusions"><ExclusionsTab /></Tabs.Panel>
         <Tabs.Panel value="yaml">

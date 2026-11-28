@@ -56,8 +56,8 @@ import { formatDate, fromNow } from '../../lib/format'
 import { useDiscardGuard } from '../../lib/unsaved'
 
 const BUILTIN: ChatCommandOut[] = [
-  { id: 'clear', name: 'Очистить контекст', description: 'История остаётся видимой, но следующие запросы идут без неё', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', provider: null, model: null, params: {}, prompts: {}, enabled: true, unavailable: null },
-  { id: 'help', name: 'Команды', description: 'Список доступных команд', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', provider: null, model: null, params: {}, prompts: {}, enabled: true, unavailable: null },
+  { id: 'clear', name: 'Очистить контекст', description: 'История остаётся видимой, но следующие запросы идут без неё', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', provider: null, model: null, params: {}, prompts: {}, review: null, enabled: true, unavailable: null },
+  { id: 'help', name: 'Команды', description: 'Список доступных команд', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', provider: null, model: null, params: {}, prompts: {}, review: null, enabled: true, unavailable: null },
 ]
 
 interface Streaming {

@@ -8,8 +8,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from vacancy_aggregator.chat.config import ChatLimits
-from vacancy_aggregator.config.models import FeedReviewSettings
+from vacancy_aggregator.chat.config import ChatLimits, FeedReviewSettings
 from vacancy_aggregator.cv.resolve import resolve
 from vacancy_aggregator.db.models import FeedReviewAction, FeedReviewItem, Vacancy
 from vacancy_aggregator.domain import cv as cv_domain

@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vacancy_aggregator.config.models import FeedReviewSettings
+from vacancy_aggregator.chat.config import FeedReviewSettings
 from vacancy_aggregator.db.models import Source, Vacancy, VacancyGroup
 from vacancy_aggregator.domain import vacancy_views
 from vacancy_aggregator.domain.feed import FeedFilters, Sort

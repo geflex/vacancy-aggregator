@@ -32,8 +32,7 @@ from vacancy_aggregator.api.schemas import (
     FeedReviewStartOut,
 )
 from vacancy_aggregator.chat import threads
-from vacancy_aggregator.chat.config import ChatCommand
-from vacancy_aggregator.config.models import FeedReviewSettings
+from vacancy_aggregator.chat.config import ChatCommand, FeedReviewSettings
 from vacancy_aggregator.cv.resolve import resolve
 from vacancy_aggregator.db.models import (
     FeedReviewAction,
@@ -191,7 +190,7 @@ async def start_review(
             "Команда разбора ленты не настроена: «Настройки → Чат → Разбор ленты».",
         )
     prepared = _prepared(command, llm, secrets)
-    config = settings.feed_review
+    config = command.review or FeedReviewSettings()
     filters, _ = await _ranked_filters(session, settings, skills, body.filters)
     try:
         made = await snapshot.create(session, filters, config, sort=body.sort, order=body.order)

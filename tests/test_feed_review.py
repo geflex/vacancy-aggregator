@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from vacancy_aggregator.config.models import FeedReviewSettings
+from vacancy_aggregator.chat.config import FeedReviewSettings
 from vacancy_aggregator.db.models import Source, Vacancy, VacancyGroup
 from vacancy_aggregator.feed_review import links, material, schemas, target
 from vacancy_aggregator.feed_review.marks import _digest

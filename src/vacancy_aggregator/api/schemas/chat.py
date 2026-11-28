@@ -9,6 +9,7 @@ from vacancy_aggregator.chat.config import (
     ChatLimits,
     CommandKind,
     ContextBlock,
+    FeedReviewSettings,
     LetterLang,
 )
 
@@ -28,6 +29,8 @@ class ChatCommandIO(BaseModel):
     model: str | None = None
     params: dict[str, Any] = Field(default_factory=dict)
     prompts: dict[str, str] = Field(default_factory=dict)
+    # Spec 052 §6.1: the run rules live in the command itself.
+    review: FeedReviewSettings | None = None
     enabled: bool = True
 
 

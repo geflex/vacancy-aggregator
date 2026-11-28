@@ -1,4 +1,6 @@
-// Vacancy chat and the cover letter draft (specs 045, 046).
+// Vacancy chat and the cover letter draft (specs 045, 046, 052).
+
+import type { FeedReviewSettings } from './feedReview'
 
 export type CommandKind = 'prompt' | 'tailor' | 'cover_letter' | 'interview' | 'feed_review'
 export type ContextBlock = 'vacancy' | 'resume' | 'draft'
@@ -19,6 +21,8 @@ export interface ChatCommand {
   model: string | null
   params: Record<string, unknown>
   prompts: Record<string, string>
+  /** The feed review run rules, in the command itself (spec 052 §6.1). */
+  review: FeedReviewSettings | null
   enabled: boolean
 }
 

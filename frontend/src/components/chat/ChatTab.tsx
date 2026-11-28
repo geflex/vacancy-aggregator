@@ -27,7 +27,8 @@ import { useChatConfig, useSaveChatConfig } from '../../api/chat'
 import { ApiError } from '../../api/client'
 import { useLlmConfig } from '../../api/llm'
 import { usePrompts } from '../../api/prompts'
-import type { ChatCommand, ChatConfig, ChatConfigWrite, CommandKind, ContextBlock, LetterLang, PromptOut } from '../../api/types'
+import type { ChatCommand, ChatConfig, ChatConfigWrite, CommandKind, ContextBlock, FeedReviewSettings, LetterLang, PromptOut } from '../../api/types'
+import { PLATFORM_LABELS } from '../../lib/format'
 import { useDiscardGuard } from '../../lib/unsaved'
 import { QueryStatus } from '../QueryStatus'
 
@@ -39,6 +40,15 @@ const KINDS: { value: CommandKind; label: string }[] = [
   { value: 'feed_review', label: 'Разбор ленты' },
 ]
 const KIND_LABEL = Object.fromEntries(KINDS.map((k) => [k.value, k.label])) as Record<CommandKind, string>
+const REVIEW_DEFAULT: FeedReviewSettings = {
+  max_items: 50,
+  skip_reviewed: true,
+  no_tailor_platforms: ['hh'],
+  confirm: { hide: true, priority: true, notes: true, delete: true, metadata: true },
+}
+const REVIEW_PLATFORMS = Object.entries(PLATFORM_LABELS)
+  .filter(([id]) => id !== 'telegraph' && id !== 'manual')
+  .map(([value, label]) => ({ value, label }))
 const BLOCKS: { value: ContextBlock; label: string }[] = [
   { value: 'vacancy', label: 'Вакансия' },
   { value: 'resume', label: 'Резюме' },
@@ -245,6 +255,7 @@ function emptyCommand(existing: ChatCommand[]): ChatCommand {
     model: null,
     params: {},
     prompts: {},
+    review: null,
     enabled: true,
   }
 }
@@ -260,6 +271,9 @@ function CommandModal({ item, isNew, prompts, presetOptions, providerOptions, on
 }) {
   const [draft, setDraft] = useState(item)
   const set = (patch: Partial<ChatCommand>) => setDraft({ ...draft, ...patch })
+  const review = draft.review ?? REVIEW_DEFAULT
+  const setReview = (patch: Partial<FeedReviewSettings>) =>
+    set({ review: { ...review, ...patch } })
   const valid = draft.id.trim() && draft.name.trim() &&
     (draft.kind !== 'prompt' || !!draft.prompt) &&
     (draft.kind !== 'feed_review' || (!!draft.provider && !!draft.model &&
@@ -279,9 +293,22 @@ function CommandModal({ item, isNew, prompts, presetOptions, providerOptions, on
         </Group>
         <TextInput size="xs" label="Описание" value={draft.description} onChange={(e) => set({ description: e.currentTarget.value })} />
         <Group grow align="flex-start">
-          <Select size="xs" label="Вид" allowDeselect={false} data={KINDS} value={draft.kind} onChange={(v) => v && set({ kind: v as CommandKind, prompt: v === 'prompt' ? draft.prompt : null })} />
-          <Select size="xs" label="Пресет" clearable placeholder="по умолчанию" data={presetOptions(draft.kind)}
-            value={draft.preset} onChange={(v) => set({ preset: v })} />
+          <Select size="xs" label="Вид" allowDeselect={false} data={KINDS} value={draft.kind}
+            onChange={(v) => {
+              if (!v) return
+              const kind = v as CommandKind
+              set({
+                kind,
+                prompt: kind === 'prompt' ? draft.prompt : null,
+                ...(kind === 'feed_review'
+                  ? {}
+                  : { provider: null, model: null, params: {}, prompts: {}, review: null }),
+              })
+            }} />
+          {draft.kind !== 'feed_review' && (
+            <Select size="xs" label="Пресет" clearable placeholder="по умолчанию" data={presetOptions(draft.kind)}
+              value={draft.preset} onChange={(v) => set({ preset: v })} />
+          )}
         </Group>
         {draft.kind === 'prompt' && (
           <>
@@ -324,6 +351,42 @@ function CommandModal({ item, isNew, prompts, presetOptions, providerOptions, on
                   notifications.show({ color: 'red', message: 'Параметры: ожидается JSON-объект' })
                 }
               }} />
+            <Group grow align="flex-start">
+              <NumberInput size="xs" label="Вакансий за прогон" min={1} max={500}
+                value={review.max_items}
+                onChange={(v) => typeof v === 'number' && setReview({ max_items: v })} />
+              <MultiSelect size="xs" label="Платформы без адаптации" data={REVIEW_PLATFORMS}
+                value={review.no_tailor_platforms}
+                onChange={(v) => setReview({ no_tailor_platforms: v })} />
+            </Group>
+            <Switch size="xs" label="Пропускать уже разобранные"
+              description="Без изменений у работодателя и состава группы"
+              checked={review.skip_reviewed}
+              onChange={(e) => setReview({ skip_reviewed: e.currentTarget.checked })} />
+            <Text size="xs" fw={500}>Подтверждение действий</Text>
+            <Group>
+              {([
+                ['hide', 'Скрытие'],
+                ['priority', 'Приоритет'],
+                ['notes', 'Заметки'],
+                ['delete', 'Удаление'],
+                ['metadata', 'Метаданные'],
+              ] as const).map(([kind, label]) => (
+                <Switch key={kind} size="xs" label={label}
+                  checked={review.confirm[kind]}
+                  onChange={(e) =>
+                    setReview({
+                      confirm: { ...review.confirm, [kind]: e.currentTarget.checked },
+                    })
+                  } />
+              ))}
+            </Group>
+            {!review.confirm.delete && (
+              <Alert color="red">
+                Удаление без подтверждения: мусор будет удаляться сразу после решения, отменить
+                удаление нельзя.
+              </Alert>
+            )}
           </>
         )}
         <Group justify="flex-end">

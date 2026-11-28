@@ -45,7 +45,7 @@ commands:
   # промптами шагов. Запускается кнопкой ленты, в подсказке / не показывается.
   - id: feed-review
     name: Разобрать ленту
-    description: Триаж ленты и предложения: скрыть, удалить, приоритет, заметки, метаданные
+    description: "Триаж ленты и предложения: скрыть, удалить, приоритет, заметки, метаданные"
     kind: feed_review
     provider: moonshot
     model: kimi-k3.1-pro
@@ -55,6 +55,17 @@ commands:
     prompts:
       triage: builtin.feed-review.triage
       decide: builtin.feed-review.decide
+    # Параметры прогона — в самой команде, рядом с моделью и промптами.
+    review:
+      max_items: 50
+      skip_reviewed: true
+      no_tailor_platforms: [hh]
+      confirm:
+        hide: true
+        priority: true
+        notes: true
+        delete: true
+        metadata: true
 
 limits:
   history_chars: 60000

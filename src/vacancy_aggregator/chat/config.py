@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from vacancy_aggregator.config.models import PLATFORMS
 from vacancy_aggregator.prompts import Library, Use
 
 type CommandKind = Literal["prompt", "tailor", "cover_letter", "interview", "feed_review"]
@@ -46,6 +47,40 @@ def _check_id(value: str) -> str:
     return value
 
 
+class FeedReviewConfirm(_Model):
+    """Which proposed action kinds wait for the user (spec 052 §6.2)."""
+
+    hide: bool = True
+    priority: bool = True
+    notes: bool = True
+    delete: bool = True
+    metadata: bool = True
+
+
+class FeedReviewSettings(_Model):
+    """The feed review run: one limit, reviewed marks, the tailoring policy, confirmation.
+
+    Lives in the command (spec 052 §6.2): model, prompts and run rules of the review are one
+    self-contained block of `chat.yaml`, not a separate section of `settings.yaml`.
+    """
+
+    max_items: int = Field(50, ge=1, le=500)
+    skip_reviewed: bool = True
+    no_tailor_platforms: list[str] = Field(default_factory=lambda: ["hh"])
+    confirm: FeedReviewConfirm = FeedReviewConfirm()
+
+    @field_validator("no_tailor_platforms")
+    @classmethod
+    def _platforms(cls, value: list[str]) -> list[str]:
+        cleaned = list(dict.fromkeys(v.strip() for v in value))
+        if any(not v for v in cleaned):
+            raise ValueError("no_tailor_platforms: пустая платформа")
+        unknown = [v for v in cleaned if v not in PLATFORMS]
+        if unknown:
+            raise ValueError(f"no_tailor_platforms: неизвестные платформы {', '.join(unknown)}")
+        return cleaned
+
+
 class ChatCommand(_Model):
     id: str
     name: str = ""
@@ -64,6 +99,8 @@ class ChatCommand(_Model):
     model: str | None = None
     params: dict[str, Any] = Field(default_factory=dict)
     prompts: dict[str, str] = Field(default_factory=dict)
+    # `feed_review` only: the run's own rules (limit, reviewed marks, platform policy, confirm).
+    review: FeedReviewSettings | None = None
     enabled: bool = True
 
     _id = field_validator("id")(_check_id)
@@ -156,8 +193,16 @@ def parse_chat_config(data: Any) -> ChatConfig:
                     f"{where}: prompts — неизвестные шаги {', '.join(unknown_steps)}; "
                     "есть triage, decide"
                 )
-        elif command.provider or command.model or command.params or command.prompts:
-            errors.append(f"{where}: provider/model/params/prompts — только у kind=feed_review")
+        elif (
+            command.provider
+            or command.model
+            or command.params
+            or command.prompts
+            or command.review is not None
+        ):
+            errors.append(
+                f"{where}: provider/model/params/prompts/review — только у kind=feed_review"
+            )
         if len(command.context) > 3:
             errors.append(f"{where}: context — не больше трёх блоков")
         if len(set(command.context)) != len(command.context):
@@ -170,6 +215,11 @@ def parse_chat_config(data: Any) -> ChatConfig:
     if errors:
         raise ChatConfigError(errors)
     return config
+
+
+def review_settings(command: ChatCommand) -> FeedReviewSettings:
+    """The run rules of a feed review command; defaults when the command omits them."""
+    return command.review or FeedReviewSettings()
 
 
 def command_data(command: ChatCommand) -> dict[str, Any]:
@@ -198,6 +248,8 @@ def command_data(command: ChatCommand) -> dict[str, Any]:
             data["params"] = dict(command.params)
         if command.prompts:
             data["prompts"] = dict(command.prompts)
+        if command.review is not None:
+            data["review"] = command.review.model_dump(mode="json")
     if not command.enabled:
         data["enabled"] = False
     return data
