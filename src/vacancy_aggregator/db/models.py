@@ -1076,6 +1076,9 @@ class FeedReviewItem(Base):
         Index("ix_feed_review_items_position", "position_id"),
         Index("ix_feed_review_items_target", "run_id", "target_vacancy_id"),
     )
+    # updated_at обновляется на стороне БД: RETURNING при UPDATE, чтобы после flush поле
+    # было загружено (иначе асинхронное чтение пункта в ответе роута падает с MissingGreenlet).
+    __mapper_args__ = {"eager_defaults": True}  # noqa: RUF012
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     run_id: Mapped[int] = mapped_column(ForeignKey("feed_review_runs.id", ondelete="CASCADE"))
