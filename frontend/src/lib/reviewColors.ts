@@ -24,6 +24,8 @@ export interface CheckLook {
 const INK = 'var(--mantine-color-text)'
 const PAPER = 'var(--mantine-color-body)'
 const WHITE = 'var(--mantine-color-white)'
+// The feed's red action hover wash: reads as light red in both themes.
+const RED_WASH = 'color-mix(in srgb, #fa5252 25%, transparent)'
 
 /** A box filled with `fill` when checked, outlined with `border` in both states. */
 function box(fill: string, border = fill, icon = WHITE): CheckLook {
@@ -43,13 +45,9 @@ export function checkLook(kind: ReviewCheckKind, priority?: number | null): Chec
   if (kind === 'metadata') return box('var(--mantine-color-violet-filled)')
   if (kind === 'low' || value === 1) return box('var(--mantine-color-blue-filled)')
   if (kind === 'hide') return box(INK, INK, PAPER)
-  // High priority: a light red fill with a red outline and a tick of the outline's colour.
+  // High priority: a translucent red wash with a red outline and a tick of the outline's colour.
   if (value === 5) {
-    return box(
-      'var(--mantine-color-red-1)',
-      'var(--mantine-color-red-7)',
-      'var(--mantine-color-red-7)',
-    )
+    return box(RED_WASH, 'var(--mantine-color-red-7)', 'var(--mantine-color-red-7)')
   }
   if (value === 3) {
     return box('var(--mantine-color-yellow-4)', 'var(--mantine-color-yellow-4)', PAPER)
