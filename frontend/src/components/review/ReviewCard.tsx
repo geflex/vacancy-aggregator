@@ -257,11 +257,22 @@ export function ReviewCard({
               </Anchor>
             </Tooltip>
           </Group>
-          <Group gap={6} wrap="nowrap">
+          <Group gap={6} wrap="nowrap" align="center">
+            <Tooltip label="Показать только этот разбор">
+              <Anchor
+                size="xs"
+                c="dimmed"
+                style={{ whiteSpace: 'nowrap' }}
+                onClick={() => onRun(item.run.id)}
+              >
+                разбор {item.run.title.replace(/^Разбор ленты — /, '')}
+              </Anchor>
+            </Tooltip>
             {!done && item.outcome !== 'error' && pending.length > 0 && (
               <Tooltip label="Отметить все действия карточки">
                 <Checkbox
                   size="xs"
+                  className="va-review-check"
                   checked={allChecked}
                   indeterminate={someChecked}
                   onChange={(e) => toggleAll(e.currentTarget.checked)}
@@ -320,11 +331,6 @@ export function ReviewCard({
               </Text>
             </Tooltip>
           )}
-          <Tooltip label="Показать только этот разбор">
-            <Anchor size="xs" c="dimmed" onClick={() => onRun(item.run.id)}>
-              разбор {item.run.title.replace(/^Разбор ленты — /, '')}
-            </Anchor>
-          </Tooltip>
         </Group>
 
         {changed && (
@@ -369,17 +375,15 @@ export function ReviewCard({
                 }}
               />
             ) : (
-              <Tooltip multiline maw={560} label={noteText}>
-                <Text
-                  size="sm"
-                  c="dimmed"
-                  lineClamp={2}
-                  style={{ cursor: 'text', flex: 1 }}
-                  onClick={() => setEditing(true)}
-                >
-                  {noteText}
-                </Text>
-              </Tooltip>
+              <Text
+                size="sm"
+                c="dimmed"
+                lineClamp={2}
+                style={{ cursor: 'text', flex: 1 }}
+                onClick={() => setEditing(true)}
+              >
+                {noteText}
+              </Text>
             )}
           </Group>
         )}
@@ -425,7 +429,7 @@ export function ReviewCard({
             </Text>
             {applied.some((a) => a.kind !== 'delete') && (
               <Button
-                size="compact-xs"
+                size="xs"
                 variant="subtle"
                 onClick={() =>
                   undo.mutate(
@@ -441,7 +445,7 @@ export function ReviewCard({
             )}
             {item.outcome !== 'applied' && (
               <Button
-                size="compact-xs"
+                size="xs"
                 variant="subtle"
                 loading={restore.isPending}
                 onClick={() => restore.mutate(item.id, { onError: fail })}
@@ -463,34 +467,43 @@ export function ReviewCard({
                     key={action.id}
                     gap={6}
                     wrap="nowrap"
-                    px={8}
-                    py={3}
+                    px={10}
+                    h={30}
+                    onClick={() => onToggle(action.id)}
                     style={{
                       border: '1px solid var(--mantine-color-default-border)',
                       borderRadius: 999,
+                      cursor: 'pointer',
                     }}
                   >
                     <Checkbox
                       size="xs"
+                      className="va-review-check"
                       checked={!unchecked.has(action.id)}
                       onChange={() => onToggle(action.id)}
-                      color={look.color}
+                      onClick={(event) => event.stopPropagation()}
                       styles={look.styles}
                     />
                     <Text size="xs">{actionLabel(action)}</Text>
                     {action.kind === 'priority' && (
-                      <Select
-                        size="xs"
-                        w={96}
-                        variant="unstyled"
-                        value={String(priorityOf(action) ?? '')}
-                        data={[
-                          { value: '5', label: 'высокий' },
-                          { value: '3', label: 'средний' },
-                          { value: '1', label: 'низкий' },
-                        ]}
-                        onChange={(value) => value && save({ priority: Number(value) })}
-                      />
+                      <span
+                        onClick={(event) => event.stopPropagation()}
+                        style={{ display: 'flex' }}
+                      >
+                        <Select
+                          size="xs"
+                          w={96}
+                          variant="unstyled"
+                          value={String(priorityOf(action) ?? '')}
+                          styles={{ input: { height: 24, minHeight: 24, paddingInline: 0 } }}
+                          data={[
+                            { value: '5', label: 'высокий' },
+                            { value: '3', label: 'средний' },
+                            { value: '1', label: 'низкий' },
+                          ]}
+                          onChange={(value) => value && save({ priority: Number(value) })}
+                        />
+                      </span>
                     )}
                   </Group>
                 )
@@ -549,7 +562,7 @@ export function ReviewCard({
                 )}
                 <Group gap="xs" ml="auto">
                   <Button
-                    size="compact-xs"
+                    size="xs"
                     variant="subtle"
                     onClick={() =>
                       itemAction.mutate({
@@ -562,7 +575,7 @@ export function ReviewCard({
                     Продолжить без адаптации
                   </Button>
                   <Button
-                    size="compact-xs"
+                    size="xs"
                     variant="subtle"
                     color="gray"
                     onClick={() => itemAction.mutate({ itemId: item.id, action: 'skip' })}

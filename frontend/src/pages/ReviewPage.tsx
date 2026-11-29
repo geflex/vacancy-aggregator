@@ -33,7 +33,11 @@ import { QueryStatus } from '../components/QueryStatus'
 import { ProgressStrip } from '../components/review/ProgressStrip'
 import { ReviewCard } from '../components/review/ReviewCard'
 import { confirmActions } from '../components/review/dialogs'
-import { ReviewFilters, type ReviewFiltersValue } from '../components/review/ReviewFilters'
+import {
+  ReviewFilters,
+  ReviewSort as ReviewSortControls,
+  type ReviewFiltersValue,
+} from '../components/review/ReviewFilters'
 import { plural } from '../lib/format'
 
 const STATUSES: ReviewStatus[] = ['awaiting', 'applied', 'rejected', 'all']
@@ -236,7 +240,7 @@ export function ReviewPage() {
               </Button>
             )}
             <Button size="xs" disabled={!waiting} loading={apply.isPending} onClick={applyAll}>
-              Применить отфильтрованные{waiting ? ` (${waiting})` : ''}
+              Применить{waiting ? ` (${waiting})` : ''}
             </Button>
             <Button
               size="xs"
@@ -246,7 +250,7 @@ export function ReviewPage() {
               loading={reject.isPending}
               onClick={rejectAll}
             >
-              Отклонить отфильтрованные{waiting ? ` (${waiting})` : ''}
+              Отклонить{waiting ? ` (${waiting})` : ''}
             </Button>
           </Group>
         </Group>
@@ -258,14 +262,16 @@ export function ReviewPage() {
         <Card withBorder padding="sm">
           <Stack gap="xs">
             <ReviewFilters value={value} facets={facets} onChange={update} />
-            <Text size="sm" c="dimmed">
-              <b>{plural(summary?.total ?? 0, 'позиция', 'позиции', 'позиций')}</b>
-              {summary?.awaiting ? ` · ждут решения ${summary.awaiting}` : ''}
-              {summary?.applied ? ` · применено ${summary.applied}` : ''}
-              {summary?.rejected ? ` · отклонено ${summary.rejected}` : ''}
-              {summary?.other ? ` · ошибки и пропуски ${summary.other}` : ''}
-              {value.run === null ? ' · дубли показаны одной карточкой' : ''}
-            </Text>
+            <Group justify="space-between" align="center" gap="xs" wrap="wrap">
+              <Text size="sm" c="dimmed">
+                <b>{plural(summary?.total ?? 0, 'позиция', 'позиции', 'позиций')}</b>
+                {summary?.awaiting ? ` · ждут решения ${summary.awaiting}` : ''}
+                {summary?.applied ? ` · применено ${summary.applied}` : ''}
+                {summary?.rejected ? ` · отклонено ${summary.rejected}` : ''}
+                {summary?.other ? ` · ошибки и пропуски ${summary.other}` : ''}
+              </Text>
+              <ReviewSortControls value={value} onChange={update} />
+            </Group>
           </Stack>
         </Card>
       )}

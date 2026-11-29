@@ -1,7 +1,7 @@
 // The queue panel: status, decision, run, priority and sort (spec 054 §3.3).
 
 import { ActionIcon, Group, SegmentedControl, Select, Switch, Tooltip } from '@mantine/core'
-import { IconArrowDown } from '@tabler/icons-react'
+import { IconSortAscending, IconSortDescending } from '@tabler/icons-react'
 
 import type {
   ReviewDecisionFilter,
@@ -94,6 +94,21 @@ export function ReviewFilters({
           })),
         ]}
       />
+    </Group>
+  )
+}
+
+/** Priority switch, sort field and the order toggle — in the summary row, right-aligned. */
+export function ReviewSort({
+  value,
+  onChange,
+}: {
+  value: ReviewFiltersValue
+  onChange: (next: Partial<ReviewFiltersValue>) => void
+}) {
+  const asc = value.order === 'asc'
+  return (
+    <Group gap="xs" wrap="nowrap" align="center">
       <Switch
         size="xs"
         label="По приоритету"
@@ -112,18 +127,14 @@ export function ReviewFilters({
           { value: 'match', label: 'Мэтч' },
         ]}
       />
-      <Tooltip label="Перевернуть порядок сортировки">
+      <Tooltip label={asc ? 'По возрастанию' : 'По убыванию'}>
         <ActionIcon
+          variant="default"
           size="md"
-          variant="subtle"
-          color="gray"
-          onClick={() => onChange({ order: value.order === 'desc' ? 'asc' : 'desc' })}
-          aria-label="Перевернуть порядок сортировки"
+          onClick={() => onChange({ order: asc ? 'desc' : 'asc' })}
+          aria-label="Направление сортировки"
         >
-          <IconArrowDown
-            size={16}
-            style={{ transform: value.order === 'asc' ? 'rotate(180deg)' : undefined }}
-          />
+          {asc ? <IconSortAscending size={16} /> : <IconSortDescending size={16} />}
         </ActionIcon>
       </Tooltip>
     </Group>

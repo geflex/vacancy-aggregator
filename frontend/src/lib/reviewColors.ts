@@ -1,5 +1,6 @@
 // The palette of the review screen's action checkboxes (spec 054 §4.4). Only the checkboxes are
-// coloured; buttons and chips stay neutral.
+// coloured; buttons and chips stay neutral. A checked box is filled with its colour; an unchecked
+// one is only an outline of the same colour (`va-review-check` in index.css drops its background).
 
 export type ReviewCheckKind =
   | 'delete'
@@ -14,53 +15,46 @@ export type ReviewCheckKind =
   | 'skipped'
 
 export interface CheckLook {
-  color?: string
   styles?: {
     input?: Record<string, string>
     icon?: Record<string, string>
   }
 }
 
-export function checkLook(kind: ReviewCheckKind, priority?: number | null): CheckLook {
-  const value = kind === 'priority' ? priority : kind === 'high' ? 5 : kind === 'medium' ? 3 : kind === 'low' ? 1 : null
-  if (kind === 'delete' || kind === 'error') return { color: 'red' }
-  if (kind === 'skipped' || kind === 'note') return { color: 'gray' }
-  if (kind === 'metadata') return { color: 'violet' }
-  if (kind === 'low' || value === 1) return { color: 'blue' }
-  if (kind === 'hide') {
-    return {
-      styles: {
-        input: {
-          backgroundColor: 'var(--mantine-color-text)',
-          borderColor: 'var(--mantine-color-text)',
-        },
-        icon: { color: 'var(--mantine-color-body)' },
-      },
-    }
+const INK = 'var(--mantine-color-text)'
+const PAPER = 'var(--mantine-color-body)'
+const WHITE = 'var(--mantine-color-white)'
+
+/** A box filled with `fill` when checked, outlined with `border` in both states. */
+function box(fill: string, border = fill, icon = WHITE): CheckLook {
+  return {
+    styles: {
+      input: { '--checkbox-color': fill, borderColor: border },
+      icon: { color: icon },
+    },
   }
+}
+
+export function checkLook(kind: ReviewCheckKind, priority?: number | null): CheckLook {
+  const value =
+    kind === 'priority' ? priority : kind === 'high' ? 5 : kind === 'medium' ? 3 : kind === 'low' ? 1 : null
+  if (kind === 'delete' || kind === 'error') return box('var(--mantine-color-red-filled)')
+  if (kind === 'skipped' || kind === 'note') return box('var(--mantine-color-gray-filled)')
+  if (kind === 'metadata') return box('var(--mantine-color-violet-filled)')
+  if (kind === 'low' || value === 1) return box('var(--mantine-color-blue-filled)')
+  if (kind === 'hide') return box(INK, INK, PAPER)
+  // High priority: a light red fill with a red outline and a tick of the outline's colour.
   if (value === 5) {
-    return {
-      styles: {
-        input: {
-          backgroundColor: 'var(--mantine-color-red-1)',
-          borderColor: 'var(--mantine-color-red-7)',
-        },
-        icon: { color: 'var(--mantine-color-body)' },
-      },
-    }
+    return box(
+      'var(--mantine-color-red-1)',
+      'var(--mantine-color-red-7)',
+      'var(--mantine-color-red-7)',
+    )
   }
   if (value === 3) {
-    return {
-      styles: {
-        input: {
-          backgroundColor: 'var(--mantine-color-yellow-4)',
-          borderColor: 'var(--mantine-color-yellow-6)',
-        },
-        icon: { color: 'var(--mantine-color-white)' },
-      },
-    }
+    return box('var(--mantine-color-yellow-4)', 'var(--mantine-color-yellow-4)', PAPER)
   }
-  return { color: 'blue' }
+  return box('var(--mantine-color-blue-filled)')
 }
 
 export function decisionLook(kind: string): CheckLook {
