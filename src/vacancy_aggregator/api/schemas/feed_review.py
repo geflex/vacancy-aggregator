@@ -79,6 +79,7 @@ class FeedReviewStartOut(BaseModel):
     counts: dict[str, Any]
     limited: int
     skipped_reviewed: int
+    skipped_pending: int = 0
 
 
 class FeedReviewPatch(BaseModel):

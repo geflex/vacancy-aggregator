@@ -96,3 +96,4 @@ specs/
 | 051 | [Общий чат без привязки к вакансии](051-general-chat/spec.md) | Implemented |
 | 052 | [Разбор ленты: пакетный сценарий в чате с предложенными действиями](052-feed-review/spec.md) | Implemented |
 | 053 | [Память и дополнительные сведения профиля](053-memory-profile-extra/spec.md) | Implemented |
+| 054 | [Разбор ленты: экран решений](054-review-screen/spec.md) | Implemented |

@@ -8,7 +8,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.chat.config import FeedReviewSettings
-from vacancy_aggregator.db.models import Source, Vacancy, VacancyGroup
+from vacancy_aggregator.db.models import (
+    FeedReviewAction,
+    FeedReviewItem,
+    Source,
+    Vacancy,
+    VacancyGroup,
+)
 from vacancy_aggregator.domain import vacancy_views
 from vacancy_aggregator.domain.feed import FeedFilters, Sort
 from vacancy_aggregator.feed_review import links, marks
@@ -31,6 +37,7 @@ class SnapshotItem:
 class Snapshot:
     items: list[SnapshotItem] = field(default_factory=list)
     skipped_reviewed: int = 0
+    skipped_pending: int = 0
     remaining: int = 0
     total: int | None = None
 
@@ -140,6 +147,31 @@ async def _page(
     return [row.Vacancy for row in rows[:PAGE]], next_cursor, total
 
 
+async def _pending_positions(session: AsyncSession, group_ids: set[int]) -> set[int]:
+    """Positions whose decision in any run is still open (spec 054 §3.2)."""
+    if not group_ids:
+        return set()
+    pending = set(
+        await session.scalars(
+            select(FeedReviewItem.position_id)
+            .join(FeedReviewAction, FeedReviewAction.item_id == FeedReviewItem.id)
+            .where(
+                FeedReviewItem.position_id.in_(group_ids),
+                FeedReviewAction.status == "pending",
+            )
+        )
+    )
+    waiting = set(
+        await session.scalars(
+            select(FeedReviewItem.position_id).where(
+                FeedReviewItem.position_id.in_(group_ids),
+                FeedReviewItem.state == "waiting",
+            )
+        )
+    )
+    return pending | waiting
+
+
 async def create(
     session: AsyncSession,
     filters: FeedFilters,
@@ -148,11 +180,12 @@ async def create(
     sort: Sort = "published",
     order: str = "desc",
 ) -> Snapshot:
-    """Collect at most `max_items` positions in feed order, skipping reviewed ones."""
+    """Collect at most `max_items` positions in feed order, skipping reviewed and open ones."""
     f = _reviewed_filter(filters)
     seen: set[int] = set()
     accepted: list[SnapshotItem] = []
     skipped_reviewed = 0
+    skipped_pending = 0
     total: int | None = None
     cursor: str | None = None
     offset = 0
@@ -186,9 +219,13 @@ async def create(
             s.id: s for s in await session.scalars(select(Source).where(Source.id.in_(source_ids)))
         }
         old = await marks.existing_fingerprints(session, group_ids)
+        pending = await _pending_positions(session, group_ids)
         for candidate in candidates:
             if len(accepted) >= settings.max_items:
                 break
+            if candidate.group_id in pending:
+                skipped_pending += 1
+                continue
             group = groups[candidate.group_id]
             members = all_members.get(group.id, [candidate])
             fingerprint = await marks.members_fingerprint(session, group.id)
@@ -230,5 +267,5 @@ async def create(
             exhausted = cursor is None
         if settings.max_items <= 0:
             break
-    remaining = max(0, (total or 0) - len(accepted) - skipped_reviewed)
-    return Snapshot(accepted, skipped_reviewed, remaining, total)
+    remaining = max(0, (total or 0) - len(accepted) - skipped_reviewed - skipped_pending)
+    return Snapshot(accepted, skipped_reviewed, skipped_pending, remaining, total)

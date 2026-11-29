@@ -19,7 +19,7 @@ import { formatPlaces, usePlaceIndex } from '../lib/places'
 import { publicationHint, publicationRange } from '../lib/publication'
 import { vacancyLink } from '../lib/match'
 
-const ORIGIN_LABELS: Record<string, string> = {
+export const ORIGIN_LABELS: Record<string, string> = {
   platform: 'площадка',
   extracted: 'из текста',
   llm: 'LLM',
@@ -85,7 +85,7 @@ export function DeadlineText({ v }: { v: DeadlineSource }) {
 
 /** «ещё в N»: the linked duplicates; orange with a link icon while an auto link is unconfirmed
  * (spec 004 §3.3). A click opens the comparison with a member — the unconfirmed one first. */
-function GroupBadge({ v }: { v: VacancyItem }) {
+export function GroupBadge({ v }: { v: VacancyItem }) {
   const pending = v.group_pending
   const props = {
     variant: pending ? 'light' : 'filled',

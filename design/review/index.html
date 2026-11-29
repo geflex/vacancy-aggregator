@@ -1,0 +1,1048 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Разбор ленты — макет экрана (#221)</title>
+<style>
+/* Макет отдельного экрана «Разбор ленты» (issue #221, спека 052).
+   Цвета, скругления и тени — из темы «Мягкий» (frontend/src/main.tsx, index.css). */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 14px; line-height: 1.45; }
+
+.scope[data-theme='light'] {
+  --body: #f4f3fa; --surface: #fff; --text: #1e1b2e; --strong: #47425c; --dimmed: #77738c; --placeholder: #a29fb6;
+  --border: #dcd9e8; --border-soft: #e8e6f1; --hover: #ebe9f5; --primary: #6d5ae6;
+  --primary-light: color-mix(in srgb, #6d5ae6 13%, transparent);
+  --primary-soft: color-mix(in srgb, #6d5ae6 20%, transparent);
+  --input-bg: #fff; --shadow: 0 1px 2px rgba(40, 30, 90, .05), 0 4px 14px rgba(40, 30, 90, .05);
+  --tint: #f6f5fb; --tint-strong: #ebe9f5; --red: #e03131; --red-bg: #fdecec;
+  --green: #1f7a45; --green-bg: #e6f6ec; --orange: #b26a00; --orange-bg: #fff3d6;
+  --violet: #6741d9; --violet-bg: #f0ebff; --info-bg: #e8f1fd; --info-text: #1f5aa8;
+  --blue: #1c7ed6; --blue-bg: #e7f5ff; --yellow: #c99700; --yellow-bg: #fff8e1; --red-soft: #fa8a8a;
+  --indigo: #4c6ef5; --indigo-bg: #edf2ff; --teal: #0ca678; --teal-bg: #e6fcf5;
+  --grape: #ae3ec9; --grape-bg: #f8f0fc;
+  --tooltip-bg: #2c2a38; --tooltip-text: #fff; --modal-backdrop: rgba(30, 27, 46, .38);
+}
+.scope[data-theme='dark'] {
+  --body: #16151c; --surface: #211f2a; --text: #dddbeb; --strong: #c9c6db; --dimmed: #8d8aa2; --placeholder: #5f5c72;
+  --border: #3a3847; --border-soft: #2e2c39; --hover: #2e2c39; --primary: #8f7ff3;
+  --primary-light: color-mix(in srgb, #8f7ff3 19%, transparent);
+  --primary-soft: color-mix(in srgb, #8f7ff3 26%, transparent);
+  --input-bg: #1b1a23; --shadow: 0 1px 2px rgba(0, 0, 0, .3);
+  --tint: #282633; --tint-strong: #2e2c39; --red: #ff6b6b; --red-bg: #3a2020;
+  --green: #86d6a2; --green-bg: #1b2921; --orange: #ffb020; --orange-bg: #3a2d16;
+  --violet: #b9a8ff; --violet-bg: #2c2743; --info-bg: #1d2733; --info-text: #9ec5f2;
+  --blue: #74c0fc; --blue-bg: #1d2733; --yellow: #ffd43b; --yellow-bg: #3a3418; --red-soft: #ffa8a8;
+  --indigo: #a5b4fc; --indigo-bg: #252a4a; --teal: #63e6be; --teal-bg: #16302a;
+  --grape: #e599f7; --grape-bg: #33213a;
+  --tooltip-bg: #0d0c12; --tooltip-text: #e9ecef; --modal-backdrop: rgba(0, 0, 0, .55);
+}
+.scope { background: var(--body); color: var(--text); min-height: 100dvh; }
+svg.i { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* ---------- панель управления макетом (не часть дизайна) ---------- */
+.ctl { position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center;
+  padding: 6px 16px; background: #101113; color: #e9ecef; font-size: 13px; border-bottom: 1px solid #2a2b2f; }
+.ctl .grp { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.ctl .cap { color: #8b8f98; font-size: 12px; }
+.ctl button { font: inherit; color: #ced4da; background: #1f2024; border: 1px solid #34363c; border-radius: 6px;
+  padding: 3px 10px; cursor: pointer; white-space: nowrap; }
+.ctl button:hover { border-color: #4b4e56; }
+.ctl button.on { background: #e9ecef; color: #111; border-color: #e9ecef; }
+.ctl .spacer { flex: 1; }
+
+/* ---------- каркас ---------- */
+.shell { display: flex; min-height: calc(100dvh - 34px); }
+.rail { position: sticky; top: 34px; align-self: flex-start; height: calc(100dvh - 34px); flex: none;
+  width: 60px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0;
+  background: var(--surface); border-right: 1px solid var(--border-soft); }
+.rail .logo { width: 32px; height: 32px; border-radius: 10px; margin-bottom: 10px; flex: none;
+  background: linear-gradient(135deg, #8f7ff3, #5a46d4); color: #fff; display: grid; place-items: center;
+  font-size: 12px; font-weight: 800; }
+.rail .nav { width: 40px; height: 40px; border: none; border-radius: 12px; background: none; color: var(--dimmed);
+  display: grid; place-items: center; cursor: pointer; position: relative; }
+.rail .nav:hover { background: var(--hover); color: var(--text); }
+.rail .nav.active { background: var(--primary-light); color: var(--primary); }
+.rail .nav svg.i { width: 20px; height: 20px; }
+.rail .count { position: absolute; top: 4px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: 999px; background: var(--primary); color: #fff; font-size: 10px; font-weight: 700;
+  display: grid; place-items: center; }
+.rail .bottom { margin-top: auto; }
+
+.main { flex: 1; min-width: 0; padding: 18px 24px 40px; }
+.page { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+
+.head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; }
+.head h1 { margin: 0; font-size: 20px; font-weight: 700; color: var(--strong); }
+.head .sub { margin-top: 2px; font-size: 12px; color: var(--dimmed); }
+.head .right { margin-left: auto; display: flex; align-items: center; gap: 6px; padding-bottom: 2px; }
+
+/* ---------- кнопки, поля ---------- */
+.btn { height: 30px; padding: 0 14px; border: none; border-radius: 999px; font: inherit; font-size: 12px;
+  font-weight: 600; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap;
+  background: var(--tint-strong); color: var(--text); }
+.btn:hover { filter: brightness(.97); }
+.btn.primary { background: var(--primary); color: #fff; }
+.btn.primary:hover { background: color-mix(in srgb, var(--primary) 88%, #000); }
+.btn.ghost { background: none; color: var(--primary); }
+.btn.ghost:hover { background: var(--primary-light); }
+.btn.danger { background: none; color: var(--red); }
+.btn.danger:hover { background: var(--red-bg); }
+.btn:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+.btn.sm { height: 26px; padding: 0 10px; font-size: 12px; }
+.icon-btn { width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center;
+  border: none; border-radius: 8px; background: none; color: var(--dimmed); cursor: pointer; flex: none; }
+.icon-btn:hover { background: var(--hover); color: var(--text); }
+.input, .select { height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--input-bg); color: var(--text); font: inherit; font-size: 12px; min-width: 0; }
+.select { appearance: none; -webkit-appearance: none; padding-right: 26px; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238d8aa2' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 8px center; }
+.input:focus, .select:focus { outline: 2px solid var(--primary-light); outline-offset: 0; }
+.check { appearance: none; -webkit-appearance: none; width: 16px; height: 16px; border-radius: 5px; flex: none;
+  border: 1.5px solid var(--border); background: var(--input-bg); cursor: pointer; margin: 0; position: relative; }
+.check:hover { border-color: var(--primary); }
+.check:checked { background: var(--primary); border-color: var(--primary); }
+.check:checked::after { content: ''; position: absolute; left: 4.5px; top: 1.5px; width: 4px; height: 8px;
+  border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.check:indeterminate { background: var(--primary); border-color: var(--primary); }
+.check:indeterminate::after { content: ''; position: absolute; left: 3px; top: 6px; width: 8px; height: 2px; background: #fff; }
+
+/* подсказка в макете (в приложении — Tooltip Mantine) */
+.tip { position: relative; cursor: help; }
+.tip:hover::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 7px); left: 0; z-index: 30;
+  background: var(--tooltip-bg); color: var(--tooltip-text); font-size: 11px; font-weight: 500; line-height: 1.35;
+  padding: 5px 8px; border-radius: 7px; white-space: nowrap; box-shadow: 0 6px 18px rgba(20, 15, 50, .25);
+  pointer-events: none; }
+.tail .tip:hover::after { left: auto; right: 0; }
+
+/* ---------- панель фильтров ---------- */
+.panel { background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); padding: 10px 12px; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.tools .grow { flex: 1; }
+.seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: 10px; background: var(--tint); }
+.seg button { border: none; background: none; font: inherit; font-size: 12px; color: var(--dimmed); cursor: pointer;
+  padding: 4px 10px; border-radius: 8px; white-space: nowrap; }
+.seg button:hover { color: var(--text); }
+.seg button.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(30, 20, 70, .12); }
+.seg .n { color: var(--dimmed); font-weight: 500; margin-left: 4px; }
+.seg button.on .n { color: var(--primary); }
+.field { display: flex; flex-direction: column; gap: 3px; }
+.lbl { font-size: 11px; color: var(--dimmed); }
+.switch { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font-size: 12px; color: var(--text);
+  user-select: none; white-space: nowrap; }
+.switch input { display: none; }
+.switch .track { width: 30px; height: 18px; border-radius: 999px; background: var(--border); position: relative;
+  transition: background 120ms; flex: none; }
+.switch .track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
+  background: #fff; transition: transform 120ms; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.switch input:checked + .track { background: var(--primary); }
+.switch input:checked + .track::after { transform: translateX(12px); }
+.divider { width: 1px; height: 22px; background: var(--border-soft); flex: none; }
+
+.summary { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border-soft);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; font-size: 12px; color: var(--dimmed); }
+.summary b { color: var(--text); font-weight: 600; }
+.summary .dot { margin: 0 7px; color: var(--border); }
+
+/* ---------- полоса идущего разбора ---------- */
+.runbar { background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); padding: 9px 14px 11px;
+  display: flex; flex-direction: column; gap: 7px; }
+.runbar .text { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dimmed); }
+.runbar .text b { color: var(--text); font-weight: 600; }
+.runbar .text .spin { color: var(--primary); animation: spin 1.2s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.runbar .track { position: relative; height: 5px; border-radius: 999px; overflow: hidden; background: var(--tint-strong); }
+.runbar .track span { position: absolute; top: 0; bottom: 0; width: 34%; border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--primary), transparent);
+  animation: slide 1.5s ease-in-out infinite; }
+.runbar .stage-text { font-size: 11px; color: var(--dimmed); }
+@keyframes slide { from { left: -36%; } to { left: 100%; } }
+
+/* ---------- карточка разбора ---------- */
+.list { display: flex; flex-direction: column; gap: 8px; }
+.rev-card { background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 7px; }
+.rev-card.done { opacity: .6; }
+.rev-card.done:hover { opacity: .9; }
+.top { display: flex; align-items: flex-start; gap: 8px; flex-wrap: nowrap; }
+.match { flex: none; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 700;
+  background: var(--tint-strong); color: var(--strong); display: inline-flex; align-items: center; margin-top: 1px; }
+.match.green { background: var(--green-bg); color: var(--green); }
+.match.yellow { background: var(--yellow-bg); color: var(--yellow); }
+.match.red { background: var(--red-bg); color: var(--red); }
+.title { font-size: 14px; font-weight: 600; color: var(--text); text-decoration: none; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.title:hover { color: var(--primary); }
+.top .tail { margin-left: auto; display: flex; align-items: center; gap: 7px; flex: none; padding-top: 1px; }
+.badge { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; white-space: nowrap; }
+.badge.dup { background: var(--violet); color: #fff; cursor: pointer; }
+.badge.dup.pending { background: var(--orange-bg); color: var(--orange); }
+.badge.meta.indigo { background: var(--indigo-bg); color: var(--indigo); }
+.badge.meta.teal { background: var(--teal-bg); color: var(--teal); }
+.badge.meta.grape { background: var(--grape-bg); color: var(--grape); }
+.badge.meta.blue { background: var(--blue-bg); color: var(--blue); }
+.badge.meta.gray { background: var(--tint-strong); color: var(--strong); }
+.badge.src { background: none; border: 1px solid var(--border); color: var(--strong); font-weight: 500; }
+.badge.meta { background: var(--tint-strong); color: var(--strong); font-weight: 500; }
+.badge.state { background: var(--tint-strong); color: var(--dimmed); }
+.badge.state.await { background: var(--orange-bg); color: var(--orange); }
+.badge.state.ok { background: var(--green-bg); color: var(--green); }
+.badge.state.no { background: var(--tint-strong); color: var(--dimmed); }
+.badge.state.err { background: var(--red-bg); color: var(--red); }
+.badge.state.wait { background: var(--info-bg); color: var(--info-text); }
+.sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; color: var(--dimmed); }
+.sub b { color: var(--strong); font-weight: 600; }
+.sub .salary { color: var(--green); font-weight: 600; }
+.sub .sub-right { margin-left: auto; flex: none; display: inline-flex; align-items: baseline; gap: 7px; font-size: 11px; }
+.sub .run a { color: var(--dimmed); text-decoration: none; }
+.sub .run a:hover { color: var(--primary); text-decoration: underline; }
+
+/* заметка — как обрывок описания, без плашки и подписи */
+.note-line { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.note-line .note-icon { color: var(--dimmed); margin-top: 2px; }
+.note-line .note-icon:hover { color: var(--primary); }
+.note-text { font-size: 13px; color: var(--dimmed); line-height: 1.45; white-space: pre-wrap;
+  overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; outline: none; border-radius: 6px; flex: 1; min-width: 0; }
+.note-text:hover { color: var(--text); }
+.note-text:focus { -webkit-line-clamp: unset; display: block; color: var(--text); background: var(--tint);
+  box-shadow: 0 0 0 2px var(--primary-light); padding: 3px 6px; margin: -3px -6px; }
+.note-text:empty::before { content: 'Заметки нет'; color: var(--placeholder); }
+
+.why { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--dimmed); }
+.why .txt { min-width: 0; }
+.why .run { flex: none; margin-left: auto; font-size: 11px; white-space: nowrap; }
+.why .run a { color: var(--dimmed); text-decoration: none; }
+.why .run a:hover { color: var(--primary); text-decoration: underline; }
+
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px 0 6px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--input-bg); font-size: 12px; color: var(--text); cursor: pointer;
+  white-space: nowrap; user-select: none; }
+.chip:hover { border-color: var(--primary); }
+.chip .check { width: 14px; height: 14px; border-radius: 4px; }
+.chip .check:checked::after { left: 4px; top: 1px; width: 3px; height: 6px; }
+.chip.off { opacity: .55; }
+.chip.off .kind { text-decoration: line-through; }
+.chip .kind { font-weight: 600; }
+.chip .val { color: var(--dimmed); }
+.chip-label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none; }
+.check.c-red { border-color: var(--red); }
+.check.c-red:checked { background: var(--red); border-color: var(--red); }
+.check.c-red-soft { border-color: var(--red); }
+.check.c-red-soft:checked { background: var(--red-soft); border-color: var(--red); }
+.check.c-red-soft:checked::after { border-color: var(--red-bg); }
+.check.c-yellow { border-color: var(--yellow); }
+.check.c-yellow:checked { background: var(--yellow); border-color: var(--yellow); }
+.check.c-gray { border-color: var(--dimmed); }
+.check.c-gray:checked { background: var(--dimmed); border-color: var(--dimmed); }
+.check.c-blue { border-color: var(--blue); }
+.check.c-blue:checked { background: var(--blue); border-color: var(--blue); }
+.check.c-violet { border-color: var(--violet); }
+.check.c-violet:checked { background: var(--violet); border-color: var(--violet); }
+.check.c-ink { border-color: var(--text); }
+.check.c-ink:checked { background: var(--text); border-color: var(--text); }
+.scope[data-theme='dark'] .check:checked::after { border-color: #1e1b2e; }
+.scope[data-theme='dark'] .check.c-red-soft:checked::after { border-color: var(--red-bg); }
+.chip .mini-select { height: 22px; border: 1px solid var(--border); border-radius: 6px; background: var(--input-bg);
+  color: var(--text); font: inherit; font-size: 11px; padding: 0 18px 0 5px; appearance: none; -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%238d8aa2' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 4px center; cursor: pointer; }
+.actions .spacer { flex: 1; }
+.actions .reject-one { font-weight: 500; color: var(--dimmed); }
+.actions .reject-one:hover { color: var(--text); }
+.actions .pick { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--dimmed);
+  cursor: pointer; user-select: none; }
+.actions .pick .check { width: 15px; height: 15px; }
+
+.pause { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px;
+  background: var(--info-bg); color: var(--info-text); font-size: 12px; }
+.pause a { color: inherit; font-weight: 600; }
+.pause .spacer { flex: 1; }
+.pause .btn.ghost { color: var(--info-text); }
+.pause .btn.ghost:hover { background: color-mix(in srgb, var(--info-text) 12%, transparent); }
+
+.warn { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 8px;
+  background: var(--orange-bg); color: var(--orange); font-size: 12px; }
+
+.details { padding: 8px 10px; border-radius: 12px; background: var(--tint);
+  display: flex; flex-direction: column; gap: 8px; }
+.details .grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.details .grid .field { flex: 1 1 220px; }
+.details .line { font-size: 12px; color: var(--dimmed); }
+.details .line b { color: var(--strong); font-weight: 600; }
+.details .row { display: flex; flex-wrap: wrap; gap: 6px; }
+.mtable { width: 100%; border-collapse: collapse; font-size: 12px; }
+.mtable th, .mtable td { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--border-soft); }
+.mtable th { color: var(--dimmed); font-weight: 500; }
+.mtable td b { color: var(--green); font-weight: 600; }
+
+.empty { background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); padding: 40px 20px;
+  text-align: center; color: var(--dimmed); font-size: 13px; }
+.empty b { display: block; font-size: 15px; color: var(--strong); margin-bottom: 4px; }
+.empty a { color: var(--primary); }
+
+/* ---------- уведомление и модалка ---------- */
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 80;
+  display: flex; align-items: center; gap: 12px; padding: 9px 14px; border-radius: 12px; background: var(--tooltip-bg);
+  color: var(--tooltip-text); font-size: 13px; box-shadow: 0 10px 30px rgba(20, 15, 50, .28); }
+.toast button { border: none; background: none; color: inherit; font: inherit; font-weight: 700; cursor: pointer;
+  text-decoration: underline; }
+.modal { position: fixed; inset: 0; z-index: 70; background: var(--modal-backdrop); display: grid; place-items: center;
+  padding: 20px; }
+.modal .box { width: min(460px, 100%); background: var(--surface); border-radius: 16px; padding: 16px 18px;
+  box-shadow: 0 20px 50px rgba(20, 15, 50, .3); display: flex; flex-direction: column; gap: 10px; }
+.modal h3 { margin: 0; font-size: 16px; color: var(--strong); }
+.modal .objs { display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px; }
+.modal .objs span { padding: 2px 8px; border-radius: 999px; background: var(--tint); }
+.modal .danger-note { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 10px;
+  background: var(--red-bg); color: var(--red); font-size: 12px; }
+.modal .foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.modal .check-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text); cursor: pointer; }
+
+/* ---------- служебная заметка макета ---------- */
+.mk-note { background: #17181b; color: #adb5bd; font-size: 12px; padding: 8px 16px; border-bottom: 1px solid #2a2b2f; }
+.mk-note b { color: #fff; }
+
+@media (max-width: 900px) {
+  .rail { display: none; }
+  .main { padding: 14px 12px 40px; }
+  .top .tail .badge.state { display: none; }
+  .sub .pub { margin-left: 0; }
+  .why .run { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+<div class="scope" data-theme="light">
+
+<div class="ctl">
+  <div class="grp"><span class="cap">тема</span>
+    <button id="t-light" class="on" onclick="setTheme('light')">светлая</button>
+    <button id="t-dark" onclick="setTheme('dark')">тёмная</button>
+  </div>
+  <div class="grp"><span class="cap">ширина</span>
+    <button id="w-wide" class="on" onclick="setWidth('wide')">десктоп</button>
+    <button id="w-narrow" onclick="setWidth('narrow')">узкий экран</button>
+  </div>
+  <div class="grp"><span class="cap">цвет галочек</span>
+    <button id="k-none" onclick="setCheckColor('none')">нет</button>
+    <button id="k-chips" class="on" onclick="setCheckColor('chips')">решения</button>
+    <button id="k-all" onclick="setCheckColor('all')">решения + общая</button>
+  </div>
+  <div class="grp"><span class="cap">прогресс</span>
+    <button id="p-off" class="on" onclick="setProgress(false)">выкл</button>
+    <button id="p-on" onclick="setProgress(true)">вкл</button>
+  </div>
+  <div class="spacer"></div>
+  <span class="cap">макет #221 · интерактивный</span>
+</div>
+<div class="mk-note">
+  <b>Что показать:</b> отдельный экран «Разбор ленты» — очередь решений, а не прогон. Фильтры не панелью ленты:
+  статус, решение, разбор, сортировка по приоритету. Заметка — вместо обрывка описания, действия с галочками,
+  «Применить/Отклонить» на карточке и на всю выдачу. В шапке макета: цвет галочек решений и один индикатор
+  прогресса с этапами текстом.
+</div>
+
+<div class="shell">
+  <aside class="rail">
+    <div class="logo">VA</div>
+    <button class="nav" title="Лента"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+    <button class="nav active" title="Разбор">
+      <svg class="i" viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg>
+      <span class="count" id="rail-count">9</span>
+    </button>
+    <button class="nav" title="Чаты"><svg class="i" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
+    <button class="nav" title="Отклики"><svg class="i" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M8 10h8M8 14h5"/></svg></button>
+    <button class="nav bottom" title="Настройки"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg></button>
+  </aside>
+
+  <main class="main">
+    <div class="page">
+      <header class="head">
+        <div>
+          <h1>Разбор ленты</h1>
+          <div class="sub">Предложенные решения по позициям; применяются по подтверждению</div>
+        </div>
+        <div class="right">
+          <button class="btn" id="chat-link" hidden>Чат разбора</button>
+          <button class="btn primary" id="apply-all" title="Применить отмеченные действия во всех отфильтрованных карточках">Применить отфильтрованные</button>
+          <button class="btn danger" id="reject-all" title="Отклонить все отфильтрованные предложения">Отклонить отфильтрованные</button>
+        </div>
+      </header>
+
+      <section class="runbar" id="runbar" hidden>
+        <div class="text">
+          <svg class="i spin" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg>
+          <span id="runbar-text"></span>
+        </div>
+        <div class="stage-text">Триаж: 50 из 50 · Подробный разбор: 18 из 29 отобранных</div>
+        <div class="track"><span></span></div>
+      </section>
+
+      <section class="panel">
+        <div class="tools">
+          <div class="seg" id="status-seg">
+            <button data-status="awaiting" class="on">Ожидают<span class="n" data-count="awaiting">0</span></button>
+            <button data-status="applied">Применённые<span class="n" data-count="applied">0</span></button>
+            <button data-status="rejected">Отклонённые<span class="n" data-count="rejected">0</span></button>
+            <button data-status="all">Все<span class="n" data-count="all">0</span></button>
+          </div>
+          <div class="divider"></div>
+          <select class="select" id="decision" title="Показать только позиции с таким предложением">
+            <option value="any">Любое решение</option>
+            <option value="hide">Скрыть</option>
+            <option value="delete">Удалить</option>
+            <option value="high">Высокий приоритет</option>
+            <option value="medium">Средний приоритет</option>
+            <option value="low">Низкий приоритет</option>
+            <option value="note">Только заметка</option>
+            <option value="metadata">Метаданные</option>
+            <option value="none">Без действий</option>
+          </select>
+          <select class="select" id="run" title="Прогон разбора">
+            <option value="all">Все разборы</option>
+            <option value="r1">Разбор 28.11, 14:30</option>
+            <option value="r2">Разбор 27.11, 09:12</option>
+          </select>
+          <div class="divider"></div>
+          <label class="switch" title="Сортировать по рангу предложения, затем по выбранной сортировке">
+            <input type="checkbox" id="prio" checked><span class="track"></span>По приоритету
+          </label>
+          <select class="select" id="sort">
+            <option value="time">Дата публикации</option>
+            <option value="added">Дата добавления</option>
+            <option value="match">Мэтч</option>
+          </select>
+          <button class="icon-btn" id="dir" title="Перевернуть порядок сортировки">
+            <svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+          </button>
+        </div>
+        <div class="summary"><span id="summary"></span></div>
+      </section>
+
+      <div class="list" id="list"></div>
+      <div class="empty" id="empty" hidden>
+        <b>Ожидающих решений нет</b>
+        Всё подтверждено или отклонено. Новый разбор запускается в <a href="#" onclick="return false">ленте</a> —
+        так у него есть фильтры и источник.
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast" hidden>
+  <span id="toast-text"></span>
+  <button id="toast-undo">Отменить</button>
+</div>
+
+<div class="modal" id="modal" hidden>
+  <div class="box">
+    <h3 id="modal-title">Применить действия?</h3>
+    <div class="objs" id="modal-objs"></div>
+    <div class="danger-note" id="modal-danger" hidden>
+      <span>Удаление нельзя отменить. Вакансии попадут в список исключённых и не будут собраны повторно.</span>
+    </div>
+    <label class="check-row" id="modal-exclude" hidden>
+      <input type="checkbox" class="check" checked> Не исключать из повторного сбора
+    </label>
+    <div class="foot">
+      <button class="btn" id="modal-cancel">Отмена</button>
+      <button class="btn primary" id="modal-ok">Применить</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ------------------------------------------------------------------ данные макета */
+const NOTE_ICON = '<svg class="i" style="width:14px;height:14px" viewBox="0 0 24 24"><path d="M15 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h9l5-5V5a2 2 0 0 0-2-2z"/><path d="M14 21v-5a2 2 0 0 1 2-2h5"/></svg>';
+
+const DATA = [
+  {
+    run: 'r1', status: 'awaiting', decision: 'hide', prio: 0, time: 5, match: 38,
+    title: 'Frontend-разработчик (Vue 3) в маркетплейс', company: 'OzonTech', salary: 'от 200 000 ₽',
+    place: 'Россия · удалённо', platform: 'hh', meta: [['specialization', 'Vue'], ['seniority', 'middle'], ['language', 'русский']],
+    pub: '11 дней назад – 2 часа назад', dup: 0,
+    note: 'Стек не совпадает: нужен Vue 3, у меня React/TypeScript. В требованиях 5+ лет и три языка — не мой профиль.',
+    why: 'стек не совпадает', actions: ['hide', 'note'], hideReasons: 'стек, требования', conf: 0.86,
+  },
+  {
+    run: 'r1', status: 'awaiting', decision: 'high', prio: 5, time: 9, match: 92,
+    title: 'Senior Python Engineer (FastAPI, продуктовый домен)', company: 'СберМаркет', salary: '350–420 тыс. ₽',
+    place: 'Россия · удалённо', platform: 'hh', meta: [['specialization', 'Python'], ['seniority', 'senior'], ['english_level', 'EN B2']],
+    pub: '8 дней назад – 3 часа назад', dup: 2,
+    note: 'Сильный мэтч: Python/FastAPI, продуктовый домен, вилка выше ожиданий. В отклике стоит подчеркнуть опыт с высоконагруженными API.',
+    why: 'подходит по всем полям', actions: ['priority', 'note'], hideReasons: '', conf: 0.91,
+  },
+  {
+    run: 'r2', status: 'awaiting', decision: 'medium', prio: 3, time: 8, match: 74,
+    title: 'Backend-разработчик (Django, финтех)', company: 'Тинькофф', salary: 'по результатам интервью',
+    place: 'Россия · гибрид, Москва', platform: 'telegram', meta: [['specialization', 'Django'], ['seniority', 'middle+'], ['language', 'русский']],
+    pub: '4 дня назад', dup: 0,
+    note: 'Стек подходит частично (Django вместо FastAPI), компания крупная. Гибрид в Москве — уточнить график.',
+    why: 'подходит по опыту, но формат работы', actions: ['priority', 'note'], hideReasons: '', conf: 0.7,
+  },
+  {
+    run: 'r2', status: 'awaiting', decision: 'delete', prio: 0, time: 7, match: 0,
+    title: 'Ищу работу! Senior Python, 8 лет опыта', company: null, salary: null,
+    place: 'Telegram-канал', platform: 'telegram', meta: [['other', 'пост-резюме']],
+    pub: '2 дня назад', dup: 0,
+    note: 'Пост-резюме: соискатель ищет работу, а не вакансия. Мусор.',
+    why: 'это пост-резюме, а не вакансия', actions: ['delete', 'note'], hideReasons: '', conf: 0.97,
+  },
+  {
+    run: 'r1', status: 'awaiting', decision: 'note', prio: 0, time: 6, match: 61,
+    title: 'Python-разработчик в EdTech', company: 'Skyeng', salary: 'до 250 000 ₽',
+    place: 'Россия · удалённо', platform: 'hirify', meta: [['specialization', 'Python'], ['seniority', 'middle'], ['language', 'русский']],
+    pub: '14 дней назад – 1 день назад', dup: 1,
+    note: 'Подходит, менять нечего. Похоже на неслинкованный дубль с hh — стоит сравнить и подтвердить.',
+    why: 'оставить как есть, похоже на дубль', actions: ['note'], hideReasons: '', conf: 0.55,
+  },
+  {
+    run: 'r1', status: 'awaiting', decision: 'low', prio: 1, time: 4, match: 55,
+    title: 'Инженер-программист (1С-Битрикс + Python)', company: 'Аутсорс-студия «Веб-Мастер»', salary: '120–160 тыс. ₽',
+    place: 'Россия · офис, Казань', platform: 'hh', meta: [['specialization', 'Python'], ['seniority', 'junior+'], ['language', 'русский']],
+    pub: '21 день назад – 5 дней назад', dup: 0,
+    note: 'Стек частично: Python есть, но основная работа — 1С-Битрикс. Вилка ниже ожиданий, офис в Казани.',
+    why: 'стек частично, вилка ниже ожиданий', actions: ['priority', 'note'], hideReasons: '', conf: 0.68,
+    changed: 'В группу добавилась вакансия из Telegram — состав позиции изменился после разбора.',
+  },
+  {
+    run: 'r1', status: 'awaiting', decision: 'metadata', prio: 0, time: 3, match: 48,
+    title: 'Разработчик Python / Go', company: 'X5 Tech', salary: null,
+    place: '', platform: 'talanto', meta: [['specialization', 'Python'], ['specialization', 'Go']],
+    pub: '3 дня назад', dup: 0,
+    note: 'Метаданные неполные: в описании есть вилка и формат работы, но поля пустые. Предлагаю заполнить.',
+    why: 'подходит, но метаданные неполные', actions: ['metadata', 'note'], hideReasons: '', conf: 0.63,
+    metadataRows: [['salary_from', '—', '280 000 ₽'], ['work_format', '—', 'удалённо'], ['seniority', '—', 'senior']],
+  },
+  {
+    run: 'r1', status: 'waiting', decision: 'high', prio: 5, time: 10, match: 88,
+    title: 'Staff Python Developer, платформа данных', company: 'Яндекс', salary: '400+ тыс. ₽',
+    place: 'Россия · удалённо', platform: 'hh', meta: [['specialization', 'Python'], ['seniority', 'senior'], ['english_level', 'EN C1']],
+    pub: '6 дней назад – 1 день назад', dup: 0,
+    note: 'Очень близко по стеку и уровню. Резюме с примерами на 400+ — стоит приложить адаптацию под распределённые системы.',
+    why: 'высокий мэтч по стеку и уровню', actions: ['priority', 'note'], hideReasons: '', conf: 0.9,
+    waiting: 'Ждёт применения адаптации резюме',
+  },
+  {
+    run: 'r2', status: 'awaiting', decision: 'high', prio: 5, time: 2, match: 81,
+    title: 'Lead Backend (Python), запуск продукта', company: 'Стартап без названия', salary: 'от 300 000 ₽',
+    place: 'Россия · удалённо', platform: 'telegram', meta: [['specialization', 'Python'], ['seniority', 'lead']],
+    pub: '1 день назад', dup: 0,
+    note: 'Стек подходит, но описания почти нет: только вилка и стек. Перед откликом стоит написать автору поста.',
+    why: 'подходит по стеку, но мало данных', actions: ['priority', 'note'], hideReasons: '', conf: 0.72,
+  },
+  {
+    run: 'r1', status: 'applied', decision: 'hide', prio: 0, time: 1, match: 22,
+    title: 'Аналитик данных / Python (промышленность)', company: 'Нефтемаш', salary: '90–130 тыс. ₽',
+    place: 'Россия · офис, Уфа', platform: 'hh', meta: [['specialization', 'Python'], ['specialization', 'аналитика']],
+    pub: '30 дней назад – 10 дней назад', dup: 0,
+    note: 'Не по специальности: аналитика данных вместо backend-разработки, вилка низкая, офис в Уфе.',
+    why: 'не по специальности, низкая вилка', actions: ['hide', 'note'], hideReasons: 'стек, локация', conf: 0.8,
+    appliedKinds: 'скрыто · заметка',
+  },
+  {
+    run: 'r2', status: 'rejected', decision: 'low', prio: 1, time: 0, match: 44,
+    title: 'Python-разработчик (поддержка внутренних систем)', company: 'Ростелеком', salary: '150 тыс. ₽',
+    place: 'Россия · гибрид', platform: 'rvc', meta: [['specialization', 'Python'], ['seniority', 'middle']],
+    pub: '12 дней назад – 4 дня назад', dup: 0,
+    note: 'Поддержка легаси, минимум разработки. Можно как запасной вариант.',
+    why: 'поддержка легаси, мало разработки', actions: ['priority', 'note'], hideReasons: '', conf: 0.6,
+    appliedKinds: 'отклонено',
+  },
+  {
+    run: 'r2', status: 'error', decision: 'error', prio: 0, time: 0, match: 0,
+    title: 'Python Backend Developer (gamedev)', company: 'Playrix', salary: null,
+    place: 'Россия · удалённо', platform: 'hh', meta: [],
+    pub: '9 дней назад', dup: 0,
+    note: '', why: '', actions: [],
+  },
+  {
+    run: 'r2', status: 'skipped', decision: 'note', prio: 0, time: 0, match: 0,
+    title: 'Backend Engineer (Python), remote EU', company: 'Fintech', salary: null,
+    place: 'Европа · удалённо', platform: 'telegram', meta: [],
+    pub: '5 дней назад', dup: 0,
+    note: 'Пропущено: ссылка на LinkedIn. Разбор по ней не делался.',
+    why: 'ссылка ведёт на LinkedIn', actions: ['note'], hideReasons: '', conf: null,
+  },
+];
+
+const KIND_LABEL = { hide: 'Скрыть', delete: 'Удалить', priority: 'Приоритет', note: 'Заметка', metadata: 'Метаданные' };
+const PRIO_WORD = { 5: 'высокий', 3: 'средний', 1: 'низкий' };
+const STATE = { awaiting: ['awaiting', 'waiting'], applied: ['applied'], rejected: ['rejected'] };
+const RUN_NAME = { r1: '28.11, 14:30', r2: '27.11, 09:12' };
+
+const STATUS = DATA.map((d) => d.status);
+const state = { status: 'awaiting', decision: 'any', run: 'all', prio: true, dir: 'desc', checkColor: 'chips' };
+const list = document.getElementById('list');
+let cards = [];
+
+const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+const pad = (s) => String(s).replace('.', ',');
+
+function chipVal(kind, d) {
+  if (kind === 'hide') return '';
+  if (kind === 'metadata') return `· ${(d.metadataRows || []).length} поля`;
+  return '';
+}
+
+function renderCard(d, idx) {
+  const status = STATUS[idx];
+  const node = el('<article class="rev-card"></article>');
+  node.dataset.idx = idx;
+  node.dataset.run = d.run;
+  node.dataset.status = status;
+  node.dataset.decision = d.decision;
+  node.dataset.prio = d.prio;
+  node.dataset.time = d.time;
+  node.dataset.match = d.match;
+
+  const stateText = {
+    awaiting: 'ждёт решения', waiting: 'пауза', applied: 'применено',
+    rejected: 'отклонено', error: 'ошибка', skipped: 'пропущено',
+  }[status];
+  const stateClass = status === 'awaiting' ? 'await' : status === 'waiting' ? 'wait' :
+    status === 'applied' ? 'ok' : status === 'error' ? 'err' : 'no';
+  if (['applied', 'rejected', 'skipped'].includes(status)) node.classList.add('done');
+
+  /* шапка: мэтч, заголовок, хвост */
+  const top = el('<div class="top"></div>');
+  const matchColor = d.match >= 80 ? 'green' : d.match >= 50 ? 'yellow' : d.match > 0 ? 'red' : '';
+  if (d.match) top.appendChild(el(`<span class="match ${matchColor}" title="Мэтч с профилем">${d.match}%</span>`));
+  top.appendChild(el(`<a class="title" href="#" onclick="return false" title="Открыть вакансию">${d.title}</a>`));
+  const tail = el('<div class="tail"></div>');
+  top.appendChild(tail);
+  node.appendChild(top);
+
+  /* строка под заголовком */
+  const sub = el('<div class="sub"></div>');
+  const parts = [];
+  if (d.company) parts.push(`<b>${d.company}</b>`);
+  if (d.salary) parts.push(`<span class="salary">${d.salary}</span>`);
+  if (d.place) parts.push(`<span>${d.place}</span>`);
+  sub.innerHTML = parts.join('');
+  sub.appendChild(el(`<span class="badge src">${d.platform}</span>`));
+  if (d.dup) sub.appendChild(el(`<span class="badge dup ${d.dupPending ? 'pending' : ''}" title="Слинкованные дубли — клик: сравнить и подтвердить">${d.dupPending ? '?' : ''}ещё в ${d.dup}</span>`));
+  const META_COLOR = { specialization: 'indigo', work_format: 'teal', seniority: 'grape', english_level: 'blue', language: 'gray', experience_min: 'gray', other: 'gray' };
+  for (const [field, label] of d.meta || []) sub.appendChild(el(`<span class="badge meta ${META_COLOR[field] || 'gray'}" title="${field}">${label}</span>`));
+  const subRight = el('<span class="sub-right"></span>');
+  subRight.appendChild(el(`<span class="pub tip" data-tip="Первая публикация 18.11.2026, 11:17 · последняя 29.11.2026, 09:40">${d.pub}</span>`));
+  const runLink = el(`<span class="run tip" data-tip="Показать только этот разбор"><a href="#" onclick="return false">разбор ${RUN_NAME[d.run]}</a></span>`);
+  runLink.querySelector('a').onclick = (e) => {
+    e.preventDefault();
+    state.run = d.run;
+    document.getElementById('run').value = d.run;
+    render();
+  };
+  subRight.appendChild(runLink);
+  sub.appendChild(subRight);
+  node.appendChild(sub);
+
+  /* плашка «позиция изменилась» */
+  if (d.changed) {
+    node.appendChild(el(`<div class="warn"><svg class="i" style="width:14px;height:14px" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>${d.changed}</span></div>`));
+  }
+
+  /* заметка: как обрывок описания, значок слева или справа */
+  const confTip = d.conf == null
+    ? 'Заметка из разбора'
+    : `Заметка из разбора · уверенность модели в решении ${pad(d.conf)}`;
+  if (d.note) {
+    const line = el('<div class="note-line"></div>');
+    line.appendChild(el(`<span class="note-icon tip" data-tip="${confTip}">${NOTE_ICON}</span>`));
+    const text = el('<div class="note-text" contenteditable="true" spellcheck="false" title="Можно править до применения"></div>');
+    text.textContent = d.note;
+    line.appendChild(text);
+    node.appendChild(line);
+  }
+
+  /* шапка-хвост: галочка, статус, стрелка */
+  if (!['applied', 'rejected', 'error'].includes(status)) {
+    const cardBox = el('<input type="checkbox" class="check card-check" title="Отметить все действия карточки">');
+    if (state.checkColor === 'all') cardBox.classList.add('c-' + decisionColor(d));
+    tail.appendChild(cardBox);
+  }
+  tail.appendChild(el(`<span class="badge state ${stateClass}">${stateText}</span>`));
+  const more = el('<button class="icon-btn" title="Подробнее"><svg class="i" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>');
+  tail.appendChild(more);
+
+  /* действия */
+  const actions = el('<div class="actions"></div>');
+  node.appendChild(actions);
+  if (status === 'error') {
+    actions.appendChild(el('<span style="font-size:12px;color:var(--red)">Ошибка модели: не удалось разобрать ответ после 3 попыток.</span>'));
+    actions.appendChild(el('<span class="spacer"></span>'));
+    actions.appendChild(el('<button class="btn sm retry">Повторить</button>'));
+    actions.appendChild(el('<button class="btn ghost sm skip">Пропустить</button>'));
+  } else if (status === 'applied' || status === 'rejected') {
+    actions.appendChild(el(`<span class="lbl">${d.appliedKinds || ''}</span>`));
+    actions.appendChild(el('<span class="spacer"></span>'));
+    if (status === 'applied' && !d.actions.includes('delete')) actions.appendChild(el('<button class="btn ghost sm undo">Отменить</button>'));
+    actions.appendChild(el('<button class="btn ghost sm restore">Вернуть в ожидающие</button>'));
+  } else {
+    for (const kind of d.actions) {
+      if (kind === 'priority') {
+        const chip = el(`<div class="chip">
+          <label class="chip-label"><input type="checkbox" class="check" checked data-kind="priority">
+            <span class="kind">Приоритет</span></label>
+          <select class="mini-select" title="Приоритет: 5 — высокий, 3 — средний, 1 — низкий">
+            <option value="5">высокий</option><option value="3">средний</option><option value="1">низкий</option>
+          </select>
+        </div>`);
+        chip.querySelector('.mini-select').value = String(d.prio);
+        chip.title = 'Предложенный приоритет; применяется вместе с заметкой';
+        if (state.checkColor !== 'none') chip.querySelector('.check[data-kind]').classList.add('c-' + chipColor('priority', d));
+        actions.appendChild(chip);
+        continue;
+      }
+      const chip = el(`<label class="chip">
+        <input type="checkbox" class="check" checked data-kind="${kind}">
+        <span class="kind">${KIND_LABEL[kind]}</span><span class="val">${chipVal(kind, d)}</span>
+      </label>`);
+      if (kind === 'hide') chip.title = 'Скрыть позицию с причинами: ' + d.hideReasons;
+      if (kind === 'note') chip.title = 'Применить только заметку';
+      if (state.checkColor !== 'none') chip.querySelector('.check[data-kind]').classList.add('c-' + chipColor(kind, d));
+      actions.appendChild(chip);
+    }
+    actions.appendChild(el('<span class="spacer"></span>'));
+    const applyBtn = el('<button class="btn primary sm apply-one">Применить</button>');
+    actions.appendChild(applyBtn);
+    actions.appendChild(el('<button class="btn sm reject-one">Отклонить</button>'));
+  }
+  if (d.waiting) {
+    const pause = el(`<div class="pause">
+      <span>${d.waiting}</span>
+      <a href="#" onclick="return false">Открыть адаптацию</a>
+      <span class="spacer"></span>
+      <button class="btn ghost sm continue">Продолжить без адаптации</button>
+      <button class="btn ghost sm skip">Пропустить</button>
+    </div>`);
+    actions.after(pause);
+  }
+
+  /* подробности */
+  const details = el('<div class="details" hidden></div>');
+  node.appendChild(details);
+  if (status !== 'error') {
+    let html = `<div class="line">Цель отклика: <b>${d.title}</b> · ${d.platform} · причина: hh-оригинал</div>
+      <div class="grid">
+        <div class="field"><span class="lbl">Основное резюме</span>
+          <select class="select"><option>Профиль</option><option>Python — СберМаркет (по вакансии)</option></select></div>
+        <div class="field"><span class="lbl">Цель отклика</span>
+          <select class="select"><option>${d.title.slice(0, 40)}…</option><option>тот же пост в Telegram</option></select></div>
+      </div>
+      <div class="row">
+        <button class="btn sm" ${d.platform === 'hh' ? 'disabled title="Для hh адаптация недоступна"' : ''}>Адаптировать резюме</button>
+        <button class="btn sm">Написать письмо</button>
+        <button class="btn sm">Дозаполнить</button>
+        <button class="btn sm">Открыть отклик</button>
+        ${d.dup ? `<button class="btn sm">Сравнить дубли (${d.dup})</button>` : ''}
+      </div>`;
+    if (d.hideReasons) html += `<div class="line">Причины скрытия: <b>${d.hideReasons}</b> · вернётся, если работодатель изменит стек</div>`;
+    if (d.metadataRows) {
+      html += `<table class="mtable"><thead><tr><th>Поле</th><th>Было</th><th>Станет</th></tr></thead><tbody>
+        ${d.metadataRows.map(([f, a, b]) => `<tr><td>${f}</td><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}
+      </tbody></table>`;
+    }
+    details.innerHTML = html;
+  }
+  more.onclick = () => { details.hidden = !details.hidden; };
+
+  /* галочки действий */
+  const cardCheck = node.querySelector('.card-check');
+  const sync = () => {
+    if (!cardCheck) return;
+    const checks = [...node.querySelectorAll('.actions .check[data-kind]')];
+    const on = checks.filter((c) => c.checked).length;
+    cardCheck.checked = checks.length > 0 && on === checks.length;
+    cardCheck.indeterminate = on > 0 && on < checks.length;
+    node.querySelectorAll('.chip').forEach((c) => c.classList.toggle('off', !c.querySelector('.check').checked));
+  };
+  if (cardCheck) {
+    cardCheck.onchange = () => {
+      node.querySelectorAll('.actions .check[data-kind]').forEach((c) => { c.checked = cardCheck.checked; });
+      cardCheck.indeterminate = false;
+      sync();
+    };
+  }
+  node.querySelectorAll('.actions .check[data-kind]').forEach((c) => { c.onchange = sync; });
+  sync();
+
+  /* действия карточки */
+  node.querySelector('.apply-one')?.addEventListener('click', () => applyCards([node]));
+  node.querySelector('.reject-one')?.addEventListener('click', () => rejectCards([node]));
+  node.querySelector('.undo')?.addEventListener('click', () => toast(`Действия по «${d.title}» отменены`));
+  node.querySelector('.restore')?.addEventListener('click', () => { STATUS[idx] = 'awaiting'; build(); });
+  node.querySelector('.retry')?.addEventListener('click', () => toast('Пункт поставлен в очередь повторно'));
+  node.querySelector('.skip')?.addEventListener('click', () => { STATUS[idx] = 'skipped'; build(); });
+  return node;
+}
+
+function decisionColor(d) {
+  if (d.decision === 'delete' || d.decision === 'error') return 'red';
+  if (d.decision === 'high') return 'red-soft';
+  if (d.decision === 'medium') return 'yellow';
+  if (d.decision === 'low') return 'blue';
+  if (d.decision === 'hide') return 'ink';
+  if (d.decision === 'metadata') return 'violet';
+  return 'gray';
+}
+function chipColor(kind, d) {
+  if (kind === 'delete') return 'red';
+  if (kind === 'metadata') return 'violet';
+  if (kind === 'hide') return 'ink';
+  if (kind === 'priority') return d.prio === 5 ? 'red-soft' : d.prio === 3 ? 'yellow' : 'blue';
+  return 'gray';
+}
+
+function checkedKinds(card) {
+  return [...card.querySelectorAll('.actions .check[data-kind]')].filter((c) => c.checked).map((c) => c.dataset.kind);
+}
+
+function applyCards(nodes) {
+  const plain = [];
+  let hasDelete = false;
+  for (const node of nodes) {
+    const kinds = checkedKinds(node);
+    if (!kinds.length) continue;
+    plain.push({ node, kinds });
+    if (kinds.includes('delete')) hasDelete = true;
+  }
+  if (!plain.length) return;
+  const kinds = plain.flatMap((p) => p.kinds.map((k) => KIND_LABEL[k]));
+  if (hasDelete) {
+    confirmModal({
+      title: `Применить действия: ${plain.length} поз.?`,
+      kinds,
+      danger: true,
+      ok: 'Применить',
+      onOk: () => {
+        for (const { node } of plain) STATUS[Number(node.dataset.idx)] = 'applied';
+        build();
+        toast('Действия применены. Удаление отменить нельзя.');
+      },
+    });
+  } else {
+    for (const { node } of plain) STATUS[Number(node.dataset.idx)] = 'applied';
+    build();
+    toast(`Применено ${kinds.length} действий`, () => {
+      for (const { node } of plain) STATUS[Number(node.dataset.idx)] = 'awaiting';
+      build();
+    });
+  }
+}
+
+function rejectCards(nodes) {
+  const plain = nodes.filter((n) => !['error', 'applied'].includes(n.dataset.status));
+  if (!plain.length) return;
+  for (const node of plain) STATUS[Number(node.dataset.idx)] = 'rejected';
+  build();
+  toast(`Отклонено ${plain.length} предложений`, () => {
+    for (const node of plain) STATUS[Number(node.dataset.idx)] = 'awaiting';
+    build();
+  });
+}
+
+/* ---------- фильтры и сортировка ---------- */
+const inStatus = (card) => state.status === 'all' || STATE[state.status].includes(card.dataset.status);
+const inFilter = (card) => inStatus(card)
+  && (state.decision === 'any' || card.dataset.decision === state.decision)
+  && (state.run === 'all' || card.dataset.run === state.run);
+
+function cmp(a, b) {
+  const flip = state.dir === 'asc' ? 1 : -1;
+  if (state.prio) {
+    const pa = Number(a.dataset.prio), pb = Number(b.dataset.prio);
+    if (pa !== pb) return (pa - pb) * flip;
+  }
+  const key = state.sort === 'match'
+    ? Number(a.dataset.match) - Number(b.dataset.match)
+    : Number(a.dataset.time) - Number(b.dataset.time);
+  return key * flip;
+}
+
+const DECISIONS = [
+  ['any', 'Любое решение'], ['hide', 'Скрыть'], ['delete', 'Удалить'],
+  ['high', 'Высокий приоритет'], ['medium', 'Средний приоритет'], ['low', 'Низкий приоритет'],
+  ['note', 'Только заметка'], ['metadata', 'Метаданные'], ['none', 'Без действий'],
+];
+
+function updateSelects() {
+  /* счётчики решений — в разрезе текущего статуса и прогона, без учёта выбранного решения */
+  const base = cards.filter((c) => inStatus(c) && (state.run === 'all' || c.dataset.run === state.run));
+  const per = {};
+  for (const c of base) per[c.dataset.decision] = (per[c.dataset.decision] || 0) + 1;
+  const decision = document.getElementById('decision');
+  decision.innerHTML = DECISIONS
+    .map(([v, label]) => `<option value="${v}">${label}${v === 'any' ? ` (${base.length})` : per[v] ? ` (${per[v]})` : ''}</option>`)
+    .join('');
+  decision.value = state.decision;
+
+  const run = document.getElementById('run');
+  const total = cards.length;
+  const r1 = cards.filter((c) => c.dataset.run === 'r1').length;
+  run.innerHTML = `<option value="all">Все разборы (${total})</option>
+    <option value="r1">Разбор 28.11, 14:30 (${r1})</option>
+    <option value="r2">Разбор 27.11, 09:12 (${total - r1})</option>`;
+  run.value = state.run;
+  document.getElementById('chat-link').hidden = state.run === 'all';
+}
+
+function render() {
+  const visible = cards.filter(inFilter).sort(cmp);
+  list.append(...visible);
+  cards.forEach((c) => { c.hidden = !visible.includes(c); });
+  document.getElementById('empty').hidden = visible.length > 0;
+
+  /* счётчики статусов — в разрезе выбранного разбора */
+  const scoped = cards.filter((c) => state.run === 'all' || c.dataset.run === state.run);
+  const counts = { awaiting: 0, applied: 0, rejected: 0, all: scoped.length };
+  for (const c of scoped) {
+    if (['awaiting', 'waiting'].includes(c.dataset.status)) counts.awaiting++;
+    if (c.dataset.status === 'applied') counts.applied++;
+    if (c.dataset.status === 'rejected') counts.rejected++;
+  }
+  document.querySelectorAll('[data-count]').forEach((n) => { n.textContent = counts[n.dataset.count]; });
+  const rail = document.getElementById('rail-count');
+  const railCount = cards.filter((c) => ['awaiting', 'waiting'].includes(c.dataset.status)).length;
+  rail.textContent = railCount;
+  rail.hidden = railCount === 0;
+
+  const parts = [`<b>${visible.length} позиций</b>`];
+  const awaiting = visible.filter((c) => ['awaiting', 'waiting'].includes(c.dataset.status)).length;
+  const applied = visible.filter((c) => c.dataset.status === 'applied').length;
+  const rejected = visible.filter((c) => c.dataset.status === 'rejected').length;
+  const other = visible.length - awaiting - applied - rejected;
+  if (awaiting) parts.push(`ждут решения <b>${awaiting}</b>`);
+  if (applied) parts.push(`применено <b>${applied}</b>`);
+  if (rejected) parts.push(`отклонено <b>${rejected}</b>`);
+  if (other) parts.push(`ошибки и пропуски <b>${other}</b>`);
+  if (state.run === 'all') parts.push('дубли показаны одной карточкой');
+  document.getElementById('summary').innerHTML = parts.join('<span class="dot">·</span>');
+
+  const apply = document.getElementById('apply-all');
+  const reject = document.getElementById('reject-all');
+  apply.textContent = `Применить отфильтрованные${awaiting ? ` (${awaiting})` : ''}`;
+  reject.textContent = `Отклонить отфильтрованные${awaiting ? ` (${awaiting})` : ''}`;
+  apply.disabled = reject.disabled = awaiting === 0;
+
+  updateSelects();
+  updateRunbar();
+}
+
+function build() {
+  cards = DATA.map((d, i) => renderCard(d, i));
+  list.innerHTML = '';
+  list.append(...cards);
+  render();
+}
+
+/* ---------- прогресс ---------- */
+let progressOn = false;
+function updateRunbar() {
+  const bar = document.getElementById('runbar');
+  bar.hidden = !progressOn;
+  if (!progressOn) return;
+  const awaiting = cards.filter((c) => c.dataset.status === 'awaiting').length;
+  document.getElementById('runbar-text').innerHTML =
+    `Идёт разбор ленты · осталось решений <b>${awaiting}</b> · новые появляются по мере готовности`;
+}
+function setProgress(on) {
+  progressOn = on;
+  document.getElementById('p-off').classList.toggle('on', !on);
+  document.getElementById('p-on').classList.toggle('on', on);
+  updateRunbar();
+}
+
+/* ---------- модалка и уведомление ---------- */
+let modalOk = null;
+function confirmModal({ title, kinds, danger, ok, onOk }) {
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-objs').innerHTML = [...new Set(kinds)]
+    .map((k) => `<span>${k}${kinds.filter((x) => x === k).length > 1 ? ' ×' + kinds.filter((x) => x === k).length : ''}</span>`)
+    .join('');
+  document.getElementById('modal-danger').hidden = !danger;
+  document.getElementById('modal-exclude').hidden = !danger;
+  document.getElementById('modal-ok').textContent = ok;
+  document.getElementById('modal').hidden = false;
+  modalOk = onOk;
+}
+document.getElementById('modal-cancel').onclick = () => { document.getElementById('modal').hidden = true; };
+document.getElementById('modal').onclick = (e) => { if (e.target.id === 'modal') document.getElementById('modal').hidden = true; };
+document.getElementById('modal-ok').onclick = () => { document.getElementById('modal').hidden = true; modalOk?.(); };
+
+let toastTimer = null;
+function toast(text, undo) {
+  const box = document.getElementById('toast');
+  document.getElementById('toast-text').textContent = text;
+  const btn = document.getElementById('toast-undo');
+  btn.style.display = undo ? '' : 'none';
+  btn.onclick = undo ? () => { undo(); box.hidden = true; } : null;
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { box.hidden = true; }, 6000);
+}
+
+/* ---------- события ---------- */
+document.getElementById('status-seg').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  state.status = b.dataset.status;
+  document.querySelectorAll('#status-seg button').forEach((x) => x.classList.toggle('on', x === b));
+  render();
+};
+document.getElementById('decision').onchange = (e) => { state.decision = e.target.value; render(); };
+document.getElementById('run').onchange = (e) => { state.run = e.target.value; render(); };
+document.getElementById('prio').onchange = (e) => { state.prio = e.target.checked; render(); };
+document.getElementById('sort').onchange = (e) => { state.sort = e.target.value; render(); };
+document.getElementById('dir').onclick = () => {
+  state.dir = state.dir === 'desc' ? 'asc' : 'desc';
+  document.getElementById('dir').style.transform = state.dir === 'asc' ? 'rotate(180deg)' : '';
+  render();
+};
+document.getElementById('apply-all').onclick = () => {
+  applyCards(cards.filter((c) => inFilter(c) && ['awaiting', 'waiting'].includes(c.dataset.status)));
+};
+document.getElementById('reject-all').onclick = () => {
+  rejectCards(cards.filter((c) => inFilter(c) && ['awaiting', 'waiting'].includes(c.dataset.status)));
+};
+
+/* ---------- служебные переключатели макета ---------- */
+function setTheme(theme) {
+  document.querySelector('.scope').dataset.theme = theme;
+  document.getElementById('t-light').classList.toggle('on', theme === 'light');
+  document.getElementById('t-dark').classList.toggle('on', theme === 'dark');
+}
+function setWidth(width) {
+  document.querySelector('.page').style.maxWidth = width === 'narrow' ? '560px' : '1120px';
+  document.getElementById('w-wide').classList.toggle('on', width === 'wide');
+  document.getElementById('w-narrow').classList.toggle('on', width === 'narrow');
+}
+function syncControls() {
+  document.getElementById('k-none').classList.toggle('on', state.checkColor === 'none');
+  document.getElementById('k-chips').classList.toggle('on', state.checkColor === 'chips');
+  document.getElementById('k-all').classList.toggle('on', state.checkColor === 'all');
+}
+
+
+function setCheckColor(mode) {
+  state.checkColor = mode;
+  syncControls();
+  build();
+}
+
+build();
+setProgress(false);
+syncControls();
+</script>
+</div>
+</body>
+</html>

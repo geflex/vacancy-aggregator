@@ -106,6 +106,7 @@ export interface FeedReviewRun {
   counts: {
     total?: number
     processed?: number
+    decided?: number
     triaged?: number
     keep?: number
     hide?: number
@@ -130,6 +131,7 @@ export interface FeedReviewStartOut {
   counts: Record<string, number>
   limited: number
   skipped_reviewed: number
+  skipped_pending: number
 }
 
 export interface FeedReviewStart {

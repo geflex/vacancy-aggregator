@@ -4,7 +4,7 @@ export const STAGE_COLORS: Record<string, string> = { applied: 'blue', screening
 export const OUTCOME_COLORS: Record<string, string> = { ignored: 'gray', rejected: 'red', offer: 'green' }
 
 export function priorityColor(value: number): string {
-  return value >= 5 ? 'red' : value >= 3 ? 'yellow' : value >= 2 ? 'orange' : 'gray'
+  return value >= 5 ? 'red' : value >= 3 ? 'yellow' : value >= 2 ? 'orange' : 'blue'
 }
 
 /** Labels from the API catalog (spec 002 §2): one place for priority levels, stages, outcomes. */
