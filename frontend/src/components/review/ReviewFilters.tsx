@@ -117,14 +117,15 @@ export function ReviewSort({
       />
       <Select
         size="xs"
-        w={180}
+        w={260}
         allowDeselect={false}
         value={value.sort}
         onChange={(sort) => onChange({ sort: (sort ?? 'published') as ReviewSort })}
         data={[
-          { value: 'published', label: 'Дата публикации' },
-          { value: 'added', label: 'Дата добавления' },
-          { value: 'match', label: 'Мэтч' },
+          { value: 'match', label: 'По совпадению навыков профиля' },
+          { value: 'published', label: 'По дате первой публикации' },
+          { value: 'last_published', label: 'По дате последней публикации' },
+          { value: 'first_seen', label: 'По дате обнаружения' },
         ]}
       />
       <Tooltip label={asc ? 'По возрастанию' : 'По убыванию'}>

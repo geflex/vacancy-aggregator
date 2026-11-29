@@ -12,7 +12,7 @@ ReviewStatus = Literal["awaiting", "applied", "rejected", "all"]
 ReviewDecision = Literal[
     "any", "delete", "hide", "high", "medium", "low", "metadata", "note", "none"
 ]
-ReviewSort = Literal["published", "added", "match"]
+ReviewSort = Literal["published", "last_published", "first_seen", "match"]
 
 
 class ReviewFilter(BaseModel):

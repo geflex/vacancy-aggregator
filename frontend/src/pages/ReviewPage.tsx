@@ -52,7 +52,7 @@ const DECISIONS: ReviewDecisionFilter[] = [
   'note',
   'none',
 ]
-const SORTS: ReviewSort[] = ['published', 'added', 'match']
+const SORTS: ReviewSort[] = ['published', 'last_published', 'first_seen', 'match']
 
 function filtersOf(params: URLSearchParams): ReviewFiltersValue {
   const status = params.get('status') as ReviewStatus | null

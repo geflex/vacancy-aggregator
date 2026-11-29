@@ -15,7 +15,7 @@ export type ReviewDecisionKind =
   | 'none'
 export type ReviewStatus = 'awaiting' | 'applied' | 'rejected' | 'all'
 export type ReviewDecisionFilter = 'any' | ReviewDecisionKind
-export type ReviewSort = 'published' | 'added' | 'match'
+export type ReviewSort = 'published' | 'last_published' | 'first_seen' | 'match'
 
 export interface ReviewRunRef {
   id: number

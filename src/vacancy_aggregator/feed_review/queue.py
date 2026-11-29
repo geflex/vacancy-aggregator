@@ -30,7 +30,7 @@ from vacancy_aggregator.domain import skill_match
 Outcome = Literal["awaiting", "applied", "rejected", "pause", "error", "skipped"]
 DecisionKind = Literal["delete", "hide", "high", "medium", "low", "metadata", "note", "none"]
 Status = Literal["awaiting", "applied", "rejected", "all"]
-Sort = Literal["published", "added", "match"]
+Sort = Literal["published", "last_published", "first_seen", "match"]
 
 OUTCOMES: tuple[Outcome, ...] = ("awaiting", "applied", "rejected", "pause", "error", "skipped")
 DECISION_KINDS: tuple[DecisionKind, ...] = (
@@ -303,19 +303,25 @@ def _order(direction: str) -> Any:
 
 
 def _sort_expression(sort: Sort) -> ColumnElement[datetime]:
+    """The date key of the position (spec 054 §3.3), the same dates the feed sorts by (048 §3.3):
+    `published` — the first publication, `last_published` — the last one, `first_seen` — when the
+    position was discovered; without a platform date the discovery date stands in, so a duplicate
+    without one does not jump over another one's real date."""
     member = aliased(Vacancy)
-    if sort == "added":
-        added = select(func.min(member.first_seen_at)).where(
-            member.group_id == FeedReviewItem.position_id
+
+    def extreme(column: str, latest: bool) -> ColumnElement[datetime]:
+        aggregate = func.max if latest else func.min
+        return (
+            select(aggregate(getattr(member, column)))
+            .where(member.group_id == FeedReviewItem.position_id)
+            .scalar_subquery()
         )
-        return added.scalar_subquery()
-    last = select(func.max(member.last_published_at)).where(
-        member.group_id == FeedReviewItem.position_id
-    )
-    first = select(func.min(member.first_seen_at)).where(
-        member.group_id == FeedReviewItem.position_id
-    )
-    return func.coalesce(last.scalar_subquery(), first.scalar_subquery())
+
+    if sort == "first_seen":
+        return extreme("first_seen_at", False)
+    if sort == "published":
+        return func.coalesce(extreme("first_published_at", False), extreme("first_seen_at", False))
+    return func.coalesce(extreme("last_published_at", True), extreme("first_seen_at", True))
 
 
 async def _page_rows(
