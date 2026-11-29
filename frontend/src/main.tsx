@@ -114,6 +114,7 @@ const router = createBrowserRouter([
       { path: '/runs', element: <SourcesPage /> },
       { path: '/settings', element: <Suspense><SettingsPage /></Suspense> },
       { path: '/settings/sources', element: <Navigate to="/sources" replace /> },
+      { path: '/settings/chat', element: <Navigate to="/settings/llm" replace /> },
       { path: '/settings/:tab', element: <Suspense><SettingsPage /></Suspense> },
     ],
   },

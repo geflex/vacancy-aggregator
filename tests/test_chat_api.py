@@ -8,7 +8,6 @@ import httpx
 import pytest
 from test_cv_db import PROFILE, SKILLS
 
-from vacancy_aggregator.chat.store import ChatConfigStore
 from vacancy_aggregator.db.models import Source, Vacancy, VacancyGroup
 from vacancy_aggregator.domain import position_sync
 from vacancy_aggregator.llm.secrets import SecretStore
@@ -23,20 +22,7 @@ LLM = """
 providers:
   - id: anthropic
     protocol: anthropic
-presets:
-  - id: a
-    provider: anthropic
-    model: claude-test
-    params: {max_tokens: 300}
-default_preset: a
-tailor_presets:
-  - id: t
-    provider: anthropic
-    model: claude-test
-default_tailor_preset: t
-"""
-
-CHAT = """
+    models: [claude-test]
 commands:
   - id: cv-eval
     name: Оценить
@@ -57,11 +43,25 @@ commands:
     context: [vacancy, draft]
     history: false
   - id: cv-tailor
+    in_chat: true
     kind: tailor
+    provider: anthropic
+    model: claude-test
   - id: cl-write
+    in_chat: true
     kind: cover_letter
+    provider: anthropic
+    model: claude-test
   - id: interview-prepare
+    in_chat: true
     kind: interview
+    provider: anthropic
+    model: claude-test
+defaults:
+  cover_letter: cl-write
+  tailor: cv-tailor
+  interview: interview-prepare
+  chat: {provider: anthropic, model: claude-test}
 limits:
   history_chars: 1000
   vacancy_chars: 500
@@ -99,7 +99,6 @@ async def client(db, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     import vacancy_aggregator.prompts.store as prompt_store_module
     from vacancy_aggregator.api.app import create_app
     from vacancy_aggregator.api.deps import (
-        get_chat_store,
         get_llm_http,
         get_llm_store,
         get_prompt_store,
@@ -117,8 +116,6 @@ async def client(db, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     skills = SkillStore(tmp_path / "skills.yaml")
     (tmp_path / "llm.yaml").write_text(LLM, encoding="utf-8")
     llm = LlmStore(tmp_path / "llm.yaml")
-    (tmp_path / "chat.yaml").write_text(CHAT, encoding="utf-8")
-    chat = ChatConfigStore(tmp_path / "chat.yaml")
     prompts = PromptStore(tmp_path / "prompts.yaml")
     prompts.save(
         {
@@ -144,7 +141,6 @@ async def client(db, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     app.dependency_overrides[get_skill_store] = lambda: skills
     app.dependency_overrides[get_resumes] = lambda: ResumeStore(tmp_path)
     app.dependency_overrides[get_llm_store] = lambda: llm
-    app.dependency_overrides[get_chat_store] = lambda: chat
     app.dependency_overrides[get_prompt_store] = lambda: prompts
     app.dependency_overrides[get_secret_store] = lambda: secrets
     app.dependency_overrides[get_llm_http] = lambda: http
@@ -172,7 +168,6 @@ async def client(db, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         c.provider = provider  # type: ignore[attr-defined]
-        c.chat = chat  # type: ignore[attr-defined]
         c.vacancy_id = vacancy_id  # type: ignore[attr-defined]
         yield c
     await http.aclose()
@@ -280,31 +275,27 @@ async def test_config_round_trip_and_errors(client) -> None:
         "interview-prepare",
     ]
     assert cfg["default_prompt"] and "инструментов" in cfg["default_prompt"]
+    assert cfg["default_provider"] == "anthropic"
 
-    body = {
-        "version": cfg["version"],
-        "commands": cfg["commands"]
-        + [{"id": "c2", "name": "Своя", "kind": "prompt", "prompt": "p1", "context": ["draft"]}],
-        "limits": cfg["limits"],
-    }
-    r = await client.put("/api/chat/config", json=body)
-    assert r.status_code == 200, r.text
-    assert [c["id"] for c in r.json()["commands"]] == [
-        "cv-eval",
-        "with-extra",
-        "cl-eval",
-        "cv-tailor",
-        "cl-write",
-        "interview-prepare",
-        "c2",
+    llm = (await client.get("/api/llm")).json()
+    body = {key: llm[key] for key in ("providers", "commands", "defaults", "limits", "version")}
+    body["commands"] = [
+        *llm["commands"],
+        {"id": "c2", "name": "Своя", "kind": "prompt", "prompt": "p1", "context": ["draft"]},
     ]
+    r = await client.put("/api/llm", json=body)
+    assert r.status_code == 200, r.text
+    assert [c["id"] for c in r.json()["commands"]][-1] == "c2"
 
     bad = {
+        **body,
         "version": r.json()["version"],
-        "commands": [{"id": "c3", "kind": "prompt", "prompt": "missing"}],
-        "limits": cfg["limits"],
+        "commands": [
+            *body["commands"],
+            {"id": "c3", "kind": "prompt", "prompt": "missing"},
+        ],
     }
-    r = await client.put("/api/chat/config", json=bad)
+    r = await client.put("/api/llm", json=bad)
     assert r.status_code == 422, r.text
     assert "нет промпта" in str(r.json())
 

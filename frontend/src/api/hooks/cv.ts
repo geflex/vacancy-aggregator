@@ -192,10 +192,10 @@ export function useGenerateCvAdaptation(variantId: number) {
   const qc = useQueryClient()
   return useMutation({
     meta: { silent: true },
-    mutationFn: (presetId: string | null) =>
+    mutationFn: (commandId: string | null) =>
       api<CvAdaptationDetail>(`/cv/variants/${variantId}/adaptations`, {
         method: 'POST',
-        json: { preset_id: presetId },
+        json: { command_id: commandId },
       }),
     onSuccess: (data) => {
       qc.setQueryData(cvKeys.adaptation(data.id), data)

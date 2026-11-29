@@ -6,9 +6,8 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from vacancy_aggregator.analyst.models import chat_model, structured
-from vacancy_aggregator.chat.config import ChatCommand
 from vacancy_aggregator.feed_review.schemas import FeedDecisionReply, FeedTriageReply
-from vacancy_aggregator.llm.config import LlmConfig, Provider, StepPreset
+from vacancy_aggregator.llm.config import ChatCommand, Effective, LlmConfig, Provider
 from vacancy_aggregator.llm.secrets import SecretStore
 from vacancy_aggregator.prompts import PromptMissing, get_library
 
@@ -28,7 +27,7 @@ class Prepared:
     command: ChatCommand
     provider: Provider
     api_key: str
-    preset: StepPreset
+    steps: dict[str, Effective]
     prompts: dict[str, str]
 
 
@@ -63,21 +62,16 @@ def prepare(command: ChatCommand, config: LlmConfig, secrets: SecretStore) -> Pr
     prompts: dict[str, str] = {}
     try:
         for step, fallback in fallbacks.items():
-            prompts[step] = library.text(command.prompts.get(step), fallback)
+            prompts[step] = library.text(config.step(command, step).prompt, fallback)
     except PromptMissing as exc:
         raise FeedReviewUnavailable(str(exc)) from exc
-    preset = StepPreset(
-        id=command.id,
-        name=command.name,
-        provider=command.provider,
-        model=command.model,
-        params=command.params,
-    )
-    return Prepared(command, provider, found[0], preset, prompts)
+    steps = {step: config.effective(command, step=step) for step in fallbacks}
+    return Prepared(command, provider, found[0], steps, prompts)
 
 
-def writer_for(prepared: Prepared, schema: type[Any]) -> Any:
-    model = chat_model(prepared.provider, prepared.api_key, prepared.preset)
+def writer_for(prepared: Prepared, schema: type[Any], step: str = "triage") -> Any:
+    effective = prepared.steps[step]
+    model = chat_model(prepared.provider, prepared.api_key, effective.model, effective.params)
     return structured(model, schema)
 
 
@@ -112,7 +106,7 @@ async def _call(
     schema: type[Any],
     writer: Any | None,
 ) -> StepResult[Any]:
-    writer = writer or writer_for(prepared, schema)
+    writer = writer or writer_for(prepared, schema, step)
     messages = _messages(prepared, step, user)
     input_tokens = output_tokens = 0
     cached: int | None = None

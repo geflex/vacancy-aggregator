@@ -8,13 +8,13 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from vacancy_aggregator.chat.config import ChatLimits, FeedReviewSettings
 from vacancy_aggregator.cv.resolve import resolve
 from vacancy_aggregator.db.models import FeedReviewAction, FeedReviewItem, Vacancy
 from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.feed_review import actions, material, service, store
 from vacancy_aggregator.feed_review.schemas import FeedDecisionReply, FeedTriageReply
 from vacancy_aggregator.feed_review.service import Prepared
+from vacancy_aggregator.llm.config import ChatLimits, FeedReviewSettings
 from vacancy_aggregator.llm.prompt import resume_text
 
 SessionFactory = async_sessionmaker[AsyncSession]

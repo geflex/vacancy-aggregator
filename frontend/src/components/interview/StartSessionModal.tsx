@@ -17,14 +17,14 @@ const CONTEXTS: ProfileContext[] = ['none', 'years', 'full']
 /**
  * A session's settings before it starts (spec 026 §2 p.1): the topics — the vacancy's skills,
  * required ones on, more from the registry — the number of questions, the mode, the resume's
- * experience in the prompt and the preset. `vacancyId` null — a review session of the due topics.
+ * experience in the prompt and the command. `vacancyId` null — a review session of the due topics.
  */
-export function StartSessionModal({ vacancyId, opened, onClose, presetId, note }: {
+export function StartSessionModal({ vacancyId, opened, onClose, commandId, note }: {
   vacancyId: number | null
   opened: boolean
   onClose: () => void
-  /** The chat command's preset override and the user's wishes (spec 045 §7.4). */
-  presetId?: string | null
+  /** The chat command's choice and the user's wishes (spec 045 §7.4, 055 §7.3). */
+  commandId?: string | null
   note?: string | null
 }) {
   const status = useInterviewStatus()
@@ -37,10 +37,10 @@ export function StartSessionModal({ vacancyId, opened, onClose, presetId, note }
   const [questions, setQuestions] = useState<number | null>(null)
   const [mode, setMode] = useState<InterviewMode | null>(null)
   const [context, setContext] = useState<ProfileContext | null>(null)
-  const [preset, setPreset] = useState<string | null>(presetId ?? null)
+  const [command, setCommand] = useState<string | null>(commandId ?? null)
   useEffect(() => {
-    if (opened) setPreset(presetId ?? null)
-  }, [opened, presetId])
+    if (opened) setCommand(commandId ?? null)
+  }, [opened, commandId])
   const [step, setStep] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const starting = step !== null
@@ -74,7 +74,7 @@ export function StartSessionModal({ vacancyId, opened, onClose, presetId, note }
           questions: questions ?? undefined,
           mode: mode ?? s?.mode,
           profile_context: context ?? s?.profile_context,
-          preset_id: preset ?? s?.default_preset,
+          command_id: command ?? s?.default_command,
           note: note ?? undefined,
         },
         (e) => {
@@ -140,8 +140,8 @@ export function StartSessionModal({ vacancyId, opened, onClose, presetId, note }
         <Group grow align="flex-start">
           <NumberInput size="xs" label="Вопросов" min={1} max={100} value={questions ?? (isReview ? '' : s?.questions ?? 15)}
             placeholder={isReview ? 'по 2 на тему' : undefined} onChange={(v) => setQuestions(typeof v === 'number' ? v : null)} />
-          <Select size="xs" label="Пресет" allowDeselect={false} value={preset ?? s?.default_preset ?? null} onChange={setPreset}
-            data={(s?.presets ?? []).map((p) => ({ value: p.id, label: p.title }))} />
+          <Select size="xs" label="Команда" allowDeselect={false} value={command ?? s?.default_command ?? null} onChange={setCommand}
+            data={(s?.commands ?? []).map((c) => ({ value: c.id, label: c.title }))} />
         </Group>
         <Stack gap={4}>
           <Text size="xs" fw={500}>Режим</Text>

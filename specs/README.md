@@ -97,3 +97,4 @@ specs/
 | 052 | [Разбор ленты: пакетный сценарий в чате с предложенными действиями](052-feed-review/spec.md) | Implemented |
 | 053 | [Память и дополнительные сведения профиля](053-memory-profile-extra/spec.md) | Implemented |
 | 054 | [Разбор ленты: экран решений](054-review-screen/spec.md) | Implemented |
+| 055 | [Команда как пресет: модели и параметры провайдера, единый `llm.yaml`](055-llm-command-preset/spec.md) | Implemented |

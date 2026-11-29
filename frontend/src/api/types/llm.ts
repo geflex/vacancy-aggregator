@@ -1,11 +1,24 @@
-// LLM cover letters and generations (spec 015).
-
-import type { AnalystPreset } from './analyst'
-import type { InterviewPreset } from './interview'
-import type { TailorPreset } from './cvTailorLlm'
-import type { MetadataPreset } from './metadataFill'
+// LLM providers, commands and generations (specs 015, 055).
 
 export type LlmProtocol = 'anthropic' | 'openai'
+export type CommandKind =
+  | 'prompt'
+  | 'cover_letter'
+  | 'tailor'
+  | 'interview'
+  | 'analyst'
+  | 'metadata'
+  | 'feed_review'
+export type ContextBlock = 'vacancy' | 'resume' | 'draft' | 'profile-extra'
+export type LetterLang = 'auto' | 'ru' | 'en'
+
+export interface LlmProviderModel {
+  id: string
+  name: string
+  pdf_input: boolean | null
+  context: number | null
+  reasoning: boolean | null
+}
 
 export interface LlmProvider {
   id: string
@@ -14,43 +27,81 @@ export interface LlmProvider {
   base_url: string | null
   api_key_env: string | null
   pdf_input: boolean
+  /** Request-body defaults for every command of the provider. */
+  params: Record<string, unknown>
+  models: LlmProviderModel[]
 }
 
-export interface LlmPreset {
+export interface LlmStep {
+  prompt: string | null
+  model: string | null
+  params: Record<string, unknown>
+}
+
+export interface LlmCommand {
   id: string
   name: string
+  description: string
+  kind: CommandKind
+  enabled: boolean
+  /** null — the default for the kind: shown in `/` for `prompt`, hidden for feature commands. */
+  in_chat: boolean | null
+  provider: string | null
+  model: string | null
+  params: Record<string, unknown>
+  prompt: string | null
+  context: ContextBlock[]
+  history: boolean
+  lang: LetterLang
+  steps: Record<string, LlmStep>
+  review: import('./feedReview').FeedReviewSettings | null
+}
+
+export interface LlmChatTarget {
   provider: string
   model: string
-  /** Request-body fields as the provider's API names them; sent as is, null — not sent. */
-  params: Record<string, unknown>
-  /** The prompt library's id; null — the built-in cover-letter prompt. */
-  prompt: string | null
-  /** null — the provider's flag. */
-  pdf_input: boolean | null
+}
+
+export interface LlmDefaults {
+  chat: LlmChatTarget | null
+  cover_letter: string | null
+  tailor: string | null
+  interview: string | null
+  analyst: string | null
+  metadata: string | null
+}
+
+export interface LlmLimits {
+  history_chars: number
+  vacancy_chars: number
+  resume_chars: number
+  draft_chars: number
+}
+
+export interface LlmConfig {
+  providers: LlmProvider[]
+  commands: LlmCommand[]
+  defaults: LlmDefaults
+  limits: LlmLimits
+  errors: string[]
+  warnings: string[]
+  version: string
+  keys: Record<string, LlmKeyStatus>
+  known_params: Record<LlmProtocol, string[]>
+}
+
+export interface LlmConfigWrite {
+  providers: LlmProvider[]
+  commands: LlmCommand[]
+  defaults: LlmDefaults
+  limits: LlmLimits
+  version: string
 }
 
 export interface LlmKeyStatus {
   set: boolean
   last4: string | null
   source: 'settings' | 'env' | null
-}
-
-export interface LlmConfig {
-  providers: LlmProvider[]
-  presets: LlmPreset[]
-  default_preset: string | null
-  errors: string[]
-  version: string
-  keys: Record<string, LlmKeyStatus>
-  known_params: Record<LlmProtocol, string[]>
-  analyst_presets: AnalystPreset[]
-  default_analyst_preset: string | null
-  interview_presets: InterviewPreset[]
-  default_interview_preset: string | null
-  tailor_presets: TailorPreset[]
-  default_tailor_preset: string | null
-  metadata_presets: MetadataPreset[]
-  default_metadata_preset: string | null
 }
 
 export type GenerationStatus = 'running' | 'done' | 'stopped' | 'error'
@@ -63,6 +114,8 @@ export interface Generation {
   cv_variant_id: number | null
   resume_mode: 'variant' | 'text' | 'pdf'
   resume_filename: string | null
+  command_id: string | null
+  /** A row made before spec 055. */
   preset_id: string | null
   prompt_id: string | null
   provider_id: string
@@ -92,11 +145,18 @@ export interface GenerationsPage {
   total: number
 }
 
-export type GenerationSort = 'date' | 'vacancy' | 'preset' | 'tokens' | 'duration' | 'status' | 'rating'
+export type GenerationSort =
+  | 'date'
+  | 'vacancy'
+  | 'command'
+  | 'tokens'
+  | 'duration'
+  | 'status'
+  | 'rating'
 
 export interface GenerationFilters {
   vacancy_id?: number
-  preset_id?: string
+  command_id?: string
   provider_id?: string
   model?: string
   status?: string
@@ -109,7 +169,7 @@ export interface GenerationFilters {
 }
 
 export interface GenerationSummaryRow {
-  preset_id: string | null
+  command_id: string | null
   provider_id: string
   model: string
   count: number

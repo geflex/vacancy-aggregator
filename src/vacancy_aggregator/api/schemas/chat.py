@@ -5,12 +5,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from vacancy_aggregator.chat.config import (
+from vacancy_aggregator.llm.config import (
     ChatLimits,
     CommandKind,
     ContextBlock,
     FeedReviewSettings,
     LetterLang,
+    Step,
 )
 
 
@@ -22,13 +23,12 @@ class ChatCommandIO(BaseModel):
     prompt: str | None = None
     context: list[ContextBlock] = Field(default_factory=list)
     history: bool = True
-    preset: str | None = None
     lang: LetterLang = "auto"
-    # Spec 052 §6.1: a self-contained feed review command.
+    in_chat: bool | None = None
     provider: str | None = None
     model: str | None = None
     params: dict[str, Any] = Field(default_factory=dict)
-    prompts: dict[str, str] = Field(default_factory=dict)
+    steps: dict[str, Step] = Field(default_factory=dict)
     # Spec 052 §6.1: the run rules live in the command itself.
     review: FeedReviewSettings | None = None
     enabled: bool = True
@@ -41,19 +41,14 @@ class ChatCommandOut(ChatCommandIO):
 
 
 class ChatConfigOut(BaseModel):
-    default_preset: str | None = None
     commands: list[ChatCommandOut]
     limits: ChatLimits
+    default_provider: str | None = None
+    default_model: str | None = None
     errors: list[str]
+    warnings: list[str] = Field(default_factory=list)
     version: str
     default_prompt: str
-
-
-class ChatConfigWrite(BaseModel):
-    default_preset: str | None = None
-    commands: list[ChatCommandIO] = Field(default_factory=list)
-    limits: ChatLimits = Field(default_factory=ChatLimits)
-    version: str | None = None
 
 
 class ChatOut(BaseModel):
@@ -65,7 +60,9 @@ class ChatOut(BaseModel):
     # The chat's own vacancy title; null for a general chat (issue #211).
     vacancy_title: str | None = None
     cv_variant_id: int | None
-    preset_id: str | None
+    provider_id: str | None = None
+    model: str | None = None
+    preset_id: str | None = None
     created_at: datetime
     updated_at: datetime
     message_count: int
@@ -119,14 +116,16 @@ class ChatDetail(ChatOut):
 
 class ChatCreate(BaseModel):
     cv_variant_id: int | None = None
-    preset_id: str | None = None
+    provider_id: str | None = None
+    model: str | None = None
     context_vacancy_id: int | None = None
 
 
 class ChatPatch(BaseModel):
     title: str | None = None
     cv_variant_id: int | None = None
-    preset_id: str | None = None
+    provider_id: str | None = None
+    model: str | None = None
     context_vacancy_id: int | None = None
 
 
@@ -135,7 +134,8 @@ class ChatSend(BaseModel):
     content: str = Field(default="", max_length=100000)
     # The command selected in the composer; the text may already start with `/id`.
     command: str | None = None
-    preset_id: str | None = None
+    provider_id: str | None = None
+    model: str | None = None
     # Only for editing a user message: the new version gets the original's parent.
     parent_id: int | None = None
 

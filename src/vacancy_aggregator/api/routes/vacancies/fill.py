@@ -48,7 +48,7 @@ async def fill_metadata(
     """The model's suggestions for the vacancy: nothing is written (spec §3.2)."""
     vacancy = await _vacancy(session, vacancy_id)
     try:
-        prepared = service.prepare(llm_store.load(), secrets, body.preset_id if body else None)
+        prepared = service.prepare(llm_store.load(), secrets, body.command_id if body else None)
     except service.FillUnavailable as exc:
         raise HTTPException(409, str(exc)) from exc
     except service.FillError as exc:
@@ -66,7 +66,7 @@ async def fill_metadata(
         raise HTTPException(exc.status, str(exc)) from exc
     return FillOut(
         fields=[FillFieldOut(**vars(f)) for f in result.fields],
-        preset_id=result.preset_id,
+        command_id=result.command_id,
         provider_id=result.provider_id,
         model=result.model,
         input_tokens=result.input_tokens,

@@ -1,7 +1,6 @@
 """The chat's context (spec 045 §4.5, §5): parsing, blocks, history and the budget. Pure."""
 
 from vacancy_aggregator.chat.commands import Parsed, help_text, parse_input
-from vacancy_aggregator.chat.config import ChatCommand, ChatLimits
 from vacancy_aggregator.chat.context import (
     MEMORY_CHARS,
     Block,
@@ -12,6 +11,7 @@ from vacancy_aggregator.chat.context import (
     system_part,
     truncate,
 )
+from vacancy_aggregator.llm.config import ChatCommand, ChatLimits
 
 
 def test_parse_input() -> None:

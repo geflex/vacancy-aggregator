@@ -1,15 +1,31 @@
-"""LLM settings and cover letter generations (spec 015)."""
+"""LLM settings and cover letter generations (specs 015 §7, 055 §8)."""
 
 from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from vacancy_aggregator.llm.config import (
+    ChatLimits,
+    CommandKind,
+    ContextBlock,
+    FeedReviewSettings,
+    LetterLang,
+)
+
 
 class LlmKeyStatus(BaseModel):
     set: bool
     last4: str | None = None
     source: Literal["settings", "env"] | None = None
+
+
+class LlmProviderModelIO(BaseModel):
+    id: str
+    name: str = ""
+    pdf_input: bool | None = None
+    context: int | None = None
+    reasoning: bool | None = None
 
 
 class LlmProviderIO(BaseModel):
@@ -19,70 +35,66 @@ class LlmProviderIO(BaseModel):
     base_url: str | None = None
     api_key_env: str | None = None
     pdf_input: bool = False
-
-
-class LlmPresetIO(BaseModel):
-    id: str
-    name: str = ""
-    provider: str
-    model: str
     params: dict[str, Any] = Field(default_factory=dict)
-    # The prompt library's id (spec 050 §4.1); empty — the built-in cover-letter prompt.
+    models: list[LlmProviderModelIO] = Field(default_factory=list)
+
+
+class LlmStepIO(BaseModel):
     prompt: str | None = None
-    pdf_input: bool | None = None
+    model: str | None = None
+    params: dict[str, Any] = Field(default_factory=dict)
 
 
-class AnalystPresetIO(BaseModel):
-    """A preset of an agent (spec 025 §6): a prompt id per step, empty — the built-in one."""
-
+class LlmCommandIO(BaseModel):
     id: str
     name: str = ""
+    description: str = ""
+    kind: CommandKind
+    enabled: bool = True
+    in_chat: bool | None = None
+    provider: str | None = None
+    model: str | None = None
+    params: dict[str, Any] = Field(default_factory=dict)
+    prompt: str | None = None
+    context: list[ContextBlock] = Field(default_factory=list)
+    history: bool = True
+    lang: LetterLang = "auto"
+    steps: dict[str, LlmStepIO] = Field(default_factory=dict)
+    review: FeedReviewSettings | None = None
+
+
+class LlmChatTargetIO(BaseModel):
     provider: str
     model: str
-    params: dict[str, Any] = Field(default_factory=dict)
-    prompts: dict[str, str] = Field(default_factory=dict)
 
 
-# Presets of the interview preparation (spec 026 §9) and of resume tailoring (spec 037 §4.1):
-# the same shape, their own steps.
-InterviewPresetIO = AnalystPresetIO
-TailorPresetIO = AnalystPresetIO
-# The hand fill of the vacancy's metadata (spec 047 §5.1).
-MetadataPresetIO = AnalystPresetIO
+class LlmDefaultsIO(BaseModel):
+    chat: LlmChatTargetIO | None = None
+    cover_letter: str | None = None
+    tailor: str | None = None
+    interview: str | None = None
+    analyst: str | None = None
+    metadata: str | None = None
 
 
 class LlmConfigOut(BaseModel):
     providers: list[LlmProviderIO]
-    presets: list[LlmPresetIO]
-    default_preset: str | None
+    commands: list[LlmCommandIO]
+    defaults: LlmDefaultsIO = Field(default_factory=LlmDefaultsIO)
+    limits: ChatLimits = Field(default_factory=ChatLimits)
     errors: list[str]
+    warnings: list[str] = Field(default_factory=list)
     version: str
     keys: dict[str, LlmKeyStatus]
     known_params: dict[str, list[str]]
-    analyst_presets: list[AnalystPresetIO] = Field(default_factory=list)
-    default_analyst_preset: str | None = None
-    interview_presets: list[InterviewPresetIO] = Field(default_factory=list)
-    default_interview_preset: str | None = None
-    tailor_presets: list[TailorPresetIO] = Field(default_factory=list)
-    default_tailor_preset: str | None = None
-    metadata_presets: list[MetadataPresetIO] = Field(default_factory=list)
-    default_metadata_preset: str | None = None
 
 
 class LlmConfigWrite(BaseModel):
     providers: list[LlmProviderIO]
-    presets: list[LlmPresetIO]
-    default_preset: str | None = None
+    commands: list[LlmCommandIO]
+    defaults: LlmDefaultsIO = Field(default_factory=LlmDefaultsIO)
+    limits: ChatLimits = Field(default_factory=ChatLimits)
     version: str | None = None
-    # Not sent — kept as they are (forms that edit only the cover-letter presets).
-    analyst_presets: list[AnalystPresetIO] | None = None
-    default_analyst_preset: str | None = None
-    interview_presets: list[InterviewPresetIO] | None = None
-    default_interview_preset: str | None = None
-    tailor_presets: list[TailorPresetIO] | None = None
-    default_tailor_preset: str | None = None
-    metadata_presets: list[MetadataPresetIO] | None = None
-    default_metadata_preset: str | None = None
 
 
 class LlmKeyWrite(BaseModel):
@@ -97,7 +109,8 @@ class GenerationOut(BaseModel):
     cv_variant_id: int | None
     resume_mode: str
     resume_filename: str | None
-    preset_id: str | None
+    command_id: str | None
+    preset_id: str | None = None
     prompt_id: str | None
     provider_id: str
     protocol: str
@@ -136,7 +149,7 @@ class GenerationIds(BaseModel):
 
 
 class GenerationSummaryRow(BaseModel):
-    preset_id: str | None
+    command_id: str | None
     provider_id: str
     model: str
     count: int

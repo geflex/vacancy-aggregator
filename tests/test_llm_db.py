@@ -17,29 +17,34 @@ from vacancy_aggregator.llm.store import LlmStore
 pytestmark = pytest.mark.db
 
 LLM = """\
-# my presets
+# my commands
 providers:
   - id: anthropic
     protocol: anthropic
     pdf_input: true
+    models: [claude-sonnet-5-5, claude-haiku-5-5]
   - id: ds
     protocol: openai
     base_url: https://ds.test/v1
     api_key_env: DS_TEST_KEY
-presets:
+commands:
   - id: a
+    kind: cover_letter
     provider: anthropic
     model: claude-sonnet-5-5
     params: {max_tokens: 300}
   - id: d
+    kind: cover_letter
     provider: ds
     model: ds-chat
-default_preset: a
-tailor_presets:
   - id: t
+    kind: tailor
     provider: anthropic
     model: claude-haiku-5-5
-default_tailor_preset: t
+defaults:
+  cover_letter: a
+  tailor: t
+  chat: {provider: anthropic, model: claude-sonnet-5-5}
 """
 
 
@@ -147,13 +152,16 @@ async def _variant(client) -> int:
     return r.json()["id"]
 
 
-async def test_config_presets_and_keys(client) -> None:
+async def test_config_commands_and_keys(client) -> None:
     cfg = (await client.get("/api/llm")).json()
-    assert [p["id"] for p in cfg["presets"]] == ["a", "d"]
+    assert [c["id"] for c in cfg["commands"]] == ["a", "d", "t"]
     assert cfg["keys"]["anthropic"] == {"set": False, "last4": None, "source": None}
     assert "reasoning_effort" in cfg["known_params"]["openai"]
-    assert [p["id"] for p in cfg["tailor_presets"]] == ["t"]
-    assert cfg["default_tailor_preset"] == "t"
+    assert cfg["defaults"]["tailor"] == "t"
+    assert [m["id"] for m in cfg["providers"][0]["models"]] == [
+        "claude-sonnet-5-5",
+        "claude-haiku-5-5",
+    ]
 
     r = await client.put("/api/llm/keys/anthropic", json={"value": "sk-ant-secret-WXYZ"})
     assert r.json() == {"set": True, "last4": "WXYZ", "source": "settings"}
@@ -161,39 +169,56 @@ async def test_config_presets_and_keys(client) -> None:
     assert "sk-ant" not in client.llm_path.read_text(encoding="utf-8")
     assert (await client.put("/api/llm/keys/nope", json={"value": "x"})).status_code == 404
 
-    preset = {
-        "id": "a2",
-        "name": "Мой",
-        "provider": "anthropic",
-        "model": "m",
-        "params": {"top_k": 5},
-    }
-    r = await client.post("/api/llm/presets", json=preset)
-    assert r.status_code == 201, r.text
-    assert (await client.post("/api/llm/presets", json=preset)).status_code == 422
-    r = await client.put("/api/llm/presets/a2", json={**preset, "model": "m2"})
-    assert [p["model"] for p in r.json()["presets"] if p["id"] == "a2"] == ["m2"]
-    bad = await client.post(
-        "/api/llm/presets", json={**preset, "id": "a3", "params": {"stream": 1}}
+    whole = {k: cfg[k] for k in ("providers", "commands", "defaults", "limits", "version")}
+    commands = [
+        *whole["commands"],
+        {
+            "id": "a2",
+            "kind": "cover_letter",
+            "provider": "anthropic",
+            "model": "claude-sonnet-5-5",
+            "params": {"top_k": 5},
+        },
+    ]
+    r = await client.put(
+        "/api/llm",
+        json={
+            **whole,
+            "commands": commands,
+            "defaults": {**whole["defaults"], "cover_letter": "a2"},
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["defaults"]["cover_letter"] == "a2"
+    assert [c["id"] for c in r.json()["commands"]] == ["a", "d", "t", "a2"]
+    # Stale version and an unknown default are refused.
+    assert (
+        await client.put("/api/llm", json={**whole, "version": cfg["version"]})
+    ).status_code == 409
+    bad = await client.put(
+        "/api/llm",
+        json={
+            **whole,
+            "version": None,
+            "defaults": {**whole["defaults"], "cover_letter": "zzz"},
+        },
+    )
+    assert bad.status_code == 422
+    bad = await client.put(
+        "/api/llm",
+        json={
+            **whole,
+            "version": None,
+            "commands": [{**commands[0], "params": {"stream": 1}}],
+        },
     )
     assert bad.status_code == 422 and "stream" in str(bad.json())
-    assert "# my presets" in client.llm_path.read_text(encoding="utf-8")
-
-    cfg = (await client.get("/api/llm")).json()
-    whole = {k: cfg[k] for k in ("providers", "presets", "version")}
-    r = await client.put("/api/llm", json={**whole, "default_preset": "d"})
-    assert r.status_code == 200, r.text
-    assert r.json()["default_preset"] == "d"
-    # A group not sent with the form stays as it was.
-    assert [p["id"] for p in r.json()["tailor_presets"]] == ["t"]
-    assert (await client.put("/api/llm", json={**whole, "default_preset": "d"})).status_code == 409
-    r = await client.put("/api/llm", json={**whole, "version": None, "default_preset": "zzz"})
-    assert r.status_code == 422
+    assert "# my commands" in client.llm_path.read_text(encoding="utf-8")
 
 
 async def test_generate_by_variant_history_and_apply(client) -> None:
     variant = await _variant(client)
-    form = {"lang": "en", "preset_id": "a", "cv_variant_id": str(variant)}
+    form = {"lang": "en", "command_id": "a", "cv_variant_id": str(variant)}
     r = await client.post("/api/vacancies/1/cover-letter", data=form)
     assert r.status_code == 409  # no key yet
     client.secrets.set("anthropic", "sk-ant-0000")
@@ -252,8 +277,8 @@ async def test_generate_by_variant_history_and_apply(client) -> None:
 
     # Sorting by a column: its first direction by default, the unrated one last either way.
     assert await models(order="asc") == ["claude-sonnet-5-5", "ds-x"]
-    assert await models(sort="preset") == ["claude-sonnet-5-5", "ds-x"]
-    assert await models(sort="preset", order="desc") == ["ds-x", "claude-sonnet-5-5"]
+    assert await models(sort="command") == ["claude-sonnet-5-5", "ds-x"]
+    assert await models(sort="command", order="desc") == ["ds-x", "claude-sonnet-5-5"]
     assert await models(sort="rating", order="asc") == ["claude-sonnet-5-5", "ds-x"]
     summary = (await client.get("/api/llm/generations/summary")).json()
     assert {(s["model"], s["count"], s["avg_rating"]) for s in summary} == {
@@ -284,7 +309,7 @@ async def test_generate_by_file(client) -> None:
     md = {"resume": ("cv.md", "# Иван\nPython, 5 лет".encode(), "text/markdown")}
     events = lines(
         await client.post(
-            "/api/vacancies/1/cover-letter", data={"lang": "ru", "preset_id": "a"}, files=md
+            "/api/vacancies/1/cover-letter", data={"lang": "ru", "command_id": "a"}, files=md
         )
     )
     assert "Python, 5 лет" in client.provider.body()["messages"][0]["content"][-1]["text"]
@@ -294,7 +319,7 @@ async def test_generate_by_file(client) -> None:
     pdf = {"resume": ("cv.pdf", _pdf("Python developer"), "application/pdf")}
     lines(
         await client.post(
-            "/api/vacancies/1/cover-letter", data={"lang": "ru", "preset_id": "a"}, files=pdf
+            "/api/vacancies/1/cover-letter", data={"lang": "ru", "command_id": "a"}, files=pdf
         )
     )
     content = client.provider.body()["messages"][0]["content"]
@@ -303,7 +328,7 @@ async def test_generate_by_file(client) -> None:
 
     lines(
         await client.post(
-            "/api/vacancies/1/cover-letter", data={"lang": "ru", "preset_id": "d"}, files=pdf
+            "/api/vacancies/1/cover-letter", data={"lang": "ru", "command_id": "d"}, files=pdf
         )
     )
     user = client.provider.body()["messages"][-1]["content"]
@@ -314,7 +339,7 @@ async def test_generate_by_file(client) -> None:
         ({"resume": ("scan.pdf", _pdf(None), "application/pdf")}, "текстового слоя"),
     ):
         r = await client.post(
-            "/api/vacancies/1/cover-letter", data={"lang": "ru", "preset_id": "d"}, files=files
+            "/api/vacancies/1/cover-letter", data={"lang": "ru", "command_id": "d"}, files=files
         )
         assert r.status_code == 422 and message in r.text
 
@@ -335,7 +360,7 @@ async def test_generate_by_snapshot_and_library_file(client, db, monkeypatch) ->
     lines(
         await client.post(
             "/api/vacancies/1/cover-letter",
-            data={"lang": "ru", "preset_id": "a", "cv_variant_id": str(variant)},
+            data={"lang": "ru", "command_id": "a", "cv_variant_id": str(variant)},
         )
     )
     variant_prompt = client.provider.body()["messages"][0]["content"][-1]["text"]
@@ -349,7 +374,7 @@ async def test_generate_by_snapshot_and_library_file(client, db, monkeypatch) ->
     events = lines(
         await client.post(
             "/api/vacancies/1/cover-letter",
-            data={"lang": "ru", "preset_id": "a", "cv_snapshot_id": str(snapshot["id"])},
+            data={"lang": "ru", "command_id": "a", "cv_snapshot_id": str(snapshot["id"])},
         )
     )
     prompt = client.provider.body()["messages"][0]["content"][-1]["text"]
@@ -364,7 +389,7 @@ async def test_generate_by_snapshot_and_library_file(client, db, monkeypatch) ->
         row.resolved = None
     r = await client.post(
         "/api/vacancies/1/cover-letter",
-        data={"lang": "ru", "preset_id": "a", "cv_snapshot_id": str(snapshot["id"])},
+        data={"lang": "ru", "command_id": "a", "cv_snapshot_id": str(snapshot["id"])},
     )
     assert r.status_code == 422 and "итогового резюме" in r.text
 
@@ -377,7 +402,7 @@ async def test_generate_by_snapshot_and_library_file(client, db, monkeypatch) ->
     events = lines(
         await client.post(
             "/api/vacancies/1/cover-letter",
-            data={"lang": "ru", "preset_id": "a", "cv_file_id": str(file_id)},
+            data={"lang": "ru", "command_id": "a", "cv_file_id": str(file_id)},
         )
     )
     assert "Go, 3 года" in client.provider.body()["messages"][0]["content"][-1]["text"]
@@ -390,14 +415,14 @@ async def test_generate_by_snapshot_and_library_file(client, db, monkeypatch) ->
     )
     r = await client.post(
         "/api/vacancies/1/cover-letter",
-        data={"lang": "ru", "preset_id": "a", "cv_file_id": str(pdf.json()["id"])},
+        data={"lang": "ru", "command_id": "a", "cv_file_id": str(pdf.json()["id"])},
     )
     assert r.status_code == 422 and "TXT или MD" in r.text
 
     # Two inputs at once.
     both = {
         "lang": "ru",
-        "preset_id": "a",
+        "command_id": "a",
         "cv_snapshot_id": str(snapshot["id"]),
         "cv_file_id": str(file_id),
     }
@@ -414,7 +439,7 @@ async def test_generate_by_document(client, monkeypatch) -> None:
     monkeypatch.setattr(latex, "build", build)
     client.secrets.set("ds", "ds-key-1234")
     doc = (await client.post("/api/cv/documents", json={"origin": "empty", "name": "Моё"})).json()
-    form = {"lang": "ru", "preset_id": "d", "cv_document_id": str(doc["id"])}
+    form = {"lang": "ru", "command_id": "d", "cv_document_id": str(doc["id"])}
     events = lines(await client.post("/api/vacancies/1/cover-letter", data=form))
     user = client.provider.body()["messages"][-1]["content"]
     assert "TeX resume: Python" in user
@@ -425,7 +450,7 @@ async def test_generate_by_document(client, monkeypatch) -> None:
 
     # A `.tex` from the application dialog's «Файл» mode — its PDF as well.
     tex = {"resume": ("my cv.tex", b"\\documentclass{article}", "text/x-tex")}
-    data = {"lang": "ru", "preset_id": "d"}
+    data = {"lang": "ru", "command_id": "d"}
     events = lines(await client.post("/api/vacancies/1/cover-letter", data=data, files=tex))
     g = (await client.get(f"/api/llm/generations/{events[0]['generation_id']}")).json()
     assert (g["resume_mode"], g["resume_filename"]) == ("text", "my cv.pdf")
@@ -440,7 +465,7 @@ async def test_provider_error_is_kept(client) -> None:
     md = {"resume": ("cv.txt", b"Python", "text/plain")}
     events = lines(
         await client.post(
-            "/api/vacancies/1/cover-letter", data={"lang": "ru", "preset_id": "a"}, files=md
+            "/api/vacancies/1/cover-letter", data={"lang": "ru", "command_id": "a"}, files=md
         )
     )
     assert events[-1] == {"error": "HTTP 400: temperature: unsupported parameter"}

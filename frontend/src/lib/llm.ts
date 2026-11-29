@@ -1,5 +1,5 @@
 import { ApiError, request } from '../api/client'
-import type { Generation, LlmConfig, LlmPreset } from '../api/types'
+import type { CommandKind, Generation, LlmCommand, LlmProvider } from '../api/types'
 
 export type StreamEvent =
   | { generation_id: number }
@@ -43,32 +43,46 @@ export async function readNdjson<E>(response: Response, onEvent: (e: E) => void)
   if (buffer.trim()) onEvent(JSON.parse(buffer) as E)
 }
 
-/** What can be changed for one generation (spec 015 §4.2 p.2). */
-export interface PresetDraft {
-  provider: string
-  model: string
-  params: Record<string, unknown>
-  /** The prompt library's id; empty — the built-in prompt. */
-  prompt: string | null
-  pdf_input: boolean | null
+export const commandTitle = (c: { id: string; name?: string }) => c.name || c.id
+
+export const KIND_LABEL: Record<CommandKind, string> = {
+  prompt: 'Промпт',
+  cover_letter: 'Сопроводительное',
+  tailor: 'Адаптация резюме',
+  interview: 'Подготовка к собеседованию',
+  analyst: 'Аналитик',
+  metadata: 'Дозаполнение метаданных',
+  feed_review: 'Разбор ленты',
 }
 
-export const draftOf = (p: LlmPreset): PresetDraft => ({
-  provider: p.provider,
-  model: p.model,
-  params: p.params ?? {},
-  prompt: p.prompt ?? null,
-  pdf_input: p.pdf_input ?? null,
-})
-
-export const sameDraft = (a: PresetDraft, b: PresetDraft) => JSON.stringify(a) === JSON.stringify(b)
-
-export function pdfInput(config: LlmConfig, draft: PresetDraft): boolean {
-  if (draft.pdf_input !== null) return draft.pdf_input
-  return !!config.providers.find((p) => p.id === draft.provider)?.pdf_input
+/** Parameters layered over inherited ones (spec 055 §4.2): `null` removes the key. */
+export function mergeParams(base: Record<string, unknown>, override: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...base }
+  for (const [key, value] of Object.entries(override)) {
+    if (value === null) delete out[key]
+    else out[key] = value
+  }
+  return out
 }
 
-export const presetTitle = (p: { id: string; name?: string }) => p.name || p.id
+/** Provider → command → step (spec 055 §4.2); a step is optional. */
+export function effectiveParams(
+  provider: LlmProvider | undefined,
+  command: Pick<LlmCommand, 'params'>,
+  step?: { params: Record<string, unknown> },
+): Record<string, unknown> {
+  const merged = mergeParams(provider?.params ?? {}, command.params)
+  return step ? mergeParams(merged, step.params) : merged
+}
+
+export const providerModel = (provider: LlmProvider | undefined, id: string | null | undefined) =>
+  provider?.models.find((m) => m.id === id) ?? null
+
+/** A model missing from the provider's manual list is a warning, not an error (spec 055 §4.1). */
+export function modelWarning(provider: LlmProvider | undefined, model: string | null | undefined): string | null {
+  if (!provider || !model?.trim() || provider.models.length === 0) return null
+  return provider.models.some((m) => m.id === model) ? null : `модели «${model}» нет в списке провайдера`
+}
 
 /** A parameter value as typed in the editor: number, bool, null, JSON object/array, or string. */
 export function parseValue(text: string): unknown {

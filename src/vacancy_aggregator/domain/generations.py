@@ -13,14 +13,14 @@ from vacancy_aggregator.db.session import rowcount
 STATUSES = ("running", "done", "stopped", "error")
 STALE_AFTER = timedelta(minutes=10)
 
-type Sort = Literal["date", "vacancy", "preset", "tokens", "duration", "status", "rating"]
+type Sort = Literal["date", "vacancy", "command", "tokens", "duration", "status", "rating"]
 type Order = Literal["asc", "desc"]
 
 # A column's first direction when the order is not given (spec 001 §8.0, 015 §5.2).
 FIRST_ORDER: dict[str, Order] = {
     "date": "desc",
     "vacancy": "asc",
-    "preset": "asc",
+    "command": "asc",
     "tokens": "desc",
     "duration": "desc",
     "status": "asc",
@@ -35,7 +35,7 @@ class GenerationNotFound(LookupError):
 @dataclass(frozen=True)
 class Filters:
     vacancy_id: int | None = None
-    preset_id: str | None = None
+    command_id: str | None = None
     provider_id: str | None = None
     model: str | None = None
     status: str | None = None
@@ -96,8 +96,8 @@ def _filtered[*Ts](query: Select[*Ts], f: Filters) -> Select[*Ts]:
     conditions = []
     if f.vacancy_id is not None:
         conditions.append(LlmGeneration.vacancy_id == f.vacancy_id)
-    if f.preset_id:
-        conditions.append(LlmGeneration.preset_id == f.preset_id)
+    if f.command_id:
+        conditions.append(LlmGeneration.command_id == f.command_id)
     if f.provider_id:
         conditions.append(LlmGeneration.provider_id == f.provider_id)
     if f.model:
@@ -120,7 +120,7 @@ async def list_(
     keys: dict[str, list[Any]] = {
         "date": [g.created_at],
         "vacancy": [Vacancy.effective_title],
-        "preset": [g.preset_id, g.model],
+        "command": [g.command_id, g.model],
         "tokens": [g.input_tokens + g.output_tokens],
         "duration": [g.duration_ms],
         "status": [g.status],
@@ -197,7 +197,7 @@ async def mark_applied(session: AsyncSession, generation_id: int, vacancy_id: in
 
 @dataclass(frozen=True)
 class SummaryRow:
-    preset_id: str | None
+    command_id: str | None
     provider_id: str
     model: str
     count: int
@@ -216,7 +216,7 @@ async def summary(session: AsyncSession) -> list[SummaryRow]:
     done = g.status != "error"
     query = (
         select(
-            g.preset_id,
+            g.command_id,
             g.provider_id,
             g.model,
             func.count(),
@@ -229,7 +229,7 @@ async def summary(session: AsyncSession) -> list[SummaryRow]:
             func.count().filter(g.status == "error"),
         )
         .where(g.status != "running")
-        .group_by(g.preset_id, g.provider_id, g.model)
+        .group_by(g.command_id, g.provider_id, g.model)
         .order_by(func.count().desc())
     )
     out = []

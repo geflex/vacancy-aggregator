@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 
-from vacancy_aggregator.chat.config import ChatCommand
+from vacancy_aggregator.llm.config import ChatCommand
 
 # A command only at the very beginning: `/id` or `/id text`; `text /id` is a free request.
 COMMAND_RE = re.compile(r"^/([a-z0-9][a-z0-9_.-]*)(?:\s+([\s\S]*))?$")

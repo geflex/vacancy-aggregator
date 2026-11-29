@@ -36,6 +36,7 @@ def _out(row: CvAdaptation) -> CvAdaptationOut:
         variant_id=row.variant_id,
         vacancy_id=row.vacancy_id,
         lang=row.lang,
+        command_id=row.command_id,
         preset_id=row.preset_id,
         provider_id=row.provider_id,
         protocol=row.protocol,
@@ -77,7 +78,7 @@ async def generate_adaptation(
     """Generate suggestions; an error of the model is a row with `error`, not an HTTP error."""
     variant = await _variant(session, variant_id)
     try:
-        prepared = tailor.prepare(llm_store.load(), secrets, body.preset_id if body else None)
+        prepared = tailor.prepare(llm_store.load(), secrets, body.command_id if body else None)
     except TailorUnavailable as exc:
         raise _unavailable(exc) from exc
     writer = tailor.writer_for(prepared)

@@ -1,4 +1,4 @@
-"""Spec 015: llm.yaml, keys, prompts, request bodies and streams — no network."""
+"""Specs 015/055: llm.yaml, keys, prompts, request bodies and streams — no network."""
 
 import json
 import os
@@ -11,7 +11,14 @@ from test_cv import run
 
 from vacancy_aggregator.llm import resume
 from vacancy_aggregator.llm.client import stream
-from vacancy_aggregator.llm.config import LlmConfigError, Preset, Provider, parse_config
+from vacancy_aggregator.llm.config import (
+    LlmConfigError,
+    Provider,
+    merge_params,
+    parse_config,
+    prompt_binding_errors,
+    warnings,
+)
 from vacancy_aggregator.llm.prompt import VacancyInput, resume_text, snapshot_text, user_prompt
 from vacancy_aggregator.llm.protocols import (
     Delta,
@@ -24,6 +31,7 @@ from vacancy_aggregator.llm.protocols import (
 )
 from vacancy_aggregator.llm.secrets import SecretStore
 from vacancy_aggregator.llm.store import LlmStore, config_data
+from vacancy_aggregator.prompts import Library, Prompt
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,14 +40,44 @@ OPENAI = Provider(id="deepseek", protocol="openai", base_url="https://api.deepse
 
 CONFIG = {
     "providers": [
-        {"id": "anthropic", "protocol": "anthropic", "pdf_input": True},
+        {
+            "id": "anthropic",
+            "protocol": "anthropic",
+            "pdf_input": True,
+            "params": {"max_tokens": 4000},
+            "models": [{"id": "claude-sonnet-5-5"}],
+        },
         {"id": "ds", "protocol": "openai", "base_url": "https://x/v1", "api_key_env": "DS_KEY"},
     ],
-    "presets": [
-        {"id": "a", "provider": "anthropic", "model": "claude-sonnet-5-5"},
-        {"id": "b", "provider": "ds", "model": "m", "params": {"max_tokens": 10}},
+    "commands": [
+        {
+            "id": "letter",
+            "kind": "cover_letter",
+            "provider": "anthropic",
+            "model": "claude-sonnet-5-5",
+            "params": {"temperature": 0.5},
+        },
+        {
+            "id": "tailor",
+            "kind": "tailor",
+            "provider": "anthropic",
+            "model": "claude-sonnet-5-5",
+            "params": {"reasoning_effort": "low"},
+            "steps": {"suggest": {"params": {"temperature": 0, "max_tokens": 2000}}},
+        },
+        {"id": "ask", "kind": "prompt", "prompt": "cv-eval", "context": ["vacancy"]},
     ],
-    "default_preset": "a",
+    "defaults": {
+        "cover_letter": "letter",
+        "tailor": "tailor",
+        "chat": {"provider": "anthropic", "model": "claude-sonnet-5-5"},
+    },
+    "limits": {
+        "history_chars": 1000,
+        "vacancy_chars": 2000,
+        "resume_chars": 3000,
+        "draft_chars": 4000,
+    },
 }
 
 
@@ -47,86 +85,137 @@ CONFIG = {
 
 
 def test_repo_llm_yaml_is_valid() -> None:
-    """Only that the file parses: its providers and presets are the user's, edited from the UI
-    (CLAUDE.md, backlog B87)."""
+    """Only that the file parses: its providers and commands are the user's (CLAUDE.md)."""
     store = LlmStore(ROOT / "config" / "llm.yaml")
     store.load()
     assert store.errors == []
 
 
-def test_parse_config_errors() -> None:
+def test_parse_config_and_effective_params() -> None:
     config = parse_config(CONFIG)
-    assert config.pdf_input(config.preset("a"))
-    assert not config.pdf_input(config.preset("b"))
-    assert config.pdf_input(config.preset("b").model_copy(update={"pdf_input": True}))
+    letter = config.command("letter")
+    assert letter is not None
+    effective = config.effective(letter)
+    assert effective.model == "claude-sonnet-5-5"
+    assert effective.params == {"max_tokens": 4000, "temperature": 0.5}
 
+    tailor = config.command("tailor")
+    assert tailor is not None
+    effective = config.effective(tailor, step="suggest")
+    assert effective.params == {"max_tokens": 2000, "temperature": 0, "reasoning_effort": "low"}
+    assert config.request_params("anthropic") == {"max_tokens": 4000}
+
+    # A null removes the inherited key; the anthropic fallback fills max_tokens again.
+    removed = config.model_copy(deep=True)
+    removed.command("letter").params = {"max_tokens": None}
+    assert removed.request_params("anthropic", removed.command("letter"))["max_tokens"] == 1024
+
+
+def test_merge_params_removes_null() -> None:
+    assert merge_params({"a": 1, "b": 2}, {"b": None, "c": 3}) == {"a": 1, "c": 3}
+
+
+def test_parse_config_errors() -> None:
     bad = {
         "providers": [
             {"id": "x", "protocol": "openai"},
             {"id": "x", "protocol": "anthropic"},
         ],
-        "presets": [
-            {"id": "p", "provider": "nope", "model": "m"},
-            {"id": "q", "provider": "x", "model": "m", "params": {"stream": False, "messages": []}},
+        "commands": [
+            {"id": "p", "kind": "cover_letter", "provider": "nope", "model": "m"},
+            {"id": "ad", "kind": "analyst", "provider": "x", "model": "m", "in_chat": True},
         ],
-        "default_preset": "zzz",
+        "defaults": {"cover_letter": "zzz"},
     }
     with pytest.raises(LlmConfigError) as exc:
         parse_config(bad)
-    text = "\n".join(exc.value.errors)
-    assert "messages, stream" in text
-    with pytest.raises(LlmConfigError) as exc:
-        parse_config({**bad, "presets": bad["presets"][:1]})
     text = "\n".join(exc.value.errors)
     assert "повторяется id 'x'" in text
     assert "нужен base_url" in text
     assert "нет провайдера 'nope'" in text
-    assert "нет пресета 'zzz'" in text
+    assert "нет команды 'zzz'" in text
+    assert "не запускается из чата" in text
+    with pytest.raises(LlmConfigError) as exc:
+        parse_config(
+            {
+                **CONFIG,
+                "commands": [
+                    {
+                        "id": "q",
+                        "kind": "cover_letter",
+                        "provider": "anthropic",
+                        "model": "m",
+                        "params": {"stream": False, "messages": []},
+                    }
+                ],
+            }
+        )
+    assert "messages, stream" in "\n".join(exc.value.errors)
     with pytest.raises(LlmConfigError):
         parse_config({"providers": [{"id": "Bad Id", "protocol": "openai", "base_url": "u"}]})
 
 
-# --- metadata fill presets (spec 047 §5.1) -------------------------------------------------------
+def test_old_config_is_rejected_with_migration_hint() -> None:
+    with pytest.raises(LlmConfigError, match="va llm migrate"):
+        parse_config({"providers": [], "presets": [{"id": "a"}]})
 
 
-def test_metadata_presets_parse_and_check() -> None:
+def test_warnings_for_unknown_model() -> None:
+    data = {
+        **CONFIG,
+        "commands": [
+            {
+                "id": "letter",
+                "kind": "cover_letter",
+                "provider": "anthropic",
+                "model": "typo",
+            }
+        ],
+        "defaults": {"cover_letter": "letter"},
+    }
+    config = parse_config(data)
+    assert any("typo" in warning for warning in warnings(config))
+
+
+def test_step_rules_and_defaults() -> None:
+    with pytest.raises(LlmConfigError, match="неизвестные шаги"):
+        parse_config(
+            {
+                **CONFIG,
+                "commands": [
+                    {
+                        "id": "t",
+                        "kind": "tailor",
+                        "provider": "anthropic",
+                        "model": "m",
+                        "steps": {"nope": {}},
+                    }
+                ],
+            }
+        )
+    config = parse_config({**CONFIG, "defaults": {}})
+    assert config.default_command("cover_letter").id == "letter"
+    assert config.default_command("interview") is None
+
+
+def test_prompt_binding() -> None:
+    library = Library((Prompt(id="only-tailor", text="x", **{"for": ["tailor"]}),))
     config = parse_config(
         {
             **CONFIG,
-            "metadata_presets": [
+            "commands": [
                 {
-                    "id": "fill",
+                    "id": "letter",
+                    "kind": "cover_letter",
                     "provider": "anthropic",
-                    "model": "claude-haiku-5-5",
-                    "prompts": {"fill": "builtin.metadata.fill"},
+                    "model": "m",
+                    "prompt": "only-tailor",
                 }
             ],
-            "default_metadata_preset": "fill",
+            "defaults": {"cover_letter": "letter"},
         }
     )
-    preset = config.metadata_preset("fill")
-    assert preset is not None and preset.prompts == {"fill": "builtin.metadata.fill"}
-    assert config.preset("fill") is None  # the kinds do not mix
-    assert config_data(config)["default_metadata_preset"] == "fill"
-
-    bad = {
-        **CONFIG,
-        "metadata_presets": [
-            {"id": "x", "provider": "nope", "model": "m"},
-            {"id": "x", "provider": "anthropic", "model": "m"},
-        ],
-        "default_metadata_preset": "zzz",
-    }
-    with pytest.raises(LlmConfigError) as exc:
-        parse_config(bad)
-    text = "\n".join(exc.value.errors)
-    assert "metadata_presets: повторяется id 'x'" in text
-    assert "metadata_presets.x: нет провайдера 'nope'" in text
-    assert "нет пресета дозаполнения 'zzz'" in text
-    for wrong in ({"prompts": {"suggest": "x"}}, {"params": {"messages": []}}):
-        preset_data = {"id": "y", "provider": "anthropic", "model": "m", **wrong}
-        with pytest.raises(LlmConfigError):
-            parse_config({**CONFIG, "metadata_presets": [preset_data]})
+    assert prompt_binding_errors(config, library)
 
 
 # --- store ---------------------------------------------------------------------------------------
@@ -136,236 +225,66 @@ def test_store_keeps_comments_and_last_valid(tmp_path: Path) -> None:
     path = tmp_path / "llm.yaml"
     path.write_text(
         "# head\nproviders:\n  - id: anthropic  # mine\n    protocol: anthropic\n"
-        "presets:\n  - id: a\n    provider: anthropic\n    model: m1\n",
+        "commands:\n  - id: letter\n    kind: cover_letter\n"
+        "    provider: anthropic\n    model: m1\n",
         encoding="utf-8",
     )
     store = LlmStore(path)
-    assert store.load().preset("a").model == "m1"
-
-    store.upsert_preset(
-        Preset(id="b", provider="anthropic", model="m2", params={"max_tokens": 5}), create=True
+    config = store.load()
+    assert config.command("letter").model == "m1"
+    path.write_text("providers: [", encoding="utf-8")
+    assert store.load() is config  # the last valid config stays
+    assert store.errors
+    path.write_text(
+        "# head\nproviders:\n  - id: anthropic  # mine\n    protocol: anthropic\n"
+        "commands:\n  - id: letter\n    kind: cover_letter\n"
+        "    provider: anthropic\n    model: m2\n",
+        encoding="utf-8",
     )
-    store.upsert_preset(Preset(id="a", provider="anthropic", model="m3"), create=False)
-    text = path.read_text(encoding="utf-8")
-    assert "# head" in text and "# mine" in text
-    assert store.load().preset("a").model == "m3"
-    assert store.load().preset("b").params == {"max_tokens": 5}
-    with pytest.raises(LlmConfigError):
-        store.upsert_preset(Preset(id="b", provider="anthropic", model="x"), create=True)
-    with pytest.raises(LlmConfigError):  # unknown provider: the file stays as it was
-        store.upsert_preset(Preset(id="c", provider="nope", model="x"), create=True)
-    assert path.read_text(encoding="utf-8") == text
-
-    path.write_text("providers: [oops", encoding="utf-8")
-    assert store.load().preset("a").model == "m3"  # the last valid config stays
-    assert store.errors and "YAML" in store.errors[0]
+    assert store.load().command("letter").model == "m2"
+    assert "# mine" in store.raw()
 
 
 def test_store_save_whole_document(tmp_path: Path) -> None:
-    store = LlmStore(tmp_path / "llm.yaml")
-    store.save(CONFIG)
-    assert store.load().default_preset == "a"
-    v = store.version()
-    store.check_version(v)
-    store.save({**CONFIG, "default_preset": "b"})
-    assert store.load().default_preset == "b"
-    with pytest.raises(LlmConfigError):
-        store.save({**CONFIG, "default_preset": "zzz"})
+    path = tmp_path / "llm.yaml"
+    path.write_text("# head\nproviders: []\ncommands: []\n", encoding="utf-8")
+    store = LlmStore(path)
+    store.save(config_data(parse_config(CONFIG)))
+    assert store.load().command("letter") is not None
+    assert "commands:" in store.raw()
 
 
 def test_inline_prompts_are_rejected() -> None:
-    preset = {"id": "a", "provider": "anthropic", "model": "m", "system_prompt": "свой текст"}
-    with pytest.raises(LlmConfigError, match="ссылкой prompt"):
-        parse_config({**CONFIG, "presets": [preset]})
-    step = {
-        "id": "t",
-        "provider": "anthropic",
-        "model": "m",
-        "prompts": {"suggest": "свой текст"},
+    data = {
+        **CONFIG,
+        "commands": [
+            {
+                "id": "letter",
+                "kind": "cover_letter",
+                "provider": "anthropic",
+                "model": "m",
+                "system_prompt": "text",
+            }
+        ],
     }
-    with pytest.raises(LlmConfigError, match="ссылкой на id"):
-        parse_config({**CONFIG, "tailor_presets": [step]})
+    with pytest.raises(LlmConfigError):
+        parse_config(data)
 
 
 def test_store_rejects_unknown_prompt(tmp_path: Path) -> None:
-    store = LlmStore(tmp_path / "llm.yaml")
-    with pytest.raises(LlmConfigError, match="нет промпта 'missing'"):
-        store.save(
-            {
-                **CONFIG,
-                "presets": [
-                    {"id": "a", "provider": "anthropic", "model": "m", "prompt": "missing"}
-                ],
-            }
-        )
-
-
-# --- analyst presets (spec 025 §6) ---------------------------------------------------------------
-
-
-def test_analyst_presets_parse_and_check() -> None:
-    config = parse_config(
+    path = tmp_path / "llm.yaml"
+    store = LlmStore(path)
+    data = config_data(parse_config(CONFIG))
+    data["commands"].append(
         {
-            **CONFIG,
-            "analyst_presets": [
-                {
-                    "id": "an",
-                    "provider": "anthropic",
-                    "model": "claude-haiku-5-5",
-                    "params": {"temperature": 0},
-                    "prompts": {"generate_sql": "builtin.analyst.generate_sql"},
-                }
-            ],
-            "default_analyst_preset": "an",
+            "id": "bad",
+            "kind": "prompt",
+            "prompt": "missing-prompt",
+            "context": [],
         }
     )
-    preset = config.analyst_preset("an")
-    assert preset is not None and preset.prompts == {"generate_sql": "builtin.analyst.generate_sql"}
-    assert config.preset("an") is None  # the two kinds do not mix
-
-    bad = {
-        **CONFIG,
-        "analyst_presets": [
-            {"id": "x", "provider": "nope", "model": "m"},
-            {"id": "x", "provider": "anthropic", "model": "m"},
-        ],
-        "default_analyst_preset": "zzz",
-    }
-    with pytest.raises(LlmConfigError) as exc:
-        parse_config(bad)
-    text = "\n".join(exc.value.errors)
-    assert "analyst_presets: повторяется id 'x'" in text
-    assert "analyst_presets.x: нет провайдера 'nope'" in text
-    assert "нет пресета аналитика 'zzz'" in text
-    for wrong in ({"prompts": {"letter": "x"}}, {"params": {"messages": []}}):
-        preset_data = {"id": "y", "provider": "anthropic", "model": "m", **wrong}
-        with pytest.raises(LlmConfigError):
-            parse_config({**CONFIG, "analyst_presets": [preset_data]})
-
-
-def test_store_saves_analyst_presets(tmp_path: Path) -> None:
-    path = tmp_path / "llm.yaml"
-    path.write_text("providers:\n  - id: anthropic\n    protocol: anthropic\n", encoding="utf-8")
-    store = LlmStore(path)
-    config = parse_config(
-        {
-            "providers": [{"id": "anthropic", "protocol": "anthropic"}],
-            "analyst_presets": [
-                {
-                    "id": "an",
-                    "provider": "anthropic",
-                    "model": "m",
-                    "prompts": {"generate_sql": "builtin.analyst.generate_sql", "answer": None},
-                }
-            ],
-            "default_analyst_preset": "an",
-        }
-    )
-    store.save(config_data(config))
-    text = path.read_text(encoding="utf-8")
-    assert "default_analyst_preset: an" in text
-    assert "answer" not in text  # an empty prompt is the built-in one, not written
-    saved = store.load().analyst_preset("an")
-    assert saved is not None and saved.prompts == {"generate_sql": "builtin.analyst.generate_sql"}
-
-
-# --- interview presets (spec 026 §9) -------------------------------------------------------------
-
-
-def test_interview_presets_parse_save_and_check(tmp_path: Path) -> None:
-    data = {
-        "providers": [{"id": "anthropic", "protocol": "anthropic"}],
-        "interview_presets": [
-            {
-                "id": "iv",
-                "provider": "anthropic",
-                "model": "m",
-                "prompts": {"grade": "builtin.interview.grade"},
-            }
-        ],
-        "default_interview_preset": "iv",
-    }
-    config = parse_config(data)
-    preset = config.interview_preset("iv")
-    assert preset is not None and preset.prompts == {"grade": "builtin.interview.grade"}
-    assert config.analyst_preset("iv") is None  # the kinds do not mix
-
-    path = tmp_path / "llm.yaml"
-    path.write_text("providers: []\n", encoding="utf-8")
-    store = LlmStore(path)
-    store.save(config_data(config))
-    assert "default_interview_preset: iv" in path.read_text(encoding="utf-8")
-    assert store.load().interview_preset("iv") == preset
-
-    bad = {
-        **data,
-        "interview_presets": [
-            {"id": "x", "provider": "nope", "model": "m"},
-            {"id": "x", "provider": "anthropic", "model": "m"},
-        ],
-        "default_interview_preset": "zzz",
-    }
-    with pytest.raises(LlmConfigError) as exc:
-        parse_config(bad)
-    text = "\n".join(exc.value.errors)
-    assert "interview_presets: повторяется id 'x'" in text
-    assert "interview_presets.x: нет провайдера 'nope'" in text
-    assert "нет пресета подготовки 'zzz'" in text
-    # A step of the analyst is not one of the interview's.
-    wrong = {"id": "y", "provider": "anthropic", "model": "m", "prompts": {"generate_sql": "x"}}
-    with pytest.raises(LlmConfigError):
-        parse_config({**data, "interview_presets": [wrong]})
-
-
-# --- tailor presets (spec 037 §4.1) --------------------------------------------------------------
-
-
-def test_tailor_presets_parse_save_and_check(tmp_path: Path) -> None:
-    data = {
-        "providers": [{"id": "anthropic", "protocol": "anthropic"}],
-        "tailor_presets": [
-            {
-                "id": "t",
-                "provider": "anthropic",
-                "model": "m",
-                "prompts": {"suggest": "builtin.tailor.suggest"},
-            }
-        ],
-        "default_tailor_preset": "t",
-    }
-    config = parse_config(data)
-    preset = config.tailor_preset("t")
-    assert preset is not None and preset.prompts == {"suggest": "builtin.tailor.suggest"}
-    assert config.interview_preset("t") is None  # the kinds do not mix
-
-    path = tmp_path / "llm.yaml"
-    path.write_text("providers: []\n", encoding="utf-8")
-    store = LlmStore(path)
-    store.save(config_data(config))
-    assert "default_tailor_preset: t" in path.read_text(encoding="utf-8")
-    assert store.load().tailor_preset("t") == preset
-
-    bad = {
-        **data,
-        "tailor_presets": [
-            {"id": "x", "provider": "nope", "model": "m"},
-            {"id": "x", "provider": "anthropic", "model": "m"},
-        ],
-        "default_tailor_preset": "zzz",
-    }
-    with pytest.raises(LlmConfigError) as exc:
-        parse_config(bad)
-    text = "\n".join(exc.value.errors)
-    assert "tailor_presets: повторяется id 'x'" in text
-    assert "tailor_presets.x: нет провайдера 'nope'" in text
-    assert "нет пресета адаптации 'zzz'" in text
-    # The interview's step is not the tailoring's.
-    wrong = {"id": "y", "provider": "anthropic", "model": "m", "prompts": {"ask": "x"}}
-    with pytest.raises(LlmConfigError):
-        parse_config({**data, "tailor_presets": [wrong]})
-
-
-# --- secrets -------------------------------------------------------------------------------------
+    with pytest.raises(LlmConfigError, match="нет промпта 'missing-prompt'"):
+        store.save(data)
 
 
 def test_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

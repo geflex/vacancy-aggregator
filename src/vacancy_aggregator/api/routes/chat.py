@@ -6,7 +6,6 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
 from vacancy_aggregator.api.deps import (
-    ChatStoreDep,
     LlmHttpDep,
     LlmStoreDep,
     SecretStoreDep,
@@ -19,7 +18,6 @@ from vacancy_aggregator.api.schemas import (
     ChatCommandIO,
     ChatCommandOut,
     ChatConfigOut,
-    ChatConfigWrite,
     ChatCreate,
     ChatDetail,
     ChatMessageDetail,
@@ -31,107 +29,58 @@ from vacancy_aggregator.api.schemas import (
     DraftSaved,
 )
 from vacancy_aggregator.chat import context, service, threads
-from vacancy_aggregator.chat.config import (
-    ChatCommand,
-    ChatConfig,
-    ChatConfigError,
-    config_data,
-    parse_chat_config,
-)
-from vacancy_aggregator.chat.store import ChatConfigStore
-from vacancy_aggregator.config.store import StaleConfigError
 from vacancy_aggregator.domain import vacancies
+from vacancy_aggregator.llm.config import CHAT_KINDS, ChatCommand
 
 router = APIRouter(tags=["chat"])
 
-INVALID = "chat.yaml не сохранён"
-
-
-def _invalid(errors: list[str]) -> HTTPException:
-    return HTTPException(422, {"message": INVALID, "errors": errors})
+INVALID = "llm.yaml не сохранён"
 
 
 def _unavailable(command: ChatCommand, llm: Any) -> str | None:
-    """Only a disappeared preset/provider: keys and the resume are checked per chat (§4.6)."""
-    if command.kind == "feed_review":
+    """Only a disappeared provider/model: keys and the resume are checked per chat (055 §7.2)."""
+    if command.kind == "prompt":
         if command.provider and llm.provider(command.provider) is None:
             return f"нет провайдера {command.provider!r}"
-        if not command.provider or not command.model:
-            return "не заданы провайдер или модель"
         return None
-    preset = command.preset
-    if not preset:
-        return None
-    if command.kind == "tailor" and llm.tailor_preset(preset) is None:
-        return f"нет пресета адаптации {preset!r}"
-    if command.kind == "interview" and llm.interview_preset(preset) is None:
-        return f"нет пресета подготовки {preset!r}"
-    if command.kind in ("prompt", "cover_letter") and llm.preset(preset) is None:
-        return f"нет пресета {preset!r}"
+    if not command.provider or not command.model:
+        return "не заданы провайдер или модель"
+    if llm.provider(command.provider) is None:
+        return f"нет провайдера {command.provider!r}"
     return None
 
 
-def _config_out(store: ChatConfigStore, llm: Any) -> ChatConfigOut:
-    config = store.load()
+def _config_out(llm: Any) -> ChatConfigOut:
+    config = llm
     return ChatConfigOut(
-        default_preset=config.default_preset,
         commands=[
             ChatCommandOut(
                 **ChatCommandIO(**c.model_dump()).model_dump(),
-                unavailable=_unavailable(c, llm),
+                unavailable=_unavailable(c, config),
             )
             for c in config.commands
+            if c.kind in CHAT_KINDS and c.chat_visible
         ],
         limits=config.limits,
-        errors=store.errors,
-        version=store.version(),
+        default_provider=config.defaults.chat.provider if config.defaults.chat else None,
+        default_model=config.defaults.chat.model if config.defaults.chat else None,
+        errors=[],
+        warnings=[],
+        version="",
         default_prompt=context.BASE_PROMPT,
     )
 
 
-def _cross_check(config: ChatConfig, llm: Any) -> list[str]:
-    errors: list[str] = []
-    if config.default_preset and llm.preset(config.default_preset) is None:
-        errors.append(f"default_preset: нет пресета {config.default_preset!r}")
-    for command in config.commands:
-        problem = _unavailable(command, llm)
-        if problem:
-            errors.append(f"commands.{command.id}: {problem}")
-    return errors
-
-
 @router.get("/chat/config", response_model=ChatConfigOut)
-async def get_config(store: ChatStoreDep, llm: LlmStoreDep) -> ChatConfigOut:
-    return _config_out(store, llm.load())
-
-
-@router.put("/chat/config", response_model=ChatConfigOut)
-async def save_config(
-    body: ChatConfigWrite, store: ChatStoreDep, llm: LlmStoreDep
-) -> ChatConfigOut:
-    config = ChatConfig(
-        default_preset=body.default_preset or None,
-        commands=[ChatCommand(**c.model_dump()) for c in body.commands],
-        limits=body.limits,
+async def get_config(store: LlmStoreDep) -> ChatConfigOut:
+    config = store.load()
+    return _config_out(config).model_copy(
+        update={
+            "errors": store.errors,
+            "warnings": store.warnings,
+            "version": store.version(),
+        }
     )
-    try:
-        store.check_version(body.version)
-        parse_chat_config(config.model_dump())
-        if errors := _cross_check(config, llm.load()):
-            raise _invalid(errors)
-        store.save(config_data(config))
-    except StaleConfigError as exc:
-        raise HTTPException(
-            409,
-            {
-                "message": "chat.yaml изменился после открытия страницы",
-                "errors": ["Загрузите настройки заново и повторите правку."],
-                "stale": True,
-            },
-        ) from exc
-    except ChatConfigError as exc:
-        raise _invalid(exc.errors) from exc
-    return _config_out(store, llm.load())
 
 
 def _chat_out(row: threads.ThreadRow) -> ChatOut:
@@ -175,6 +124,8 @@ def _created_chat_out(thread: Any, vacancy_title: str | None) -> ChatOut:
         title=thread.title,
         vacancy_title=vacancy_title,
         cv_variant_id=thread.cv_variant_id,
+        provider_id=thread.provider_id,
+        model=thread.model,
         preset_id=thread.preset_id,
         created_at=thread.created_at,
         updated_at=thread.updated_at,
@@ -191,7 +142,8 @@ async def create_general_chat(session: SessionDep, body: ChatCreate) -> ChatOut:
         session,
         None,
         cv_variant_id=body.cv_variant_id,
-        preset_id=body.preset_id,
+        provider_id=body.provider_id,
+        model=body.model,
         context_vacancy_id=body.context_vacancy_id,
     )
     return _created_chat_out(thread, None)
@@ -201,7 +153,11 @@ async def create_general_chat(session: SessionDep, body: ChatCreate) -> ChatOut:
 async def create_chat(session: SessionDep, vacancy_id: int, body: ChatCreate) -> ChatOut:
     vacancy = await _vacancy(session, vacancy_id)
     thread = await threads.create(
-        session, vacancy_id, cv_variant_id=body.cv_variant_id, preset_id=body.preset_id
+        session,
+        vacancy_id,
+        cv_variant_id=body.cv_variant_id,
+        provider_id=body.provider_id,
+        model=body.model,
     )
     return _created_chat_out(thread, vacancy.effective_title)
 
@@ -243,8 +199,10 @@ async def patch_chat(session: SessionDep, chat_id: int, body: ChatPatch) -> Chat
         fields["title"] = title
     if "cv_variant_id" in body.model_fields_set:
         fields["cv_variant_id"] = body.cv_variant_id
-    if "preset_id" in body.model_fields_set:
-        fields["preset_id"] = body.preset_id
+    if "provider_id" in body.model_fields_set:
+        fields["provider_id"] = body.provider_id
+    if "model" in body.model_fields_set:
+        fields["model"] = body.model
     if "context_vacancy_id" in body.model_fields_set:
         if thread.vacancy_id is not None:
             raise HTTPException(422, "у чата по вакансии контекст — его вакансия")
@@ -264,6 +222,8 @@ async def patch_chat(session: SessionDep, chat_id: int, body: ChatPatch) -> Chat
             context_vacancy_id=thread.context_vacancy_id,
             title=thread.title,
             cv_variant_id=thread.cv_variant_id,
+            provider_id=thread.provider_id,
+            model=thread.model,
             preset_id=thread.preset_id,
             created_at=thread.created_at,
             updated_at=thread.updated_at,
@@ -302,7 +262,6 @@ def _http(exc: Exception) -> HTTPException:
 async def send_message(
     factory: SessionFactoryDep,
     llm: LlmStoreDep,
-    chat: ChatStoreDep,
     secrets: SecretStoreDep,
     skills: SkillStoreDep,
     http: LlmHttpDep,
@@ -313,13 +272,13 @@ async def send_message(
         plan = await service.prepare(
             factory,
             llm=llm.load(),
-            chat=chat.load(),
             secrets=secrets,
             registry=skills.load(),
             thread_id=chat_id,
             content=body.content,
             command=body.command,
-            preset_id=body.preset_id,
+            provider_id=body.provider_id,
+            model=body.model,
             parent_id=body.parent_id,
         )
     except (
@@ -336,7 +295,6 @@ async def send_message(
 async def regenerate(
     factory: SessionFactoryDep,
     llm: LlmStoreDep,
-    chat: ChatStoreDep,
     secrets: SecretStoreDep,
     skills: SkillStoreDep,
     http: LlmHttpDep,
@@ -347,7 +305,6 @@ async def regenerate(
         plan = await service.prepare(
             factory,
             llm=llm.load(),
-            chat=chat.load(),
             secrets=secrets,
             registry=skills.load(),
             thread_id=chat_id,

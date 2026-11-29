@@ -1,15 +1,18 @@
-import { ActionIcon, Badge, Box, Button, CloseButton, Group, Paper, ScrollArea, Select, Stack, Text, Textarea, Tooltip } from '@mantine/core'
+import { ActionIcon, Autocomplete, Badge, Box, Button, CloseButton, Group, Paper, ScrollArea, Select, Stack, Text, Textarea, Tooltip } from '@mantine/core'
 import { IconPlayerStop, IconSend } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 
-import type { ChatCommandOut } from '../../api/types'
+import type { ChatCommandOut, LlmProvider } from '../../api/types'
 import { clearChatDraft, patchChatDraft, readChatDraft } from '../../lib/chatDraft'
+import { modelWarning } from '../../lib/llm'
 
 interface Props {
   commands: ChatCommandOut[]
-  presets: { value: string; label: string }[]
-  presetId: string | null
-  onPreset: (id: string | null) => void
+  providers: LlmProvider[]
+  provider: string | null
+  model: string | null
+  onProvider: (id: string) => void
+  onModel: (model: string) => void
   busy: boolean
   draftKey: string
   disabled?: boolean
@@ -21,7 +24,7 @@ interface Props {
   seed: { id: string } | null
   /** The seed was read: it must not be picked again after a remount. */
   onSeedUsed: () => void
-  onSend: (text: string, command: string | null) => Promise<boolean>
+  onSend: (text: string, command: string | null, model: string) => Promise<boolean>
   onStop: () => void
 }
 
@@ -29,12 +32,14 @@ interface Props {
  * The chat's input (spec 045 §10.4): a multi-line field, the command hints on `/` that float over
  * the feed, a command chip and the draft kept in the browser per chat.
  */
-export function Composer({ commands, presets, presetId, onPreset, busy, draftKey, disabled, placeholder, problem, seed, onSeedUsed, onSend, onStop }: Props) {
+export function Composer({ commands, providers, provider, model, onProvider, onModel, busy, draftKey, disabled, placeholder, problem, seed, onSeedUsed, onSend, onStop }: Props) {
   const [text, setText] = useState(() => readChatDraft(draftKey).text)
   const [command, setCommand] = useState<string | null>(() => readChatDraft(draftKey).command)
+  const [modelText, setModelText] = useState(model ?? '')
   const [hints, setHints] = useState(false)
   const [active, setActive] = useState(0)
   const area = useRef<HTMLTextAreaElement | null>(null)
+  const committedModel = useRef(model ?? '')
 
   // Switching chats restores that chat's own draft (spec 045 §10.4).
   useEffect(() => {
@@ -44,8 +49,19 @@ export function Composer({ commands, presets, presetId, onPreset, busy, draftKey
     setHints(false)
   }, [draftKey])
 
+  // The model is typed freely: persist it on a pick or when the field loses focus, not per key.
+  useEffect(() => {
+    committedModel.current = model ?? ''
+    setModelText(model ?? '')
+  }, [model])
+  const commitModel = () => {
+    if (modelText === committedModel.current) return
+    committedModel.current = modelText
+    onModel(modelText)
+  }
+
   // The draft survives leaving the page, a reload and a chat switch (§10.4). Only the text and the
-  // command live here; the new chat's resume and preset are written by the page (same record).
+  // command live here; the new chat's resume, provider and model are written by the page (same record).
   useEffect(() => {
     patchChatDraft(draftKey, { text, command })
   }, [draftKey, text, command])
@@ -55,6 +71,8 @@ export function Composer({ commands, presets, presetId, onPreset, busy, draftKey
     c.id.toLowerCase().includes(query) || c.name.toLowerCase().includes(query),
   )
   const selected = command ? commands.find((c) => c.id === command) : undefined
+  const currentProvider = providers.find((p) => p.id === provider)
+  const warning = modelWarning(currentProvider, modelText)
 
   const pick = (item: ChatCommandOut) => {
     if (problem(item)) return
@@ -77,9 +95,9 @@ export function Composer({ commands, presets, presetId, onPreset, busy, draftKey
   const submit = async () => {
     if (busy || disabled) return
     if (!command && !text.trim()) return
-    const ok = await onSend(text, command)
+    const ok = await onSend(text, command, modelText)
     if (ok) {
-      // Written back empty by the effect above; a new chat's resume/preset are cleared by the page.
+      // Written back empty by the effect above; a new chat's resume/provider/model are cleared by the page.
       setText('')
       setCommand(null)
       clearChatDraft(draftKey)
@@ -190,14 +208,33 @@ export function Composer({ commands, presets, presetId, onPreset, busy, draftKey
             onKeyDown={key}
           />
           <Select
-            w={158}
-            aria-label="Пресет"
-            placeholder="по умолчанию"
-            value={presetId}
-            onChange={onPreset}
-            data={presets}
-            disabled={busy}
-            clearable
+            w={128}
+            aria-label="Провайдер"
+            placeholder="провайдер"
+            value={provider}
+            onChange={(v) => v && onProvider(v)}
+            data={providers.map((p) => ({ value: p.id, label: p.name || p.id }))}
+            disabled={busy || providers.length === 0}
+            allowDeselect={false}
+            comboboxProps={{ withinPortal: true }}
+            styles={{ input: { minHeight: 36 } }}
+          />
+          <Autocomplete
+            w={168}
+            aria-label="Модель"
+            placeholder="модель"
+            value={modelText}
+            onChange={setModelText}
+            onBlur={commitModel}
+            onOptionSubmit={(value) => {
+              setModelText(value)
+              if (value !== committedModel.current) {
+                committedModel.current = value
+                onModel(value)
+              }
+            }}
+            data={(currentProvider?.models ?? []).map((m) => m.id)}
+            disabled={busy || providers.length === 0}
             comboboxProps={{ withinPortal: true }}
             styles={{ input: { minHeight: 36 } }}
           />
@@ -213,6 +250,12 @@ export function Composer({ commands, presets, presetId, onPreset, busy, draftKey
             </Tooltip>
           )}
         </Group>
+        {warning && <Text size="xs" c="orange">{warning}. Свободный ввод сохраняется.</Text>}
+        {selected?.model && (
+          <Text size="xs" c="dimmed">
+            модель команды важнее выбора чата: {selected.provider ?? provider} · {selected.model}
+          </Text>
+        )}
       </Stack>
     </Box>
   )

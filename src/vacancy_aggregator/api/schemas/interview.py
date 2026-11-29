@@ -5,14 +5,14 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from vacancy_aggregator.api.schemas.analyst import AnalystPresetRef
+from vacancy_aggregator.api.schemas.analyst import AnalystCommandRef
 
 
 class InterviewStatus(BaseModel):
     available: bool
     reason: str | None  # what to set up when it is not
-    presets: list[AnalystPresetRef]
-    default_preset: str | None
+    commands: list[AnalystCommandRef]
+    default_command: str | None
     questions: int
     mode: Literal["train", "exam"]
     profile_context: Literal["none", "years", "full"]
@@ -41,7 +41,7 @@ class InterviewCreate(BaseModel):
     questions: int | None = Field(None, ge=1, le=100)
     mode: Literal["train", "exam"] | None = None
     profile_context: Literal["none", "years", "full"] | None = None
-    preset_id: str | None = None
+    command_id: str | None = None
     # The user's wishes from the chat (spec 045 §7.4): data for the questions' prompt.
     note: str | None = Field(None, max_length=4000)
 
@@ -90,7 +90,8 @@ class InterviewSessionSummary(BaseModel):
 
 class InterviewSessionOut(InterviewSessionSummary):
     profile_context: str
-    preset_id: str | None
+    command_id: str | None
+    preset_id: str | None = None
     topics: list[Any]
     context: dict[str, Any]
     prompts: dict[str, Any]

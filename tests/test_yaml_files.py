@@ -7,7 +7,6 @@ import httpx
 import pytest
 
 from vacancy_aggregator.api.app import create_app
-from vacancy_aggregator.chat.store import ChatConfigStore, get_chat_store
 from vacancy_aggregator.llm.config import LlmConfigError
 from vacancy_aggregator.llm.store import LlmStore, get_llm_store
 from vacancy_aggregator.places.store import PlaceStore, get_place_store
@@ -19,7 +18,8 @@ from vacancy_aggregator.specializations.store import get_specialization_store
 SKILLS = "# head\nskills:\n  - name: Python  # mine\n    synonyms: [питон]\n"
 LLM = (
     "# head\nproviders:\n  - id: anthropic\n    protocol: anthropic\n"
-    "presets:\n  - id: a\n    provider: anthropic\n    model: m1\n"
+    "commands:\n  - id: a\n    kind: cover_letter\n    provider: anthropic\n"
+    "    model: m1\n"
 )
 
 
@@ -43,34 +43,21 @@ def test_llm_save_raw(tmp_path: Path) -> None:
     path = tmp_path / "llm.yaml"
     path.write_text(LLM, encoding="utf-8")
     store = LlmStore(path)
-    assert store.save_raw(LLM.replace("m1", "m2")).preset("a").model == "m2"
+    assert store.save_raw(LLM.replace("m1", "m2")).command("a").model == "m2"
     with pytest.raises(LlmConfigError):
         store.save_raw(LLM.replace("provider: anthropic", "provider: nope"))
     assert "m2" in path.read_text(encoding="utf-8")
-
-
-CHAT = """
-prompts:
-  - id: p1
-    text: "Оцени."
-commands:
-  - id: c1
-    kind: prompt
-    prompt: p1
-"""
 
 
 @pytest.fixture
 async def client(tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
     (tmp_path / "skills.yaml").write_text(SKILLS, encoding="utf-8")
     (tmp_path / "llm.yaml").write_text(LLM, encoding="utf-8")
-    (tmp_path / "chat.yaml").write_text(CHAT, encoding="utf-8")
     (tmp_path / "specializations.yaml").write_text("specializations: []\n", encoding="utf-8")
     (tmp_path / "places.yaml").write_text("countries: []\n", encoding="utf-8")
     app = create_app(frontend_dist=None, sync_on_start=False)
     app.dependency_overrides[get_skill_store] = lambda: SkillStore(tmp_path / "skills.yaml")
     app.dependency_overrides[get_llm_store] = lambda: LlmStore(tmp_path / "llm.yaml")
-    app.dependency_overrides[get_chat_store] = lambda: ChatConfigStore(tmp_path / "chat.yaml")
     app.dependency_overrides[get_specialization_store] = lambda: SpecializationStore(
         tmp_path / "specializations.yaml"
     )
@@ -83,7 +70,6 @@ async def test_yaml_files_api(client: httpx.AsyncClient, tmp_path: Path) -> None
     files = (await client.get("/api/settings/yaml")).json()
     assert [f["name"] for f in files] == [
         "llm",
-        "chat",
         "prompts",
         "skills",
         "specializations",

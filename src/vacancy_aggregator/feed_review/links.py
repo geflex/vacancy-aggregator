@@ -4,7 +4,7 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
-from vacancy_aggregator.chat.config import FeedReviewSettings
+from vacancy_aggregator.llm.config import FeedReviewSettings
 
 _LINKEDIN = re.compile(r"(?:^|//|\.)linkedin\.com(?:/|$)", re.IGNORECASE)
 _URL = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)

@@ -23,7 +23,7 @@ from vacancy_aggregator.api.deps import (
     SkillStoreDep,
 )
 from vacancy_aggregator.api.schemas import (
-    AnalystPresetRef,
+    AnalystCommandRef,
     InterviewAnswerOut,
     InterviewAnswerPatch,
     InterviewAnswerSession,
@@ -60,7 +60,9 @@ def get_interview_writers(
     """The models of a session's preset, looked up when the session goes on."""
 
     def make(row: InterviewSession) -> service.Writers:
-        return service.writers(service.prepare(llm.load(), secrets, row.preset_id))
+        if row.command_id is None:
+            raise service.InterviewUnavailable("сессия создана со старым пресетом, начните новую")
+        return service.writers(service.prepare(llm.load(), secrets, row.command_id))
 
     return make
 
@@ -100,11 +102,16 @@ async def status(
     now = datetime.now(UTC)
     due = sum(s.due_at <= now for s in (await store.stats(session)).values())
     s = settings.interview
+    default_command = config.default_command("interview")
     return InterviewStatus(
         available=reason is None,
         reason=reason,
-        presets=[AnalystPresetRef(id=p.id, title=p.title) for p in config.interview_presets],
-        default_preset=config.default_interview_preset,
+        commands=[
+            AnalystCommandRef(id=c.id, title=c.title)
+            for c in config.commands_of_kind("interview")
+            if c.enabled
+        ],
+        default_command=default_command.id if default_command is not None else None,
         questions=s.questions,
         mode=s.mode,
         profile_context=s.profile_context,
@@ -153,7 +160,7 @@ async def create_session(
     make_writers: WritersDep,
 ) -> StreamingResponse:
     try:
-        prepared = service.prepare(llm.load(), secrets, body.preset_id)
+        prepared = service.prepare(llm.load(), secrets, body.command_id)
         session_id = await service.create(
             factory,
             prepared,

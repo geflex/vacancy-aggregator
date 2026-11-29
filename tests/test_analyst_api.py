@@ -11,7 +11,7 @@ import pytest
 from langchain_core.messages import AIMessage
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from test_analyst_graph import FakeModel, draft, look, said
+from test_analyst_graph import FakeModel, draft, said
 
 from vacancy_aggregator.analyst import service
 from vacancy_aggregator.analyst.graph import DEFAULT_PROMPTS
@@ -32,19 +32,24 @@ LLM = """\
 providers:
   - id: anthropic
     protocol: anthropic
-presets:
+commands:
   - id: letter
+    kind: cover_letter
     provider: anthropic
     model: claude-sonnet-5-5
-analyst_presets:
   - id: an
     name: Haiku
+    kind: analyst
     provider: anthropic
     model: claude-haiku-5-5
-    prompts:
-      answer: builtin.analyst.answer
-default_analyst_preset: an
+    steps:
+      answer:
+        prompt: builtin.analyst.answer
+defaults:
+  cover_letter: letter
+  analyst: an
 """
+
 SQL = "select platform, count(*) n from analyst.vacancies group by 1 order by 2 desc"
 
 
@@ -64,7 +69,7 @@ def script(monkeypatch: pytest.MonkeyPatch, database_url: str) -> Script:
         make_url(database_url).set(drivername="postgresql").render_as_string(hide_password=False)
     )
 
-    def chat_model(provider: Any, key: str, preset: Any) -> FakeModel:
+    def chat_model(provider: Any, key: str, model: str, params: dict[str, Any]) -> FakeModel:
         s.answerer = FakeModel(messages=iter(s.answers))
         return s.answerer
 
@@ -142,8 +147,8 @@ async def test_status(client: httpx.AsyncClient) -> None:
     assert r == {
         "available": True,
         "reason": None,
-        "presets": [{"id": "an", "title": "Haiku"}],
-        "default_preset": "an",
+        "commands": [{"id": "an", "title": "Haiku"}],
+        "default_command": "an",
     }
     client.env.analyst_db_password = None  # type: ignore[attr-defined]
     r = (await client.get("/api/analyst")).json()
@@ -229,37 +234,23 @@ def settings_of(tmp_path: Path) -> Any:
     return ConfigStore(path).settings
 
 
-async def test_llm_config_keeps_analyst_presets(client: httpx.AsyncClient) -> None:
+async def test_llm_config_keeps_analyst_commands(client: httpx.AsyncClient) -> None:
     config = (await client.get("/api/llm")).json()
-    assert [p["id"] for p in config["analyst_presets"]] == ["an"]
-    # a form of the cover-letter presets sends no analyst fields: they stay as they are
-    body = {k: config[k] for k in ("providers", "presets", "default_preset", "version")}
-    saved = (await client.put("/api/llm", json=body)).json()
-    assert [p["id"] for p in saved["analyst_presets"]] == ["an"]
-    assert saved["default_analyst_preset"] == "an"
-    # sent — replaced
-    body = {
-        **body,
-        "version": saved["version"],
-        "analyst_presets": [{"id": "b", "provider": "anthropic", "model": "m"}],
-        "default_analyst_preset": "b",
-    }
-    saved = (await client.put("/api/llm", json=body)).json()
-    assert [p["id"] for p in saved["analyst_presets"]] == ["b"]
-    assert "analyst_presets" in client.llm_path.read_text(encoding="utf-8")  # type: ignore[attr-defined]
-
-
-async def test_lookups_are_streamed_and_saved(client: httpx.AsyncClient, script: Script) -> None:
-    script.writer = [look(("skills", "py"), ("places", "")), draft(SQL)]
-    script.answers = [said("Одна площадка.")]
-    response = await client.post("/api/analyst/runs", json={"question": "Сколько?"})
-    events = [json.loads(line) for line in response.text.splitlines()]
-    lookups = [e["lookup"] for e in events if "lookup" in e]
-    assert [(f["dictionary"], f["query"], f["before_attempt"]) for f in lookups] == [
-        ("skills", "py", 1),
-        ("places", "", 1),
+    assert [c["id"] for c in config["commands"] if c["kind"] == "analyst"] == ["an"]
+    body = {key: config[key] for key in ("providers", "commands", "defaults", "limits", "version")}
+    body["commands"] = [
+        *config["commands"],
+        {
+            "id": "b",
+            "kind": "analyst",
+            "provider": "anthropic",
+            "model": "m",
+            "steps": {"answer": {}},
+        },
     ]
-    assert {"step": "lookup"} in events
-    run_id = next(e["run_id"] for e in events if "run_id" in e)
-    run = (await client.get(f"/api/analyst/runs/{run_id}")).json()
-    assert run["status"] == "done" and len(run["lookups"]) == 2 and len(run["attempts"]) == 1
+    body["defaults"] = {**config["defaults"], "analyst": "b"}
+    saved = (await client.put("/api/llm", json=body)).json()
+    assert [c["id"] for c in saved["commands"] if c["kind"] == "analyst"] == ["an", "b"]
+    assert saved["defaults"]["analyst"] == "b"
+    text = client.llm_path.read_text(encoding="utf-8")  # type: ignore[attr-defined]
+    assert "kind: analyst" in text

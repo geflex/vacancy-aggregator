@@ -15,7 +15,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ValidationError
 
-from vacancy_aggregator.llm.config import Provider, StepPreset
+from vacancy_aggregator.llm.config import Provider
 
 log = logging.getLogger(__name__)
 
@@ -29,14 +29,16 @@ _ANTHROPIC_FIELDS = frozenset(
 _AUTO_TOOL_CHOICE: set[tuple[str, str]] = set()
 
 
-def chat_model(provider: Provider, api_key: str, preset: StepPreset) -> BaseChatModel:
-    params = {k: v for k, v in preset.params.items() if v is not None}
+def chat_model(
+    provider: Provider, api_key: str, model: str, params: dict[str, Any]
+) -> BaseChatModel:
+    params = {k: v for k, v in params.items() if v is not None}
     if provider.protocol == "anthropic":
         fields = {k: v for k, v in params.items() if k in _ANTHROPIC_FIELDS}
         rest = {k: v for k, v in params.items() if k not in _ANTHROPIC_FIELDS}
         kwargs: dict[str, Any] = {"base_url": provider.base_url} if provider.base_url else {}
         return ChatAnthropic(
-            model=preset.model,
+            model=model,
             api_key=api_key,
             max_retries=0,
             timeout=TIMEOUT,
@@ -45,7 +47,7 @@ def chat_model(provider: Provider, api_key: str, preset: StepPreset) -> BaseChat
             **fields,
         )
     return ChatOpenAI(
-        model=preset.model,
+        model=model,
         api_key=api_key,
         base_url=provider.base_url,
         max_retries=0,

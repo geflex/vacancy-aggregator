@@ -19,7 +19,7 @@ from vacancy_aggregator.api.deps import (
 )
 from vacancy_aggregator.api.schemas import (
     AnalystAsk,
-    AnalystPresetRef,
+    AnalystCommandRef,
     AnalystRunOut,
     AnalystRunPatch,
     AnalystRunsPage,
@@ -44,11 +44,16 @@ async def status(
         service.prepare(config, secrets, get_env(), settings.analyst, None)
     except service.AnalystUnavailable as exc:
         reason = str(exc)
+    default_command = config.default_command("analyst")
     return AnalystStatus(
         available=reason is None,
         reason=reason,
-        presets=[AnalystPresetRef(id=p.id, title=p.title) for p in config.analyst_presets],
-        default_preset=config.default_analyst_preset,
+        commands=[
+            AnalystCommandRef(id=c.id, title=c.title)
+            for c in config.commands_of_kind("analyst")
+            if c.enabled
+        ],
+        default_command=default_command.id if default_command is not None else None,
     )
 
 
@@ -84,7 +89,7 @@ async def ask(
             secrets,
             get_env(),
             settings.analyst,
-            body.preset_id,
+            body.command_id,
             match_floor(settings),
         )
     except service.AnalystUnavailable as exc:

@@ -26,6 +26,8 @@ cv_app = typer.Typer(help="Resumes", no_args_is_help=True)
 app.add_typer(cv_app, name="cv")
 prompts_app = typer.Typer(help="prompts.yaml", no_args_is_help=True)
 app.add_typer(prompts_app, name="prompts")
+llm_app = typer.Typer(help="llm.yaml", no_args_is_help=True)
+app.add_typer(llm_app, name="llm")
 
 if TYPE_CHECKING:
     from alembic.script import ScriptDirectory
@@ -65,7 +67,9 @@ def prompts_migrate(
 
     env = get_env()
     try:
-        result = apply(env.llm_path, env.chat_path, env.prompts_path, dry_run=dry_run)
+        result = apply(
+            env.llm_path, env.llm_path.parent / "chat.yaml", env.prompts_path, dry_run=dry_run
+        )
     except MigrationError as exc:
         typer.secho(f"✗ {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(1) from exc
@@ -74,6 +78,32 @@ def prompts_migrate(
         typer.echo("сухой прогон: файлы не изменены")
         return
     for backup in result.backups:
+        typer.echo(f"резервная копия: {backup}")
+
+
+@llm_app.command("migrate")
+def llm_migrate(
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Show the plan only")] = False,
+) -> None:
+    """Merge old llm.yaml presets and chat.yaml into the single llm.yaml (spec 055 §10)."""
+    from vacancy_aggregator.llm.migrate import MigrationError, apply
+
+    env = get_env()
+    chat_path = env.llm_path.parent / "chat.yaml"
+    try:
+        result, backups = apply(env.llm_path, chat_path, dry_run=dry_run)
+    except MigrationError as exc:
+        typer.secho(f"✗ {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from exc
+    typer.secho(f"✓ {env.llm_path}", fg=typer.colors.GREEN)
+    typer.echo(f"providers: {len(result.data.get('providers') or [])}")
+    typer.echo(f"commands:  {len(result.data.get('commands') or [])}")
+    for warning in result.warnings:
+        typer.secho(f"  ! {warning}", fg=typer.colors.YELLOW)
+    if dry_run:
+        typer.echo("сухой прогон: файлы не изменены")
+        return
+    for backup in backups:
         typer.echo(f"резервная копия: {backup}")
 
 
@@ -408,7 +438,7 @@ def dedup(path: ConfigPath = None) -> None:
 @app.command()
 def ask(
     question: Annotated[str, typer.Argument(help="The question about the collected vacancies")],
-    preset: Annotated[str | None, typer.Option(help="Analyst preset id from llm.yaml")] = None,
+    command: Annotated[str | None, typer.Option(help="Analyst command id from llm.yaml")] = None,
     as_json: Annotated[bool, typer.Option("--json", help="The final result as JSON")] = False,
     path: ConfigPath = None,
 ) -> None:
@@ -424,7 +454,7 @@ def ask(
     settings = _load(path).settings
     try:
         prepared = service.prepare(
-            get_llm_store().load(), get_secret_store(), get_env(), settings.analyst, preset
+            get_llm_store().load(), get_secret_store(), get_env(), settings.analyst, command
         )
     except service.AnalystUnavailable as exc:
         typer.secho(f"✗ {exc}", fg=typer.colors.RED, err=True)

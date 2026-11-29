@@ -44,11 +44,11 @@ export function useMarkRun() {
 
 /** Ask and read the run's events as they come (spec 025 §7.3). Aborting stops the run: the
  * server keeps it as `stopped`. */
-export async function streamAnalyst(question: string, presetId: string | null, onEvent: (e: AnalystEvent) => void, signal: AbortSignal): Promise<void> {
+export async function streamAnalyst(question: string, commandId: string | null, onEvent: (e: AnalystEvent) => void, signal: AbortSignal): Promise<void> {
   const response = await request('/api/analyst/runs', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question, preset_id: presetId }),
+    body: JSON.stringify({ question, command_id: commandId }),
     signal,
   })
   await readNdjson(response, onEvent)

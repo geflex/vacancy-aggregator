@@ -77,6 +77,8 @@ export interface CvAdaptation {
   variant_id: number
   vacancy_id: number | null
   lang: string
+  command_id: string | null
+  /** An adaptation made before spec 055. */
   preset_id: string | null
   provider_id: string
   protocol: string

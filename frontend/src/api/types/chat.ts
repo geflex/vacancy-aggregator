@@ -1,57 +1,26 @@
 // Vacancy chat and the cover letter draft (specs 045, 046, 052).
 
-import type { FeedReviewSettings } from './feedReview'
 import type { LlmContextUsed } from './llmContext'
+import type { ContextBlock, LlmCommand, LlmLimits } from './llm'
 
-export type CommandKind = 'prompt' | 'tailor' | 'cover_letter' | 'interview' | 'feed_review'
-export type ContextBlock = 'vacancy' | 'resume' | 'draft' | 'profile-extra'
-export type LetterLang = 'auto' | 'ru' | 'en'
+export type { CommandKind, ContextBlock, LetterLang } from './llm'
+export type ChatCommand = LlmCommand
 
-export interface ChatCommand {
-  id: string
-  name: string
-  description: string
-  kind: CommandKind
-  prompt: string | null
-  context: ContextBlock[]
-  history: boolean
-  preset: string | null
-  lang: LetterLang
-  /** A self-contained feed review command (spec 052 §6.1). */
-  provider: string | null
-  model: string | null
-  params: Record<string, unknown>
-  prompts: Record<string, string>
-  /** The feed review run rules, in the command itself (spec 052 §6.1). */
-  review: FeedReviewSettings | null
-  enabled: boolean
-}
-
-export interface ChatCommandOut extends ChatCommand {
+export interface ChatCommandOut extends LlmCommand {
   unavailable: string | null
 }
 
-export interface ChatLimits {
-  history_chars: number
-  vacancy_chars: number
-  resume_chars: number
-  draft_chars: number
-}
+export type ChatLimits = LlmLimits
 
 export interface ChatConfig {
-  default_preset: string | null
   commands: ChatCommandOut[]
   limits: ChatLimits
+  default_provider: string | null
+  default_model: string | null
   errors: string[]
+  warnings: string[]
   version: string
   default_prompt: string
-}
-
-export interface ChatConfigWrite {
-  default_preset: string | null
-  commands: ChatCommand[]
-  limits: ChatLimits
-  version: string
 }
 
 export type ChatRole = 'user' | 'assistant' | 'note'
@@ -101,6 +70,9 @@ export interface Chat {
   /** The chat's own vacancy title; null for a general chat (issue #211). */
   vacancy_title: string | null
   cv_variant_id: number | null
+  provider_id: string | null
+  model: string | null
+  /** A chat made before spec 055. */
   preset_id: string | null
   created_at: string
   updated_at: string

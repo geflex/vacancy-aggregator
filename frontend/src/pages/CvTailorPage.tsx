@@ -284,8 +284,12 @@ export function CvTailorPage() {
   const history = useCvAdaptations(variantId)
   // A link from the chat opens that adaptation (spec 045 §7.1).
   const [picked, setPicked] = useState<number | null>(Number(searchParams.get('adaptation')) || null)
-  const [presetChoice, setPreset] = useState<string | null>(null)
-  const preset = presetChoice ?? llm.data?.default_tailor_preset ?? llm.data?.tailor_presets[0]?.id ?? null
+  const [commandChoice, setCommand] = useState<string | null>(null)
+  const tailorCommands = (llm.data?.commands ?? []).filter((c) => c.kind === 'tailor' && c.enabled)
+  const fallbackCommand = llm.data?.defaults.tailor && tailorCommands.some((c) => c.id === llm.data?.defaults.tailor)
+    ? llm.data.defaults.tailor
+    : (tailorCommands[0]?.id ?? null)
+  const command = commandChoice ?? fallbackCommand
   const currentId = picked ?? history.data?.[0]?.id ?? null
   const detail = useCvAdaptation(currentId)
   // The decisions live above the rows: the comparison and the PDF are built from them (spec §5.1).
@@ -345,19 +349,20 @@ export function CvTailorPage() {
   if (llm.data === undefined) return <QueryStatus query={llm} />
   if (history.data === undefined) return <QueryStatus query={history} />
   const v = variant.data
-  const presets = llm.data.tailor_presets
-  const chosenPreset = presets.find((p) => p.id === preset) ?? null
+  const chosenCommand = tailorCommands.find((c) => c.id === command) ?? null
   const reason = !v.vacancy
     ? 'Сначала привяжите вакансию'
     : v.errors > 0
       ? 'В варианте есть ошибки: исправьте их в редакторе'
-      : presets.length === 0
-        ? 'Добавьте пресет адаптации в настройках LLM'
-        : !chosenPreset
-          ? 'Выберите пресет'
-          : !llm.data.keys[chosenPreset.provider]?.set
-            ? `Не задан ключ API провайдера ${chosenPreset.provider}`
-            : null
+      : tailorCommands.length === 0
+        ? 'Добавьте команду адаптации в настройках LLM'
+        : !chosenCommand
+          ? 'Выберите команду'
+          : !chosenCommand.provider
+            ? 'У команды не задан провайдер'
+            : !llm.data.keys[chosenCommand.provider]?.set
+              ? `Не задан ключ API провайдера ${chosenCommand.provider}`
+              : null
   const current = loaded ?? history.data.find((a) => a.id === currentId) ?? null
   const groupNames = Object.fromEntries(v.resolution.cv.skills.map((g) => [g.category, g.name]))
   const applyError = apply.error
@@ -368,7 +373,7 @@ export function CvTailorPage() {
     : null
   const data = compare.data
   const run = () =>
-    generate.mutate(preset, {
+    generate.mutate(command, {
       onSuccess: (row) => {
         setPicked(row.id)
         if (row.status === 'error') {
@@ -387,11 +392,11 @@ export function CvTailorPage() {
                 <Group gap="xs" align="flex-end">
                   <Select
                     size="xs"
-                    label="Пресет"
+                    label="Команда"
                     w={260}
-                    data={presets.map((p) => ({ value: p.id, label: p.name || p.id }))}
-                    value={preset}
-                    onChange={setPreset}
+                    data={tailorCommands.map((c) => ({ value: c.id, label: c.name || c.id }))}
+                    value={command}
+                    onChange={setCommand}
                     allowDeselect={false}
                     disabled={generate.isPending}
                   />

@@ -4,7 +4,6 @@ import { api, request } from './client'
 import type {
   Chat,
   ChatConfig,
-  ChatConfigWrite,
   ChatDetail,
   ChatEvent,
   Draft,
@@ -30,16 +29,6 @@ export function useChatConfig() {
   return useQuery({ queryKey: chatKeys.config, queryFn: () => api<ChatConfig>('/chat/config') })
 }
 
-/** The whole chat.yaml from the settings tab (spec 045 §4.6). */
-export function useSaveChatConfig() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (body: ChatConfigWrite) =>
-      api<ChatConfig>('/chat/config', { method: 'PUT', json: body }),
-    onSuccess: (data) => qc.setQueryData(chatKeys.config, data),
-  })
-}
-
 /** The list of both chat screens: all chats, the general ones, or one vacancy (issue #211). */
 export function useChats(vacancy: ChatFilter) {
   return useQuery({
@@ -61,7 +50,8 @@ export function useCreateChat(vacancyId: number | null) {
   return useMutation({
     mutationFn: (body: {
       cv_variant_id?: number | null
-      preset_id?: string | null
+      provider_id?: string | null
+      model?: string | null
       context_vacancy_id?: number | null
     }) => api<Chat>(chatsPath(vacancyId), { method: 'POST', json: body }),
     onSuccess: () => qc.invalidateQueries({ queryKey: chatKeys.list }),
@@ -78,7 +68,8 @@ export function usePatchChat() {
       id: number
       title?: string
       cv_variant_id?: number | null
-      preset_id?: string | null
+      provider_id?: string | null
+      model?: string | null
       context_vacancy_id?: number | null
     }) => api<Chat>(`/chats/${id}`, { method: 'PATCH', json: body }),
     onSuccess: (data) => {
@@ -131,7 +122,13 @@ async function stream(
 
 export const sendMessage = (
   chatId: number,
-  body: { content: string; command?: string | null; preset_id?: string | null; parent_id?: number | null },
+  body: {
+    content: string
+    command?: string | null
+    provider_id?: string | null
+    model?: string | null
+    parent_id?: number | null
+  },
   onEvent: (e: ChatEvent) => void,
   signal: AbortSignal,
 ) => stream(`/chats/${chatId}/messages`, body, onEvent, signal)

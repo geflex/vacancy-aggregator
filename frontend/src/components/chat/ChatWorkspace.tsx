@@ -56,14 +56,20 @@ import { chatDraftKey, clearChatDraft, patchChatDraft, readChatDraft } from '../
 import { formatDate, fromNow } from '../../lib/format'
 import { useDiscardGuard } from '../../lib/unsaved'
 
+const builtin = (id: string, name: string, description: string): ChatCommandOut => ({
+  id, name, description, kind: 'prompt', enabled: true, in_chat: true,
+  provider: null, model: null, params: {}, prompt: null, context: [],
+  history: false, lang: 'auto', steps: {}, review: null, unavailable: null,
+})
+
 const BUILTIN: ChatCommandOut[] = [
-  { id: 'clear', name: 'Очистить контекст', description: 'История остаётся видимой, но следующие запросы идут без неё', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', provider: null, model: null, params: {}, prompts: {}, review: null, enabled: true, unavailable: null },
-  { id: 'help', name: 'Команды', description: 'Список доступных команд', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', provider: null, model: null, params: {}, prompts: {}, review: null, enabled: true, unavailable: null },
-  { id: 'memory', name: 'Память', description: 'открывает редактор памяти', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', provider: null, model: null, params: {}, prompts: {}, review: null, enabled: true, unavailable: null },
-  { id: 'profile-extra', name: 'Доп. сведения', description: 'открывает редактор дополнительных сведений профиля', kind: 'prompt', prompt: null, context: [], history: false, preset: null, lang: 'auto', provider: null, model: null, params: {}, prompts: {}, review: null, enabled: true, unavailable: null },
+  builtin('clear', 'Очистить контекст', 'История остаётся видимой, но следующие запросы идут без неё'),
+  builtin('help', 'Команды', 'Список доступных команд'),
+  builtin('memory', 'Память', 'открывает редактор памяти'),
+  builtin('profile-extra', 'Доп. сведения', 'открывает редактор дополнительных сведений профиля'),
 ]
 
-/** The built-ins that need no resume, preset or vacancy (spec 053 §3.3). */
+/** The built-ins that need no resume, command or vacancy (spec 053 §3.3). */
 const ALWAYS = new Set(['clear', 'help', 'memory', 'profile-extra'])
 
 interface Streaming {
@@ -138,7 +144,8 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
 
   const newDraftKey = chatDraftKey(vacancyId ?? 'general', 'new')
   const [newVariant, setNewVariant] = useState<number | null>(() => readChatDraft(newDraftKey).variant)
-  const [newPreset, setNewPreset] = useState<string | null>(() => readChatDraft(newDraftKey).preset)
+  const [newProvider, setNewProvider] = useState<string | null>(() => readChatDraft(newDraftKey).provider)
+  const [newModel, setNewModel] = useState<string | null>(() => readChatDraft(newDraftKey).model)
   const [newContext, setNewContext] = useState<number | null>(() => readChatDraft(newDraftKey).vacancy)
   const [newContextTitle, setNewContextTitle] = useState<string | null>(() => readChatDraft(newDraftKey).vacancyTitle)
   // A stream belongs to its chat: switching chats must not draw one chat's answer in another
@@ -174,7 +181,7 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
     })
     feedResize.current.observe(node)
   }, [])
-  // The chat created from the new-chat screen: its draft's resume and preset are now in the row.
+  // The chat created from the new-chat screen: its draft's resume and model are now in the row.
   const createdChat = useRef<number | null>(null)
 
   const detail = chat.data
@@ -214,12 +221,13 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
     if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
   }
 
-  // A new chat's draft holds the chosen resume, preset and context vacancy until the chat exists.
+  // A new chat's draft holds the chosen resume, provider, model and context vacancy until the chat exists.
   useEffect(() => {
     if (activeId !== null) return
     const stored = readChatDraft(newDraftKey)
     setNewVariant(stored.variant)
-    setNewPreset(stored.preset)
+    setNewProvider(stored.provider)
+    setNewModel(stored.model)
     setNewContext(stored.vacancy)
     setNewContextTitle(stored.vacancyTitle)
   }, [activeId, newDraftKey])
@@ -247,24 +255,34 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
     : vacancyId
   const contextTitle = detail?.context_vacancy_title ?? newContextTitle
   const bound = allVariants.filter((v) => contextVacancy !== null && v.vacancy?.id === contextVacancy)
-  // A draft may outlive a deleted resume or a preset removed from llm.yaml: fall back, not fail.
+  // A draft may outlive a deleted resume or a provider removed from llm.yaml: fall back, not fail.
   const draftedVariant = newVariant !== null && allVariants.some((v) => v.id === newVariant) ? newVariant : null
-  const draftedPreset = newPreset !== null && llmConfig.presets.some((p) => p.id === newPreset) ? newPreset : null
-  // While the chat's details load, the list row already knows its resume and preset: the header
+  const providerExists = (id: string | null | undefined) => !!id && llmConfig.providers.some((p) => p.id === id)
+  const firstModel = (id: string | null | undefined) => llmConfig.providers.find((p) => p.id === id)?.models[0]?.id ?? ''
+  const chatDefaults = llmConfig.defaults.chat
+  const fallbackProvider = cfg.default_provider ?? llmConfig.providers[0]?.id ?? null
+  const draftedProvider = providerExists(newProvider) ? newProvider : null
+  // While the chat's details load, the list row already knows its resume and model: the header
   // must not jump to another value in between. A general chat has no default resume: the profile.
   const headerVariant = detail
     ? detail.cv_variant_id ?? draftedVariant ?? (general ? null : (bound[0]?.id ?? null))
     : listed?.cv_variant_id ?? draftedVariant ?? (general ? null : (bound[0]?.id ?? null))
-  const headerPreset = detail ? detail.preset_id ?? draftedPreset : listed?.preset_id ?? draftedPreset
+  const rowProvider = detail ? detail.provider_id : listed?.provider_id
+  const rowModel = detail ? detail.model : listed?.model
+  const providerCandidate = rowProvider ?? draftedProvider ?? chatDefaults?.provider ?? fallbackProvider
+  const headerProvider = providerExists(providerCandidate) ? providerCandidate : fallbackProvider
+  const defaultModel = chatDefaults?.provider === headerProvider ? chatDefaults?.model : undefined
+  const headerModel = rowModel ?? newModel ?? defaultModel ?? firstModel(headerProvider)
   // A feed review is started from the feed: it needs the feed's filters, not a `/` command.
   const chatCommands = [
     ...BUILTIN,
-    ...cfg.commands.filter((c) => c.enabled && c.kind !== 'feed_review'),
+    ...cfg.commands.filter((c) =>
+      c.enabled &&
+      c.kind !== 'feed_review' &&
+      (c.in_chat === true || (c.in_chat === null && c.kind === 'prompt')),
+    ),
   ]
   const effectiveVacancyId = vacancyId ?? contextVacancy
-
-  const presetProvider = (id: string | null | undefined) =>
-    llmConfig.presets.find((p) => p.id === id)?.provider
 
   const problem = (command: ChatCommandOut): string | null => {
     if (ALWAYS.has(command.id)) return null
@@ -284,16 +302,12 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
     if (command.kind === 'tailor' || command.kind === 'cover_letter') {
       if (headerVariant === null) return 'нужен вариант резюме'
     }
-    const own = command.preset
-    let provider: string | undefined
-    if (command.kind === 'tailor') {
-      provider = llmConfig.tailor_presets.find((p) => p.id === (own ?? llmConfig.default_tailor_preset))?.provider
-    } else if (command.kind === 'interview') {
-      provider = llmConfig.interview_presets.find((p) => p.id === (own ?? llmConfig.default_interview_preset))?.provider
-    } else {
-      provider = presetProvider(own ?? headerPreset ?? cfg.default_preset ?? llmConfig.default_preset)
-    }
-    if (provider && !llmConfig.keys[provider]?.set) return 'нет ключа API провайдера'
+    // A command's own provider/model wins over the chat's choice (spec 055 §7.2).
+    const provider = command.provider ?? (command.kind === 'prompt' ? headerProvider : null)
+    const model = command.model ?? (command.kind === 'prompt' ? headerModel : null)
+    if (!provider) return 'выберите провайдера и модель'
+    if (!model?.trim()) return 'выберите модель'
+    if (!llmConfig.keys[provider]?.set) return 'нет ключа API провайдера'
     return null
   }
 
@@ -343,7 +357,7 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
     }, 1200)
   }
 
-  const run = async (chatId: number, text: string, command: string | null, parentId: number | null) => {
+  const run = async (chatId: number, text: string, command: string | null, parentId: number | null, modelOverride?: string) => {
     const controller = new AbortController()
     aborts.current.set(chatId, controller)
     stick.current = true
@@ -354,7 +368,13 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
     try {
       await sendMessage(
         chatId,
-        { content: text, command, preset_id: headerPreset, parent_id: parentId },
+        {
+          content: text,
+          command,
+          provider_id: headerProvider,
+          model: (modelOverride ?? headerModel).trim() || null,
+          parent_id: parentId,
+        },
         streamEvents(chatId, () => undefined),
         controller.signal,
       )
@@ -366,14 +386,16 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
     }
   }
 
-  const send = async (text: string, command: string | null): Promise<boolean> => {
+  const send = async (text: string, command: string | null, modelOverride: string): Promise<boolean> => {
     if (activeId !== null && streams[activeId]) return false
     let id = activeId
+    const targetModel = (modelOverride ?? headerModel).trim()
     try {
       if (id === null) {
         const created = await create.mutateAsync({
           cv_variant_id: headerVariant,
-          preset_id: headerPreset,
+          provider_id: headerProvider,
+          model: targetModel || null,
           ...(general ? { context_vacancy_id: newContext } : {}),
         })
         id = created.id
@@ -382,8 +404,11 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
         // The header stays on screen while the details load: show the created chat's name at once.
         setTitle(created.title)
         navigate(`${basePath}/${id}${pageQuery()}`, { replace: true })
+      } else if (targetModel !== headerModel) {
+        // A model typed into the free field is the thread's choice from now on.
+        patch.mutate({ id, model: targetModel })
       }
-      await run(id, text, command, null)
+      await run(id, text, command, null, targetModel)
       return true
     } catch (error) {
       fail(error)
@@ -425,7 +450,7 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
     try {
       await sendMessage(
         chatId,
-        { content: editText, command: null, preset_id: headerPreset, parent_id: source.id },
+        { content: editText, command: null, provider_id: headerProvider, model: headerModel || null, parent_id: source.id },
         streamEvents(chatId, () => undefined),
         controller.signal,
       )
@@ -479,12 +504,23 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
     }
   }
 
-  const setPreset = (value: string | null) => {
+  const setProvider = (value: string) => {
+    const model = firstModel(value)
     if (activeId !== null) {
-      patch.mutate({ id: activeId, preset_id: value })
+      patch.mutate({ id: activeId, provider_id: value, model })
     } else {
-      setNewPreset(value)
-      patchChatDraft(newDraftKey, { preset: value })
+      setNewProvider(value)
+      setNewModel(model)
+      patchChatDraft(newDraftKey, { provider: value, model })
+    }
+  }
+
+  const setModel = (value: string) => {
+    if (activeId !== null) {
+      patch.mutate({ id: activeId, model: value })
+    } else {
+      setNewModel(value)
+      patchChatDraft(newDraftKey, { model: value })
     }
   }
 
@@ -640,8 +676,13 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
           </Card>
 
           {cfg.errors.length > 0 && (
-            <Alert color="red" title="Ошибки chat.yaml — работает последняя валидная версия">
+            <Alert color="red" title="Ошибки llm.yaml — работает последняя валидная версия">
               {cfg.errors.map((e) => <Text key={e} size="sm">{e}</Text>)}
+            </Alert>
+          )}
+          {cfg.warnings.length > 0 && (
+            <Alert color="yellow" title="Предупреждения llm.yaml">
+              {cfg.warnings.map((w) => <Text key={w} size="sm">{w}</Text>)}
             </Alert>
           )}
 
@@ -703,9 +744,11 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
           <Card withBorder p="sm" className="chat-composer-card">
             <Composer
               commands={chatCommands}
-              presets={llmConfig.presets.map((p) => ({ value: p.id, label: p.name || p.id }))}
-              presetId={headerPreset}
-              onPreset={setPreset}
+              providers={llmConfig.providers}
+              provider={headerProvider}
+              model={headerModel}
+              onProvider={setProvider}
+              onModel={setModel}
               busy={!!stream}
               draftKey={activeId === null ? newDraftKey : chatDraftKey(vacancyId ?? 'general', activeId)}
               placeholder={composerPlaceholder}
@@ -736,7 +779,7 @@ export function ChatWorkspace({ mode, vacancyId, chatId }: ChatWorkspaceProps) {
         vacancyId={vacancyId ?? 0}
         opened={interview !== null}
         onClose={() => setInterview(null)}
-        presetId={typeof interview?.preset_id === 'string' ? interview.preset_id : null}
+        commandId={typeof interview?.command_id === 'string' ? interview.command_id : null}
         note={typeof interview?.wishes === 'string' ? interview.wishes : null}
       />
 

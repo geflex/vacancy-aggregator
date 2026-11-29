@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Checkbox, Group, Loader, Modal, Select, Stack, Table, Text, Tooltip } from '@mantine/core'
+import { Alert, Anchor, Button, Checkbox, Group, Loader, Modal, Stack, Table, Text, Tooltip } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { IconRefresh } from '@tabler/icons-react'
 import { useEffect, useEffectEvent, useState } from 'react'
@@ -48,22 +48,17 @@ function Row({ item, label, checked, disabled, onToggle }: {
   )
 }
 
-/** The fill dialog: the preset, the diff with checkboxes and «Применить выбранное» (spec 047 §8.2). */
-export function MetadataFillModal({ opened, onClose, vacancyId, presetId, onPreset }: {
+/** The fill dialog: the diff with checkboxes and «Применить выбранное» (specs 047 §8.2, 055 §7.3). */
+export function MetadataFillModal({ opened, onClose, vacancyId }: {
   opened: boolean
   onClose: () => void
   vacancyId: number
-  presetId: string | null
-  onPreset: (id: string | null) => void
 }) {
-  const llm = useLlmConfig()
   const fields = useFields()
   const fill = useFillMetadata(vacancyId)
   const apply = useApplyMetadataFill(vacancyId)
   const [result, setResult] = useState<FillResult | null>(null)
   const [checked, setChecked] = useState<Set<string>>(new Set())
-  const presets = llm.data?.metadata_presets ?? []
-  const preset = presetId ?? llm.data?.default_metadata_preset ?? presets[0]?.id ?? null
   const loading = fill.isPending
 
   const request = (fresh: boolean) => {
@@ -71,14 +66,14 @@ export function MetadataFillModal({ opened, onClose, vacancyId, presetId, onPres
       setResult(null)
       setChecked(new Set())
     }
-    fill.mutate(preset, {
+    fill.mutate(undefined, {
       onSuccess: (data) => {
         setResult(data)
         setChecked(new Set(data.fields.map((f) => f.field)))
       },
     })
   }
-  // Opening the dialog starts the call with the chosen preset (spec §3.1 p.3).
+  // Opening the dialog starts the call with the default command (spec §3.1 p.3).
   const start = useEffectEvent(() => request(true))
   useEffect(() => {
     if (opened) start()
@@ -115,9 +110,7 @@ export function MetadataFillModal({ opened, onClose, vacancyId, presetId, onPres
     <Modal opened={opened} onClose={onClose} title="Дозаполнить метаданные" size="lg" centered>
       <Stack gap="sm">
         <Group gap="xs" align="flex-end">
-          <Select size="xs" label="Пресет" w={260} data={presets.map((p) => ({ value: p.id, label: p.name || p.id }))}
-            value={preset} onChange={onPreset} allowDeselect={false} disabled={loading || presets.length === 0} />
-          <Button size="xs" variant="light" leftSection={<IconRefresh size={14} />} loading={loading} disabled={!preset}
+          <Button size="xs" variant="light" leftSection={<IconRefresh size={14} />} loading={loading}
             onClick={() => request(false)}>Запустить ещё раз</Button>
           {loading && <Group gap={6} mb={4}><Loader size="xs" /><Text size="xs" c="dimmed">Спрашиваю модель…</Text></Group>}
           <Anchor component={Link} to="/settings/llm" size="xs" ml="auto" mb={6}>Настройки LLM</Anchor>
@@ -171,7 +164,7 @@ export function MetadataFillModal({ opened, onClose, vacancyId, presetId, onPres
         {result && (
           <Group justify="space-between" align="flex-end">
             <Text size="xs" c="dimmed">
-              токены: {result.input_tokens} / {result.output_tokens} · {(result.duration_ms / 1000).toFixed(1)} с · {result.model}
+              токены: {result.input_tokens} / {result.output_tokens} · {(result.duration_ms / 1000).toFixed(1)} с · {result.command_id} · {result.model}
             </Text>
             <Group gap="xs">
               <Button size="xs" variant="subtle" disabled={apply.isPending} onClick={onClose}>
@@ -190,22 +183,24 @@ export function MetadataFillModal({ opened, onClose, vacancyId, presetId, onPres
   )
 }
 
-/** The «Дозаполнить» button of the metadata block: unavailable without a preset or a key. */
+/** The «Дозаполнить» button of the metadata block: unavailable without the default command or a key. */
 export function MetadataFillButton({ vacancyId }: { vacancyId: number }) {
   const llm = useLlmConfig()
   const [opened, setOpened] = useState(false)
-  const [preset, setPreset] = useState<string | null>(null)
-  const presets = llm.data?.metadata_presets ?? []
-  const chosen = presets.find((p) => p.id === (preset ?? llm.data?.default_metadata_preset ?? presets[0]?.id)) ?? null
+  const commands = (llm.data?.commands ?? []).filter((c) => c.kind === 'metadata' && c.enabled)
+  const configured = llm.data?.defaults.metadata ?? null
+  const chosen = configured ? (commands.find((c) => c.id === configured) ?? null) : (commands[0] ?? null)
   const reason = llm.data === undefined
     ? 'Настройки LLM не загрузились'
-    : presets.length === 0
-      ? 'Нет пресета дозаполнения'
+    : commands.length === 0
+      ? 'Нет команды дозаполнения'
       : !chosen
-        ? 'Выберите пресет дозаполнения'
-        : !llm.data.keys[chosen.provider]?.set
-          ? `Не задан ключ API провайдера ${chosen.provider}`
-          : null
+        ? 'Команда дозаполнения по умолчанию недоступна — выберите другую в настройках LLM'
+        : !chosen.provider
+          ? 'У команды дозаполнения не задан провайдер'
+          : !llm.data.keys[chosen.provider]?.set
+            ? `Не задан ключ API провайдера ${chosen.provider}`
+            : null
   return (
     <>
       <Group gap="xs" wrap="nowrap">
@@ -216,8 +211,7 @@ export function MetadataFillButton({ vacancyId }: { vacancyId: number }) {
         </Tooltip>
         {reason && llm.data !== undefined && <Anchor component={Link} to="/settings/llm" size="xs">Настройки → LLM</Anchor>}
       </Group>
-      <MetadataFillModal opened={opened} onClose={() => setOpened(false)} vacancyId={vacancyId}
-        presetId={preset} onPreset={setPreset} />
+      <MetadataFillModal opened={opened} onClose={() => setOpened(false)} vacancyId={vacancyId} />
     </>
   )
 }

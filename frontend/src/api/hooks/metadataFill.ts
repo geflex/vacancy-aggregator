@@ -7,10 +7,11 @@ import type { FillApplied, FillReset, FillResult } from '../types'
 
 export function useFillMetadata(vacancyId: number) {
   return useMutation({
-    mutationFn: (presetId: string | null) =>
+    // The command is not chosen here: the fill uses `defaults.metadata` (spec 055 §7.3).
+    mutationFn: () =>
       api<FillResult>(`/vacancies/${vacancyId}/metadata/fill`, {
         method: 'POST',
-        json: presetId ? { preset_id: presetId } : {},
+        json: {},
       }),
   })
 }

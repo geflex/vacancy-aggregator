@@ -7,7 +7,6 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vacancy_aggregator.chat.config import FeedReviewSettings
 from vacancy_aggregator.db.models import (
     FeedReviewAction,
     FeedReviewItem,
@@ -19,6 +18,7 @@ from vacancy_aggregator.domain import vacancy_views
 from vacancy_aggregator.domain.feed import FeedFilters, Sort
 from vacancy_aggregator.feed_review import links, marks
 from vacancy_aggregator.feed_review import target as targets
+from vacancy_aggregator.llm.config import FeedReviewSettings
 
 PAGE = 100
 SNIPPET_CHARS = 300

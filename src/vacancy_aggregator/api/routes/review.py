@@ -29,7 +29,6 @@ from vacancy_aggregator.api.schemas import (
     ReviewRunRef,
     ReviewSummaryOut,
 )
-from vacancy_aggregator.chat.config import FeedReviewSettings
 from vacancy_aggregator.db.models import FeedReviewAction, FeedReviewItem
 from vacancy_aggregator.domain import skill_match
 from vacancy_aggregator.domain.cv import ranking_experience
@@ -37,6 +36,7 @@ from vacancy_aggregator.domain.groups import members
 from vacancy_aggregator.feed_review import actions, links, queue, store
 from vacancy_aggregator.feed_review.target import manual as manual_target
 from vacancy_aggregator.feed_review.target import target_data
+from vacancy_aggregator.llm.config import FeedReviewSettings
 
 router = APIRouter(tags=["review"])
 

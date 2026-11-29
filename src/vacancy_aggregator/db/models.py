@@ -610,6 +610,8 @@ class CvAdaptation(Base):
     variant_id: Mapped[int] = mapped_column(ForeignKey("cv_variants.id", ondelete="CASCADE"))
     vacancy_id: Mapped[int | None] = mapped_column(ForeignKey("vacancies.id", ondelete="SET NULL"))
     lang: Mapped[str] = mapped_column(Text)
+    # Spec 055: the command; `preset_id` stays for rows made before it.
+    command_id: Mapped[str | None] = mapped_column(Text)
     preset_id: Mapped[str | None] = mapped_column(Text)
     provider_id: Mapped[str] = mapped_column(Text)
     protocol: Mapped[str] = mapped_column(Text)
@@ -757,6 +759,8 @@ class LlmGeneration(Base):
     resume_mode: Mapped[str] = mapped_column(Text)  # variant | text | pdf | snapshot
     resume_filename: Mapped[str | None] = mapped_column(Text)
     resume_sha256: Mapped[str | None] = mapped_column(Text)
+    # Spec 055: the command; `preset_id` stays for rows made before it.
+    command_id: Mapped[str | None] = mapped_column(Text)
     preset_id: Mapped[str | None] = mapped_column(Text)
     # The prompt library's id at the moment of the call (spec 050 §5); no FK: the prompt may go.
     prompt_id: Mapped[str | None] = mapped_column(Text)
@@ -787,6 +791,8 @@ class AnalystRun(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     created_at: Mapped[datetime] = _now()
     question: Mapped[str] = mapped_column(Text)
+    # Spec 055: the command; `preset_id` stays for rows made before it.
+    command_id: Mapped[str | None] = mapped_column(Text)
     preset_id: Mapped[str | None] = mapped_column(Text)
     provider_id: Mapped[str] = mapped_column(Text)
     model: Mapped[str] = mapped_column(Text)
@@ -848,6 +854,8 @@ class InterviewSession(Base):
     # What the prompts get besides the question (§4.1), fixed when the session is made:
     # {vacancy: text | null, experience: {topic: text}, history: {topic: [subtopic]}}
     context: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # Spec 055: the command; `preset_id` stays for rows made before it.
+    command_id: Mapped[str | None] = mapped_column(Text)
     preset_id: Mapped[str | None] = mapped_column(Text)
     provider_id: Mapped[str] = mapped_column(Text)
     model: Mapped[str] = mapped_column(Text)
@@ -992,6 +1000,9 @@ class ChatThread(Base):
     context_vacancy_id: Mapped[int | None] = mapped_column(
         ForeignKey("vacancies.id", ondelete="SET NULL")
     )
+    # The free chat's model choice (spec 055 §7.2); `preset_id` stays for old chats.
+    provider_id: Mapped[str | None] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(Text)
     preset_id: Mapped[str | None] = mapped_column(Text)
     # The active leaf; no FK: the message is checked on read and fixed if it is gone.
     current_leaf_id: Mapped[int | None] = mapped_column(BigInteger)

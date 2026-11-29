@@ -23,12 +23,14 @@ LLM = """\
 providers:
   - id: anthropic
     protocol: anthropic
-tailor_presets:
+commands:
   - id: tailor
     name: Haiku
+    kind: tailor
     provider: anthropic
     model: claude-haiku-5-5
-default_tailor_preset: tailor
+defaults:
+  tailor: tailor
 """
 
 REPLY = TailorReply(
@@ -309,11 +311,11 @@ async def test_no_vacancy_and_variant_errors(client) -> None:
     assert r.status_code == 422
 
 
-async def test_unknown_preset_is_a_409(client) -> None:
+async def test_unknown_command_is_a_409(client) -> None:
     v = await variant(client)
-    r = await client.post(f"/api/cv/variants/{v['id']}/adaptations", json={"preset_id": "gone"})
+    r = await client.post(f"/api/cv/variants/{v['id']}/adaptations", json={"command_id": "gone"})
     assert r.status_code == 409
-    assert "пресета" in r.json()["detail"]
+    assert "команды" in r.json()["detail"]
 
 
 async def test_stop_stale(client) -> None:

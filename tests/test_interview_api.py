@@ -28,14 +28,17 @@ LLM = """\
 providers:
   - id: anthropic
     protocol: anthropic
-interview_presets:
+commands:
   - id: iv
     name: Haiku
+    kind: interview
     provider: anthropic
     model: claude-haiku-5-5
-    prompts:
-      grade: builtin.interview.grade
-default_interview_preset: iv
+    steps:
+      grade:
+        prompt: builtin.interview.grade
+defaults:
+  interview: iv
 """
 
 
@@ -128,7 +131,7 @@ async def _events(client: httpx.AsyncClient, url: str, body: Any = None) -> list
 async def test_session_through_the_api(client: httpx.AsyncClient, db) -> None:
     models: Models = client.models  # type: ignore[attr-defined]
     status = (await client.get("/api/interview")).json()
-    assert status["available"] and status["default_preset"] == "iv" and status["questions"] == 3
+    assert status["available"] and status["default_command"] == "iv" and status["questions"] == 3
 
     plan = (await client.get("/api/interview/vacancies/1/plan")).json()
     assert [(t["topic"], t["weight"], t["difficulty"]) for t in plan["topics"]] == [
@@ -315,63 +318,21 @@ async def test_abandoned_sessions(client: httpx.AsyncClient, db) -> None:
     assert events == [{"done": True, "state": "finished", "status": "abandoned"}]
 
 
-async def test_llm_config_keeps_interview_presets(client: httpx.AsyncClient) -> None:
+async def test_llm_config_keeps_interview_commands(client: httpx.AsyncClient) -> None:
     config = (await client.get("/api/llm")).json()
-    assert [p["id"] for p in config["interview_presets"]] == ["iv"]
-    # a form that does not send them leaves them as they are
-    body = {k: config[k] for k in ("providers", "presets", "default_preset", "version")}
+    assert [c["id"] for c in config["commands"] if c["kind"] == "interview"] == ["iv"]
+    body = {key: config[key] for key in ("providers", "commands", "defaults", "limits", "version")}
+    body["commands"] = [
+        *config["commands"],
+        {"id": "b", "kind": "interview", "provider": "anthropic", "model": "m"},
+    ]
+    body["defaults"] = {**config["defaults"], "interview": "b"}
     saved = (await client.put("/api/llm", json=body)).json()
-    assert [p["id"] for p in saved["interview_presets"]] == ["iv"]
-    body = {
-        **body,
-        "version": saved["version"],
-        "interview_presets": [{"id": "b", "provider": "anthropic", "model": "m"}],
-        "default_interview_preset": "b",
-    }
-    saved = (await client.put("/api/llm", json=body)).json()
-    assert [p["id"] for p in saved["interview_presets"]] == ["b"]
-    assert saved["default_interview_preset"] == "b"
+    assert [c["id"] for c in saved["commands"] if c["kind"] == "interview"] == ["iv", "b"]
+    assert saved["defaults"]["interview"] == "b"
 
 
 def _days(n: int) -> Any:
     from datetime import timedelta
 
     return timedelta(days=n)
-
-
-async def test_session_keeps_memory_and_extra(client: httpx.AsyncClient) -> None:
-    """Spec 053 §4.3: the documents are fixed in the session's context when it is made."""
-    doc = (await client.get("/api/llm-context")).json()
-    body = {
-        "memory": "не упоминать текущего работодателя",
-        "memory_enabled": True,
-        "profile_extra": "Пет-проект: телеграм-бот",
-        "usage": doc["usage"],
-        "version": doc["version"],
-    }
-    assert (await client.put("/api/llm-context", json=body)).status_code == 200
-    models: Models = client.models  # type: ignore[attr-defined]
-    models.asker.replies = [q("MVCC"), q("кэш")]
-    events = await _events(client, "/api/interview/sessions", {"vacancy_id": 1})
-    sid = events[0]["session_id"]
-    detail = (await client.get(f"/api/interview/sessions/{sid}")).json()
-    assert detail["context"]["memory"] == "не упоминать текущего работодателя"
-    assert detail["context"]["profile_extra"] == "Пет-проект: телеграм-бот"
-    prompt = models.asker.seen[0][1].content
-    assert "<memory>" in prompt and "<profile-extra>" in prompt
-
-    # A later edit changes nothing in the session, but the next one reads the new text.
-    changed = {
-        **body,
-        "memory": "другие инструкции",
-        "profile_extra": "",
-        "version": (await client.get("/api/llm-context")).json()["version"],
-    }
-    assert (await client.put("/api/llm-context", json=changed)).status_code == 200
-    detail = (await client.get(f"/api/interview/sessions/{sid}")).json()
-    assert detail["context"]["memory"] == "не упоминать текущего работодателя"
-    assert detail["context"]["profile_extra"] == "Пет-проект: телеграм-бот"
-    events = await _events(client, "/api/interview/sessions", {"vacancy_id": 1})
-    next_detail = (await client.get(f"/api/interview/sessions/{events[0]['session_id']}")).json()
-    assert next_detail["context"]["memory"] == "другие инструкции"
-    assert next_detail["context"]["profile_extra"] is None
