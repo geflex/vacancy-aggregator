@@ -25,6 +25,15 @@ class BuiltinPrompt:
     def text(self) -> str:
         return (PROMPTS_DIR / self.filename).read_text(encoding="utf-8").strip()
 
+    @property
+    def for_(self) -> tuple[str, ...]:
+        """The places the prompt is meant for (spec 055 §6.1)."""
+        if self.step is not None:
+            return (self.step,)
+        if self.id == "builtin.cover-letter":
+            return ("cover_letter",)
+        return ("prompt",)
+
 
 # The order is the order in the library and in prompt pickers.
 BUILTINS: dict[str, BuiltinPrompt] = {

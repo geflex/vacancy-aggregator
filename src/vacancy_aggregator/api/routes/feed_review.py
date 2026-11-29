@@ -6,7 +6,6 @@ from typing import Any, Literal
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 
 from vacancy_aggregator.api.deps import (
-    ChatStoreDep,
     LlmStoreDep,
     PlaceStoreDep,
     ResumesDep,
@@ -32,7 +31,6 @@ from vacancy_aggregator.api.schemas import (
     FeedReviewStartOut,
 )
 from vacancy_aggregator.chat import threads
-from vacancy_aggregator.chat.config import ChatCommand, FeedReviewSettings
 from vacancy_aggregator.cv.resolve import resolve
 from vacancy_aggregator.db.models import (
     FeedReviewAction,
@@ -53,7 +51,7 @@ from vacancy_aggregator.feed_review import (
 from vacancy_aggregator.feed_review.target import manual as manual_target
 from vacancy_aggregator.feed_review.target import target_data
 from vacancy_aggregator.llm import prompt as letter_prompt
-from vacancy_aggregator.llm.config import Preset
+from vacancy_aggregator.llm.config import ChatCommand, FeedReviewSettings, LlmConfig
 from vacancy_aggregator.llm.prompt import resume_text
 from vacancy_aggregator.metadata import service as metadata_service
 from vacancy_aggregator.tailor import service as tailor_service
@@ -61,8 +59,7 @@ from vacancy_aggregator.tailor import service as tailor_service
 router = APIRouter(tags=["feed-review"])
 
 
-def _command(chat: Any) -> ChatCommand | None:
-    config = chat.load()
+def _command(config: LlmConfig) -> ChatCommand | None:
     return next(
         (c for c in config.commands if c.kind == "feed_review" and c.enabled),
         None,
@@ -174,7 +171,6 @@ def _title(settings: Any) -> str:
 async def start_review(
     session: SessionDep,
     settings: SettingsDep,
-    chat: ChatStoreDep,
     llm: LlmStoreDep,
     secrets: SecretStoreDep,
     skills: SkillStoreDep,
@@ -183,7 +179,7 @@ async def start_review(
     factory: SessionFactoryDep,
     body: FeedReviewStart,
 ) -> FeedReviewStartOut:
-    command = _command(chat)
+    command = _command(llm.load())
     if command is None:
         raise HTTPException(
             409,
@@ -210,7 +206,7 @@ async def start_review(
             "provider": command.provider,
             "model": command.model,
             "params": command.params,
-            "prompts": command.prompts,
+            "prompts": {step: item.prompt for step, item in command.steps.items() if item.prompt},
         },
         counts={},
     )
@@ -232,7 +228,7 @@ async def start_review(
         run.id,
         factory,
         prepared,
-        limits=chat.load().limits,
+        limits=llm.load().limits,
         deps=_deps(skills, specializations, places),
         settings=config,
     )
@@ -342,7 +338,6 @@ async def retry_item(
     session: SessionDep,
     run_id: int,
     item_id: int,
-    chat: ChatStoreDep,
     llm: LlmStoreDep,
     secrets: SecretStoreDep,
     skills: SkillStoreDep,
@@ -353,7 +348,7 @@ async def retry_item(
     item = await _item(session, run_id, item_id)
     if item.state != "error":
         raise HTTPException(409, "повторить можно только пункт с ошибкой")
-    command = _command(chat)
+    command = _command(llm.load())
     if command is None:
         raise HTTPException(409, "Команда разбора ленты не настроена.")
     prepared = _prepared(command, llm, secrets)
@@ -365,7 +360,7 @@ async def retry_item(
         run.id,
         factory,
         prepared,
-        limits=chat.load().limits,
+        limits=llm.load().limits,
         deps=_deps(skills, specializations, places),
         settings=FeedReviewSettings.model_validate(run.settings or {}),
     )
@@ -495,28 +490,21 @@ async def letter_item(
     if vacancy is None:
         raise HTTPException(409, "цель отклика больше не существует")
     llm_config = llm.load()
-    preset_id = llm_config.default_preset
-    preset = llm_config.preset(preset_id) if preset_id else None
-    if preset is None:
-        raise HTTPException(409, "Нет пресета сопроводительного: «Настройки → LLM».")
-    provider = llm_config.provider(preset.provider)
+    command = llm_config.default_command("cover_letter")
+    if command is None:
+        raise HTTPException(409, "Нет команды сопроводительного: «Настройки → LLM».")
+    provider = llm_config.provider(command.provider)
     if provider is None:
-        raise HTTPException(409, f"Нет провайдера {preset.provider!r}.")
+        raise HTTPException(409, f"Нет провайдера {command.provider!r}.")
+    effective = llm_config.effective(command)
+    if not effective.model:
+        raise HTTPException(409, "У команды письма не задана модель.")
     found = secrets.resolve(provider)
     if found is None:
         raise HTTPException(409, f"Не задан ключ API провайдера {provider.title}.")
     resume, language = await _resume_text(session, item, skills.load())
     lang: Literal["ru", "en"] = "ru" if language == "ru" else "en"
-    system = _letter_prompt(preset)
-    from vacancy_aggregator.llm.config import StepPreset
-
-    letter_preset = StepPreset(
-        id=preset.id,
-        name=preset.name,
-        provider=preset.provider,
-        model=preset.model,
-        params=preset.params,
-    )
+    system = _letter_prompt(effective.prompt)
     user = letter_prompt.user_prompt(
         letter_prompt.VacancyInput(
             title=vacancy.effective_title,
@@ -531,17 +519,18 @@ async def letter_item(
     from vacancy_aggregator.analyst.models import chat_model
     from vacancy_aggregator.domain import generations
 
-    model = chat_model(provider, found[0], letter_preset)
+    model = chat_model(provider, found[0], effective.model, effective.params)
     generation = await generations.start(
         session,
         vacancy_id=vacancy.id,
         cv_variant_id=item.cv_variant_id,
         resume_mode="variant" if item.cv_variant_id else "text",
-        preset_id=preset.id,
+        command_id=command.id,
+        prompt_id=effective.prompt,
         provider_id=provider.id,
         protocol=provider.protocol,
-        model=preset.model,
-        params={k: v for k, v in preset.params.items() if v is not None},
+        model=effective.model,
+        params=effective.params,
         system_prompt=system,
         user_prompt=user,
         lang=lang,
@@ -566,10 +555,10 @@ async def letter_item(
     return _item_detail(item, await store.actions(session, item.id))
 
 
-def _letter_prompt(preset: Preset) -> str:
+def _letter_prompt(prompt_id: str | None) -> str:
     from vacancy_aggregator.prompts import DEFAULT_PRESET_PROMPT, get_library
 
-    return get_library().text(preset.prompt, DEFAULT_PRESET_PROMPT)
+    return get_library().text(prompt_id, DEFAULT_PRESET_PROMPT)
 
 
 async def _resume_text(session: Any, item: FeedReviewItem, registry: Any) -> tuple[str, str]:
@@ -704,7 +693,6 @@ async def stop_review(session: SessionDep, run_id: int) -> FeedReviewRunOut:
 async def resume_review(
     session: SessionDep,
     run_id: int,
-    chat: ChatStoreDep,
     llm: LlmStoreDep,
     secrets: SecretStoreDep,
     skills: SkillStoreDep,
@@ -713,7 +701,7 @@ async def resume_review(
     factory: SessionFactoryDep,
 ) -> FeedReviewRunOut:
     run = await _run(session, run_id)
-    command = _command(chat)
+    command = _command(llm.load())
     if command is None:
         raise HTTPException(409, "Команда разбора ленты не настроена.")
     prepared = _prepared(command, llm, secrets)
@@ -724,7 +712,7 @@ async def resume_review(
         run.id,
         factory,
         prepared,
-        limits=chat.load().limits,
+        limits=llm.load().limits,
         deps=_deps(skills, specializations, places),
         settings=config,
     )

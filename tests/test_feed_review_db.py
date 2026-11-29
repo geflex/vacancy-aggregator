@@ -2,7 +2,6 @@
 
 import pytest
 
-from vacancy_aggregator.chat.config import FeedReviewSettings
 from vacancy_aggregator.db.models import (
     FeedReviewItem,
     FeedReviewRun,
@@ -12,6 +11,7 @@ from vacancy_aggregator.db.models import (
 )
 from vacancy_aggregator.domain.feed import FeedFilters
 from vacancy_aggregator.feed_review import actions, marks, snapshot, store
+from vacancy_aggregator.llm.config import FeedReviewSettings
 from vacancy_aggregator.places import get_place_store
 from vacancy_aggregator.skills import get_skill_store
 from vacancy_aggregator.specializations import get_specialization_store

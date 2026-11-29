@@ -7,8 +7,8 @@ resume and the letter draft, in a fixed order; the history is the active branch 
 
 from dataclasses import dataclass, field
 
-from vacancy_aggregator.chat.config import ChatLimits, ContextBlock
 from vacancy_aggregator.domain.llm_context import MEMORY_CHARS, PROFILE_EXTRA_CHARS
+from vacancy_aggregator.llm.config import ChatLimits, ContextBlock
 from vacancy_aggregator.prompts import CHAT_BASE, builtin_text
 
 BASE_PROMPT = builtin_text(CHAT_BASE)

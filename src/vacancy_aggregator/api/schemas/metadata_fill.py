@@ -6,9 +6,9 @@ from pydantic import BaseModel, Field
 
 
 class FillIn(BaseModel):
-    """`preset_id` — a preset of the fill; None — the default one."""
+    """`command_id` — a command of the fill; None — the default one."""
 
-    preset_id: str | None = None
+    command_id: str | None = None
 
 
 class FillFieldOut(BaseModel):
@@ -23,7 +23,7 @@ class FillFieldOut(BaseModel):
 
 class FillOut(BaseModel):
     fields: list[FillFieldOut]
-    preset_id: str
+    command_id: str
     provider_id: str
     model: str
     input_tokens: int

@@ -25,22 +25,19 @@ from vacancy_aggregator.api.deps import (
     SkillStoreDep,
 )
 from vacancy_aggregator.api.schemas import (
-    AnalystPresetIO,
     GenerationDetail,
     GenerationIds,
     GenerationOut,
     GenerationPatch,
     GenerationsPage,
     GenerationSummaryRow,
-    InterviewPresetIO,
+    LlmCommandIO,
     LlmConfigOut,
     LlmConfigWrite,
+    LlmDefaultsIO,
     LlmKeyStatus,
     LlmKeyWrite,
-    LlmPresetIO,
     LlmProviderIO,
-    MetadataPresetIO,
-    TailorPresetIO,
 )
 from vacancy_aggregator.companies import registry
 from vacancy_aggregator.config.store import StaleConfigError
@@ -61,14 +58,11 @@ from vacancy_aggregator.llm import resume as resume_files
 from vacancy_aggregator.llm.client import stream
 from vacancy_aggregator.llm.config import (
     KNOWN_PARAMS,
-    AnalystPreset,
-    InterviewPreset,
+    ChatCommand,
+    Defaults,
     LlmConfig,
     LlmConfigError,
-    MetadataPreset,
-    Preset,
     Provider,
-    TailorPreset,
 )
 from vacancy_aggregator.llm.prompt import (
     PDF_PLACEHOLDER,
@@ -79,7 +73,7 @@ from vacancy_aggregator.llm.prompt import (
 )
 from vacancy_aggregator.llm.protocols import Delta, Failure, PdfFile, Request, Usage, build_request
 from vacancy_aggregator.llm.secrets import SecretStore
-from vacancy_aggregator.llm.store import LlmStore, PresetNotFound, config_data
+from vacancy_aggregator.llm.store import LlmStore, config_data
 from vacancy_aggregator.prompts import (
     DEFAULT_PRESET_PROMPT,
     PromptMissing,
@@ -115,20 +109,14 @@ def _config_out(store: LlmStore, secrets: SecretStore) -> LlmConfigOut:
     config = store.load()
     return LlmConfigOut(
         providers=[LlmProviderIO(**p.model_dump()) for p in config.providers],
-        presets=[LlmPresetIO(**p.model_dump()) for p in config.presets],
-        default_preset=config.default_preset,
+        commands=[LlmCommandIO(**c.model_dump()) for c in config.commands],
+        defaults=LlmDefaultsIO(**config.defaults.model_dump()),
+        limits=config.limits,
         errors=store.errors,
+        warnings=store.warnings,
         version=store.version(),
         keys=_keys(config, secrets),
         known_params={k: list(v) for k, v in KNOWN_PARAMS.items()},
-        analyst_presets=[AnalystPresetIO(**p.model_dump()) for p in config.analyst_presets],
-        default_analyst_preset=config.default_analyst_preset,
-        interview_presets=[InterviewPresetIO(**p.model_dump()) for p in config.interview_presets],
-        default_interview_preset=config.default_interview_preset,
-        tailor_presets=[TailorPresetIO(**p.model_dump()) for p in config.tailor_presets],
-        default_tailor_preset=config.default_tailor_preset,
-        metadata_presets=[MetadataPresetIO(**p.model_dump()) for p in config.metadata_presets],
-        default_metadata_preset=config.default_metadata_preset,
     )
 
 
@@ -143,98 +131,17 @@ async def save_config(
 ) -> LlmConfigOut:
     try:
         store.check_version(body.version)
-        current = store.load()
-        analyst = (
-            [AnalystPreset(**p.model_dump()) for p in body.analyst_presets]
-            if body.analyst_presets is not None
-            else current.analyst_presets
-        )
-        default_analyst = (
-            body.default_analyst_preset or None
-            if "default_analyst_preset" in body.model_fields_set
-            else current.default_analyst_preset
-        )
-        interview = (
-            [InterviewPreset(**p.model_dump()) for p in body.interview_presets]
-            if body.interview_presets is not None
-            else current.interview_presets
-        )
-        default_interview = (
-            body.default_interview_preset or None
-            if "default_interview_preset" in body.model_fields_set
-            else current.default_interview_preset
-        )
-        tailor = (
-            [TailorPreset(**p.model_dump()) for p in body.tailor_presets]
-            if body.tailor_presets is not None
-            else current.tailor_presets
-        )
-        default_tailor = (
-            body.default_tailor_preset or None
-            if "default_tailor_preset" in body.model_fields_set
-            else current.default_tailor_preset
-        )
-        metadata = (
-            [MetadataPreset(**p.model_dump()) for p in body.metadata_presets]
-            if body.metadata_presets is not None
-            else current.metadata_presets
-        )
-        default_metadata = (
-            body.default_metadata_preset or None
-            if "default_metadata_preset" in body.model_fields_set
-            else current.default_metadata_preset
-        )
         config = LlmConfig(
             providers=[Provider(**p.model_dump()) for p in body.providers],
-            presets=[Preset(**p.model_dump()) for p in body.presets],
-            default_preset=body.default_preset or None,
-            analyst_presets=analyst,
-            default_analyst_preset=default_analyst,
-            interview_presets=interview,
-            default_interview_preset=default_interview,
-            tailor_presets=tailor,
-            default_tailor_preset=default_tailor,
-            metadata_presets=metadata,
-            default_metadata_preset=default_metadata,
+            commands=[ChatCommand(**c.model_dump()) for c in body.commands],
+            defaults=Defaults(**body.defaults.model_dump()),
+            limits=body.limits,
         )
         store.save(config_data(config))
     except StaleConfigError as exc:
         raise _stale() from exc
     except ValidationError as exc:
         raise _invalid([e["msg"].removeprefix("Value error, ") for e in exc.errors()]) from exc
-    except LlmConfigError as exc:
-        raise _invalid(exc.errors) from exc
-    return _config_out(store, secrets)
-
-
-def _preset(body: LlmPresetIO) -> Preset:
-    try:
-        return Preset(**body.model_dump())
-    except ValidationError as exc:
-        raise _invalid([e["msg"].removeprefix("Value error, ") for e in exc.errors()]) from exc
-
-
-@router.post("/llm/presets", response_model=LlmConfigOut, status_code=201)
-async def create_preset(
-    body: LlmPresetIO, store: LlmStoreDep, secrets: SecretStoreDep
-) -> LlmConfigOut:
-    try:
-        store.upsert_preset(_preset(body), create=True)
-    except LlmConfigError as exc:
-        raise _invalid(exc.errors) from exc
-    return _config_out(store, secrets)
-
-
-@router.put("/llm/presets/{preset_id}", response_model=LlmConfigOut)
-async def update_preset(
-    preset_id: str, body: LlmPresetIO, store: LlmStoreDep, secrets: SecretStoreDep
-) -> LlmConfigOut:
-    if body.id != preset_id:
-        raise _invalid(["id пресета не меняется"])
-    try:
-        store.upsert_preset(_preset(body), create=False)
-    except PresetNotFound as exc:
-        raise HTTPException(404, f"нет пресета {preset_id!r}") from exc
     except LlmConfigError as exc:
         raise _invalid(exc.errors) from exc
     return _config_out(store, secrets)
@@ -274,23 +181,35 @@ async def delete_key(provider_id: str, store: LlmStoreDep, secrets: SecretStoreD
 # --- generation (spec §4) ------------------------------------------------------------------------
 
 
-def _effective_preset(config: LlmConfig, preset_id: str | None, overrides: str | None) -> Preset:
-    """The preset with the dialog's one-off changes (spec §4.2 p.2)."""
-    base = config.preset(preset_id) if preset_id else None
-    if preset_id and base is None and not overrides:
-        raise HTTPException(422, f"нет пресета {preset_id!r}")
-    data: dict[str, Any] = base.model_dump() if base else {"id": preset_id or "custom"}
-    if overrides:
-        try:
-            changes = json.loads(overrides)
-        except json.JSONDecodeError as exc:
-            raise HTTPException(422, "overrides: невалидный JSON") from exc
-        if not isinstance(changes, dict):
-            raise HTTPException(422, "overrides: ожидается объект")
-        allowed = {"provider", "model", "params", "prompt", "pdf_input"}
-        data.update({k: v for k, v in changes.items() if k in allowed})
+def _effective_command(
+    config: LlmConfig, command_id: str | None, overrides: str | None
+) -> ChatCommand:
+    """The command with the dialog's one-off changes (spec 015 §4.2 p.2, 055 §7.3)."""
+    command = config.command(command_id) if command_id else config.default_command("cover_letter")
+    if command is None:
+        message = (
+            f"нет команды письма {command_id!r}: добавьте её в «Настройки → LLM»"
+            if command_id
+            else "нет команды письма: добавьте её в «Настройки → LLM»"
+        )
+        raise HTTPException(422, message)
+    if command.kind != "cover_letter":
+        raise HTTPException(422, f"команда {command.id!r} не для письма")
+    if not command.enabled:
+        raise HTTPException(422, f"команда {command.id!r} выключена")
+    if not overrides:
+        return command
     try:
-        return Preset(**data)
+        changes = json.loads(overrides)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(422, "overrides: невалидный JSON") from exc
+    if not isinstance(changes, dict):
+        raise HTTPException(422, "overrides: ожидается объект")
+    allowed = {"provider", "model", "params", "prompt"}
+    data = command.model_dump()
+    data.update({k: v for k, v in changes.items() if k in allowed})
+    try:
+        return ChatCommand(**data)
     except ValidationError as exc:
         errors = [
             f"{'.'.join(str(p) for p in e['loc'])}: {e['msg'].removeprefix('Value error, ')}"
@@ -299,9 +218,9 @@ def _effective_preset(config: LlmConfig, preset_id: str | None, overrides: str |
         raise HTTPException(422, {"message": "параметры генерации", "errors": errors}) from exc
 
 
-def _system_prompt(preset: Preset) -> str:
+def _system_prompt(prompt_id: str | None) -> str:
     try:
-        return get_library().text(preset.prompt, DEFAULT_PRESET_PROMPT)
+        return get_library().text(prompt_id, DEFAULT_PRESET_PROMPT)
     except PromptMissing as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -422,7 +341,7 @@ async def cover_letter(
     factory: SessionFactoryDep,
     vacancy_id: int,
     lang: Annotated[str, Form()],
-    preset_id: Annotated[str | None, Form()] = None,
+    command_id: Annotated[str | None, Form()] = None,
     overrides: Annotated[str | None, Form()] = None,
     cv_variant_id: Annotated[int | None, Form()] = None,
     cv_document_id: Annotated[int | None, Form()] = None,
@@ -441,10 +360,13 @@ async def cover_letter(
             422, "резюме: нужен вариант, TeX-документ, снимок, файл или файл из библиотеки"
         )
     config = store.load()
-    preset = _effective_preset(config, preset_id, overrides)
-    provider = config.provider(preset.provider)
+    command = _effective_command(config, command_id, overrides)
+    provider = config.provider(command.provider)
     if provider is None:
-        raise HTTPException(422, f"нет провайдера {preset.provider!r}")
+        raise HTTPException(422, f"нет провайдера {command.provider!r}")
+    effective = config.effective(command)
+    if not effective.model:
+        raise HTTPException(422, "у команды письма не задана модель")
     found = secrets.resolve(provider)
     if found is None:
         raise HTTPException(409, f"не задан ключ API провайдера {provider.title}")
@@ -512,7 +434,7 @@ async def cover_letter(
         try:
             if kind == "unsupported":
                 raise resume_files.ResumeFileError(resume_files.UNSUPPORTED)
-            if kind == "pdf" and config.pdf_input(preset):
+            if kind == "pdf" and config.pdf_input(provider.id, effective.model):
                 pdf = PdfFile(name, content)
                 text = PDF_PLACEHOLDER.format(name=name)
                 record["resume_mode"] = "pdf"
@@ -526,7 +448,7 @@ async def cover_letter(
         except resume_files.ResumeFileError as exc:
             raise HTTPException(422, f"резюме: {exc}") from exc
 
-    system = _system_prompt(preset)
+    system = _system_prompt(effective.prompt)
     stored = await llm_context.get(session)
     user = user_prompt(
         await _vacancy_input(session, vacancy),
@@ -535,13 +457,15 @@ async def cover_letter(
         memory=stored.effective_memory(),
         profile_extra=stored.effective_profile_extra("cover_letter"),
     )
-    request = build_request(provider, found[0], preset.model, preset.params, system, user, pdf)
+    request = build_request(
+        provider, found[0], effective.model, effective.params, system, user, pdf
+    )
     record |= {
-        "preset_id": preset_id,
-        "prompt_id": preset.prompt,
+        "command_id": command.id,
+        "prompt_id": effective.prompt,
         "provider_id": provider.id,
         "protocol": provider.protocol,
-        "model": preset.model,
+        "model": effective.model,
         "params": request.sent_params(),
         "system_prompt": system,
         "user_prompt": user,
@@ -566,7 +490,7 @@ def _out(row: LlmGeneration, title: str | None) -> dict[str, Any]:
 async def list_generations(
     session: SessionDep,
     vacancy_id: int | None = None,
-    preset_id: str | None = None,
+    command_id: str | None = None,
     provider_id: str | None = None,
     model: str | None = None,
     status: str | None = None,
@@ -579,7 +503,7 @@ async def list_generations(
 ) -> GenerationsPage:
     filters = generations.Filters(
         vacancy_id=vacancy_id,
-        preset_id=preset_id,
+        command_id=command_id,
         provider_id=provider_id,
         model=model,
         status=status,

@@ -94,14 +94,16 @@ async def create(
     vacancy_id: int | None,
     *,
     cv_variant_id: int | None = None,
-    preset_id: str | None = None,
+    provider_id: str | None = None,
+    model: str | None = None,
     context_vacancy_id: int | None = None,
 ) -> ChatThread:
     row = ChatThread(
         vacancy_id=vacancy_id,
         title=DEFAULT_TITLE,
         cv_variant_id=cv_variant_id,
-        preset_id=preset_id,
+        provider_id=provider_id,
+        model=model,
         context_vacancy_id=context_vacancy_id,
     )
     session.add(row)
@@ -369,6 +371,8 @@ def thread_dict(row: ThreadRow) -> dict[str, Any]:
         "title": t.title,
         "vacancy_title": row.vacancy_title,
         "cv_variant_id": t.cv_variant_id,
+        "provider_id": t.provider_id,
+        "model": t.model,
         "preset_id": t.preset_id,
         "created_at": t.created_at,
         "updated_at": t.updated_at,

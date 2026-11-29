@@ -6,7 +6,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 
-class AnalystPresetRef(BaseModel):
+class AnalystCommandRef(BaseModel):
     id: str
     title: str
 
@@ -14,20 +14,21 @@ class AnalystPresetRef(BaseModel):
 class AnalystStatus(BaseModel):
     available: bool
     reason: str | None  # what to set up when it is not
-    presets: list[AnalystPresetRef]
-    default_preset: str | None
+    commands: list[AnalystCommandRef]
+    default_command: str | None
 
 
 class AnalystAsk(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
-    preset_id: str | None = None
+    command_id: str | None = None
 
 
 class AnalystRunSummary(BaseModel):
     id: int
     created_at: datetime
     question: str
-    preset_id: str | None
+    command_id: str | None
+    preset_id: str | None = None
     model: str
     status: str
     input_tokens: int | None

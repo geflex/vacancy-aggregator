@@ -20,7 +20,13 @@ from vacancy_aggregator.cv.resolve import resolve
 from vacancy_aggregator.cv.skills import vacancy_skills
 from vacancy_aggregator.db.models import CvAdaptation, CvVariant, Vacancy
 from vacancy_aggregator.domain import cv as cv_domain
-from vacancy_aggregator.llm.config import TAILOR_STEPS, LlmConfig, Provider, TailorPreset
+from vacancy_aggregator.llm.config import (
+    TAILOR_STEPS,
+    ChatCommand,
+    Effective,
+    LlmConfig,
+    Provider,
+)
 from vacancy_aggregator.llm.secrets import SecretStore
 from vacancy_aggregator.prompts import PromptMissing, get_library
 from vacancy_aggregator.skills.registry import Registry
@@ -44,43 +50,56 @@ class TailorError(Exception):
 
 @dataclass(frozen=True)
 class Prepared:
-    preset: TailorPreset
+    command: ChatCommand
     provider: Provider
     api_key: str
-
-    def prompts(self) -> dict[str, str]:
-        """The system prompt of the step as sent: the preset's reference or the built-in one."""
-        library = get_library()
-        try:
-            return {
-                step: library.resolve_step(self.preset.prompts, f"tailor.{step}")
-                for step in TAILOR_STEPS
-            }
-        except PromptMissing as exc:
-            raise TailorUnavailable(str(exc)) from exc
+    steps: dict[str, Effective]
+    prompts: dict[str, str]
 
 
-def prepare(config: LlmConfig, secrets: SecretStore, preset_id: str | None) -> Prepared:
-    preset_id = preset_id or config.default_tailor_preset
-    preset = config.tailor_preset(preset_id) if preset_id else None
-    if preset is None:
+def prepare(config: LlmConfig, secrets: SecretStore, command_id: str | None) -> Prepared:
+    command = config.command(command_id) if command_id else config.default_command("tailor")
+    if command is None:
         raise TailorUnavailable(
-            f"Нет пресета адаптации {preset_id!r}: добавьте его в «Настройки → LLM»."
-            if preset_id
-            else "Нет пресета адаптации: добавьте его в «Настройки → LLM»."
+            f"Нет команды адаптации {command_id!r}: добавьте её в «Настройки → LLM»."
+            if command_id
+            else "Нет команды адаптации: добавьте её в «Настройки → LLM»."
         )
-    provider = config.provider(preset.provider)
+    if command.kind != "tailor":
+        raise TailorUnavailable(f"Команда {command.id!r} не для адаптации.")
+    if not command.enabled:
+        raise TailorUnavailable(f"Команда {command.id!r} выключена.")
+    provider = config.provider(command.provider)
     if provider is None:
-        raise TailorUnavailable(f"Нет провайдера {preset.provider!r}.")
+        raise TailorUnavailable(f"Нет провайдера {command.provider!r}.")
     found = secrets.resolve(provider)
     if found is None:
         raise TailorUnavailable(f"Не задан ключ API провайдера {provider.title}.")
-    return Prepared(preset=preset, provider=provider, api_key=found[0])
+    library = get_library()
+    try:
+        prompts = {
+            step: library.text(
+                config.step(command, step).prompt,
+                f"builtin.tailor.{step}",
+            )
+            for step in TAILOR_STEPS
+        }
+    except PromptMissing as exc:
+        raise TailorUnavailable(str(exc)) from exc
+    steps = {step: config.effective(command, step=step) for step in TAILOR_STEPS}
+    return Prepared(
+        command=command,
+        provider=provider,
+        api_key=found[0],
+        steps=steps,
+        prompts=prompts,
+    )
 
 
 def writer_for(prepared: Prepared) -> Any:
     """The step's writer: a tool call whose payload is `TailorReply` (as `analyst.models`)."""
-    model = chat_model(prepared.provider, prepared.api_key, prepared.preset)
+    suggest = prepared.steps["suggest"]
+    model = chat_model(prepared.provider, prepared.api_key, suggest.model, suggest.params)
     return structured(model, TailorReply)
 
 
@@ -161,7 +180,7 @@ async def generate(
         lang=lang,
         today=today,
     )
-    prompts = prepared.prompts()
+    prompts = prepared.prompts
     resume = material.resume_material(ctx)
     vacancy_data = await _vacancy_material(
         session, vacancy, base.profile, base.merged, resolution, registry, company
@@ -172,11 +191,11 @@ async def generate(
         "variant_id": variant.id,
         "vacancy_id": vacancy.id,
         "lang": lang,
-        "preset_id": prepared.preset.id,
+        "command_id": prepared.command.id,
         "provider_id": prepared.provider.id,
         "protocol": prepared.provider.protocol,
-        "model": prepared.preset.model,
-        "params": {k: v for k, v in prepared.preset.params.items() if v is not None},
+        "model": prepared.steps["suggest"].model,
+        "params": prepared.steps["suggest"].params,
         "system_prompt": system,
         "user_prompt": user,
         "base_hash": material.base_hash(base.profile, base.merged),

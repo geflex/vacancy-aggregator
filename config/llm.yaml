@@ -1,85 +1,183 @@
-# Провайдеры и пресеты LLM для сопроводительных писем (spec 015 §2).
+# Провайдеры, команды и умолчания LLM (спека 055).
 # Файл редактируется вручную или из UI (Настройки → LLM); комментарии сохраняются.
 # Ключей API здесь нет: они вводятся в UI (data/secrets.yaml) или берутся из api_key_env.
-
+# Команда сама задаёт провайдера, модель, параметры и промпты шагов; у провайдера — умолчания
+# параметров и список моделей.
 providers:
   - id: anthropic
     name: Anthropic
     protocol: anthropic
     api_key_env: ANTHROPIC_API_KEY
     pdf_input: true
+    models:
+      - id: claude-sonnet-5-5
+      - id: claude-opus-5-5
+      - id: claude-haiku-5-5
   - id: openai
     name: OpenAI
     protocol: openai
     base_url: https://api.openai.com/v1
     api_key_env: OPENAI_API_KEY
     pdf_input: true
+    models:
+      - id: gpt-6.1-sol
+      - id: gpt-6-luna
   - id: xai
     name: xAI (Grok)
     protocol: openai
     base_url: https://api.x.ai/v1
     api_key_env: XAI_API_KEY
+    models:
+      - id: grok-4.7
+      - id: grok-4.20-0309-non-reasoning
   - id: deepseek
     name: DeepSeek
     protocol: openai
     base_url: https://api.deepseek.com
     api_key_env: DEEPSEEK_API_KEY
-  # Ключ работает только в регионе, где создан; Китай: https://dashscope.aliyuncs.com/compatible-mode/v1
+    models:
+      - id: deepseek-flash
   - id: qwen
     name: Qwen (Alibaba Model Studio)
     protocol: openai
     base_url: https://dashscope-intl.aliyuncs.com/compatible-mode/v1
     api_key_env: DASHSCOPE_API_KEY
+    models:
+      - id: qwen3.7-plus
+      - id: qwen3.7-flash
   - id: moonshot
     name: Kimi (Moonshot)
     protocol: openai
     base_url: https://api.moonshot.ai/v1
     api_key_env: MOONSHOT_API_KEY
-  # Китай: https://open.bigmodel.cn/api/paas/v4 (свои ключи)
+    models:
+      - id: kimi-k3.1-pro
   - id: zhipu
     name: GLM (Z.ai)
     protocol: openai
     base_url: https://api.z.ai/api/paas/v4
     api_key_env: ZAI_API_KEY
-
-# params — поля тела запроса, как их называет API провайдера; отправляются как есть,
-# null — не отправлять. prompt — id из библиотеки config/prompts.yaml (спека 050);
-# пусто — встроенный промпт письма.
-presets:
-  - id: sonnet
-    name: Claude Sonnet 5.5
+    models:
+      - id: glm-5.3
+      - id: glm-5.3-flash
+commands:
+  - id: cv-eval
+    kind: prompt
+    in_chat: true
+    name: Оценить резюме
+    description: Сильные и слабые стороны, чего не хватает, оценка 0–100
+    prompt: cv-eval
+    context:
+      - vacancy
+      - resume
+  - id: cv-tailor
+    kind: tailor
+    in_chat: true
+    name: Адаптировать резюме
+    description: Предложения правок; открываются на странице адаптации
+    provider: anthropic
+    model: claude-haiku-5-5
+    params:
+      max_tokens: 4000
+      temperature: 0.3
+      thinking:
+        type: disabled
+  - id: cl-write
+    kind: cover_letter
+    in_chat: true
+    name: Написать сопроводительное
+    description: Черновик сопроводительного по вакансии и резюме
     provider: anthropic
     model: claude-sonnet-5-5
     params:
       max_tokens: 1024
-  - id: opus
+  - id: cl-eval
+    kind: prompt
+    in_chat: true
+    name: Оценить сопроводительное
+    description: Разбор текущего черновика сопроводительного
+    prompt: cl-eval
+    context:
+      - vacancy
+      - resume
+      - draft
+    history: false
+  - id: interview-prepare
+    kind: interview
+    in_chat: true
+    name: Подготовиться к собеседованию
+    description: Темы и настройка тренировочной сессии
+    provider: anthropic
+    model: claude-haiku-5-5
+    params:
+      max_tokens: 2000
+      temperature: 0.3
+      thinking:
+        type: disabled
+  - id: feed-review
+    kind: feed_review
+    in_chat: false
+    name: Разобрать ленту
+    description: "Триаж ленты и предложения: скрыть, удалить, приоритет, заметки,
+      метаданные"
+    provider: moonshot
+    model: kimi-k3.1-pro
+    params:
+      max_tokens: 4000
+      temperature: 0.2
+    steps:
+      triage:
+        prompt: builtin.feed-review.triage
+      decide:
+        prompt: builtin.feed-review.decide
+    review:
+      max_items: 50
+      skip_reviewed: true
+      no_tailor_platforms:
+        - hh
+      confirm:
+        hide: true
+        priority: true
+        notes: true
+        delete: true
+        metadata: true
+  - id: cover_letter-opus
+    kind: cover_letter
     name: Claude Opus 5.5
     provider: anthropic
     model: claude-opus-5-5
     params:
       max_tokens: 1024
-  - id: gpt-sol
+    in_chat: false
+  - id: cover_letter-gpt-sol
+    kind: cover_letter
     name: GPT-6.1 Sol
     provider: openai
     model: gpt-6.1-sol
     params:
       max_completion_tokens: 4000
       reasoning_effort: low
-  - id: gpt-luna
+    in_chat: false
+  - id: cover_letter-gpt-luna
+    kind: cover_letter
     name: GPT-6 Luna
     provider: openai
     model: gpt-6-luna
     params:
       max_completion_tokens: 2000
       reasoning_effort: none
-  - id: grok
+    in_chat: false
+  - id: cover_letter-grok
+    kind: cover_letter
     name: Grok 4.7
     provider: xai
     model: grok-4.7
     params:
       max_completion_tokens: 4000
       reasoning_effort: low
-  - id: deepseek-flash
+    in_chat: false
+  - id: cover_letter-deepseek-flash
+    kind: cover_letter
     name: DeepSeek Flash
     provider: deepseek
     model: deepseek-flash
@@ -87,38 +185,36 @@ presets:
       max_tokens: 2000
       thinking:
         type: disabled
-  - id: qwen-plus
+    in_chat: false
+  - id: cover_letter-qwen-plus
+    kind: cover_letter
     name: Qwen 3.7 Plus
     provider: qwen
     model: qwen3.7-plus
     params:
       max_tokens: 2000
       enable_thinking: false
-  - id: kimi
+    in_chat: false
+  - id: cover_letter-kimi
+    kind: cover_letter
     name: Kimi K3.1 Pro
     provider: moonshot
     model: kimi-k3.1-pro
     params:
       max_completion_tokens: 8000
       reasoning_effort: low
-  - id: glm
+    in_chat: false
+  - id: cover_letter-glm
+    kind: cover_letter
     name: GLM-5.3
     provider: zhipu
     model: glm-5.3
     params:
       max_tokens: 8000
       reasoning_effort: low
-
-# Пресет, выбранный в диалоге отклика по умолчанию.
-default_preset: sonnet
-
-# Пресеты аналитика (spec 025 §6): модель и промпты шагов generate_sql и answer.
-# Пустой или отсутствующий промпт шага — встроенный. По одному на провайдера, дешёвый уровень:
-# задача — один SQL-запрос и короткий ответ, флагман не нужен. Рассуждения выключены, где можно;
-# модели, которые не выключают их, получают запрос с tool_choice=auto. Цены — $ за 1M токенов
-# вход/выход, по страницам провайдеров на 2026-11-10.
-analyst_presets:
-  - id: analyst-haiku  # $0.10/$0.50
+    in_chat: false
+  - id: analyst-haiku
+    kind: analyst
     name: Claude Haiku 5.5
     provider: anthropic
     model: claude-haiku-5-5
@@ -127,20 +223,26 @@ analyst_presets:
       temperature: 0
       thinking:
         type: disabled
-  - id: analyst-gpt-luna  # $0.10/$0.50; инструменты в Chat Completions — только при effort none
+    in_chat: false
+  - id: analyst-gpt-luna
+    kind: analyst
     name: GPT-6 Luna
     provider: openai
     model: gpt-6-luna
     params:
       max_completion_tokens: 2000
       reasoning_effort: none
-  - id: analyst-grok  # $1.25/$2.50; без рассуждений (у grok-4.7 они не выключаются, $2/$6)
+    in_chat: false
+  - id: analyst-grok
+    kind: analyst
     name: Grok 4.20 non-reasoning
     provider: xai
     model: grok-4.20-0309-non-reasoning
     params:
       max_completion_tokens: 2000
-  - id: analyst-deepseek-flash  # $0.15/$0.60 вне пика, $0.30/$1.20 в пик
+    in_chat: false
+  - id: analyst-deepseek-flash
+    kind: analyst
     name: DeepSeek Flash
     provider: deepseek
     model: deepseek-flash
@@ -148,53 +250,52 @@ analyst_presets:
       max_tokens: 2000
       thinking:
         type: disabled
-  - id: analyst-qwen-flash  # $0.03/$0.13 при входе до 32K (запрос аналитика ~3–6K)
+    in_chat: false
+  - id: analyst-qwen-flash
+    kind: analyst
     name: Qwen 3.7 Flash
     provider: qwen
     model: qwen3.7-flash
     params:
       max_tokens: 2000
       enable_thinking: false
-  - id: analyst-kimi  # $2/$10 — дешевле у Kimi нет: K2.6 и K2.7 Code закрыты для новых аккаунтов и
-    # снимаются в конце декабря 2026; рассуждения у K3.x не выключаются
+    in_chat: false
+  - id: analyst-kimi
+    kind: analyst
     name: Kimi K3.1 Pro
     provider: moonshot
     model: kimi-k3.1-pro
     params:
       max_completion_tokens: 8000
       reasoning_effort: low
-  - id: analyst-glm-flash  # $0.15/$0.50; рассуждения не выключаются, effort ниже max не подтверждён
+    in_chat: false
+  - id: analyst-glm-flash
+    kind: analyst
     name: GLM-5.3 Flash
     provider: zhipu
     model: glm-5.3-flash
     params:
       max_tokens: 8000
-default_analyst_preset: analyst-haiku
-# Подготовка к собеседованию (спека 026 §9): модели — как у аналитика (025 §6.2), одна на все шаги.
-interview_presets:
-  - id: interview-haiku
-    name: Claude Haiku 5.5
-    provider: anthropic
-    model: claude-haiku-5-5
-    params:
-      max_tokens: 2000
-      temperature: 0.3
-      thinking:
-        type: disabled
+    in_chat: false
   - id: interview-gpt-luna
+    kind: interview
     name: GPT-6 Luna
     provider: openai
     model: gpt-6-luna
     params:
       max_completion_tokens: 2000
       reasoning_effort: none
+    in_chat: false
   - id: interview-grok
+    kind: interview
     name: Grok 4.20 non-reasoning
     provider: xai
     model: grok-4.20-0309-non-reasoning
     params:
       max_completion_tokens: 2000
+    in_chat: false
   - id: interview-deepseek-flash
+    kind: interview
     name: DeepSeek Flash
     provider: deepseek
     model: deepseek-flash
@@ -202,47 +303,44 @@ interview_presets:
       max_tokens: 2000
       thinking:
         type: disabled
+    in_chat: false
   - id: interview-qwen-flash
+    kind: interview
     name: Qwen 3.7 Flash
     provider: qwen
     model: qwen3.7-flash
     params:
       max_tokens: 2000
       enable_thinking: false
+    in_chat: false
   - id: interview-kimi
+    kind: interview
     name: Kimi K3.1 Pro
     provider: moonshot
     model: kimi-k3.1-pro
     params:
       max_completion_tokens: 8000
       reasoning_effort: low
+    in_chat: false
   - id: interview-glm-flash
+    kind: interview
     name: GLM-5.3 Flash
     provider: zhipu
     model: glm-5.3-flash
     params:
       max_tokens: 8000
-default_interview_preset: interview-haiku
-# Адаптация резюме под вакансию (спека 037 §4.1): один шаг suggest, structured output.
-# Дешёвые модели: задача — один структурированный ответ по готовому резюме и вакансии.
-tailor_presets:
-  - id: tailor-haiku
-    name: Claude Haiku 5.5
-    provider: anthropic
-    model: claude-haiku-5-5
-    params:
-      max_tokens: 4000
-      temperature: 0.3
-      thinking:
-        type: disabled
+    in_chat: false
   - id: tailor-gpt-luna
+    kind: tailor
     name: GPT-6 Luna
     provider: openai
     model: gpt-6-luna
     params:
       max_completion_tokens: 4000
       reasoning_effort: none
+    in_chat: false
   - id: tailor-deepseek-flash
+    kind: tailor
     name: DeepSeek Flash
     provider: deepseek
     model: deepseek-flash
@@ -250,19 +348,18 @@ tailor_presets:
       max_tokens: 4000
       thinking:
         type: disabled
+    in_chat: false
   - id: tailor-kimi
+    kind: tailor
     name: Kimi K3.1 Pro
     provider: moonshot
     model: kimi-k3.1-pro
     params:
       max_completion_tokens: 8000
       reasoning_effort: low
-default_tailor_preset: tailor-haiku
-# Дозаполнение метаданных вакансии (спека 047 §5.1): один шаг fill, structured output.
-# По умолчанию промпт просит формат работы, страну удалёнки, минимальный опыт, английский и
-# навыки; остальные поля схемы включаются правкой промпта в настройках LLM.
-metadata_presets:
+    in_chat: false
   - id: metadata-haiku
+    kind: metadata
     name: Claude Haiku 5.5
     provider: anthropic
     model: claude-haiku-5-5
@@ -271,4 +368,18 @@ metadata_presets:
       temperature: 0
       thinking:
         type: disabled
-default_metadata_preset: metadata-haiku
+    in_chat: false
+defaults:
+  cover_letter: cl-write
+  analyst: analyst-haiku
+  interview: interview-prepare
+  tailor: cv-tailor
+  metadata: metadata-haiku
+  chat:
+    provider: anthropic
+    model: claude-sonnet-5-5
+limits:
+  history_chars: 60000
+  vacancy_chars: 12000
+  resume_chars: 30000
+  draft_chars: 20000

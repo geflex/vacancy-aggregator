@@ -293,7 +293,8 @@ class CvAdaptationOut(BaseModel):
     variant_id: int
     vacancy_id: int | None
     lang: str
-    preset_id: str | None
+    command_id: str | None
+    preset_id: str | None = None
     provider_id: str
     protocol: str
     model: str
@@ -315,7 +316,7 @@ class CvAdaptationDetail(CvAdaptationOut):
 
 
 class CvAdaptationGenerate(BaseModel):
-    preset_id: str | None = None
+    command_id: str | None = None
 
 
 class CvAdaptationApplyIn(BaseModel):

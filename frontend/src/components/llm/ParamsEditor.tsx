@@ -15,10 +15,16 @@ const paramsOf = (rows: Row[]): Record<string, unknown> =>
   Object.fromEntries(rows.filter((r) => r.key.trim()).map((r) => [r.key.trim(), parseValue(r.text)]))
 
 /** Request-body parameters as key–value rows, with the protocol's known keys as hints
- * (spec 015 §2.3). A value is a number, true/false, null (not sent), JSON or a string. */
-export function ParamsEditor({ value, onChange, known }: { value: Record<string, unknown>; onChange: (v: Record<string, unknown>) => void; known: string[] }) {
+ * (spec 015 §2.3, 055 §4.2). A value is a number, true/false, null (not sent), JSON or a string. */
+export function ParamsEditor({ value, onChange, known, label = 'Параметры запроса', emptyText }: {
+  value: Record<string, unknown>
+  onChange: (v: Record<string, unknown>) => void
+  known: string[]
+  label?: string
+  emptyText?: string
+}) {
   const [rows, setRows] = useState<Row[]>(() => rowsOf(value))
-  // Reset from outside (another preset, «Сбросить»): take the new value.
+  // Reset from outside (another command, «Сбросить»): take the new value.
   useEffect(() => {
     if (JSON.stringify(paramsOf(rows)) !== JSON.stringify(value)) setRows(rowsOf(value))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only an outside change resets the rows
@@ -30,8 +36,8 @@ export function ParamsEditor({ value, onChange, known }: { value: Record<string,
   const used = new Set(rows.map((r) => r.key))
   return (
     <Stack gap={6}>
-      <Text size="sm" fw={500}>Параметры запроса</Text>
-      {rows.length === 0 && <Text size="xs" c="dimmed">Нет — работают умолчания провайдера.</Text>}
+      <Text size="sm" fw={500}>{label}</Text>
+      {rows.length === 0 && <Text size="xs" c="dimmed">{emptyText ?? 'Нет — работают умолчания провайдера.'}</Text>}
       {rows.map((row, i) => (
         <Group key={i} gap="xs" wrap="nowrap" align="flex-start">
           <Autocomplete size="xs" w={220} placeholder="имя" value={row.key} data={known.filter((k) => !used.has(k) || k === row.key)}

@@ -26,7 +26,6 @@ from vacancy_aggregator.chat.commands import (
     help_text,
     parse_input,
 )
-from vacancy_aggregator.chat.config import ChatCommand, ChatConfig, ContextBlock
 from vacancy_aggregator.companies import registry as company_registry
 from vacancy_aggregator.cv.resolve import resolve
 from vacancy_aggregator.db.models import ChatMessage, ChatThread, CvVariant, Vacancy
@@ -36,7 +35,7 @@ from vacancy_aggregator.domain import generations, llm_context, vacancies
 from vacancy_aggregator.domain.cv import CvError
 from vacancy_aggregator.llm import prompt as letter_prompt
 from vacancy_aggregator.llm.client import stream
-from vacancy_aggregator.llm.config import LlmConfig, Preset, Provider
+from vacancy_aggregator.llm.config import CHAT_KINDS, ChatCommand, ContextBlock, LlmConfig, Provider
 from vacancy_aggregator.llm.protocols import (
     Delta,
     Failure,
@@ -64,16 +63,18 @@ class ChatInvalid(Exception):
     """An unknown command or an empty request."""
 
 
-def _shown_commands(config: ChatConfig) -> list[ChatCommand]:
-    """Commands of `/help`: a feed review is started from the feed, not from the prompt."""
-    return [c for c in config.enabled_commands() if c.kind != "feed_review"]
+def _shown_commands(config: LlmConfig) -> list[ChatCommand]:
+    """Commands of `/`: only the chat kinds, and only those marked `in_chat` (spec 055 §3.2)."""
+    return [c for c in config.enabled_commands() if c.kind in CHAT_KINDS and c.chat_visible]
 
 
 @dataclass(frozen=True)
 class Ready:
-    preset: Any  # Preset, TailorPreset or InterviewPreset
+    command: ChatCommand | None
     provider: Provider
     api_key: str
+    model: str
+    params: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -86,30 +87,51 @@ class Plan:
     data: dict[str, Any]
 
 
-def _general_preset(
+def _resolve(
     config: LlmConfig,
     secrets: SecretStore,
-    preset_id: str | None,
-    thread_preset: str | None,
-    chat_default: str | None,
+    command: ChatCommand | None,
+    *,
+    provider_id: str | None = None,
+    model: str | None = None,
+    thread_provider: str | None = None,
+    thread_model: str | None = None,
 ) -> Ready:
-    chosen = preset_id or thread_preset or chat_default or config.default_preset
-    if chosen is None and config.presets:
-        chosen = config.presets[0].id
-    preset: Preset | None = config.preset(chosen) if chosen else None
-    if preset is None:
+    """The provider, model and request body of a call (spec 055 §4.1, §7.2).
+
+    A command's own provider/model win over the chat's choice; a `prompt` command may omit both
+    and inherit it. The free chat uses the thread's choice or `defaults.chat`.
+    """
+    target_provider = (
+        (command.provider if command is not None else None)
+        or provider_id
+        or thread_provider
+        or (config.defaults.chat.provider if config.defaults.chat else None)
+    )
+    target_model = (
+        (command.model if command is not None else None)
+        or model
+        or thread_model
+        or (config.defaults.chat.model if config.defaults.chat else None)
+    )
+    if not target_provider or not target_model:
         raise ChatUnavailable(
-            f"Нет пресета {chosen!r}: выберите его в шапке чата или добавьте в «Настройки → LLM»."
-            if chosen
-            else "Нет пресетов модели: добавьте их в «Настройки → LLM»."
+            "Не выбрана модель: укажите провайдера и модель у поля ввода "
+            "или добавьте их в «Настройки → LLM»."
         )
-    provider = config.provider(preset.provider)
+    provider = config.provider(target_provider)
     if provider is None:
-        raise ChatUnavailable(f"Нет провайдера {preset.provider!r}: проверьте «Настройки → LLM».")
+        raise ChatUnavailable(f"Нет провайдера {target_provider!r}: проверьте «Настройки → LLM».")
     found = secrets.resolve(provider)
     if found is None:
         raise ChatUnavailable(f"Не задан ключ API провайдера {provider.title}: «Настройки → LLM».")
-    return Ready(preset, provider, found[0])
+    return Ready(
+        command,
+        provider,
+        found[0],
+        target_model,
+        config.request_params(target_provider, command),
+    )
 
 
 def _text(value: Any) -> str | None:
@@ -267,7 +289,6 @@ async def _assistant(
     content: str = "",
     status: str = "running",
 ) -> ChatMessage:
-    preset = ready.preset if ready is not None else None
     return await threads.append(
         session,
         thread,
@@ -277,10 +298,9 @@ async def _assistant(
         content=content,
         status=status,
         command_id=command_id,
-        preset_id=getattr(preset, "id", None),
         provider_id=ready.provider.id if ready else None,
-        model=getattr(preset, "model", None),
-        params=params,
+        model=ready.model if ready else None,
+        params=params if params is not None else (ready.params if ready else None),
         system_prompt=system,
         context=context_meta,
         artifact=artifact,
@@ -295,13 +315,13 @@ async def prepare(
     factory: SessionFactory,
     *,
     llm: LlmConfig,
-    chat: ChatConfig,
     secrets: SecretStore,
     registry: Registry,
     thread_id: int,
     content: str | None = None,
     command: str | None = None,
-    preset_id: str | None = None,
+    provider_id: str | None = None,
+    model: str | None = None,
     parent_id: int | None = None,
     regenerate_message_id: int | None = None,
 ) -> Plan:
@@ -370,7 +390,7 @@ async def prepare(
                 note = await threads.note(
                     session,
                     thread,
-                    help_text(_shown_commands(chat)),
+                    help_text(_shown_commands(llm)),
                     kind=HELP,
                 )
                 return Plan(thread.id, note.id, "help", None, None, {})
@@ -389,12 +409,12 @@ async def prepare(
             note = await threads.clear(session, thread)
             return Plan(thread.id, note.id, "clear", None, None, {})
         if command_id == HELP:
-            note = await threads.note(session, thread, help_text(_shown_commands(chat)), kind=HELP)
+            note = await threads.note(session, thread, help_text(_shown_commands(llm)), kind=HELP)
             return Plan(thread.id, note.id, "help", None, None, {})
 
         cmd: ChatCommand | None = None
         if command_id is not None:
-            cmd = chat.command(command_id)
+            cmd = llm.command(command_id)
             if cmd is None or not cmd.enabled:
                 raise ChatInvalid(f"неизвестная или отключённая команда /{command_id}")
         if cmd is not None and cmd.kind == "feed_review":
@@ -429,13 +449,13 @@ async def prepare(
                 vacancy_data=vacancy_data,
                 draft=draft,
                 llm=llm,
-                chat=chat,
                 secrets=secrets,
                 registry=registry,
                 command_prompt=None,
                 kinds=kinds,
                 history=True,
-                preset_id=preset_id,
+                provider_id=provider_id,
+                model=model,
                 regenerate=regenerate_message_id is not None,
                 profile_extra=True,
             )
@@ -456,13 +476,14 @@ async def prepare(
                 vacancy_data=vacancy_data,
                 draft=draft,
                 llm=llm,
-                chat=chat,
                 secrets=secrets,
                 registry=registry,
                 command_prompt=prompt.text,
                 kinds=[kind for kind in cmd.context if kind != "profile-extra"],
                 history=cmd.history,
-                preset_id=cmd.preset or preset_id,
+                provider_id=provider_id,
+                model=model,
+                command=cmd,
                 regenerate=regenerate_message_id is not None,
                 command_id=cmd.id,
                 profile_extra="profile-extra" in cmd.context,
@@ -476,9 +497,9 @@ async def prepare(
                 assistant_parent=assistant_parent,
                 vacancy=vacancy,
                 cmd=cmd,
-                preset_id=cmd.preset or preset_id,
+                provider_id=provider_id,
+                model=model,
                 llm=llm,
-                chat=chat,
                 secrets=secrets,
                 registry=registry,
                 regenerate=regenerate_message_id is not None,
@@ -495,7 +516,6 @@ async def prepare(
                 llm=llm,
                 secrets=secrets,
                 registry=registry,
-                preset_id=cmd.preset,
                 regenerate=regenerate_message_id is not None,
             )
         # interview: only a card with the link to the existing session dialog (spec §7.4)
@@ -517,7 +537,7 @@ async def prepare(
             },
             artifact={
                 "vacancy_id": vacancy.id,
-                "preset_id": cmd.preset or llm.default_interview_preset,
+                "command_id": cmd.id,
                 "wishes": (user_message.content or "").strip(),
             },
         )
@@ -540,18 +560,27 @@ async def _prepare_text(
     vacancy_data: context.VacancyData | None,
     draft: Any,
     llm: LlmConfig,
-    chat: ChatConfig,
     secrets: SecretStore,
     registry: Registry,
     command_prompt: str | None,
     kinds: list[str],
     history: bool,
-    preset_id: str | None,
+    provider_id: str | None,
+    model: str | None,
+    command: ChatCommand | None = None,
     regenerate: bool,
     command_id: str | None = None,
     profile_extra: bool = False,
 ) -> Plan:
-    ready = _general_preset(llm, secrets, preset_id, thread.preset_id, chat.default_preset)
+    ready = _resolve(
+        llm,
+        secrets,
+        command,
+        provider_id=provider_id,
+        model=model,
+        thread_provider=thread.provider_id,
+        thread_model=thread.model,
+    )
     resume_text: str | None = None
     if "resume" in kinds:
         if thread.cv_variant_id is not None:
@@ -575,7 +604,7 @@ async def _prepare_text(
     assembled = context.assemble(
         command=command_prompt,
         blocks=blocks,
-        limits=chat.limits,
+        limits=llm.limits,
         turns=turns,
         memory=memory,
     )
@@ -584,8 +613,8 @@ async def _prepare_text(
     request = build_request(
         ready.provider,
         ready.api_key,
-        ready.preset.model,
-        ready.preset.params,
+        ready.model,
+        ready.params,
         assembled.system,
         "",
         messages=[(turn.role, turn.text) for turn in assembled.messages],
@@ -626,9 +655,9 @@ async def _prepare_letter(
     assistant_parent: int,
     vacancy: Vacancy,
     cmd: ChatCommand,
-    preset_id: str | None,
+    provider_id: str | None,
+    model: str | None,
     llm: LlmConfig,
-    chat: ChatConfig,
     secrets: SecretStore,
     registry: Registry,
     regenerate: bool = False,
@@ -638,10 +667,18 @@ async def _prepare_letter(
             "Нужен вариант резюме: выберите его в шапке чата или создайте под эту вакансию."
         )
     variant, resume_text, variant_lang = await _resume(session, thread.cv_variant_id, registry)
-    ready = _general_preset(llm, secrets, preset_id, thread.preset_id, chat.default_preset)
+    ready = _resolve(
+        llm,
+        secrets,
+        cmd,
+        provider_id=provider_id,
+        model=model,
+        thread_provider=thread.provider_id,
+        thread_model=thread.model,
+    )
     lang = cmd.lang if cmd.lang in ("ru", "en") else variant_lang
     try:
-        system = get_library().text(ready.preset.prompt, DEFAULT_PRESET_PROMPT)
+        system = get_library().text(cmd.prompt, DEFAULT_PRESET_PROMPT)
     except PromptMissing as exc:
         raise ChatUnavailable(str(exc)) from exc
     stored = await llm_context.get(session)
@@ -655,18 +692,16 @@ async def _prepare_letter(
         memory,
         extra,
     )
-    request = build_request(
-        ready.provider, ready.api_key, ready.preset.model, ready.preset.params, system, user
-    )
+    request = build_request(ready.provider, ready.api_key, ready.model, ready.params, system, user)
     record: dict[str, Any] = {
         "vacancy_id": vacancy.id,
         "cv_variant_id": variant.id,
         "resume_mode": "variant",
-        "preset_id": ready.preset.id,
-        "prompt_id": ready.preset.prompt,
+        "command_id": cmd.id,
+        "prompt_id": cmd.prompt,
         "provider_id": ready.provider.id,
         "protocol": ready.provider.protocol,
-        "model": ready.preset.model,
+        "model": ready.model,
         "params": request.sent_params(),
         "system_prompt": system,
         "user_prompt": user,
@@ -744,7 +779,6 @@ async def _prepare_tailor(
     llm: LlmConfig,
     secrets: SecretStore,
     registry: Registry,
-    preset_id: str | None,
     regenerate: bool = False,
 ) -> Plan:
     if thread.cv_variant_id is None:
@@ -752,9 +786,10 @@ async def _prepare_tailor(
     selected, _, _ = await _resume(session, thread.cv_variant_id, registry)
     variant = await _tailor_variant(session, thread, vacancy, selected)
     try:
-        ready = tailor_service.prepare(llm, secrets, preset_id)
+        prepared = tailor_service.prepare(llm, secrets, cmd.id)
     except tailor_service.TailorUnavailable as exc:
         raise ChatUnavailable(str(exc)) from exc
+    suggest = prepared.steps["suggest"]
     stored = await llm_context.get(session)
     memory = stored.effective_memory()
     extra = stored.effective_profile_extra("tailor")
@@ -764,7 +799,13 @@ async def _prepare_tailor(
         parent_id=assistant_parent,
         kind="tailor",
         command_id=cmd.id,
-        ready=Ready(ready.preset, ready.provider, ready.api_key),
+        ready=Ready(
+            cmd,
+            prepared.provider,
+            prepared.api_key,
+            suggest.model,
+            suggest.params,
+        ),
         context_meta={
             "memory": context.memory_used(memory).as_dict(),
             "profile_extra": context.profile_used(extra).as_dict(),
@@ -779,8 +820,8 @@ async def _prepare_tailor(
         {
             "variant_id": variant.id,
             "registry": registry,
-            "ready": ready,
-            "writer": tailor_service.writer_for(ready),
+            "ready": prepared,
+            "writer": tailor_service.writer_for(prepared),
             "wishes": (user_message.content or "").strip() or None,
             "memory": memory,
             "profile_extra": extra,
@@ -857,7 +898,7 @@ async def _tailor_events(factory: SessionFactory, plan: Plan) -> AsyncIterator[d
             row.duration_ms = adaptation.duration_ms or duration
             row.system_prompt = adaptation.system_prompt
             row.params = adaptation.params or {}
-            row.preset_id = adaptation.preset_id
+            row.command_id = adaptation.command_id
             row.provider_id = adaptation.provider_id
             row.model = adaptation.model
             status, message_error = "done", None

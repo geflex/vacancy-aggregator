@@ -108,8 +108,7 @@ export function useYamlFiles(enabled: boolean) {
 
 /** What reads a file: its registry tab and whatever shows its data. */
 const YAML_DEPENDENTS: Record<YamlFile['name'], (readonly unknown[])[]> = {
-  llm: [['llm']],
-  chat: [['chat']],
+  llm: [['llm'], ['chat']],
   prompts: [['prompts'], ['llm'], ['chat']],
   skills: [keys.skills, ['facets']],
   specializations: [keys.specializations, ['facets']],

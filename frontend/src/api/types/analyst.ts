@@ -2,22 +2,17 @@
 
 export type AnalystStep = 'generate_sql' | 'answer'
 
-/** A preset of the analyst (spec 025 §6): a system prompt per step, empty — the built-in one. */
-export interface AnalystPreset {
+export interface AnalystCommandRef {
   id: string
-  name: string
-  provider: string
-  model: string
-  params: Record<string, unknown>
-  prompts: Partial<Record<AnalystStep, string>>
+  title: string
 }
 
 export interface AnalystStatus {
   available: boolean
   /** What to set up when it is not available. */
   reason: string | null
-  presets: { id: string; title: string }[]
-  default_preset: string | null
+  commands: AnalystCommandRef[]
+  default_command: string | null
 }
 
 export interface AnalystAttempt {
@@ -55,6 +50,8 @@ export interface AnalystRunSummary {
   id: number
   created_at: string
   question: string
+  command_id: string | null
+  /** A run made before spec 055. */
   preset_id: string | null
   model: string
   status: AnalystRunStatus

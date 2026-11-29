@@ -5,7 +5,6 @@ from pathlib import Path
 import httpx
 import pytest
 
-from vacancy_aggregator.chat.store import ChatConfigStore
 from vacancy_aggregator.llm.store import LlmStore
 from vacancy_aggregator.prompts.store import PromptStore
 
@@ -19,23 +18,23 @@ prompts:
     text: Ответ — всегда вызов TailorReply.
 """
 
-CHAT = """\
-commands:
-  - id: cv-eval
-    kind: prompt
-    prompt: p1
-"""
-
 LLM = """\
 providers:
   - id: anthropic
     protocol: anthropic
-tailor_presets:
+commands:
+  - id: cv-eval
+    kind: prompt
+    prompt: p1
   - id: t
+    kind: tailor
     provider: anthropic
     model: m
-    prompts:
-      suggest: p-tailor
+    steps:
+      suggest:
+        prompt: p-tailor
+defaults:
+  tailor: t
 """
 
 
@@ -43,19 +42,16 @@ tailor_presets:
 async def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     import vacancy_aggregator.prompts.store as prompt_store_module
     from vacancy_aggregator.api.app import create_app
-    from vacancy_aggregator.api.deps import get_chat_store, get_llm_store, get_prompt_store
+    from vacancy_aggregator.api.deps import get_llm_store, get_prompt_store
 
     (tmp_path / "prompts.yaml").write_text(PROMPTS, encoding="utf-8")
-    (tmp_path / "chat.yaml").write_text(CHAT, encoding="utf-8")
     (tmp_path / "llm.yaml").write_text(LLM, encoding="utf-8")
     prompts = PromptStore(tmp_path / "prompts.yaml")
-    chat = ChatConfigStore(tmp_path / "chat.yaml")
     llm = LlmStore(tmp_path / "llm.yaml")
     monkeypatch.setattr(prompt_store_module, "get_prompt_store", lambda: prompts)
 
     app = create_app(frontend_dist=None, sync_on_start=False)
     app.dependency_overrides[get_llm_store] = lambda: llm
-    app.dependency_overrides[get_chat_store] = lambda: chat
     app.dependency_overrides[get_prompt_store] = lambda: prompts
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
@@ -71,8 +67,8 @@ async def test_get_shows_builtins_and_usages(client) -> None:
     by_id = {p["id"]: p for p in cfg["prompts"]}
     assert "builtin.cover-letter" in by_id and by_id["builtin.cover-letter"]["builtin"]
     assert by_id["builtin.chat"]["used_in"] == ["Базовая инструкция чата"]
-    assert "Команда /cv-eval" in by_id["p1"]["used_in"]
-    assert "Шаг suggest · tailor_presets t" in by_id["p-tailor"]["used_in"]
+    assert "commands.cv-eval" in by_id["p1"]["used_in"]
+    assert "commands.t.suggest" in by_id["p-tailor"]["used_in"]
 
 
 async def test_put_validates_and_saves(client) -> None:

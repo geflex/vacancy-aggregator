@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Button, Card, Group, Modal, Stack, Table, TagsInput, Text, Textarea, TextInput, Title, Tooltip } from '@mantine/core'
+import { ActionIcon, Alert, Button, Card, Group, Modal, MultiSelect, Stack, Table, TagsInput, Text, Textarea, TextInput, Title, Tooltip } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
 import { IconCopy, IconEdit, IconPlus, IconTrash } from '@tabler/icons-react'
@@ -11,6 +11,25 @@ import { useDiscardGuard } from '../../lib/unsaved'
 import { QueryStatus } from '../QueryStatus'
 
 const ID = /^[a-z0-9][a-z0-9_.-]*$/
+
+/** Where a prompt may be used (spec 055 §6.1); empty is universal. */
+const PURPOSES = [
+  { value: 'prompt', label: 'Промпт чата' },
+  { value: 'cover_letter', label: 'Сопроводительное' },
+  { value: 'tailor', label: 'Адаптация: любой шаг' },
+  { value: 'tailor.suggest', label: 'Адаптация: предложения' },
+  { value: 'interview', label: 'Собеседование: любой шаг' },
+  { value: 'interview.ask', label: 'Собеседование: вопрос' },
+  { value: 'interview.grade', label: 'Собеседование: оценка' },
+  { value: 'interview.dont_know', label: 'Собеседование: «не знаю»' },
+  { value: 'analyst', label: 'Аналитик: любой шаг' },
+  { value: 'analyst.generate_sql', label: 'Аналитик: запрос' },
+  { value: 'analyst.answer', label: 'Аналитик: ответ' },
+  { value: 'metadata', label: 'Дозаполнение метаданных' },
+  { value: 'feed_review', label: 'Разбор ленты: любой шаг' },
+  { value: 'feed_review.triage', label: 'Разбор ленты: триаж' },
+  { value: 'feed_review.decide', label: 'Разбор ленты: решение' },
+]
 
 /** Settings → «Промпты» (spec 050 §7.1): built-ins for reading and copying, own prompts. */
 export function PromptsTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
@@ -48,7 +67,7 @@ export function PromptsTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
     <Stack>
       <Group justify="space-between">
         <Text size="sm" c="dimmed">
-          Промпты отдельно от моделей: один промпт можно выбрать у нескольких пресетов. Файл: config/prompts.yaml
+          Промпты отдельно от моделей: один промпт можно выбрать у нескольких команд. Файл: config/prompts.yaml
         </Text>
         <Button size="xs" variant="light" leftSection={<IconPlus size={14} />}
           onClick={() => setEdit({ item: empty(), isNew: true })}>Добавить</Button>
@@ -68,12 +87,13 @@ export function PromptsTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
 
       <Card withBorder>
         <Title order={5} mb="xs">Промпты</Title>
-        <Table.ScrollContainer minWidth={780}>
+        <Table.ScrollContainer minWidth={900}>
           <Table verticalSpacing={6}>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Название</Table.Th>
                 <Table.Th>Тип</Table.Th>
+                <Table.Th>Назначение</Table.Th>
                 <Table.Th>Где используется</Table.Th>
                 <Table.Th />
               </Table.Tr>
@@ -86,6 +106,9 @@ export function PromptsTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
                     <Text size="xs" c="dimmed">{p.id}</Text>
                   </Table.Td>
                   <Table.Td><Text size="sm">{p.builtin ? 'встроенный' : 'свой'}</Text></Table.Td>
+                  <Table.Td><Text size="xs" c="dimmed">
+                    {p.for.length ? p.for.map((f) => PURPOSES.find((x) => x.value === f)?.label ?? f).join(', ') : 'универсальный'}
+                  </Text></Table.Td>
                   <Table.Td><Text size="xs" c="dimmed">{p.used_in.join('; ') || '—'}</Text></Table.Td>
                   <Table.Td>
                     <Group gap={2} justify="flex-end" wrap="nowrap">
@@ -93,7 +116,7 @@ export function PromptsTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
                         <Tooltip label="Скопировать в свой промпт">
                           <ActionIcon size="sm" variant="subtle" aria-label="Скопировать"
                             onClick={() => setEdit({
-                              item: { id: '', name: `${p.name || p.id} (копия)`, text: p.text, requires: [...p.requires] },
+                              item: { id: '', name: `${p.name || p.id} (копия)`, text: p.text, requires: [...p.requires], for: [...p.for] },
                               isNew: true,
                             })}><IconCopy size={14} /></ActionIcon>
                         </Tooltip>
@@ -129,11 +152,11 @@ export function PromptsTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
 }
 
 function empty(): Prompt {
-  return { id: '', name: '', text: '', requires: [] }
+  return { id: '', name: '', text: '', requires: [], for: [] }
 }
 
 function toPrompt(p: PromptOut): Prompt {
-  return { id: p.id, name: p.name, text: p.text, requires: [...p.requires] }
+  return { id: p.id, name: p.name, text: p.text, requires: [...p.requires], for: [...p.for] }
 }
 
 function PromptModal({ item, isNew, version, saving, onClose, onSave }: {
@@ -165,6 +188,9 @@ function PromptModal({ item, isNew, version, saving, onClose, onSave }: {
           description="Системная инструкция; блоки вакансии, резюме и черновика добавляет код"
           styles={{ input: { fontFamily: 'monospace' } }}
           value={draft.text} onChange={(e) => set({ text: e.currentTarget.value })} />
+        <MultiSelect size="xs" label="Назначение" data={PURPOSES} value={draft.for} clearable searchable
+          description="Где можно выбрать промпт; пусто — универсальный"
+          onChange={(value) => set({ for: value })} />
         <TagsInput size="xs" label="Обязательные упоминания" value={draft.requires}
           description="Проверяется наличие в тексте, без подстановки: {vacancy}, TailorReply, «черновик»…"
           onChange={(requires) => set({ requires })} />

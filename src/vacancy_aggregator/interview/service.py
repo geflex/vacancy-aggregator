@@ -50,7 +50,13 @@ from vacancy_aggregator.interview.topics import (
     plan_vacancy,
     vacancy_topics,
 )
-from vacancy_aggregator.llm.config import INTERVIEW_STEPS, InterviewPreset, LlmConfig, Provider
+from vacancy_aggregator.llm.config import (
+    INTERVIEW_STEPS,
+    ChatCommand,
+    Effective,
+    LlmConfig,
+    Provider,
+)
 from vacancy_aggregator.llm.secrets import SecretStore
 from vacancy_aggregator.prompts import PromptMissing, get_library
 from vacancy_aggregator.skills.registry import NOT_SKILL, Registry, key
@@ -74,38 +80,50 @@ class InterviewError(Exception):
 
 @dataclass(frozen=True)
 class Prepared:
-    preset: InterviewPreset
+    command: ChatCommand
     provider: Provider
     api_key: str
-
-    def prompts(self) -> dict[str, str]:
-        """The system prompt of each step as sent: the preset's reference or the built-in one."""
-        library = get_library()
-        try:
-            return {
-                step: library.resolve_step(self.preset.prompts, f"interview.{step}")
-                for step in INTERVIEW_STEPS
-            }
-        except PromptMissing as exc:
-            raise InterviewUnavailable(str(exc)) from exc
+    steps: dict[str, Effective]
+    prompts: dict[str, str]
 
 
-def prepare(config: LlmConfig, secrets: SecretStore, preset_id: str | None) -> Prepared:
-    preset_id = preset_id or config.default_interview_preset
-    preset = config.interview_preset(preset_id) if preset_id else None
-    if preset is None:
+def prepare(config: LlmConfig, secrets: SecretStore, command_id: str | None) -> Prepared:
+    command = config.command(command_id) if command_id else config.default_command("interview")
+    if command is None:
         raise InterviewUnavailable(
-            f"Нет пресета подготовки {preset_id!r}: добавьте его в «Настройки → LLM»."
-            if preset_id
-            else "Нет пресета подготовки: добавьте его в «Настройки → LLM»."
+            f"Нет команды подготовки {command_id!r}: добавьте её в «Настройки → LLM»."
+            if command_id
+            else "Нет команды подготовки: добавьте её в «Настройки → LLM»."
         )
-    provider = config.provider(preset.provider)
+    if command.kind != "interview":
+        raise InterviewUnavailable(f"Команда {command.id!r} не для подготовки.")
+    if not command.enabled:
+        raise InterviewUnavailable(f"Команда {command.id!r} выключена.")
+    provider = config.provider(command.provider)
     if provider is None:
-        raise InterviewUnavailable(f"Нет провайдера {preset.provider!r}.")
+        raise InterviewUnavailable(f"Нет провайдера {command.provider!r}.")
     found = secrets.resolve(provider)
     if found is None:
         raise InterviewUnavailable(f"Не задан ключ API провайдера {provider.title}.")
-    return Prepared(preset=preset, provider=provider, api_key=found[0])
+    library = get_library()
+    try:
+        prompts = {
+            step: library.text(
+                config.step(command, step).prompt,
+                f"builtin.interview.{step}",
+            )
+            for step in INTERVIEW_STEPS
+        }
+    except PromptMissing as exc:
+        raise InterviewUnavailable(str(exc)) from exc
+    steps = {step: config.effective(command, step=step) for step in INTERVIEW_STEPS}
+    return Prepared(
+        command=command,
+        provider=provider,
+        api_key=found[0],
+        steps=steps,
+        prompts=prompts,
+    )
 
 
 @dataclass(frozen=True)
@@ -116,11 +134,19 @@ class Writers:
 
 
 def writers(prepared: Prepared) -> Writers:
-    model = chat_model(prepared.provider, prepared.api_key, prepared.preset)
+    models = {
+        step: chat_model(
+            prepared.provider,
+            prepared.api_key,
+            prepared.steps[step].model,
+            prepared.steps[step].params,
+        )
+        for step in INTERVIEW_STEPS
+    }
     return Writers(
-        asker=structured(model, Question),
-        grader=structured(model, Grade),
-        explainer=structured(model, Reference),
+        asker=structured(models["ask"], Question),
+        grader=structured(models["grade"], Grade),
+        explainer=structured(models["dont_know"], Reference),
     )
 
 
@@ -270,11 +296,11 @@ async def create(
                 "memory": stored.effective_memory(),
                 "profile_extra": stored.effective_profile_extra("interview"),
             },
-            preset_id=prepared.preset.id,
+            command_id=prepared.command.id,
             provider_id=prepared.provider.id,
-            model=prepared.preset.model,
-            params=prepared.preset.params,
-            prompts=prepared.prompts(),
+            model=prepared.steps["ask"].model,
+            params=prepared.steps["ask"].params,
+            prompts=prepared.prompts,
         )
         return row.id
 

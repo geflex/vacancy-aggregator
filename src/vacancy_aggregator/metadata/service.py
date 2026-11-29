@@ -13,7 +13,13 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from vacancy_aggregator.analyst.models import chat_model, structured
 from vacancy_aggregator.db.models import Vacancy
-from vacancy_aggregator.llm.config import METADATA_STEPS, LlmConfig, MetadataPreset, Provider
+from vacancy_aggregator.llm.config import (
+    METADATA_STEPS,
+    ChatCommand,
+    Effective,
+    LlmConfig,
+    Provider,
+)
 from vacancy_aggregator.llm.secrets import SecretStore
 from vacancy_aggregator.metadata import material
 from vacancy_aggregator.metadata.schema import MetadataFillReply
@@ -39,20 +45,11 @@ class FillError(Exception):
 
 @dataclass(frozen=True)
 class Prepared:
-    preset: MetadataPreset
+    command: ChatCommand
     provider: Provider
     api_key: str
-
-    def prompts(self) -> dict[str, str]:
-        """The system prompt of the step as sent: the preset's reference or the built-in one."""
-        library = get_library()
-        try:
-            return {
-                step: library.resolve_step(self.preset.prompts, f"metadata.{step}")
-                for step in METADATA_STEPS
-            }
-        except PromptMissing as exc:
-            raise FillUnavailable(str(exc)) from exc
+    steps: dict[str, Effective]
+    prompts: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -67,7 +64,7 @@ class Proposal:
 @dataclass(frozen=True)
 class Result:
     fields: list[Proposal]
-    preset_id: str
+    command_id: str
     provider_id: str
     model: str
     input_tokens: int
@@ -76,26 +73,48 @@ class Result:
     warnings: list[str]
 
 
-def prepare(config: LlmConfig, secrets: SecretStore, preset_id: str | None) -> Prepared:
-    requested = preset_id is not None
-    preset_id = preset_id or config.default_metadata_preset
-    preset = config.metadata_preset(preset_id) if preset_id else None
-    if preset is None:
+def prepare(config: LlmConfig, secrets: SecretStore, command_id: str | None) -> Prepared:
+    requested = command_id is not None
+    command = config.command(command_id) if command_id else config.default_command("metadata")
+    if command is None:
         if requested:
-            raise FillError(422, f"Нет пресета дозаполнения {preset_id!r}.")
-        raise FillUnavailable("Нет пресета дозаполнения: добавьте его в «Настройки → LLM».")
-    provider = config.provider(preset.provider)
+            raise FillError(422, f"Нет команды дозаполнения {command_id!r}.")
+        raise FillUnavailable("Нет команды дозаполнения: добавьте её в «Настройки → LLM».")
+    if command.kind != "metadata":
+        raise FillUnavailable(f"Команда {command.id!r} не для дозаполнения.")
+    if not command.enabled:
+        raise FillUnavailable(f"Команда {command.id!r} выключена.")
+    provider = config.provider(command.provider)
     if provider is None:
-        raise FillUnavailable(f"Нет провайдера {preset.provider!r}.")
+        raise FillUnavailable(f"Нет провайдера {command.provider!r}.")
     found = secrets.resolve(provider)
     if found is None:
         raise FillUnavailable(f"Не задан ключ API провайдера {provider.title}.")
-    return Prepared(preset=preset, provider=provider, api_key=found[0])
+    library = get_library()
+    try:
+        prompts = {
+            step: library.text(
+                config.step(command, step).prompt,
+                f"builtin.metadata.{step}",
+            )
+            for step in METADATA_STEPS
+        }
+    except PromptMissing as exc:
+        raise FillUnavailable(str(exc)) from exc
+    steps = {step: config.effective(command, step=step) for step in METADATA_STEPS}
+    return Prepared(
+        command=command,
+        provider=provider,
+        api_key=found[0],
+        steps=steps,
+        prompts=prompts,
+    )
 
 
 def writer_for(prepared: Prepared) -> Any:
     """The step's writer: a tool call whose payload is `MetadataFillReply` (as `analyst.models`)."""
-    model = chat_model(prepared.provider, prepared.api_key, prepared.preset)
+    fill = prepared.steps["fill"]
+    model = chat_model(prepared.provider, prepared.api_key, fill.model, fill.params)
     return structured(model, MetadataFillReply)
 
 
@@ -134,7 +153,7 @@ async def fill(
         places=places,
         specializations=specializations,
     )
-    system = prepared.prompts()["fill"]
+    system = prepared.prompts["fill"]
     messages = [SystemMessage(content=system), HumanMessage(content=words.user)]
     started = time.monotonic()
     input_tokens = output_tokens = 0
@@ -173,9 +192,9 @@ async def fill(
     ]
     return Result(
         fields=fields,
-        preset_id=prepared.preset.id,
+        command_id=prepared.command.id,
         provider_id=prepared.provider.id,
-        model=prepared.preset.model,
+        model=prepared.steps["fill"].model,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         duration_ms=round((time.monotonic() - started) * 1000),

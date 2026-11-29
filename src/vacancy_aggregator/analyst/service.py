@@ -37,7 +37,13 @@ from vacancy_aggregator.config.env import EnvSettings
 from vacancy_aggregator.config.models import AnalystSettings, parse_duration
 from vacancy_aggregator.cv.match import Experience
 from vacancy_aggregator.domain.cv import ranking_experience
-from vacancy_aggregator.llm.config import ANALYST_STEPS, AnalystPreset, LlmConfig, Provider
+from vacancy_aggregator.llm.config import (
+    ANALYST_STEPS,
+    ChatCommand,
+    Effective,
+    LlmConfig,
+    Provider,
+)
 from vacancy_aggregator.llm.secrets import SecretStore
 from vacancy_aggregator.places.store import current_places
 from vacancy_aggregator.prompts import PromptMissing, get_library
@@ -58,24 +64,15 @@ class AnalystUnavailable(Exception):
 
 @dataclass(frozen=True)
 class Prepared:
-    preset: AnalystPreset
+    command: ChatCommand
     provider: Provider
     api_key: str
+    steps: dict[str, Effective]
+    prompts: dict[str, str]
     limits: AnalystSettings
     database_url: str
     db_password: str
     match_floor: float = 0.0  # the skill match's floor, as in the feed (spec 011 §6.2)
-
-    def prompts(self) -> dict[str, str]:
-        """The system prompt of each step as sent: the preset's reference or the built-in one."""
-        library = get_library()
-        try:
-            return {
-                step: library.resolve_step(self.preset.prompts, f"analyst.{step}")
-                for step in ANALYST_STEPS
-            }
-        except PromptMissing as exc:
-            raise AnalystUnavailable(str(exc)) from exc
 
 
 def prepare(
@@ -83,7 +80,7 @@ def prepare(
     secrets: SecretStore,
     env: EnvSettings,
     limits: AnalystSettings,
-    preset_id: str | None,
+    command_id: str | None,
     match_floor: float = 0.0,
 ) -> Prepared:
     if env.analyst_db_password is None:
@@ -91,24 +88,41 @@ def prepare(
             "Аналитик выключен: задайте VA_ANALYST_DB_PASSWORD в .env и перезапустите api"
             f" (va db upgrade даст этот пароль роли {ROLE})."
         )
-    preset_id = preset_id or config.default_analyst_preset
-    preset = config.analyst_preset(preset_id) if preset_id else None
-    if preset is None:
+    command = config.command(command_id) if command_id else config.default_command("analyst")
+    if command is None:
         raise AnalystUnavailable(
-            f"Нет пресета аналитика {preset_id!r}: добавьте его в «Настройки → LLM»."
-            if preset_id
-            else "Нет пресета аналитика: добавьте его в «Настройки → LLM»."
+            f"Нет команды аналитика {command_id!r}: добавьте её в «Настройки → LLM»."
+            if command_id
+            else "Нет команды аналитика: добавьте её в «Настройки → LLM»."
         )
-    provider = config.provider(preset.provider)
+    if command.kind != "analyst":
+        raise AnalystUnavailable(f"Команда {command.id!r} не для аналитика.")
+    if not command.enabled:
+        raise AnalystUnavailable(f"Команда {command.id!r} выключена.")
+    provider = config.provider(command.provider)
     if provider is None:
-        raise AnalystUnavailable(f"Нет провайдера {preset.provider!r}.")
+        raise AnalystUnavailable(f"Нет провайдера {command.provider!r}.")
     found = secrets.resolve(provider)
     if found is None:
         raise AnalystUnavailable(f"Не задан ключ API провайдера {provider.title}.")
+    library = get_library()
+    try:
+        prompts = {
+            step: library.text(
+                config.step(command, step).prompt,
+                f"builtin.analyst.{step}",
+            )
+            for step in ANALYST_STEPS
+        }
+    except PromptMissing as exc:
+        raise AnalystUnavailable(str(exc)) from exc
+    steps = {step: config.effective(command, step=step) for step in ANALYST_STEPS}
     return Prepared(
-        preset=preset,
+        command=command,
         provider=provider,
         api_key=found[0],
+        steps=steps,
+        prompts=prompts,
         limits=limits,
         database_url=env.database_url,
         db_password=env.analyst_db_password.get_secret_value(),
@@ -176,16 +190,16 @@ async def run_stream(
 ) -> AsyncIterator[dict[str, Any]]:
     """Events: `{run_id}`, `{step}`…, `{lookup}`… and `{attempt}`…, then `{result, sql, answer}` or
     `{no_answer}`, and `{done, status, tokens, duration_ms}`; or `{error}`."""
-    preset = prepared.preset
-    prompts = prepared.prompts()
+    command = prepared.command
+    prompts = prepared.prompts
     async with factory.begin() as session:
         row = await runs.start(
             session,
             question=question,
-            preset_id=preset.id,
+            command_id=command.id,
             provider_id=prepared.provider.id,
-            model=preset.model,
-            params=preset.params,
+            model=prepared.steps["generate_sql"].model,
+            params=prepared.steps["generate_sql"].params,
             prompts=prompts,
         )
         run_id = row.id
@@ -220,10 +234,13 @@ async def run_stream(
     async def schema() -> str:
         return await describe(box, profile_filled=bool(await experience()))
 
-    model = chat_model(prepared.provider, prepared.api_key, preset)
+    sql = prepared.steps["generate_sql"]
+    answer = prepared.steps["answer"]
+    sql_model = chat_model(prepared.provider, prepared.api_key, sql.model, sql.params)
+    answer_model = chat_model(prepared.provider, prepared.api_key, answer.model, answer.params)
     deps = Deps(
-        sql_writer=ToolWriter(model),
-        answerer=model,
+        sql_writer=ToolWriter(sql_model),
+        answerer=answer_model,
         run_sql=run_sql,
         lookup=find,
         describe=schema,

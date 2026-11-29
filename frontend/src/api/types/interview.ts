@@ -2,16 +2,6 @@
 
 export type InterviewStep = 'ask' | 'grade' | 'dont_know'
 
-/** A preset of the interview preparation (spec 026 §9): one model, a prompt per step. */
-export interface InterviewPreset {
-  id: string
-  name: string
-  provider: string
-  model: string
-  params: Record<string, unknown>
-  prompts: Partial<Record<InterviewStep, string>>
-}
-
 export type InterviewMode = 'train' | 'exam'
 
 export type ProfileContext = 'none' | 'years' | 'full'
@@ -24,8 +14,8 @@ export type InterviewGraphState = 'new' | 'waiting' | 'pending' | 'finished'
 export interface InterviewStatus {
   available: boolean
   reason: string | null
-  presets: { id: string; title: string }[]
-  default_preset: string | null
+  commands: { id: string; title: string }[]
+  default_command: string | null
   questions: number
   mode: InterviewMode
   profile_context: ProfileContext
@@ -54,7 +44,7 @@ export interface InterviewCreate {
   questions?: number
   mode?: InterviewMode
   profile_context?: ProfileContext
-  preset_id?: string | null
+  command_id?: string | null
   /** The user's wishes from the chat (spec 045 §7.4). */
   note?: string | null
 }
@@ -118,6 +108,7 @@ export interface InterviewSessionTopic { topic: string; weight: number; difficul
 
 export interface InterviewSession extends Omit<InterviewSessionSummary, 'topics'> {
   profile_context: ProfileContext
+  command_id: string | null
   preset_id: string | null
   topics: InterviewSessionTopic[]
   context: {

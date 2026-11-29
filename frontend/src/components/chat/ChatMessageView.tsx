@@ -128,7 +128,9 @@ function Details({ chatId, message }: { chatId: number; message: ChatMessage }) 
         {!d ? <Loader size="xs" /> : (
           <Stack gap="xs">
             <Group gap="xs" wrap="wrap">
-              <Badge size="sm" variant="light">{d.preset_id ?? 'без пресета'}</Badge>
+              <Badge size="sm" variant="light">
+                {d.command_id ?? (d.preset_id ? `${d.preset_id} · старый пресет` : 'без команды')}
+              </Badge>
               <Text size="xs" c="dimmed">{d.provider_id} · {d.model}</Text>
               <Text size="xs" c="dimmed">{formatDate(d.created_at)}</Text>
             </Group>

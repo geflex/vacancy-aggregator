@@ -5,13 +5,14 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import ValidationError
 
-from vacancy_aggregator.api.deps import ChatStoreDep, LlmStoreDep, PromptStoreDep
+from vacancy_aggregator.api.deps import LlmStoreDep, PromptStoreDep
 from vacancy_aggregator.api.schemas import (
     PromptConfigOut,
     PromptConfigWrite,
     PromptOut,
 )
 from vacancy_aggregator.config.store import StaleConfigError
+from vacancy_aggregator.llm.config import LlmConfig, prompt_binding_errors, prompt_uses
 from vacancy_aggregator.prompts import (
     CHAT_BASE,
     DEFAULT_PRESET_PROMPT,
@@ -34,43 +35,32 @@ def _invalid(errors: list[str]) -> HTTPException:
     return HTTPException(422, {"message": INVALID, "errors": errors})
 
 
-def _llm_uses(llm: Any) -> list[Use]:
-    uses: list[Use] = []
-    for preset in llm.presets:
-        uses.append(
-            Use(
-                preset.prompt or DEFAULT_PRESET_PROMPT,
-                label=f"Пресет {preset.id}" + ("" if preset.prompt else " (по умолчанию)"),
+def _uses(config: LlmConfig) -> list[Use]:
+    """Every place a prompt is chosen, including the built-in step prompts (055 §6.2)."""
+    uses: list[Use] = [Use(CHAT_BASE, label="Базовая инструкция чата")]
+    uses.extend(prompt_uses(config))
+    for command in config.commands:
+        if command.prompt:
+            continue
+        if command.kind == "cover_letter":
+            uses.append(
+                Use(
+                    DEFAULT_PRESET_PROMPT,
+                    label=f"commands.{command.id} (по умолчанию)",
+                )
             )
-        )
-    groups: tuple[tuple[str, str, list[Any]], ...] = (
-        ("analyst_presets", "analyst", llm.analyst_presets),
-        ("interview_presets", "interview", llm.interview_presets),
-        ("tailor_presets", "tailor", llm.tailor_presets),
-        ("metadata_presets", "metadata", llm.metadata_presets),
-    )
-    for field, feature, presets in groups:
-        for preset in presets:
-            for step, builtin_id in STEP_BUILTINS.items():
-                if not step.startswith(f"{feature}."):
-                    continue
-                short = step.split(".", 1)[1]
-                ref = preset.prompts.get(short)
+        for step in command.steps:
+            if command.steps[step].prompt:
+                continue
+            builtin_id = STEP_BUILTINS.get(f"{command.kind}.{step}")
+            if builtin_id:
                 uses.append(
                     Use(
-                        ref or builtin_id,
-                        step,
-                        f"Шаг {short} · {field} {preset.id}" + ("" if ref else " (по умолчанию)"),
+                        builtin_id,
+                        f"{command.kind}.{step}",
+                        f"Шаг {step} · commands.{command.id} (по умолчанию)",
                     )
                 )
-    return uses
-
-
-def _chat_uses(chat: Any) -> list[Use]:
-    uses: list[Use] = [Use(CHAT_BASE, label="Базовая инструкция чата")]
-    for command in chat.commands:
-        if command.kind == "prompt" and command.prompt:
-            uses.append(Use(command.prompt, label=f"Команда /{command.id}"))
     return uses
 
 
@@ -82,18 +72,18 @@ def _usages(uses: list[Use], library: Library) -> dict[str, list[str]]:
     return out
 
 
-def _out(store: Any, llm: Any, chat: Any) -> PromptConfigOut:
+def _out(store: Any, llm: LlmConfig) -> PromptConfigOut:
     config = store.load()
     library = Library(tuple(config.prompts))
-    # The usages come from the configs in use; errors of prompts.yaml do not hide them.
-    uses = [*_llm_uses(llm), *_chat_uses(chat)]
-    used = _usages(uses, library)
+    # The usages come from the config in use; errors of prompts.yaml do not hide them.
+    used = _usages(_uses(llm), library)
     prompts: list[PromptOut] = [
         PromptOut(
             id=p.id,
             name=p.name,
             text=p.text,
             requires=list(p.requires),
+            for_=list(p.for_),
             builtin=True,
             used_in=used.get(p.id, []),
         )
@@ -105,6 +95,7 @@ def _out(store: Any, llm: Any, chat: Any) -> PromptConfigOut:
             name=p.name,
             text=p.text,
             requires=list(p.requires),
+            for_=list(p.for_),
             builtin=False,
             used_in=used.get(p.id, []),
         )
@@ -114,15 +105,13 @@ def _out(store: Any, llm: Any, chat: Any) -> PromptConfigOut:
 
 
 @router.get("/prompts", response_model=PromptConfigOut)
-async def get_prompts(
-    store: PromptStoreDep, llm: LlmStoreDep, chat: ChatStoreDep
-) -> PromptConfigOut:
-    return _out(store, llm.load(), chat.load())
+async def get_prompts(store: PromptStoreDep, llm: LlmStoreDep) -> PromptConfigOut:
+    return _out(store, llm.load())
 
 
 @router.put("/prompts", response_model=PromptConfigOut)
 async def save_prompts(
-    body: PromptConfigWrite, store: PromptStoreDep, llm: LlmStoreDep, chat: ChatStoreDep
+    body: PromptConfigWrite, store: PromptStoreDep, llm: LlmStoreDep
 ) -> PromptConfigOut:
     try:
         store.check_version(body.version)
@@ -142,8 +131,10 @@ async def save_prompts(
         if errors:
             raise _invalid(errors)
         library = Library(tuple(prompts))
-        uses = [*_llm_uses(llm.load()), *_chat_uses(chat.load())]
-        if problems := library.check_uses(uses):
+        llm_config = llm.load()
+        if problems := library.check_uses(_uses(llm_config)):
+            raise _invalid(problems)
+        if problems := prompt_binding_errors(llm_config, library):
             raise _invalid(problems)
         store.save(config_data(PromptConfig(prompts=prompts)))
     except StaleConfigError as exc:
@@ -157,4 +148,4 @@ async def save_prompts(
         ) from exc
     except PromptConfigError as exc:
         raise _invalid(exc.errors) from exc
-    return _out(store, llm.load(), chat.load())
+    return _out(store, llm.load())

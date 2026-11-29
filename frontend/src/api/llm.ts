@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api, toQuery } from './client'
-import type { AnalystPreset, GenerationDetail, InterviewPreset, GenerationFilters, GenerationsPage, GenerationSummaryRow, LlmConfig, LlmKeyStatus, LlmPreset, LlmProvider, MetadataPreset, TailorPreset } from './types'
+import type { GenerationDetail, GenerationFilters, GenerationsPage, GenerationSummaryRow, LlmConfig, LlmConfigWrite, LlmKeyStatus } from './types'
 
 export const llmKeys = {
   config: ['llm'] as const,
@@ -15,39 +15,16 @@ export function useLlmConfig() {
   return useQuery({ queryKey: llmKeys.config, queryFn: () => api<LlmConfig>('/llm') })
 }
 
-/** The whole llm.yaml from the settings tab (spec 015 §6). */
+/** The whole llm.yaml from the settings tab (spec 055 §7.1). */
 export function useSaveLlmConfig() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: {
-      providers: LlmProvider[]
-      presets: LlmPreset[]
-      default_preset: string | null
-      version: string
-      /** Not sent — kept as they are (spec 025 §6). */
-      analyst_presets?: AnalystPreset[]
-      default_analyst_preset?: string | null
-      interview_presets?: InterviewPreset[]
-      default_interview_preset?: string | null
-      tailor_presets?: TailorPreset[]
-      default_tailor_preset?: string | null
-      metadata_presets?: MetadataPreset[]
-      default_metadata_preset?: string | null
-    }) =>
+    mutationFn: (body: LlmConfigWrite) =>
       api<LlmConfig>('/llm', { method: 'PUT', json: body }),
-    onSuccess: (data) => qc.setQueryData(llmKeys.config, data),
-  })
-}
-
-/** A preset from the cover-letter dialog: a new one or over the chosen one (spec 015 §4.2 p.2). */
-export function useSavePreset() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ preset, create }: { preset: LlmPreset; create: boolean }) =>
-      create
-        ? api<LlmConfig>('/llm/presets', { method: 'POST', json: preset })
-        : api<LlmConfig>(`/llm/presets/${encodeURIComponent(preset.id)}`, { method: 'PUT', json: preset }),
-    onSuccess: (data) => qc.setQueryData(llmKeys.config, data),
+    onSuccess: (data) => {
+      qc.setQueryData(llmKeys.config, data)
+      qc.invalidateQueries({ queryKey: ['chat', 'config'], exact: true })
+    },
   })
 }
 

@@ -19,7 +19,7 @@ export function useSavePrompts() {
       api<PromptConfig>('/prompts', { method: 'PUT', json: body }),
     onSuccess: (data) => {
       qc.setQueryData(promptKeys.config, data)
-      // The presets' pickers and chat commands show the same library.
+      // The command editor's prompt pickers show the same library.
       qc.invalidateQueries({ queryKey: ['llm'], exact: true })
       qc.invalidateQueries({ queryKey: ['chat', 'config'] })
     },

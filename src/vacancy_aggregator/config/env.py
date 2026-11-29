@@ -25,10 +25,8 @@ class EnvSettings(BaseSettings):
     )
     # The places registry (spec 022 §2); default: places.yaml next to settings.yaml.
     places_path_override: Path | None = Field(None, validation_alias="VA_PLACES_PATH")
-    # LLM providers and presets (spec 015 §2); default: llm.yaml next to settings.yaml.
+    # LLM providers, commands and defaults (spec 055); default: llm.yaml next to settings.yaml.
     llm_path_override: Path | None = Field(None, validation_alias="VA_LLM_PATH")
-    # The chat's commands (spec 045 §4.1); default: chat.yaml next to settings.yaml.
-    chat_path_override: Path | None = Field(None, validation_alias="VA_CHAT_PATH")
     # The prompt library (spec 050 §3.1); default: prompts.yaml next to settings.yaml.
     prompts_path_override: Path | None = Field(None, validation_alias="VA_PROMPTS_PATH")
 
@@ -54,10 +52,6 @@ class EnvSettings(BaseSettings):
     @property
     def llm_path(self) -> Path:
         return self.llm_path_override or self.config_path.parent / "llm.yaml"
-
-    @property
-    def chat_path(self) -> Path:
-        return self.chat_path_override or self.config_path.parent / "chat.yaml"
 
     @property
     def prompts_path(self) -> Path:

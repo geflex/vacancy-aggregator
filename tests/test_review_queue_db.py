@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 import pytest
 
 from vacancy_aggregator.chat import threads
-from vacancy_aggregator.chat.config import FeedReviewSettings
 from vacancy_aggregator.db.models import (
     FeedReviewAction,
     FeedReviewItem,
@@ -16,6 +15,7 @@ from vacancy_aggregator.db.models import (
 )
 from vacancy_aggregator.domain.feed import FeedFilters
 from vacancy_aggregator.feed_review import queue, snapshot
+from vacancy_aggregator.llm.config import FeedReviewSettings
 
 pytestmark = pytest.mark.db
 

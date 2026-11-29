@@ -4,10 +4,10 @@ from datetime import UTC, datetime
 
 import pytest
 
-from vacancy_aggregator.chat.config import FeedReviewSettings
 from vacancy_aggregator.db.models import Source, Vacancy, VacancyGroup
 from vacancy_aggregator.feed_review import links, material, schemas, target
 from vacancy_aggregator.feed_review.marks import _digest
+from vacancy_aggregator.llm.config import FeedReviewSettings
 
 
 def _source(platform: str = "hh") -> Source:

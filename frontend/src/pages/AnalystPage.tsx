@@ -21,13 +21,13 @@ export function AnalystPage() {
   const status = useAnalystStatus()
   const qc = useQueryClient()
   const [question, setQuestion] = useState('')
-  const [chosenPreset, setPreset] = useState<string | null>(null)
+  const [chosenCommand, setCommand] = useState<string | null>(null)
   const [live, setLive] = useState<RunView | null>(null)
   const [openId, setOpenId] = useState<number | null>(null)
   const [historyLimit, setHistoryLimit] = useState(HISTORY_PAGE)
   const abort = useRef<AbortController | null>(null)
   const saved = useAnalystRun(openId)
-  const preset = chosenPreset ?? status.data?.default_preset ?? null
+  const command = chosenCommand ?? status.data?.default_command ?? null
 
   useEffect(() => () => abort.current?.abort(), [])
 
@@ -41,7 +41,7 @@ export function AnalystPage() {
     setOpenId(null)
     setLive(view)
     try {
-      await streamAnalyst(q, preset, (e) => {
+      await streamAnalyst(q, command, (e) => {
         view = applyEvent(view, e)
         setLive(view)
       }, controller.signal)
@@ -88,8 +88,8 @@ export function AnalystPage() {
               }
             }} />
           <Group justify="space-between">
-            <Select size="xs" w={260} allowDeselect={false} aria-label="Пресет аналитика" value={preset} onChange={setPreset}
-              data={(status.data?.presets ?? []).map((p) => ({ value: p.id, label: p.title }))} disabled={running} />
+            <Select size="xs" w={260} allowDeselect={false} aria-label="Команда аналитика" value={command} onChange={setCommand}
+              data={(status.data?.commands ?? []).map((c) => ({ value: c.id, label: c.title }))} disabled={running} />
             <Group gap="xs">
               <Text size="xs" c="dimmed">Enter — спросить, Shift+Enter — новая строка</Text>
               {running ? (

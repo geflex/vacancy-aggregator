@@ -20,13 +20,16 @@ const seconds = (ms: number | null) => (ms === null ? '—' : `${(ms / 1000).toF
 // Sorting by a click on a column header, one column at a time (spec 001 §8.0, 015 §5.2). Neither
 // table has an order of its own: a third click turns the column's first direction back on.
 const GEN_KINDS: Record<GenerationSort, ColumnKind> = {
-  date: 'number', vacancy: 'text', preset: 'text', tokens: 'number', duration: 'number', status: 'text', rating: 'number',
+  date: 'number', vacancy: 'text', command: 'text', tokens: 'number', duration: 'number', status: 'text', rating: 'number',
 }
 const firstDir = (kind: ColumnKind): SortDir => (kind === 'text' ? 'asc' : 'desc')
 
-type SummarySort = 'preset' | 'model' | 'count' | 'rating' | 'tokens' | 'duration' | 'applied' | 'errors'
+const commandLabel = (g: { command_id: string | null; preset_id: string | null }) =>
+  g.command_id ?? (g.preset_id ? `${g.preset_id} · старый пресет` : '—')
+
+type SummarySort = 'command' | 'model' | 'count' | 'rating' | 'tokens' | 'duration' | 'applied' | 'errors'
 const SUMMARY_KEYS: Record<SummarySort, (s: GenerationSummaryRow) => string | number | null> = {
-  preset: (s) => s.preset_id,
+  command: (s) => s.command_id,
   model: (s) => s.model,
   count: (s) => s.count,
   rating: (s) => s.avg_rating,
@@ -35,7 +38,7 @@ const SUMMARY_KEYS: Record<SummarySort, (s: GenerationSummaryRow) => string | nu
   applied: (s) => s.applied,
   errors: (s) => s.errors,
 }
-/** The summary sorted on the client (a row per preset and model); empty values go last. */
+/** The summary sorted on the client (a row per command and model); empty values go last. */
 function sortSummary(rows: GenerationSummaryRow[], sort: ColumnSort<SummarySort>) {
   const key = SUMMARY_KEYS[sort.by]
   const sign = sort.dir === 'asc' ? 1 : -1
@@ -57,7 +60,7 @@ function header<K extends string>(sort: ColumnSort<K>, setSort: (s: ColumnSort<K
 }
 
 /** History of cover-letter generations: filters, ratings, side-by-side comparison and a summary
- * per preset and model (spec 015 §5.2). */
+ * per command and model (specs 015 §5.2, 055 §7.3). */
 export function GenerationsPage() {
   const config = useLlmConfig()
   const [filters, setFilters] = useState<GenerationFilters>({ sort: 'date', order: 'desc' })
@@ -100,12 +103,12 @@ export function GenerationsPage() {
 
       {(summary.data?.length ?? 0) > 0 && (
         <Card withBorder>
-          <Title order={5} mb="xs">Сводка по пресетам и моделям</Title>
+          <Title order={5} mb="xs">Сводка по командам и моделям</Title>
           <Table.ScrollContainer minWidth={800}>
             <Table verticalSpacing={4} highlightOnHover>
               <Table.Thead>
                 <Table.Tr>
-                  {sh('preset', 'Пресет', 'text')}
+                  {sh('command', 'Команда', 'text')}
                   {sh('model', 'Модель', 'text')}
                   {sh('count', 'Генераций', 'number')}
                   {sh('rating', 'Оценка', 'number')}
@@ -117,9 +120,9 @@ export function GenerationsPage() {
               </Table.Thead>
               <Table.Tbody>
                 {sortSummary(summary.data!, summarySort).map((s) => (
-                  <Table.Tr key={`${s.preset_id}|${s.provider_id}|${s.model}`} style={{ cursor: 'pointer' }}
-                    onClick={() => set({ preset_id: s.preset_id ?? undefined, model: s.model })}>
-                    <Table.Td>{s.preset_id ?? '—'}</Table.Td>
+                  <Table.Tr key={`${s.command_id}|${s.provider_id}|${s.model}`} style={{ cursor: 'pointer' }}
+                    onClick={() => set({ command_id: s.command_id ?? undefined, model: s.model })}>
+                    <Table.Td>{s.command_id ?? '—'}</Table.Td>
                     <Table.Td><Text size="sm">{s.model}</Text><Text size="xs" c="dimmed">{s.provider_id}</Text></Table.Td>
                     <Table.Td ta="right">{s.count}</Table.Td>
                     <Table.Td ta="right">{s.avg_rating === null ? '—' : `${s.avg_rating.toFixed(1)} (${s.rated})`}</Table.Td>
@@ -139,8 +142,8 @@ export function GenerationsPage() {
       <Card withBorder>
       <Title order={5} mb="xs">Генерации ({total})</Title>
       <Group gap="xs" align="flex-end" mb="sm">
-        <Select size="xs" w={180} label="Пресет" clearable value={filters.preset_id ?? null} onChange={(v) => set({ preset_id: v ?? undefined })}
-          data={(config.data?.presets ?? []).map((p) => ({ value: p.id, label: p.name || p.id }))} />
+        <Select size="xs" w={200} label="Команда" clearable value={filters.command_id ?? null} onChange={(v) => set({ command_id: v ?? undefined })}
+          data={(config.data?.commands ?? []).map((c) => ({ value: c.id, label: c.name || c.id }))} />
         <Select size="xs" w={160} label="Провайдер" clearable value={filters.provider_id ?? null} onChange={(v) => set({ provider_id: v ?? undefined })}
           data={(config.data?.providers ?? []).map((p) => ({ value: p.id, label: p.name || p.id }))} />
         <Select size="xs" w={200} label="Модель" clearable searchable value={filters.model ?? null} onChange={(v) => set({ model: v ?? undefined })} data={models} />
@@ -166,7 +169,7 @@ export function GenerationsPage() {
                 <Table.Th w={32} />
                 {gh('date', 'Дата')}
                 {gh('vacancy', 'Вакансия')}
-                {gh('preset', 'Пресет · модель')}
+                {gh('command', 'Команда · модель')}
                 {/* Not sortable: a set of differing parameters, no single value (spec 015 §5.2). */}
                 <Table.Th>Параметры</Table.Th>
                 {gh('tokens', 'Токены', true)}
@@ -190,7 +193,7 @@ export function GenerationsPage() {
                     ) : <Text size="sm" c="dimmed">удалена</Text>}
                     <Text size="xs" c="dimmed">{g.resume_mode === 'variant' ? 'вариант резюме' : `${g.resume_filename} (${g.resume_mode === 'pdf' ? 'PDF файлом' : 'текстом'})`} · {g.lang.toUpperCase()}</Text>
                   </Table.Td>
-                  <Table.Td><Text size="sm">{g.preset_id ?? '—'}</Text><Text size="xs" c="dimmed">{g.model}</Text></Table.Td>
+                  <Table.Td><Text size="sm">{commandLabel(g)}</Text><Text size="xs" c="dimmed">{g.model}</Text></Table.Td>
                   <Table.Td maw={260}>
                     <Tooltip label={paramsLine(g.params)} multiline maw={420} openDelay={500}>
                       <Text size="xs" c="dimmed" lineClamp={2}>{paramsLine(g.params)}</Text>
@@ -251,7 +254,7 @@ function DetailModal({ id, onClose }: { id: number | null; onClose: () => void }
       onConfirm: () => remove.mutate([id!], { onSuccess: onClose }),
     })
   return (
-    <Modal opened={id !== null} onClose={onClose} size="xl" title={g ? `${g.preset_id ?? '—'} · ${g.model} · ${formatDate(g.created_at)}` : 'Генерация'}>
+    <Modal opened={id !== null} onClose={onClose} size="xl" title={g ? `${commandLabel(g)} · ${g.model} · ${formatDate(g.created_at)}` : 'Генерация'}>
       {!g ? <Loader /> : (
         <Stack gap="sm">
           <Group gap="xs">
@@ -288,7 +291,7 @@ function DetailModal({ id, onClose }: { id: number | null; onClose: () => void }
 /** 2–4 letters side by side; parameters that differ between them are highlighted. */
 function CompareModal({ opened, items, onClose }: { opened: boolean; items: Generation[]; onClose: () => void }) {
   const rows = (g: Generation): Record<string, string> => ({
-    пресет: g.preset_id ?? '—',
+    команда: commandLabel(g),
     провайдер: g.provider_id,
     язык: g.lang,
     ...Object.fromEntries(Object.entries(g.params).filter(([k]) => k !== 'stream').map(([k, v]) => [k, formatValue(v)])),
@@ -305,7 +308,7 @@ function CompareModal({ opened, items, onClose }: { opened: boolean; items: Gene
           {items.map((g, i) => (
             <Stack key={g.id} gap="xs">
               <Group justify="space-between">
-                <Text fw={500} size="sm">{g.preset_id ?? '—'} · {g.model}</Text>
+                <Text fw={500} size="sm">{commandLabel(g)} · {g.model}</Text>
                 {g.rating ? <Rating size="xs" value={g.rating} readOnly /> : null}
               </Group>
               <Text size="xs" c="dimmed">{formatDate(g.created_at)} · {g.vacancy_title ?? '—'}</Text>

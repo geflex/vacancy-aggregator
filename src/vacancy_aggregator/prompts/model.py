@@ -12,6 +12,24 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 BUILTIN_PREFIX = "builtin."
 _ID = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 
+# Where a prompt may be used (spec 055 §6.1): a command kind or a kind.step.
+PURPOSES: tuple[str, ...] = (
+    "prompt",
+    "cover_letter",
+    "tailor",
+    "interview",
+    "interview.ask",
+    "interview.grade",
+    "interview.dont_know",
+    "analyst",
+    "analyst.generate_sql",
+    "analyst.answer",
+    "metadata",
+    "feed_review",
+    "feed_review.triage",
+    "feed_review.decide",
+)
+
 
 class PromptConfigError(Exception):
     def __init__(self, errors: list[str]) -> None:
@@ -20,7 +38,7 @@ class PromptConfigError(Exception):
 
 
 class _Model(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
 def _check_id(value: str) -> str:
@@ -47,6 +65,8 @@ class Prompt(_Model):
     name: str = ""
     text: str
     requires: list[str] = Field(default_factory=list)
+    # The places this prompt is meant for; empty — universal (spec 055 §6.1).
+    for_: list[str] = Field(default_factory=list, alias="for")
 
     _id = field_validator("id")(_check_id)
 
@@ -68,6 +88,21 @@ class Prompt(_Model):
             if mention in out:
                 raise ValueError(f"обязательное упоминание {mention!r} повторяется")
             out.append(mention)
+        return out
+
+    @field_validator("for_")
+    @classmethod
+    def _for(cls, value: list[str]) -> list[str]:
+        out: list[str] = []
+        for item in value:
+            purpose = item.strip()
+            if purpose not in PURPOSES:
+                raise ValueError(
+                    f"for: неизвестное назначение {purpose!r}; есть {', '.join(PURPOSES)}"
+                )
+            if purpose in out:
+                raise ValueError(f"for: назначение {purpose!r} повторяется")
+            out.append(purpose)
         return out
 
     @property
@@ -125,6 +160,8 @@ def prompt_data(prompt: Prompt) -> dict[str, Any]:
     data["text"] = prompt.text
     if prompt.requires:
         data["requires"] = list(prompt.requires)
+    if prompt.for_:
+        data["for"] = list(prompt.for_)
     return data
 
 

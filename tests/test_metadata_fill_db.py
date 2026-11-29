@@ -44,12 +44,14 @@ LLM = """
 providers:
   - id: anthropic
     protocol: anthropic
-metadata_presets:
+commands:
   - id: metadata
     name: Haiku
+    kind: metadata
     provider: anthropic
     model: claude-haiku-5-5
-default_metadata_preset: metadata
+defaults:
+  metadata: metadata
 """
 REPLY = MetadataFillReply(
     company="Acme Corp",
@@ -197,7 +199,7 @@ async def test_fill_proposes_only_different_fields(client) -> None:
     assert fields["experience_min"]["after"] == 0
     assert [s["name"] for s in fields["skills"]["after"]] == ["Go", "Python", "Kafka"]
     assert fields["work_format"]["reason"] == "в тексте удалённо"
-    assert body["preset_id"] == "metadata" and body["model"] == "claude-haiku-5-5"
+    assert body["command_id"] == "metadata" and body["model"] == "claude-haiku-5-5"
     assert (body["input_tokens"], body["output_tokens"]) == (100, 20)
     assert body["duration_ms"] >= 0 and body["warnings"] == []
     assert client.writer.calls == 1
@@ -228,12 +230,12 @@ async def test_fill_retries_and_fails_after_three_attempts(client) -> None:
     assert r.status_code == 502 and "схем" in r.json()["detail"]
 
 
-async def test_fill_unavailable_and_unknown_preset(client) -> None:
+async def test_fill_unavailable_and_unknown_command(client) -> None:
     client.secrets.delete("anthropic")
     r = await client.post("/api/vacancies/1/metadata/fill", json={})
     assert r.status_code == 409 and "ключ" in r.json()["detail"]
     client.secrets.set("anthropic", "sk-test-123456")
-    r = await client.post("/api/vacancies/1/metadata/fill", json={"preset_id": "nope"})
+    r = await client.post("/api/vacancies/1/metadata/fill", json={"command_id": "nope"})
     assert r.status_code == 422
 
 
