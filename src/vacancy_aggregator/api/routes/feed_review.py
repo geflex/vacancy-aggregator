@@ -242,6 +242,7 @@ async def start_review(
         counts=counts,
         limited=made.remaining,
         skipped_reviewed=made.skipped_reviewed,
+        skipped_pending=made.skipped_pending,
     )
 
 
@@ -306,23 +307,28 @@ async def patch_item(
         item.cv_variant_id = body.cv_variant_id
     if "note" in fields:
         note = (body.note or "").strip()
-        for action in await store.actions(session, item.id):
-            if action.status != "pending" or action.kind not in ("hide", "priority", "note"):
-                continue
-            action.payload = {**action.payload, "note": note}
+        current = [
+            action
+            for action in await store.actions(session, item.id)
+            if action.kind == "note" and action.status == "pending"
+        ]
+        if note:
+            if current:
+                for action in current:
+                    action.payload = {**(action.payload or {}), "note": note}
+            else:
+                await actions.propose(session, item, "note", {"note": note})
+        else:
+            for action in current:
+                action.status = "rejected"
     if "priority" in fields and body.priority is not None:
-        await actions.propose(
-            session,
-            item,
-            "priority",
-            {"priority": body.priority, "note": (body.note or "").strip()},
-        )
+        await actions.propose(session, item, "priority", {"priority": body.priority})
     if "hide_reasons" in fields and body.hide_reasons:
         await actions.propose(
             session,
             item,
             "hide",
-            {"hide_reasons": body.hide_reasons, "note": (body.note or "").strip()},
+            {"hide_reasons": body.hide_reasons},
         )
     await store.flush(session)
     return _item_detail(item, await store.actions(session, item.id))

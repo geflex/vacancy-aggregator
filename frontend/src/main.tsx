@@ -14,6 +14,7 @@ import { Navigate, RouterProvider, createBrowserRouter } from 'react-router'
 import { ApiError } from './api/client'
 import { Layout } from './components/Layout'
 import { AnalystPage } from './pages/AnalystPage'
+import { ReviewPage } from './pages/ReviewPage'
 import { InterviewPage } from './pages/InterviewPage'
 import { InterviewSessionPage } from './pages/InterviewSessionPage'
 import { BoardPage } from './pages/BoardPage'
@@ -94,6 +95,7 @@ const router = createBrowserRouter([
       { path: '/chats/:chatId?', element: <ChatsPage /> },
       { path: '/compare', element: <ComparePage /> },
       { path: '/applications', element: <BoardPage /> },
+      { path: '/review', element: <ReviewPage /> },
       { path: '/stats', element: <StatsPage /> },
       { path: '/analyst', element: <AnalystPage /> },
       { path: '/interview', element: <InterviewPage /> },

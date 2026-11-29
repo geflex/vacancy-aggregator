@@ -19,7 +19,6 @@ class FeedTriageItem(BaseModel):
     verdict: TriageVerdict
     reason: HideReason | None = None
     note: str = ""
-    explanation: str = ""
     confidence: float | None = Field(None, ge=0, le=1)
 
     @model_validator(mode="after")
@@ -46,7 +45,6 @@ class FeedDecisionReply(BaseModel):
     priority: Literal[5, 3, 1] | None = None
     hide_reasons: list[HideReason] = Field(default_factory=list)
     note: str = ""
-    explanation: str = ""
     confidence: float | None = Field(None, ge=0, le=1)
 
     @model_validator(mode="after")

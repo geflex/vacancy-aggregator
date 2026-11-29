@@ -5,8 +5,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../client'
 import type {
   FeedFilters,
-  FeedReviewApplyResult,
-  FeedReviewItem,
   FeedReviewItemDetail,
   FeedReviewRun,
   FeedReviewStartOut,
@@ -28,14 +26,6 @@ export function useFeedReview(
     queryFn: () => api<FeedReviewRun>(`/feed-reviews/${id}`),
     enabled: id !== null,
     refetchInterval: interval as never,
-  })
-}
-
-export function useFeedReviewItems(id: number | null) {
-  return useQuery({
-    queryKey: feedReviewKeys.items(id ?? 0),
-    queryFn: () => api<FeedReviewItem[]>(`/feed-reviews/${id}/items`),
-    enabled: id !== null,
   })
 }
 
@@ -65,6 +55,7 @@ function useRunMutation<TVariables, TData = FeedReviewRun>(
       qc.invalidateQueries({ queryKey: feedReviewKeys.items(id) })
       qc.invalidateQueries({ queryKey: ['feed'] })
       qc.invalidateQueries({ queryKey: ['vacancy'] })
+      qc.invalidateQueries({ queryKey: ['review'] })
     },
   })
 }
@@ -79,20 +70,6 @@ export function useResumeFeedReview(id: number) {
 
 export function useFinishFeedReview(id: number) {
   return useRunMutation<void>(id, '/finish')
-}
-
-export function useApplyFeedReview(id: number) {
-  return useRunMutation<{ action_ids: number[] }, { results: FeedReviewApplyResult[] }>(
-    id,
-    '/apply',
-  )
-}
-
-export function useRejectFeedReview(id: number) {
-  return useRunMutation<{ action_ids: number[] }, { results: FeedReviewApplyResult[] }>(
-    id,
-    '/reject',
-  )
 }
 
 export function useFeedReviewItemAction(id: number) {
@@ -119,6 +96,7 @@ export function useFeedReviewItemAction(id: number) {
       qc.invalidateQueries({ queryKey: feedReviewKeys.items(id) })
       qc.invalidateQueries({ queryKey: ['feed'] })
       qc.invalidateQueries({ queryKey: ['vacancy'] })
+      qc.invalidateQueries({ queryKey: ['review'] })
     },
   })
 }
@@ -136,6 +114,7 @@ export function useUndoFeedReviewAction(id: number) {
       qc.invalidateQueries({ queryKey: feedReviewKeys.items(id) })
       qc.invalidateQueries({ queryKey: ['feed'] })
       qc.invalidateQueries({ queryKey: ['vacancy'] })
+      qc.invalidateQueries({ queryKey: ['review'] })
     },
   })
 }

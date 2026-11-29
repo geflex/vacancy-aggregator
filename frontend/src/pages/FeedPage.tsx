@@ -187,9 +187,17 @@ export function FeedPage() {
       { filters, sort: urlFilters.sort ?? 'match' },
       {
         onSuccess: (data) => {
-          if (data.limited > 0) {
+          if (data.limited > 0 || data.skipped_pending > 0) {
             notifications.show({
-              message: `В прогон вошло ${data.counts.total ?? ''}; ещё ${data.limited} — следующий запуск продолжит.`,
+              message: [
+                `В прогон вошло ${data.counts.total ?? ''}`,
+                data.skipped_pending > 0
+                  ? `пропущено: ждут подтверждения ${data.skipped_pending}`
+                  : '',
+                data.limited > 0 ? `ещё ${data.limited} — следующий запуск продолжит` : '',
+              ]
+                .filter(Boolean)
+                .join('; '),
             })
           }
           navigate(`/chats/${data.thread_id}`)

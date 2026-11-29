@@ -165,22 +165,14 @@ async def apply_one(session: AsyncSession, action: FeedReviewAction, deps: Deps)
     paths: list[str] = []
     try:
         if action.kind == "hide":
-            group = await groups.position(session, vacancy)
             await groups.share(
                 session,
                 vacancy,
                 hidden=True,
                 hide_reasons=payload.get("hide_reasons") or [],
-                notes=_merge(group.notes, payload.get("note")),
             )
         elif action.kind == "priority":
-            group = await groups.position(session, vacancy)
-            await groups.share(
-                session,
-                vacancy,
-                priority=int(payload["priority"]),
-                notes=_merge(group.notes, payload.get("note")),
-            )
+            await groups.share(session, vacancy, priority=int(payload["priority"]))
         elif action.kind in ("note", "note_skipped"):
             group = await groups.position(session, vacancy)
             await groups.share(
@@ -261,6 +253,80 @@ async def reject(session: AsyncSession, run: FeedReviewRun, action_ids: list[int
     return len(rows)
 
 
+async def apply_many(session: AsyncSession, action_ids: list[int], deps: Deps) -> list[ApplyResult]:
+    """Apply the actions of any runs (spec 054 §5): grouped per run, one result per action."""
+    if not action_ids:
+        return []
+    rows = list(
+        await session.scalars(
+            select(FeedReviewAction)
+            .where(FeedReviewAction.id.in_(action_ids))
+            .order_by(FeedReviewAction.id)
+        )
+    )
+    results: list[ApplyResult] = []
+    run_ids = list(dict.fromkeys(row.run_id for row in rows))
+    for run_id in run_ids:
+        run = await session.get(FeedReviewRun, run_id)
+        if run is None:
+            continue
+        results.extend(
+            await apply_batch(session, run, [row.id for row in rows if row.run_id == run_id], deps)
+        )
+    return results
+
+
+async def reject_many(session: AsyncSession, action_ids: list[int]) -> int:
+    """Reject pending actions of any runs (spec 054 §5)."""
+    if not action_ids:
+        return 0
+    rows = list(
+        await session.scalars(
+            select(FeedReviewAction).where(
+                FeedReviewAction.id.in_(action_ids),
+                FeedReviewAction.status == "pending",
+            )
+        )
+    )
+    for row in rows:
+        row.status = "rejected"
+    await session.flush()
+    for row in rows:
+        await maybe_mark(session, await session.get_one(FeedReviewItem, row.item_id))
+    return len(rows)
+
+
+async def reject_item(session: AsyncSession, item: FeedReviewItem) -> int:
+    """Reject every pending action of the item («Отклонить» on the card)."""
+    return await reject_many(
+        session,
+        list(
+            await session.scalars(
+                select(FeedReviewAction.id).where(
+                    FeedReviewAction.item_id == item.id,
+                    FeedReviewAction.status == "pending",
+                )
+            )
+        ),
+    )
+
+
+async def restore_item(session: AsyncSession, item: FeedReviewItem) -> None:
+    """Bring a rejected or skipped item back to the queue (spec 054 §3.4, «Вернуть в ожидающие»)."""
+    if item.state in ("applied", "waiting"):
+        raise ActionError("пункт нельзя вернуть в ожидающие")
+    for action in await session.scalars(
+        select(FeedReviewAction).where(
+            FeedReviewAction.item_id == item.id, FeedReviewAction.status == "rejected"
+        )
+    ):
+        action.status = "pending"
+    item.state = "decided"
+    item.waiting_for = item.waiting_ref = None
+    item.error = None
+    await session.flush()
+
+
 async def undo(session: AsyncSession, action: FeedReviewAction, deps: Deps) -> ApplyResult:
     """The reverse of an applied action; deletion cannot be undone (spec §8.2)."""
     if action.status != "applied":
@@ -285,6 +351,8 @@ async def undo(session: AsyncSession, action: FeedReviewAction, deps: Deps) -> A
             except Exception:
                 continue
     action.status = "rejected"
+    if item.state == "applied":
+        item.state = "decided"
     await session.flush()
     return ApplyResult(action.id, "rejected")
 

@@ -763,6 +763,14 @@ strong,
   border-top-color: color-mix(in srgb, var(--mantine-color-lavender-filled) 18%, transparent);
 }
 
+/* The review progress indicator (spec 054 §3.8): one looping spinner. */
+.va-spin {
+  animation: va-spin 1.2s linear infinite;
+}
+@keyframes va-spin {
+  to { transform: rotate(360deg); }
+}
+
 /* A note (`/help`) inside the feed: a tinted plate, not a bubble. */
 .chat-note {
   padding: var(--mantine-spacing-xs);

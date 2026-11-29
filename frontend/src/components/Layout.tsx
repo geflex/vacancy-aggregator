@@ -1,10 +1,10 @@
-import { AppShell, Box, Burger, Button, Group, Indicator, NavLink, Progress, RingProgress, ScrollArea, Stack, Text, ThemeIcon, Title, Tooltip, UnstyledButton } from '@mantine/core'
+import { AppShell, Badge, Box, Burger, Button, Group, Indicator, NavLink, Progress, RingProgress, ScrollArea, Stack, Text, ThemeIcon, Title, Tooltip, UnstyledButton } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
-import { IconChartBar, IconCheck, IconDatabaseSearch, IconFileCv, IconLayoutKanban, IconList, IconMessages, IconPlus, IconSchool, IconServer, IconSettings, IconSparkles } from '@tabler/icons-react'
+import { IconChartBar, IconCheck, IconDatabaseSearch, IconFileCv, IconLayoutKanban, IconList, IconListCheck, IconMessages, IconPlus, IconSchool, IconServer, IconSettings, IconSparkles } from '@tabler/icons-react'
 import { type ReactNode, useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 
-import { useActiveTasks, useSources, useToday } from '../api/hooks'
+import { useActiveTasks, useReviewPendingCount, useSources, useToday } from '../api/hooks'
 import type { ActiveTask, ActiveTaskGroup, SourceOut } from '../api/types'
 import { goalColor, goalColorVar } from '../lib/deadline'
 import { RUN_STATUS, plural } from '../lib/format'
@@ -120,6 +120,7 @@ export function Layout() {
   const location = useLocation()
   const sources = useSources()
   const active = useActiveTasks()
+  const reviewCount = useReviewPendingCount().data ?? 0
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
   // Sources removed from the settings are shown while they still have vacancies (spec §8.1).
   const shown = (sources.data ?? []).filter((s) => s.in_config || s.platform === 'manual' || s.total > 0)
@@ -163,6 +164,19 @@ export function Layout() {
             label="Все вакансии"
             leftSection={<IconList size={16} />}
             active={location.pathname === '/'}
+            onClick={close}
+          />
+          <NavLink
+            component={Link}
+            to="/review"
+            label="Разбор"
+            leftSection={<IconListCheck size={16} />}
+            rightSection={
+              reviewCount > 0 ? (
+                <Badge size="xs" variant="light">{reviewCount}</Badge>
+              ) : undefined
+            }
+            active={location.pathname === '/review'}
             onClick={close}
           />
           <NavLink

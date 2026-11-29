@@ -86,11 +86,11 @@ async def test_hide_action_applies_and_marks_the_position(db) -> None:
             specializations=get_specialization_store().load(),
             places=get_place_store().load(),
         )
-        action = await actions.propose(
-            session, item, "hide", {"hide_reasons": ["stack"], "note": "не тот стек"}
-        )
+        action = await actions.propose(session, item, "hide", {"hide_reasons": ["stack"]})
+        note = await actions.propose(session, item, "note", {"note": "не тот стек"})
         result = await actions.apply_one(session, action, deps)
         assert result.status == "applied"
+        assert (await actions.apply_one(session, note, deps)).status == "applied"
         from vacancy_aggregator.domain import groups
 
         vacancy = await session.get(Vacancy, vacancy_id)

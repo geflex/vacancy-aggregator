@@ -168,35 +168,34 @@ async def _triage_chunk(
                 continue
             item.triage = row.model_dump()
             item.error = None
-            created: FeedReviewAction | None = None
+            created: list[FeedReviewAction] = []
+            note = (row.note or "").strip()
             if row.verdict == "keep":
                 item.state = "triaged"
             elif row.verdict == "hide":
                 item.state = "decided"
-                created = await actions.propose(
-                    session,
-                    item,
-                    "hide",
-                    {
-                        "hide_reasons": [row.reason] if row.reason else ["other"],
-                        "note": row.note,
-                    },
+                created.append(
+                    await actions.propose(
+                        session,
+                        item,
+                        "hide",
+                        {"hide_reasons": [row.reason] if row.reason else ["other"]},
+                    )
                 )
             else:
                 item.state = "decided"
-                created = await actions.propose(
-                    session,
-                    item,
-                    "delete",
-                    {"note": row.note, "exclude": True},
-                )
-            if created is not None:
-                confirmed = (
-                    settings.confirm.hide if created.kind == "hide" else settings.confirm.delete
-                )
+                created.append(await actions.propose(session, item, "delete", {"exclude": True}))
+            if item.state == "decided" and note:
+                created.append(await actions.propose(session, item, "note", {"note": note}))
+            for action in created:
+                confirmed = {
+                    "hide": settings.confirm.hide,
+                    "delete": settings.confirm.delete,
+                    "note": settings.confirm.notes,
+                }.get(action.kind, True)
                 if not confirmed:
-                    created.auto = True
-                    await actions.apply_one(session, created, deps)
+                    action.auto = True
+                    await actions.apply_one(session, action, deps)
                     await session.flush()
         await store.refresh_counts(session, run)
 
@@ -257,13 +256,14 @@ async def _decide_item(
         item.error = None
         item.state = "decided"
         created: list[FeedReviewAction] = []
+        note = (reply.note or "").strip()
         if reply.verdict == "hide":
             created.append(
                 await actions.propose(
                     session,
                     item,
                     "hide",
-                    {"hide_reasons": reply.hide_reasons, "note": reply.note},
+                    {"hide_reasons": reply.hide_reasons},
                 )
             )
         elif reply.verdict == "priority":
@@ -272,11 +272,11 @@ async def _decide_item(
                     session,
                     item,
                     "priority",
-                    {"priority": reply.priority, "note": reply.note},
+                    {"priority": reply.priority},
                 )
             )
-        elif reply.note.strip():
-            created.append(await actions.propose(session, item, "note", {"note": reply.note}))
+        if note:
+            created.append(await actions.propose(session, item, "note", {"note": note}))
         await session.flush()
         for action in created:
             confirmed = {

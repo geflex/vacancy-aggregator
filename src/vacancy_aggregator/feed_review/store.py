@@ -61,9 +61,28 @@ async def get_run(session: AsyncSession, run_id: int) -> FeedReviewRun:
     return row
 
 
+async def run_title(session: AsyncSession, run_id: int) -> str:
+    from vacancy_aggregator.db.models import ChatThread
+
+    title = await session.scalar(
+        select(ChatThread.title)
+        .join(FeedReviewRun, FeedReviewRun.thread_id == ChatThread.id)
+        .where(FeedReviewRun.id == run_id)
+    )
+    return str(title or "Разбор ленты")
+
+
 async def get_item(session: AsyncSession, run_id: int, item_id: int) -> FeedReviewItem:
     row = await session.get(FeedReviewItem, item_id)
     if row is None or row.run_id != run_id:
+        raise ItemNotFound(item_id)
+    return row
+
+
+async def get_item_by_id(session: AsyncSession, item_id: int) -> FeedReviewItem:
+    """The queue addresses items without the run in the path (spec 054 §5)."""
+    row = await session.get(FeedReviewItem, item_id)
+    if row is None:
         raise ItemNotFound(item_id)
     return row
 
@@ -95,6 +114,84 @@ async def actions(session: AsyncSession, item_id: int) -> list[FeedReviewAction]
         await session.scalars(
             select(FeedReviewAction)
             .where(FeedReviewAction.item_id == item_id)
+            .order_by(FeedReviewAction.id)
+        )
+    )
+
+
+async def actions_by_ids(session: AsyncSession, action_ids: list[int]) -> list[FeedReviewAction]:
+    if not action_ids:
+        return []
+    return list(
+        await session.scalars(select(FeedReviewAction).where(FeedReviewAction.id.in_(action_ids)))
+    )
+
+
+async def run_ids_for_actions(session: AsyncSession, action_ids: list[int]) -> set[int]:
+    if not action_ids:
+        return set()
+    return set(
+        await session.scalars(
+            select(FeedReviewAction.run_id).where(FeedReviewAction.id.in_(action_ids))
+        )
+    )
+
+
+async def run_ids_for_items(session: AsyncSession, item_ids: list[int]) -> set[int]:
+    if not item_ids:
+        return set()
+    return set(
+        await session.scalars(select(FeedReviewItem.run_id).where(FeedReviewItem.id.in_(item_ids)))
+    )
+
+
+async def item_ids_with_actions(session: AsyncSession, item_ids: list[int]) -> set[int]:
+    if not item_ids:
+        return set()
+    return set(
+        await session.scalars(
+            select(FeedReviewAction.item_id)
+            .where(FeedReviewAction.item_id.in_(item_ids))
+            .distinct()
+        )
+    )
+
+
+async def waiting_exists(session: AsyncSession, run_id: int) -> bool:
+    return (
+        await session.scalar(
+            select(FeedReviewItem.id)
+            .where(FeedReviewItem.run_id == run_id, FeedReviewItem.state == "waiting")
+            .limit(1)
+        )
+    ) is not None
+
+
+async def pending_action_ids(
+    session: AsyncSession, item_ids: list[int], *, exclude: list[int] | None = None
+) -> list[int]:
+    """The pending actions of these items, one query for the bulk screen actions (spec 054 §5)."""
+    if not item_ids:
+        return []
+    query = select(FeedReviewAction.id).where(
+        FeedReviewAction.item_id.in_(item_ids),
+        FeedReviewAction.status == "pending",
+    )
+    if exclude:
+        query = query.where(FeedReviewAction.id.not_in(exclude))
+    return list(await session.scalars(query.order_by(FeedReviewAction.id)))
+
+
+async def pending_actions(session: AsyncSession, item_ids: list[int]) -> list[FeedReviewAction]:
+    if not item_ids:
+        return []
+    return list(
+        await session.scalars(
+            select(FeedReviewAction)
+            .where(
+                FeedReviewAction.item_id.in_(item_ids),
+                FeedReviewAction.status == "pending",
+            )
             .order_by(FeedReviewAction.id)
         )
     )
@@ -178,10 +275,11 @@ async def refresh_counts(session: AsyncSession, run: FeedReviewRun) -> dict[str,
     verdicts = [str((triage or {}).get("verdict")) for _, triage in rows if triage]
     skipped = sum(1 for state, _ in rows if state == "skipped")
     errors = sum(1 for state, _ in rows if state == "error")
+    # Spec 054 §4.2: «decided» is the detailed decision finished; «processed» no longer counts
+    # the triage stage, whose items are still being read, and keeps errors.
+    decided = sum(1 for state, _ in rows if state in ("decided", "waiting", "applied", "skipped"))
     processed = sum(
-        1
-        for state, _ in rows
-        if state in ("triaged", "deciding", "decided", "waiting", "ready", "applied", "skipped")
+        1 for state, _ in rows if state in ("decided", "waiting", "applied", "skipped", "error")
     )
     applied = await session.scalar(
         select(func.count())
@@ -196,6 +294,7 @@ async def refresh_counts(session: AsyncSession, run: FeedReviewRun) -> dict[str,
     counts = {
         "total": int(total or 0),
         "processed": processed,
+        "decided": decided,
         "triaged": triaged,
         "keep": verdicts.count("keep"),
         "hide": verdicts.count("hide"),
