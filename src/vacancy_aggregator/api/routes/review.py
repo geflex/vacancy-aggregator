@@ -350,8 +350,11 @@ async def reject_actions(session: SessionDep, body: ReviewRejectIn) -> ReviewApp
     with_actions = await store.item_ids_with_actions(session, list(skip_ids))
     await actions.reject_many(session, action_ids)
     for item_id in skip_ids - with_actions:
-        item = await session.get(FeedReviewItem, item_id)
-        if item is None or item.state in ("applied", "waiting"):
+        try:
+            item = await store.get_item_by_id(session, item_id)
+        except store.ItemNotFound:
+            continue
+        if item.state in ("applied", "waiting"):
             continue
         item.state, item.waiting_for, item.waiting_ref = "skipped", None, None
         await actions.maybe_mark(session, item)
