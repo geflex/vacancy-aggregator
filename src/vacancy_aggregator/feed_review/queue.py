@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, case, func, or_, select, true
+from sqlalchemy import ColumnElement, case, func, select, true
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -129,46 +130,20 @@ def _exists(kind: str | None, status: str) -> ColumnElement[bool]:
     return query.exists()
 
 
-def _group_status() -> ColumnElement[str]:
-    return case(
-        (_exists(None, "pending"), "pending"),
-        (_exists(None, "applied"), "applied"),
-        (_exists(None, "rejected"), "rejected"),
-        else_="none",
-    )
-
-
-def _in_group(kind: str | None) -> ColumnElement[bool]:
-    group = _group_status()
-    return or_(
-        (group == "pending") & _exists(kind, "pending"),
-        (group == "applied") & _exists(kind, "applied"),
-        (group == "rejected") & _exists(kind, "rejected"),
-    )
+def _has(status: str, *kinds: str) -> ColumnElement[bool]:
+    """Whether the item has an action of these kinds in this status group (any kind at all —
+    without `kinds`)."""
+    condition = FeedReviewAction.status == status
+    if kinds:
+        condition = condition & FeedReviewAction.kind.in_(kinds)
+    return func.bool_or(condition)
 
 
 def _priority_value(status: str) -> ColumnElement[str]:
-    return (
-        select(FeedReviewAction.payload["priority"].astext)
-        .where(
-            FeedReviewAction.item_id == FeedReviewItem.id,
-            FeedReviewAction.status == status,
-            FeedReviewAction.kind == "priority",
-        )
-        .order_by(FeedReviewAction.id.desc())
-        .limit(1)
-        .scalar_subquery()
-    )
-
-
-def _group_priority_value() -> ColumnElement[str]:
-    group = _group_status()
-    return case(
-        (group == "pending", _priority_value("pending")),
-        (group == "applied", _priority_value("applied")),
-        (group == "rejected", _priority_value("rejected")),
-        else_=None,
-    )
+    """The value of the group's latest priority action (spec 054 §4.1)."""
+    return func.array_agg(
+        aggregate_order_by(FeedReviewAction.payload["priority"].astext, FeedReviewAction.id.desc())
+    ).filter((FeedReviewAction.status == status) & (FeedReviewAction.kind == "priority"))[1]
 
 
 def outcome_expr() -> ColumnElement[str]:
@@ -183,18 +158,38 @@ def outcome_expr() -> ColumnElement[str]:
     )
 
 
-def decision_expr() -> ColumnElement[str]:
-    priority = _in_group("priority")
-    value = _group_priority_value()
+def _kind_expr(status: str) -> ColumnElement[str]:
+    """The kind of the decision made of one status group: delete → hide → priority → metadata →
+    note (spec 054 §4.1); the value of the priority comes from its latest action."""
+    value = _priority_value(status)
     return case(
-        (_in_group("delete"), "delete"),
-        (_in_group("hide"), "hide"),
-        (priority & (value == "5"), "high"),
-        (priority & (value == "3"), "medium"),
-        (priority, "low"),
-        (_in_group("metadata"), "metadata"),
-        (_in_group("note") | _in_group("note_skipped"), "note"),
+        (_has(status, "delete"), "delete"),
+        (_has(status, "hide"), "hide"),
+        (
+            _has(status, "priority"),
+            case((value == "5", "high"), (value == "3", "medium"), else_="low"),
+        ),
+        (_has(status, "metadata"), "metadata"),
+        (_has(status, "note", "note_skipped"), "note"),
         else_="none",
+    )
+
+
+def decision_expr() -> ColumnElement[str]:
+    """One aggregate pass over the item's actions, as a scalar subquery — not a dozen correlated
+    EXISTS. The expression is rendered in every branch of `rank_expr`, and the EXISTS variant
+    blew the query past `jit_above_cost`: Postgres spent ~5 s of LLVM compilation per request."""
+    return (
+        select(
+            case(
+                (_has("pending"), _kind_expr("pending")),
+                (_has("applied"), _kind_expr("applied")),
+                (_has("rejected"), _kind_expr("rejected")),
+                else_="none",
+            )
+        )
+        .where(FeedReviewAction.item_id == FeedReviewItem.id)
+        .scalar_subquery()
     )
 
 
