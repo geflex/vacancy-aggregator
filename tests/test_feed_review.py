@@ -83,7 +83,7 @@ def test_material_puts_resume_before_the_vacancy_and_trims() -> None:
         "metadata_origins": {"skills": "platform"},
         "target": {"title": "Python", "platform": "hh", "reason": "hh"},
     }
-    text = material.decision_user(
+    text = material.build_decision_user_prompt(
         {"q": "python"},
         "РЕЗЮМЕ",
         item,

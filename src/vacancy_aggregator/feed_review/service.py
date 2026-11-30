@@ -1,20 +1,25 @@
 """The feed review's model calls (spec 052 §5.3, §7.2): two structured steps, three attempts."""
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from pydantic import BaseModel
 
-from vacancy_aggregator.analyst.models import chat_model, structured
+from vacancy_aggregator.analyst.models import (
+    AnyStructuredWriter,
+    create_chat_model,
+    create_structured_writer,
+)
 from vacancy_aggregator.feed_review.schemas import FeedDecisionReply, FeedTriageReply
-from vacancy_aggregator.llm.config import ChatCommand, Effective, LlmConfig, Provider
+from vacancy_aggregator.llm.config import ChatCommand, LlmConfig, LLMRequest, Provider
 from vacancy_aggregator.llm.secrets import SecretStore
 from vacancy_aggregator.prompts import PromptMissing, get_library
 
 ATTEMPTS = 3
 
 
-class FeedReviewUnavailable(Exception):
+class FeedReviewUnavailableError(Exception):
     """The command cannot run: provider, model or key are not configured (409)."""
 
 
@@ -22,60 +27,85 @@ class FeedReviewError(Exception):
     """The model gave no usable answer after the attempts (502 at the item level)."""
 
 
+FeedReviewStep = Literal["triage", "decide"]
+
+
 @dataclass(frozen=True)
-class Prepared:
+class PreparedCommand:
     command: ChatCommand
     provider: Provider
     api_key: str
-    steps: dict[str, Effective]
-    prompts: dict[str, str]
+    steps: dict[FeedReviewStep, LLMRequest]
+    prompts: dict[FeedReviewStep, str]
+
+
+@dataclass(frozen=True)
+class TokenUsage:
+    input_tokens: int
+    output_tokens: int
+    cached_input_tokens: int | None = None
+
+    def __add__(self, other: Any) -> "TokenUsage":
+        if not isinstance(other, TokenUsage):
+            raise TypeError("Can add only instances of TokenUsage")
+        return TokenUsage(
+            input_tokens=self.input_tokens + other.input_tokens,
+            output_tokens=self.output_tokens + other.output_tokens,
+            cached_input_tokens=(self.cached_input_tokens or 0) + (other.cached_input_tokens or 0),
+        )
 
 
 @dataclass(frozen=True)
 class StepResult[T]:
     reply: T
-    input_tokens: int = 0
-    output_tokens: int = 0
-    cached_input_tokens: int | None = None
+    usage: TokenUsage
 
 
-def prepare(command: ChatCommand, config: LlmConfig, secrets: SecretStore) -> Prepared:
+def prepare_command(
+    command: ChatCommand, config: LlmConfig, secrets: SecretStore
+) -> PreparedCommand:
     if command.kind != "feed_review":
-        raise FeedReviewUnavailable("команда не является разбором ленты")
+        raise FeedReviewUnavailableError("команда не является разбором ленты")
     if not command.provider or not command.model:
-        raise FeedReviewUnavailable("У команды разбора нет провайдера или модели.")
+        raise FeedReviewUnavailableError("У команды разбора нет провайдера или модели.")
     provider = config.provider(command.provider)
     if provider is None:
-        raise FeedReviewUnavailable(
+        raise FeedReviewUnavailableError(
             f"Нет провайдера {command.provider!r}: проверьте «Настройки → LLM»."
         )
     found = secrets.resolve(provider)
     if found is None:
-        raise FeedReviewUnavailable(
+        raise FeedReviewUnavailableError(
             f"Не задан ключ API провайдера {provider.title}: «Настройки → LLM»."
         )
     library = get_library()
-    fallbacks = {
+    fallbacks: dict[FeedReviewStep, str] = {
         "triage": "builtin.feed-review.triage",
         "decide": "builtin.feed-review.decide",
     }
-    prompts: dict[str, str] = {}
+    prompts: dict[FeedReviewStep, str] = {}
     try:
         for step, fallback in fallbacks.items():
             prompts[step] = library.text(config.step(command, step).prompt, fallback)
     except PromptMissing as exc:
-        raise FeedReviewUnavailable(str(exc)) from exc
+        raise FeedReviewUnavailableError(str(exc)) from exc
     steps = {step: config.effective(command, step=step) for step in fallbacks}
-    return Prepared(command, provider, found[0], steps, prompts)
+    return PreparedCommand(command, provider, found[0], steps, prompts)
 
 
-def writer_for(prepared: Prepared, schema: type[Any], step: str = "triage") -> Any:
-    effective = prepared.steps[step]
-    model = chat_model(prepared.provider, prepared.api_key, effective.model, effective.params)
-    return structured(model, schema)
+def _create_writer[T: BaseModel](
+    prepared: PreparedCommand, schema: type[T], step: FeedReviewStep = "triage"
+) -> AnyStructuredWriter[T]:
+    llm_request = prepared.steps[step]
+    model = create_chat_model(
+        prepared.provider, prepared.api_key, llm_request.model, llm_request.params
+    )
+    return create_structured_writer(model, schema)
 
 
-def usage(raw: Any) -> tuple[int, int, int | None]:
+def extract_usage(
+    raw: BaseMessage,
+) -> TokenUsage:  # TODO: extract this into a separate helpers module
     """Input, output and cached input tokens of one attempt; cache is None when unknown."""
     meta = getattr(raw, "usage_metadata", None) or {}
     if not isinstance(meta, dict):
@@ -89,27 +119,30 @@ def usage(raw: Any) -> tuple[int, int, int | None]:
         usage_meta = response.get("usage") if isinstance(response, dict) else None
         if isinstance(usage_meta, dict):
             cached = usage_meta.get("cache_read_input_tokens")
-    return input_tokens, output_tokens, int(cached) if cached is not None else None
+
+    return TokenUsage(
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cached_input_tokens=int(cached) if cached is not None else None,
+    )
 
 
-def _messages(prepared: Prepared, step: str, user: str) -> list[Any]:
+def _messages(command: PreparedCommand, step: FeedReviewStep, user_prompt: str) -> list[Any]:
     return [
-        SystemMessage(content=prepared.prompts[step]),
-        HumanMessage(content=user),
+        SystemMessage(content=command.prompts[step]),
+        HumanMessage(content=user_prompt),
     ]
 
 
-async def _call(
-    prepared: Prepared,
-    step: str,
-    user: str,
-    schema: type[Any],
-    writer: Any | None,
-) -> StepResult[Any]:
-    writer = writer or writer_for(prepared, schema, step)
-    messages = _messages(prepared, step, user)
-    input_tokens = output_tokens = 0
-    cached: int | None = None
+async def _call[T: BaseModel](
+    prepared: PreparedCommand,
+    step: FeedReviewStep,
+    user_prompt: str,
+    schema: type[T],
+) -> StepResult[T]:
+    writer = _create_writer(prepared, schema, step)
+    messages = _messages(prepared, step, user_prompt)
+    usage = TokenUsage(input_tokens=0, output_tokens=0, cached_input_tokens=0)
     error = "модель не ответила"
     for _ in range(ATTEMPTS):
         try:
@@ -117,31 +150,19 @@ async def _call(
         except Exception as exc:  # provider error: another attempt, keep the text
             error = str(exc) or exc.__class__.__name__
             continue
-        got_in, got_out, got_cached = usage(answer.get("raw"))
-        input_tokens += got_in
-        output_tokens += got_out
-        if got_cached is not None:
-            cached = (cached or 0) + got_cached
-        if answer.get("parsed") is None:
-            error = f"ответ не по схеме: {answer.get('parsing_error') or 'нет вызова'}"
+        usage += extract_usage(answer["raw"])
+        if answer["parsed"] is None:
+            error = f"ответ не по схеме: {answer['parsing_error'] or 'нет вызова'}"
             continue
-        return StepResult(answer["parsed"], input_tokens, output_tokens, cached)
+        return StepResult(answer["parsed"], usage=usage)
     raise FeedReviewError(error)
 
 
-async def triage(
-    prepared: Prepared, user: str, writer: Any | None = None
-) -> StepResult[FeedTriageReply]:
-    result = await _call(prepared, "triage", user, FeedTriageReply, writer)
-    return StepResult(
-        result.reply, result.input_tokens, result.output_tokens, result.cached_input_tokens
-    )
+async def triage(command: PreparedCommand, user_prompt: str) -> StepResult[FeedTriageReply]:
+    result = await _call(command, "triage", user_prompt, FeedTriageReply)
+    return StepResult(result.reply, result.usage)
 
 
-async def decide(
-    prepared: Prepared, user: str, writer: Any | None = None
-) -> StepResult[FeedDecisionReply]:
-    result = await _call(prepared, "decide", user, FeedDecisionReply, writer)
-    return StepResult(
-        result.reply, result.input_tokens, result.output_tokens, result.cached_input_tokens
-    )
+async def decide(command: PreparedCommand, user_prompt: str) -> StepResult[FeedDecisionReply]:
+    result = await _call(command, "decide", user_prompt, FeedDecisionReply)
+    return StepResult(result.reply, result.usage)

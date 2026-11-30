@@ -11,13 +11,13 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from vacancy_aggregator.analyst.models import chat_model, structured
+from vacancy_aggregator.analyst.models import create_chat_model, create_structured_writer
 from vacancy_aggregator.db.models import Vacancy
 from vacancy_aggregator.llm.config import (
     METADATA_STEPS,
     ChatCommand,
-    Effective,
     LlmConfig,
+    LLMRequest,
     Provider,
 )
 from vacancy_aggregator.llm.secrets import SecretStore
@@ -48,7 +48,7 @@ class Prepared:
     command: ChatCommand
     provider: Provider
     api_key: str
-    steps: dict[str, Effective]
+    steps: dict[str, LLMRequest]
     prompts: dict[str, str]
 
 
@@ -114,8 +114,8 @@ def prepare(config: LlmConfig, secrets: SecretStore, command_id: str | None) -> 
 def writer_for(prepared: Prepared) -> Any:
     """The step's writer: a tool call whose payload is `MetadataFillReply` (as `analyst.models`)."""
     fill = prepared.steps["fill"]
-    model = chat_model(prepared.provider, prepared.api_key, fill.model, fill.params)
-    return structured(model, MetadataFillReply)
+    model = create_chat_model(prepared.provider, prepared.api_key, fill.model, fill.params)
+    return create_structured_writer(model, MetadataFillReply)
 
 
 def _usage(raw: Any) -> tuple[int, int]:

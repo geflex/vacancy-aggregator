@@ -13,7 +13,7 @@ from vacancy_aggregator.db.models import FeedReviewAction, FeedReviewItem, Vacan
 from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.feed_review import actions, material, service, store
 from vacancy_aggregator.feed_review.schemas import FeedDecisionReply, FeedTriageReply
-from vacancy_aggregator.feed_review.service import Prepared
+from vacancy_aggregator.feed_review.service import PreparedCommand, TokenUsage
 from vacancy_aggregator.llm.config import ChatLimits, FeedReviewSettings
 from vacancy_aggregator.llm.prompt import resume_text
 
@@ -30,7 +30,7 @@ def is_running(run_id: int) -> bool:
 def start(
     run_id: int,
     factory: SessionFactory,
-    prepared: Prepared,
+    prepared: PreparedCommand,
     *,
     limits: ChatLimits,
     deps: actions.Deps,
@@ -68,7 +68,7 @@ async def _resumes(session: AsyncSession, registry: Any) -> tuple[str, str]:
 async def _run(
     factory: SessionFactory,
     run_id: int,
-    prepared: Prepared,
+    prepared: PreparedCommand,
     limits: ChatLimits,
     deps: actions.Deps,
     settings: FeedReviewSettings,
@@ -129,7 +129,7 @@ async def _run(
 async def _triage_chunk(
     factory: SessionFactory,
     run_id: int,
-    prepared: Prepared,
+    prepared: PreparedCommand,
     chunk: list[FeedReviewItem],
     profile: str,
     settings: FeedReviewSettings,
@@ -138,7 +138,7 @@ async def _triage_chunk(
     cards = [item.snapshot or {} for item in chunk]
     async with factory.begin() as session:
         run = await store.get_run(session, run_id)
-        user = material.triage_user(run.filters or {}, profile, cards)
+        user = material.build_triage_user_prompt(run.filters or {}, profile, cards)
     try:
         result = await service.triage(prepared, user)
     except service.FeedReviewError as exc:
@@ -150,18 +150,19 @@ async def _triage_chunk(
             await store.refresh_counts(session, run)
         return
     reply: FeedTriageReply = result.reply
+    usage = result.usage
     by_id = {row.position_id: row for row in reply.items}
     async with factory.begin() as session:
         run = await store.get_run(session, run_id)
-        run.input_tokens = int(run.input_tokens or 0) + result.input_tokens
-        run.output_tokens = int(run.output_tokens or 0) + result.output_tokens
-        if result.cached_input_tokens is not None:
-            run.cached_input_tokens = int(run.cached_input_tokens or 0) + result.cached_input_tokens
+        run.input_tokens = int(run.input_tokens or 0) + usage.input_tokens
+        run.output_tokens = int(run.output_tokens or 0) + usage.output_tokens
+        if usage.cached_input_tokens is not None:
+            run.cached_input_tokens = int(run.cached_input_tokens or 0) + usage.cached_input_tokens
         for source in chunk:
             item = await store.get_item(session, run_id, source.id)
-            item.input_tokens = int(item.input_tokens or 0) + result.input_tokens
-            item.output_tokens = int(item.output_tokens or 0) + result.output_tokens
-            item.cached_input_tokens = result.cached_input_tokens
+            item.input_tokens = int(item.input_tokens or 0) + usage.input_tokens
+            item.output_tokens = int(item.output_tokens or 0) + usage.output_tokens
+            item.cached_input_tokens = usage.cached_input_tokens
             row = by_id.get(item.position_id)
             if row is None:
                 item.state, item.error = "error", "модель пропустила позицию"
@@ -204,7 +205,7 @@ async def _decide_item(
     factory: SessionFactory,
     run_id: int,
     item_id: int,
-    prepared: Prepared,
+    prepared: PreparedCommand,
     limits: ChatLimits,
     resume: str,
     profile: str,
@@ -219,7 +220,7 @@ async def _decide_item(
             await session.get(Vacancy, item.target_vacancy_id) if item.target_vacancy_id else None
         )
         description = vacancy.effective_description if vacancy else ""
-        user = material.decision_user(
+        user = material.build_decision_user_prompt(
             run.filters or {},
             resume,
             snapshot,
@@ -242,16 +243,17 @@ async def _decide_item(
             await store.refresh_counts(session, run)
         return
     reply: FeedDecisionReply = result.reply
+    usage: TokenUsage = result.usage
     async with factory.begin() as session:
         item = await store.get_item(session, run_id, item_id)
         run = await store.get_run(session, run_id)
-        run.input_tokens = int(run.input_tokens or 0) + result.input_tokens
-        run.output_tokens = int(run.output_tokens or 0) + result.output_tokens
-        if result.cached_input_tokens is not None:
-            run.cached_input_tokens = int(run.cached_input_tokens or 0) + result.cached_input_tokens
-        item.input_tokens = int(item.input_tokens or 0) + result.input_tokens
-        item.output_tokens = int(item.output_tokens or 0) + result.output_tokens
-        item.cached_input_tokens = result.cached_input_tokens
+        run.input_tokens = int(run.input_tokens or 0) + usage.input_tokens
+        run.output_tokens = int(run.output_tokens or 0) + usage.output_tokens
+        if usage.cached_input_tokens is not None:
+            run.cached_input_tokens = int(run.cached_input_tokens or 0) + usage.cached_input_tokens
+        item.input_tokens = int(item.input_tokens or 0) + usage.input_tokens
+        item.output_tokens = int(item.output_tokens or 0) + usage.output_tokens
+        item.cached_input_tokens = usage.cached_input_tokens
         item.decision = reply.model_dump()
         item.error = None
         item.state = "decided"

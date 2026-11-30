@@ -142,7 +142,7 @@ def merge_params(base: dict[str, Any], override: dict[str, Any]) -> dict[str, An
 
 
 @dataclass(frozen=True)
-class Effective:
+class LLMRequest:
     """What a command/step sends: the model, the request body and the prompt reference."""
 
     model: str
@@ -414,7 +414,7 @@ class LlmConfig(_Model):
         provider_id: str | None = None,
         model: str | None = None,
         step: str | None = None,
-    ) -> Effective:
+    ) -> LLMRequest:
         """The model, request body and prompt of one call (spec 055 §4.2).
 
         `provider_id`/`model` are the chat's choice, used by a `prompt` command that has none.
@@ -423,7 +423,7 @@ class LlmConfig(_Model):
         step_def = self.step(command, step) if step is not None else Step()
         resolved_model = step_def.model or command.model or model or ""
         params = self.request_params(resolved_provider, command, step)
-        return Effective(
+        return LLMRequest(
             resolved_model, params, step_def.prompt or (command.prompt if step is None else None)
         )
 

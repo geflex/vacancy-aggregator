@@ -11,9 +11,9 @@ from vacancy_aggregator.analyst import models
 from vacancy_aggregator.analyst.models import (
     StructuredWriter,
     ToolWriter,
+    create_structured_writer,
     parse_free,
     refuses_forced_tool,
-    structured,
 )
 from vacancy_aggregator.analyst.tools import Lookup, RunSql, parse_calls, tool_specs
 
@@ -163,6 +163,6 @@ def test_parse_free() -> None:
 
 def test_structured_for_openai_compatible() -> None:
     model = ChatOpenAI(model="kimi-k2.7-code", api_key="k", base_url="https://api.moonshot.ai/v1")  # type: ignore[arg-type]
-    writer = structured(model, Question)
+    writer = create_structured_writer(model, Question)
     assert isinstance(writer, StructuredWriter)
     assert writer.key == ("https://api.moonshot.ai/v1", "kimi-k2.7-code")

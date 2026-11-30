@@ -66,10 +66,10 @@ def _command(config: LlmConfig) -> ChatCommand | None:
     )
 
 
-def _prepared(command: ChatCommand, llm: Any, secrets: Any) -> service.Prepared:
+def _prepared(command: ChatCommand, llm: Any, secrets: Any) -> service.PreparedCommand:
     try:
-        return service.prepare(command, llm.load(), secrets)
-    except service.FeedReviewUnavailable as exc:
+        return service.prepare_command(command, llm.load(), secrets)
+    except service.FeedReviewUnavailableError as exc:
         raise HTTPException(409, str(exc)) from exc
 
 
@@ -516,10 +516,10 @@ async def letter_item(
     )
     from langchain_core.messages import HumanMessage, SystemMessage
 
-    from vacancy_aggregator.analyst.models import chat_model
+    from vacancy_aggregator.analyst.models import create_chat_model
     from vacancy_aggregator.domain import generations
 
-    model = chat_model(provider, found[0], effective.model, effective.params)
+    model = create_chat_model(provider, found[0], effective.model, effective.params)
     generation = await generations.start(
         session,
         vacancy_id=vacancy.id,

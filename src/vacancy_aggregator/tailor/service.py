@@ -13,7 +13,7 @@ from typing import Any, cast
 from langchain_core.messages import HumanMessage, SystemMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vacancy_aggregator.analyst.models import chat_model, structured
+from vacancy_aggregator.analyst.models import create_chat_model, create_structured_writer
 from vacancy_aggregator.companies import registry as company_registry
 from vacancy_aggregator.cv.model import Lang, merge
 from vacancy_aggregator.cv.resolve import resolve
@@ -23,8 +23,8 @@ from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.llm.config import (
     TAILOR_STEPS,
     ChatCommand,
-    Effective,
     LlmConfig,
+    LLMRequest,
     Provider,
 )
 from vacancy_aggregator.llm.secrets import SecretStore
@@ -53,7 +53,7 @@ class Prepared:
     command: ChatCommand
     provider: Provider
     api_key: str
-    steps: dict[str, Effective]
+    steps: dict[str, LLMRequest]
     prompts: dict[str, str]
 
 
@@ -99,8 +99,8 @@ def prepare(config: LlmConfig, secrets: SecretStore, command_id: str | None) -> 
 def writer_for(prepared: Prepared) -> Any:
     """The step's writer: a tool call whose payload is `TailorReply` (as `analyst.models`)."""
     suggest = prepared.steps["suggest"]
-    model = chat_model(prepared.provider, prepared.api_key, suggest.model, suggest.params)
-    return structured(model, TailorReply)
+    model = create_chat_model(prepared.provider, prepared.api_key, suggest.model, suggest.params)
+    return create_structured_writer(model, TailorReply)
 
 
 def _usage(raw: Any) -> tuple[int, int]:
