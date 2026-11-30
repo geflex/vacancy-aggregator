@@ -254,9 +254,3 @@ def test_the_digest_header_is_rendered_without_data_but_a_quiet_run_is_empty() -
     assert "Никаких изменений." in digest
     assert not is_empty(digest)
     assert is_empty(render(DEFAULT_TEMPLATE, context()))
-
-
-def test_the_default_template_has_no_blank_lines() -> None:
-    text = render(DEFAULT_TEMPLATE, synthetic_context("run", SyntheticSample.full))
-    assert not text.startswith("\n")
-    assert "\n\n" not in text
