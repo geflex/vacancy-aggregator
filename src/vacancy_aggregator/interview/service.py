@@ -18,7 +18,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from vacancy_aggregator.analyst.models import chat_model, structured
+from vacancy_aggregator.analyst.models import create_chat_model, create_structured_writer
 from vacancy_aggregator.config.models import InterviewSettings, parse_duration
 from vacancy_aggregator.cv.match import REQUIRED
 from vacancy_aggregator.cv.model import Profile
@@ -53,8 +53,8 @@ from vacancy_aggregator.interview.topics import (
 from vacancy_aggregator.llm.config import (
     INTERVIEW_STEPS,
     ChatCommand,
-    Effective,
     LlmConfig,
+    LLMRequest,
     Provider,
 )
 from vacancy_aggregator.llm.secrets import SecretStore
@@ -83,7 +83,7 @@ class Prepared:
     command: ChatCommand
     provider: Provider
     api_key: str
-    steps: dict[str, Effective]
+    steps: dict[str, LLMRequest]
     prompts: dict[str, str]
 
 
@@ -135,7 +135,7 @@ class Writers:
 
 def writers(prepared: Prepared) -> Writers:
     models = {
-        step: chat_model(
+        step: create_chat_model(
             prepared.provider,
             prepared.api_key,
             prepared.steps[step].model,
@@ -144,9 +144,9 @@ def writers(prepared: Prepared) -> Writers:
         for step in INTERVIEW_STEPS
     }
     return Writers(
-        asker=structured(models["ask"], Question),
-        grader=structured(models["grade"], Grade),
-        explainer=structured(models["dont_know"], Reference),
+        asker=create_structured_writer(models["ask"], Question),
+        grader=create_structured_writer(models["grade"], Grade),
+        explainer=create_structured_writer(models["dont_know"], Reference),
     )
 
 

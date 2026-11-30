@@ -69,7 +69,7 @@ def script(monkeypatch: pytest.MonkeyPatch, database_url: str) -> Script:
         make_url(database_url).set(drivername="postgresql").render_as_string(hide_password=False)
     )
 
-    def chat_model(provider: Any, key: str, model: str, params: dict[str, Any]) -> FakeModel:
+    def create_chat_model(provider: Any, key: str, model: str, params: dict[str, Any]) -> FakeModel:
         s.answerer = FakeModel(messages=iter(s.answers))
         return s.answerer
 
@@ -86,7 +86,7 @@ def script(monkeypatch: pytest.MonkeyPatch, database_url: str) -> Script:
             connect, timeout=parse_duration(prepared.limits.statement_timeout), row_limit=50
         )
 
-    monkeypatch.setattr(service, "chat_model", chat_model)
+    monkeypatch.setattr(service, "create_chat_model", create_chat_model)
     monkeypatch.setattr(service, "ToolWriter", tool_writer)
     monkeypatch.setattr(service, "make_sandbox", make_sandbox)
     return s

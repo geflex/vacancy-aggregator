@@ -8,10 +8,12 @@ the body through `model_kwargs`. Retries are the graph's (a node retry policy), 
 
 import json
 import logging
-from typing import Any
+from typing import Any, TypedDict
 
 from langchain_anthropic import ChatAnthropic
-from langchain_core.language_models import BaseChatModel
+from langchain_core.language_models import BaseChatModel, LanguageModelInput
+from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.runnables import Runnable
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ValidationError
 
@@ -29,7 +31,7 @@ _ANTHROPIC_FIELDS = frozenset(
 _AUTO_TOOL_CHOICE: set[tuple[str, str]] = set()
 
 
-def chat_model(
+def create_chat_model(
     provider: Provider, api_key: str, model: str, params: dict[str, Any]
 ) -> BaseChatModel:
     params = {k: v for k, v in params.items() if v is not None}
@@ -96,33 +98,51 @@ def _json_object(text: str) -> Any:
         return None
 
 
-def parse_free(message: Any, schema: type[BaseModel]) -> dict[str, Any]:
+class StructuredOutputWithRaw[T: BaseModel](TypedDict):
+    raw: BaseMessage
+    parsed: T | None
+    parsing_error: str | None
+
+
+type WriterWithRaw[T: BaseModel] = Runnable[LanguageModelInput, StructuredOutputWithRaw[T]]
+
+
+def parse_free[T: BaseModel](message: Any, schema: type[T]) -> StructuredOutputWithRaw[T]:
     """`{raw, parsed, parsing_error}` from a reply the model was free to give: a call of the tool,
     or its arguments as JSON in the text."""
     calls = [c for c in getattr(message, "tool_calls", None) or [] if c["name"] == schema.__name__]
     data = calls[0]["args"] if calls else _json_object(getattr(message, "text", "") or "")
     if data is None:
         error = f"модель ответила текстом, без вызова {schema.__name__}"
-        return {"raw": message, "parsed": None, "parsing_error": error}
+        return StructuredOutputWithRaw[T]({"raw": message, "parsed": None, "parsing_error": error})
     try:
-        return {"raw": message, "parsed": schema.model_validate(data), "parsing_error": None}
+        return StructuredOutputWithRaw[T](
+            {"raw": message, "parsed": schema.model_validate(data), "parsing_error": None}
+        )
     except ValidationError as exc:
-        return {"raw": message, "parsed": None, "parsing_error": str(exc)}
+        return StructuredOutputWithRaw[T](
+            {"raw": message, "parsed": None, "parsing_error": str(exc)}
+        )
 
 
-class StructuredWriter:
+class StructuredWriter[T: BaseModel]:
     """Structured output by a tool call: forced first; a model that refuses it (a thinking one)
     is asked with `tool_choice="auto"` and its reply parsed — a reply without the call is an
     attempt with an error, and the graph tries again."""
 
-    def __init__(self, forced: Any, free: Any, schema: type[BaseModel], key: tuple[str, str]):
+    def __init__(
+        self,
+        forced: WriterWithRaw,
+        free: Runnable[LanguageModelInput, AIMessage],
+        schema: type[T],
+        key: tuple[str, str],
+    ):
         self.forced, self.free, self.schema, self.key = forced, free, schema, key
 
-    async def ainvoke(self, messages: Any) -> dict[str, Any]:
+    async def ainvoke(self, messages: LanguageModelInput) -> StructuredOutputWithRaw[T]:
         if self.key not in _AUTO_TOOL_CHOICE:
             try:
-                out: dict[str, Any] = await self.forced.ainvoke(messages)
-                return out
+                return await self.forced.ainvoke(messages)
             except Exception as exc:
                 if not refuses_forced_tool(exc):
                     raise
@@ -131,15 +151,22 @@ class StructuredWriter:
         return parse_free(await self.free.ainvoke(messages), self.schema)
 
 
-def structured(model: BaseChatModel, schema: type[BaseModel]) -> Any:
+type AnyStructuredWriter[T: BaseModel] = WriterWithRaw[T] | StructuredWriter[T]
+
+
+def create_structured_writer[T: BaseModel](
+    model: BaseChatModel, schema: type[T]
+) -> AnyStructuredWriter[T]:
     """A structured writer (the interview's steps, spec 026): `ainvoke(messages)` →
     `{raw, parsed, parsing_error}`; the raw message's
     `usage_metadata` is the step's tokens. A tool call is supported by more providers than a
     JSON schema."""
     if isinstance(model, ChatAnthropic | ChatOpenAI):
-        forced = model.with_structured_output(schema, method="function_calling", include_raw=True)
+        forced: WriterWithRaw[T] = model.with_structured_output(
+            schema, method="function_calling", include_raw=True
+        )  # type: ignore[assignment]
         free = model.bind_tools([schema], tool_choice="auto")
         url = getattr(model, "openai_api_base", None) or getattr(model, "anthropic_api_url", "")
         name = getattr(model, "model_name", None) or getattr(model, "model", "")
         return StructuredWriter(forced, free, schema, (str(url), str(name)))
-    return model.with_structured_output(schema, include_raw=True)
+    return model.with_structured_output(schema, include_raw=True)  # type: ignore[return-value]

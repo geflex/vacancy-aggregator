@@ -28,7 +28,7 @@ from vacancy_aggregator.analyst.graph import (
 )
 from vacancy_aggregator.analyst.lookup import Found, Registries, lookup
 from vacancy_aggregator.analyst.match import match_settings
-from vacancy_aggregator.analyst.models import ToolWriter, chat_model
+from vacancy_aggregator.analyst.models import ToolWriter, create_chat_model
 from vacancy_aggregator.analyst.places import places_settings
 from vacancy_aggregator.analyst.role import ROLE, analyst_dsn
 from vacancy_aggregator.analyst.sandbox import Result, Sandbox
@@ -40,8 +40,8 @@ from vacancy_aggregator.domain.cv import ranking_experience
 from vacancy_aggregator.llm.config import (
     ANALYST_STEPS,
     ChatCommand,
-    Effective,
     LlmConfig,
+    LLMRequest,
     Provider,
 )
 from vacancy_aggregator.llm.secrets import SecretStore
@@ -67,7 +67,7 @@ class Prepared:
     command: ChatCommand
     provider: Provider
     api_key: str
-    steps: dict[str, Effective]
+    steps: dict[str, LLMRequest]
     prompts: dict[str, str]
     limits: AnalystSettings
     database_url: str
@@ -236,8 +236,10 @@ async def run_stream(
 
     sql = prepared.steps["generate_sql"]
     answer = prepared.steps["answer"]
-    sql_model = chat_model(prepared.provider, prepared.api_key, sql.model, sql.params)
-    answer_model = chat_model(prepared.provider, prepared.api_key, answer.model, answer.params)
+    sql_model = create_chat_model(prepared.provider, prepared.api_key, sql.model, sql.params)
+    answer_model = create_chat_model(
+        prepared.provider, prepared.api_key, answer.model, answer.params
+    )
     deps = Deps(
         sql_writer=ToolWriter(sql_model),
         answerer=answer_model,
