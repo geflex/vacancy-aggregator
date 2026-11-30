@@ -1,0 +1,74 @@
+# Реестр специализаций (спека 013): каноническое название + синонимы. Ищутся только в названии
+# вакансии.
+#
+# - Синонимы — как в skills.yaml: строка без учёта регистра, отдельным словом; '/…/' —
+#   регулярка с учётом регистра ((?i) в начале — без). Если у записи есть регулярки, само
+#   название в названии вакансии не ищется — только синонимами.
+# - fallback — синонимы «по умолчанию»: ищутся, только если обычными синонимами в названии не
+#   нашлось ни одной специализации («Python Developer» → Backend, но «Python Developer (ML)» → AI/ML).
+#
+# Правится здесь или в UI: Настройки → Специализации.
+specializations:
+  - name: Backend
+    synonyms: [back-end, back end, бэкенд, бекенд, бэк-энд, бэкэнд, server-side]
+    fallback: ['/(?i)(?<!\w)(python|golang|go|java|kotlin|scala|php|c#|\.net|ruby|rust|node\.?js|elixir)(\s+(web|software|solutions))?[-
+          ]?(developer|engineer|разработчик\w*|программист\w*|инженер\w*)/', '/(?i)\b(developer|engineer|разработчик\w*|программист\w*|desarrollador|sviluppatore)\s*\(?(на\s+)?(gcp\s+)?(python|golang|go|java|kotlin|php|c#|\.net|ruby|rust|node\.?js)(?!\w)/']
+  - name: Frontend
+    synonyms: [front-end, front end, фронтенд, фронтэнд, фронт-энд, верстальщик]
+    fallback: ['/(?i)(?<![\w.])(react|vue(\.?js)?|angular|javascript|typescript|js)[-
+          ]?(developer|engineer|разработчик\w*|программист\w*)/']
+  - name: Fullstack
+    synonyms: [full-stack, full stack, фулстек, фуллстек, фулстэк, фуллстэк]
+  - name: Mobile
+    synonyms: [mobile, ios, android, flutter, react native, '/(?i)\bмобильн\w*/']
+  - name: Embedded
+    synonyms: [embedded, firmware, '/(?i)\bвстраиваем\w*/', '/(?i)\bмикроконтроллер\w*/']
+  - name: Data Engineer
+    synonyms: [data engineering, data platform engineer, data quality engineer, 
+          data quality, analytics engineer, etl developer, etl-разработчик, dwh 
+          developer, dwh-разработчик, dataops, dwh, big data developer, data 
+          pipeline engineer, data integration engineer, дата-инженер, дата 
+          инженер, инженер данных, инженер по данным, инженер больших данных]
+  - name: Data Analyst
+    synonyms: [аналитик данных, продуктовый аналитик, product analyst, 
+          маркетинговый аналитик, bi analyst, bi-аналитик, bi developer, 
+          bi-разработчик, веб-аналитик, web analyst, аналитик больших данных, 
+          game analyst]
+  - name: Data Scientist
+    synonyms: [data science, data-scientist, дата-сайентист, дата сайентист]
+  - name: AI/ML
+    synonyms: [ml, ai, ии, mlops, llm, nlp, machine learning, deep learning, 
+          computer vision, ai/ml, '/(?i)\bмашинн\w+\s+обучени\w*/', '/(?i)\bнейросет\w*/']
+  - name: DevOps/SRE
+    synonyms: [devops, devsecops, sre, site reliability, platform engineer, 
+          infrastructure engineer, cloud engineer, ci/cd engineer, инженер 
+          инфраструктуры]
+  - name: QA
+    synonyms: [qa, aqa, sdet, quality assurance, test engineer, automation 
+          tester, '/(?i)\b(авто)?тестир\w*/']
+  - name: Системный аналитик
+    synonyms: [system analyst, systems analyst]
+  - name: Бизнес-аналитик
+    synonyms: [бизнес аналитик, business analyst]
+  - name: Security
+    synonyms: [appsec, application security, security engineer, cybersecurity, 
+          pentester, pentest, siem, soc analyst, иб, '/(?i)\bинформационн\w*\s+безопасност\w*/',
+      '/(?i)\bкибербезопасност\w*/']
+  - name: Сисадмин/Сети
+    synonyms: [сисадмин, sysadmin, сетевой инженер, network engineer, инженер 
+          сетей, сетевой администратор, администратор систем, '/(?i)\b(linux|systems|системный?)[-
+          ](администратор|administrator)\w*/']
+  - name: Support
+    synonyms: [support engineer, technical support, инженер сопровождения, 
+          helpdesk, service desk, '/(?i)\bтехническ\w+\s+поддержк\w*/']
+  - name: Management
+    synonyms: [project manager, product manager, engineering manager, delivery 
+          manager, team lead, teamlead, тимлид, tech lead, техлид, cto, 
+          технический директор, head of, scrum master, product owner, менеджер 
+          продукта, директор по продукту, '/(?i)\bруководител\w*\s+(проект|разработк|отдел|направлени|групп)\w*/',
+      '/(?i)\bменеджер\w*\s+проект\w*/', '/(?i)\bteam\s*/\s*tech\s+lead/']
+  - name: 1С
+    synonyms: [1c, '1с:предприятие']
+  - name: Аналитик
+    synonyms:
+      - Analyst

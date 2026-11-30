@@ -1,0 +1,262 @@
+# Настройки агрегатора вакансий (spec §9).
+# Файл редактируется вручную или из UI; комментарии сохраняются.
+# Секреты (токены, api_id/api_hash, прокси, DSN БД) — только в .env, не здесь.
+
+# Вакансия сохраняется, если найдено хотя бы одно слово/фраза (с учётом словоформ).
+keywords:
+  - python
+# Вакансии с этими словами не сохраняются.
+default_schedule: 3h
+# Не собирать вакансии старше (на всех прогонах и площадках): 7d, 30d, ...
+max_age: 7d
+initial_max_items: 100
+
+# Темп сбора: пауза между страницами (сек, случайно в диапазоне), лимит новых вакансий
+# за прогон, блокировать счётчики аналитики. Можно переопределить у источника.
+request_delay: [1.5, 4]
+max_items_per_run: 300
+block_resources: false
+
+dedup:
+  # Порог похожести (0..1) для блока «Похожие вакансии».
+  similarity_threshold: 0.6
+  max_candidates: 20
+  # Похожесть по навыкам внутри компании (042): порог и отсечение другого грейда/роли.
+  skills_threshold: 0.6
+  skills_exclude_other_grade: false
+  skills_exclude_other_role: false
+
+notifications:
+  enabled: true
+  chat_id: 353457618    # ID личного чата с ботом или группы
+  # Один Jinja-шаблон для сообщений о прогонах и дайджеста (spec 039). Пустой шаблон —
+  # ничего не отправлять; если ключа нет — встроенный шаблон. Переменные: runs, new_sets,
+  # updated, returned, not_in_sets, totals, warnings, errors, period_start, period_end.
+  # Пресеты и предпросмотр — в интерфейсе (Настройки → Уведомления).
+  # template: |
+  #   ...
+  run:                  # сообщение сразу после прогона или батча
+    enabled: false
+    manual: true        # разрешать уведомлять о ручных и CLI-запусках
+  digest:               # сообщение по расписанию за период с прошлой отправки
+    enabled: true
+    schedule: "4h"          # интервал (1d) или cron, UTC
+  dedupe_sets: true     # не дублировать вакансии между наборами
+
+worker:
+  concurrency: 2
+
+# Часовой пояс для «дней»: срок отклика, цель, статистика (spec 014).
+timezone: Europe/Minsk
+
+applications:
+  # Откликнуться в течение N дней после публикации; он же период ленты по умолчанию.
+  deadline_days: 10
+  # Подсвечивать в ленте, когда до последнего дня осталось N дней или меньше.
+  deadline_warn_days: 1
+  # Цель: откликов в день; 0 — без цели.
+  daily_goal: 7
+
+sources:
+  - id: hh
+    enabled: true
+    platform: hh
+    name: hh.ru
+    param_presets:
+      - area: [1002]    # Минск
+      - work_format:
+          - REMOTE
+    params:
+      text: Python
+      search_field: [name, description]
+      period: 7         # за сколько дней
+
+  # Поиск площадки задаётся её параметрами (как в URL выдачи), ключевые слова выше в запрос
+  # не подставляются; пресеты накладываются поверх params, по одному проходу на пресет.
+  - id: talanto
+    platform: talanto
+    name: Talanto
+    params:
+      period: week      # day | week | month: выдача talanto не отсортирована по дате публикации
+    param_presets:
+      - q: python
+
+  - id: hirify
+    platform: hirify
+    name: Hirify
+    params:
+      my_location: belarus
+      skills: python
+      work_format: remote
+      worldwide_remote: 'true'
+  - id: rvc
+    platform: rvc
+    name: RVC
+    param_presets:
+      - jobFunction: Back-end Development
+        keyCompetency: Python
+    params:
+      countries:
+        - BY
+        - RU
+        - Russia
+        - Belarus
+      includeWithoutSalary: true
+      includeLanguages:
+        - RU
+        - EN
+        - GB
+  # Хабр Карьера: сборщик сам ставит sort=date; фильтра периода у площадки нет.
+  - id: habr
+    platform: habr
+    name: Хабр Карьера
+    params:
+      q: python
+      remote: 'true'
+  # GeekJob: без qs — весь список площадки (≈250 вакансий), отбор по ключевым словам выше.
+  - id: geekjob
+    platform: geekjob
+    name: GeekJob
+  # getmatch: текстового поиска нет, только фильтры (sp — сфера, pa — период).
+  - id: getmatch
+    platform: getmatch
+    name: getmatch
+    params:
+      sp: python
+      pa: 7d
+  # HireHi: robots.txt запрещает ?search= и ?sort=, поэтому сбор идёт по каталогу профессии.
+  - id: hirehi
+    platform: hirehi
+    name: HireHi
+    params:
+      profession: python
+
+  - platform: telegram
+    url: https://t.me/job_python
+    id: tg-python-job
+    name: Python Job
+  - id: tg-python-jobs
+    platform: telegram
+    url: '@python_djangojobs'
+    name: Python Jobs
+  - id: tg-pydevjob
+    platform: telegram
+    name: Python jobs 2
+    url: https://t.me/pydevjob
+  - id: tg-pythonrabota
+    platform: telegram
+    url: '@pythonrabota'
+    name: 'Python работа'
+    follow_links:
+      - talanto
+      - telegraph
+  - id: tg-forpython
+    platform: telegram
+    url: '@forpython'
+    name: Job for Python
+    follow_links:
+      - geekjob
+  - id: tg-runello-rus-python
+    platform: telegram
+    name: Python Job Offers
+    url: https://t.me/runello_rus_python
+  - id: tg-jobsearschhhhhh
+    platform: telegram
+    url: '@jobsearchhhhh'
+    name: Вакансии IT (СНГ, ЕС, Весь Мир)
+  - id: tg-belit-jobs-job
+    platform: telegram
+    url: https://t.me/belit_jobs/43304
+    name: 'Belarus IT Jobs #job'
+  - id: tg-belit-jobs-hotjob
+    platform: telegram
+    url: https://t.me/belit_jobs/43306
+    name: 'Belarus IT Jobs #hotjob'
+  - id: tg-workayte
+    platform: telegram
+    url: https://t.me/workayte
+    name: Работа в ИТ
+  - id: tg-job-match-robot
+    platform: telegram
+    url: '@job_match_robot'
+    name: RVC Bot
+    follow_links:
+      - rvc
+  - id: tg-hirify-me-bot
+    platform: telegram
+    url: '@hirifyme_bot'
+    name: Hirify.me Bot
+    follow_links:
+      - hirify
+  - id: tg-g-job-bot
+    platform: telegram
+    url: '@g_jobbot'
+    name: 'GetMatch bot'
+  - id: tg-hh-rabota-bot
+    platform: telegram
+    url: '@hh_rabota_bot'
+    name: hh.ru bot
+  - id: tg-talanto-work-bot
+    platform: telegram
+    url: '@TalantoWorkBot'
+    enabled: false
+    name: Talanto Bot
+  - id: tg-web30-job
+    platform: telegram
+    url: '@web30job'
+    name: Web 3.0 Job
+  - id: tg-careers-crypto
+    platform: telegram
+    url: '@careers_crypto'
+    name: CC | Крипто Вакансии
+  - id: tg-opento-crypto
+    platform: telegram
+    url: '@opento_crypto'
+    name: Crypto Jobs - Fintech, Web3 вакансии
+  - id: tg-workingincrypto
+    platform: telegram
+    url: '@workingincrypto'
+    name: 'Блокчейн Hunter | Вакансии в крипто-индустрии'
+  - id: tg-cryptoheadhunter
+    platform: telegram
+    url: '@cryptoheadhunter'
+    name: Крипто HeadHunter | WEB 3 Jobs
+  - id: tg-cryptovakansii
+    platform: telegram
+    url: '@cryptovakansii'
+    name: Crypto Job | Крипто Вакансии | Работа
+  - id: tg-crypto-dev-jobs
+    platform: telegram
+    url: https://t.me/cryptoDevJobs
+    name: CryptoMarshall | Developer jobs | Вакансии для dev’ов
+  - id: tg-project-managers-job
+    platform: telegram
+    url: https://t.me/projectmanagersjob
+    name: PM Вакансии
+  - id: tg-usetech-career
+    platform: telegram
+    url: https://t.me/usetechcareer
+    name: Юзтех Карьера
+  - id: tg-bellintegrator
+    platform: telegram
+    url: '@bellintegrator_career'
+    name: Bellintegrator
+  - id: tg-jobs-it
+    platform: telegram
+    name: Jobs_IT
+    url: https://t.me/jobs_it
+    follow_links:
+      - hh
+      - talanto
+      - hirify
+      - rvc
+      - habr
+      - geekjob
+      - getmatch
+      - telegraph
+schedule_jitter: 20m
+vacancy_language:
+  mode: delete
+exclude_keywords:
+  - '#cv'
+  - '#резюме'

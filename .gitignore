@@ -39,3 +39,6 @@ frontend/dist/
 
 # Branch stand (scripts/stand.py)
 .stand/
+
+# User's config
+config/

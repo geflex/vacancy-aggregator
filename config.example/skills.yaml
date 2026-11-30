@@ -1,0 +1,721 @@
+# Реестр навыков (спека 007): каноническое название + синонимы.
+#
+# - Синоним — строка без учёта регистра; в тексте ищется отдельным словом (с обеих сторон не буква
+#   и не цифра). Название навыка с площадки совпадает с синонимом целиком.
+# - '/…/' — регулярное выражение, с учётом регистра ((?i) в начале — без); для неоднозначных
+#   названий (Go). В YAML — в одинарных кавычках. Регулярка с ^…$ совпадает только с названием
+#   навыка площадки целиком и в тексте фактически не ищется. Если у навыка есть регулярки,
+#   само название в тексте не ищется — только синонимами.
+# - not_skill: true — «не навык»: такие названия с площадок выкидываются, в тексте не ищутся.
+#
+# Правится здесь или в UI: Настройки → Навыки.
+skills:
+  # --- языки --------------------------------------------------------------------------------
+  - name: Python
+    synonyms: [python3, python 3, питон]
+  - name: Go
+    synonyms: [golang, '/(?i)^go$/', '/\bGo\b(?!\s+(?:to|for|with|ahead|back|live|through|beyond)\b)(?=[\s,/);.]|$)/',
+      '/(?i)\bgo\s+(?:developer|разработчик\w*|engineer|backend)/']
+  - name: Java
+    synonyms: []
+  - name: Kotlin
+    synonyms: []
+  - name: Scala
+    synonyms: []
+  - name: JavaScript
+    synonyms: [js]
+  - name: TypeScript
+    synonyms: [ts]
+  - name: PHP
+    synonyms: []
+  - name: C#
+    synonyms: [.net, dotnet, csharp, 'с#']
+  - name: C++
+    synonyms: ['с++', 'c/c++']
+  - name: Rust
+    synonyms: []
+  - name: Ruby
+    synonyms: [ruby on rails, rails]
+  - name: Swift
+    synonyms: []
+  - name: Perl
+    synonyms: []
+  - name: 1С
+    synonyms: [1c, '1с:предприятие']
+  - name: SQL
+    synonyms: []
+  - name: PL/SQL
+    synonyms: [oracle pl/sql, plsql]
+  - name: Bash
+    synonyms: []
+  - name: PowerShell
+    synonyms: []
+
+  # --- backend --------------------------------------------------------------------------------
+  - name: Django
+    synonyms: [django framework]
+  - name: Django REST Framework
+    synonyms: [drf]
+  - name: FastAPI
+    synonyms: [fast api]
+  - name: Flask
+    synonyms: []
+  - name: SQLAlchemy
+    synonyms: []
+  - name: Pydantic
+    synonyms: []
+  - name: asyncio
+    synonyms: []
+  - name: Celery
+    synonyms: []
+  - name: aiogram
+    synonyms: []
+  - name: Spring
+    synonyms: [spring boot, springboot, spring framework]
+  - name: Laravel
+    synonyms: []
+  - name: Node.js
+    synonyms: [node, nodejs, node_js, node js]
+  - name: NestJS
+    synonyms: [nest.js]
+  - name: Express.js
+    synonyms: [express.js, expressjs, '/(?i)^express(?: \(ssr\))?$/']
+  - name: REST API
+    synonyms: [rest api, restapi, rest-api, restful api, '/\bREST(?:ful)?\b/', '/(?i)^rest$/']
+  - name: GraphQL
+    synonyms: []
+  - name: gRPC
+    synonyms: []
+  - name: Microservices
+    synonyms: [microservice, микросервисы, микросервисная архитектура]
+  - name: Highload
+    synonyms: [high load, high-load]
+
+  # --- frontend и мобильная разработка --------------------------------------------------------
+  - name: React
+    synonyms: [react.js, reactjs]
+  - name: Next.js
+    synonyms: [nextjs]
+  - name: Vue
+    synonyms: [vue.js, vuejs, Vue 3]
+  - name: Angular
+    synonyms: []
+  - name: HTML
+    synonyms: [html5]
+  - name: CSS
+    synonyms: [css3]
+  - name: iOS
+    synonyms: []
+  - name: Android
+    synonyms: []
+  - name: Flutter
+    synonyms: []
+
+  # --- базы и хранилища -----------------------------------------------------------------------
+  - name: PostgreSQL
+    synonyms: [postgres, постгрес, psql]
+  - name: MySQL
+    synonyms: []
+  - name: MS SQL
+    synonyms: [mssql, ms sql server, sql server, microsoft sql server, t-sql, 
+          tsql]
+  - name: Oracle
+    synonyms: []
+  - name: MongoDB
+    synonyms: [mongo]
+  - name: Redis
+    synonyms: []
+  - name: ClickHouse
+    synonyms: []
+  - name: Elasticsearch
+    synonyms: [elastic search]
+  - name: Greenplum
+    synonyms: []
+  - name: NoSQL
+    synonyms: []
+  - name: AWS S3
+    synonyms:
+      - S3
+      - MinIO
+
+  # --- данные ---------------------------------------------------------------------------------
+  - name: Kafka
+    synonyms: [apache kafka]
+  - name: RabbitMQ
+    synonyms: [rabbit mq]
+  - name: Airflow
+    synonyms: [apache airflow]
+  - name: Spark
+    synonyms: [apache spark]
+  - name: PySpark
+    synonyms: []
+  - name: Flink
+    synonyms: [apache flink]
+  - name: Hadoop
+    synonyms: []
+  - name: dbt
+    synonyms: []
+  - name: ETL
+    synonyms: [elt, etl/elt]
+  - name: DWH
+    synonyms: [data warehouse, хранилище данных]
+  - name: Data Lake
+    synonyms: [datalake]
+  - name: Snowflake
+    synonyms: []
+  - name: Databricks
+    synonyms: []
+  - name: BigQuery
+    synonyms: []
+  - name: Redshift
+    synonyms: []
+  - name: Trino
+    synonyms: []
+  - name: Iceberg
+    synonyms: [apache iceberg]
+  - name: Fivetran
+    synonyms: []
+  - name: Microsoft Fabric
+    synonyms: [microsoft_fabric]
+  - name: Big Data
+    synonyms: [bigdata]
+  - name: Pandas
+    synonyms: []
+  - name: NumPy
+    synonyms: []
+  - name: SciPy
+    synonyms: []
+  - name: Polars
+    synonyms: []
+  - name: Power BI
+    synonyms: [power_bi, powerbi]
+  - name: Tableau
+    synonyms: []
+  - name: Superset
+    synonyms: [apache superset]
+  - name: DataLens
+    synonyms: []
+  - name: DAX
+    synonyms: []
+  - name: Excel
+    synonyms: [ms excel, microsoft excel]
+  - name: A/B-тесты
+    synonyms: ['/(?i)\b[aа]\s*\/*\s*?[bб]\s*-?\s*(testing|тест)/']
+  - name: Математическая статистика
+    synonyms: [mathematical statistics, statistics]
+
+  # --- ML и AI --------------------------------------------------------------------------------
+  - name: ML
+    synonyms: [machine learning, машинное обучение]
+  - name: AI-agents
+    synonyms: [/(?i)\b(ии|llm)\s*-?\s*агент/, /(?i)\b(ai|llm)\s*-?\s*agent/]
+  - name: LLM
+    synonyms: [llms]
+  - name: RAG
+    synonyms: []
+  - name: Prompt Engineering
+    synonyms: [промпт-инжиниринг]
+  - name: MCP
+    synonyms:
+      - Model Context Protocol
+  - name: LangChain
+    synonyms: []
+  - name: LangGraph
+    synonyms: []
+  - name: vLLM
+    synonyms: []
+  - name: PyTorch
+    synonyms: []
+  - name: TensorFlow
+    synonyms: []
+  - name: scikit-learn
+    synonyms: [sklearn, scikit learn]
+  - name: XGBoost
+    synonyms: []
+  - name: CatBoost
+    synonyms: []
+  - name: Computer Vision
+    synonyms: [компьютерное зрение]
+  - name: NLP
+    synonyms: []
+  - name: MLflow
+    synonyms: []
+  - name: MLOps
+    synonyms: []
+  - name: CUDA
+    synonyms: []
+  - name: Data Science
+    synonyms: []
+  - name: Claude Code
+    synonyms: [claude_code]
+
+  # --- инфраструктура и DevOps ----------------------------------------------------------------
+  - name: Linux
+    synonyms: []
+  - name: Ubuntu
+    synonyms: []
+  - name: Debian
+    synonyms: []
+  - name: Unix
+    synonyms: []
+  - name: Docker
+    synonyms: []
+  - name: Kubernetes
+    synonyms: [k8s, кубернетес]
+  - name: OpenShift
+    synonyms: []
+  - name: Helm
+    synonyms: []
+  - name: Terraform
+    synonyms: []
+  - name: Ansible
+    synonyms: []
+  - name: CI/CD
+    synonyms: [ci cd, ci-cd, cicd]
+  - name: Jenkins
+    synonyms: []
+  - name: GitLab CI
+    synonyms: [gitlab ci/cd, gitlab-ci]
+  - name: Git
+    synonyms: []
+  - name: GitHub Actions
+    synonyms: []
+  - name: GitLab
+    synonyms: []
+  - name: DevOps
+    synonyms: []
+  - name: DevSecOps
+    synonyms: []
+  - name: SRE
+    synonyms: []
+  - name: AWS
+    synonyms: [amazon web services]
+  - name: GCP
+    synonyms: [google cloud, google cloud platform]
+  - name: Azure
+    synonyms: [microsoft azure]
+  - name: Azure DevOps
+    synonyms: [azure_devops]
+  - name: Prometheus
+    synonyms: []
+  - name: Grafana
+    synonyms: []
+  - name: Zabbix
+    synonyms: []
+  - name: ELK
+    synonyms:
+      - ELK stack
+  - name: Sentry
+    synonyms: []
+  - name: Nginx
+    synonyms: []
+  - name: VMware
+    synonyms: []
+  - name: Proxmox
+    synonyms: []
+  - name: KVM
+    synonyms: []
+  - name: Windows Server
+    synonyms: []
+  - name: Active Directory
+    synonyms: []
+  - name: TCP/IP
+    synonyms: [tcp ip]
+  - name: DNS
+    synonyms: []
+  - name: VPN
+    synonyms: []
+  - name: BGP
+    synonyms: []
+  - name: OSPF
+    synonyms: []
+  - name: Cisco
+    synonyms: []
+  - name: Wireshark
+    synonyms: []
+  - name: SIEM
+    synonyms: []
+  - name: OWASP
+    synonyms: [owasp top 10]
+  - name: Информационная безопасность
+    synonyms: [information security, infosec, cybersecurity, кибербезопасность, 
+          кибербез]
+
+  # --- тестирование ---------------------------------------------------------------------------
+  - name: QA
+    synonyms: [qa, тестировщик, '/(?i)^(?:тестирование|testing)$/']
+  - name: Manual QA
+    synonyms: [ручное тестирование, manual testing]
+  - name: API Testing
+    synonyms: [тестирование api]
+  - name: Нагрузочное тестирование
+    synonyms: [load testing, performance testing, '/(?i)\bнагрузоч[а-я]+\s*тест[а-я]+/']
+  - name: pytest
+    synonyms: []
+  - name: Playwright
+    synonyms: []
+  - name: Selenium
+    synonyms: []
+  - name: Cypress
+    synonyms: []
+  - name: Appium
+    synonyms: []
+  - name: Postman
+    synonyms: []
+
+  # --- процессы и аналитика -------------------------------------------------------------------
+  - name: Jira
+    synonyms: [atlassian jira]
+    not_skill: true
+  - name: Confluence
+    synonyms: [atlassian confluence]
+    not_skill: true
+  - name: Scrum
+    synonyms: []
+  - name: Kanban
+    synonyms: []
+  - name: Agile
+    synonyms: [agile project management]
+  - name: BPMN
+    synonyms: []
+  - name: UML
+    synonyms: []
+  - name: Системный анализ
+    synonyms: [system analysis]
+  - name: Бизнес-анализ
+    synonyms: [business analysis]
+  - name: Анализ данных
+    synonyms: [data analysis]
+  - name: n8n
+    synonyms: []
+
+  # --- не навыки ------------------------------------------------------------------------------
+  - name: Английский язык
+    synonyms: [английский, english, '/(?i)английский\s*[—–-].*/', '/(?i)english\s*[—–-].*/']
+    not_skill: true
+  - name: Аналитическое мышление
+    synonyms: [analytical thinking]
+    not_skill: true
+  - name: Работа в команде
+    synonyms: [teamwork, командная работа]
+    not_skill: true
+  - name: Деловая коммуникация
+    synonyms: [деловое общение, коммуникабельность]
+    not_skill: true
+  - name: Организаторские навыки
+    synonyms: []
+    not_skill: true
+  - name: Точность и внимательность к деталям
+    synonyms: [внимательность к деталям]
+    not_skill: true
+  - name: Работа с большим объемом информации
+    synonyms: [работа с большим объёмом информации]
+    not_skill: true
+  - name: Обучение и развитие
+    synonyms: []
+    not_skill: true
+  - name: Freelance
+    synonyms: [фриланс]
+    not_skill: true
+  - name: Startup
+    synonyms: [стартап]
+    not_skill: true
+  - name: IT
+    synonyms: [информационные технологии]
+    not_skill: true
+  - name: Unity
+    synonyms: []
+  - name: data structures
+    synonyms: []
+  - name: AutoCAD
+    synonyms: []
+  - name: Управление командой
+    synonyms:
+      - /(?i)\bуправл(ени[ея]|я(ть|ет))\s*команд/
+  - name: Codex
+    synonyms: []
+  - name: Cursor
+    synonyms: []
+  - name: Claude
+    synonyms: []
+  - name: webhooks
+    synonyms: []
+  - name: Yandex Cloud
+    synonyms:
+      - YandexCloud
+  - name: Alembic
+    synonyms: []
+  - name: Cassandra
+    synonyms: []
+  - name: Nexus
+    synonyms: []
+  - name: ArgoCD
+    synonyms: []
+  - name: VK Cloud
+    synonyms: []
+  - name: OpenStack
+    synonyms: []
+  - name: Vault
+    synonyms: []
+  - name: Calico
+    synonyms: []
+  - name: Cilium
+    synonyms: []
+  - name: molecule
+    synonyms: []
+  - name: terraform test
+    synonyms: []
+  - name: MSK Connect
+    synonyms: []
+  - name: Debezium
+    synonyms: []
+  - name: Istio
+    synonyms: []
+  - name: AWS EKS
+    synonyms: [EKS]
+  - name: AWS VPC
+    synonyms: [VPC]
+  - name: AWS IAM
+    synonyms: [IAM]
+  - name: AWS RDS
+    synonyms: [RDS]
+  - name: AWS KMS
+    synonyms: [KMS]
+  - name: Финтех
+    synonyms: [/(?i)финтехе?/, fintech]
+  - name: JWT
+    synonyms: []
+  - name: OAuth
+    synonyms: []
+  - name: RBAC
+    synonyms: []
+  - name: Open Metadata
+    synonyms: []
+  - name: Data Governance
+    synonyms: []
+  - name: s2t
+    synonyms: []
+  - name: aiohttp
+    synonyms: []
+  - name: Django Channels
+    synonyms: []
+  - name: Kombu
+    synonyms: []
+  - name: APScheduler
+    synonyms: []
+  - name: WebSocket
+    synonyms:
+      - WebSockets
+  - name: ZeroMQ
+    synonyms: []
+  - name: MongoDB Atlas
+    synonyms: []
+  - name: Milvus
+    synonyms: []
+  - name: OpenSearch
+    synonyms: []
+  - name: Bitbucket
+    synonyms: []
+    not_skill: true
+  - name: Swagger
+    synonyms: []
+  - name: Locust
+    synonyms: []
+  - name: Great Expectations
+    synonyms: []
+  - name: Presto
+    synonyms: []
+  - name: Hive
+    synonyms: []
+  - name: TaskIO
+    synonyms: []
+  - name: etcd
+    synonyms: []
+  - name: Telegram Mini Apps
+    synonyms: []
+  - name: System Design
+    synonyms:
+      - Умение обосновывать границы сервиса
+  - name: Сети
+    synonyms:
+      - сетей
+  - name: Window functions
+    synonyms:
+      - оконных функций
+  - name: Materialized views
+    synonyms:
+      - материализованных представлений
+  - name: Beanie
+    synonyms: []
+  - name: AI integrations
+    synonyms: []
+  - name: Temporal
+    synonyms: []
+  - name: Zapier
+    synonyms: []
+  - name: Metabase
+    synonyms: []
+  - name: Looker Studio
+    synonyms: []
+  - name: Keycloak
+    synonyms: []
+  - name: DynamoDB
+    synonyms: []
+  - name: Pentest
+    synonyms: [penetration testing, пентест, Тестирование на проникновение]
+  - name: OpenAI
+    synonyms: []
+  - name: OpenAPI
+    synonyms: []
+  - name: ffmpeg
+    synonyms: []
+  - name: Cloudflare
+    synonyms: []
+  - name: web3
+    synonyms: []
+  - name: OpenTelemetry
+    synonyms: []
+  - name: Telegram Bot API
+    synonyms:
+      - /(?i)бот(а|ов)?\s*в?\s*телеграм/
+  - name: Unreal Engine
+    synonyms: []
+  - name: blockchain
+    synonyms: []
+  - name: AWS CDK
+    synonyms: []
+  - name: CloudWatch
+    synonyms: []
+  - name: PostGIS
+    synonyms: []
+  - name: Vector Databases
+    synonyms: [vector search]
+  - name: КХД
+    synonyms: []
+  - name: модели данных
+    synonyms: []
+  - name: BI
+    synonyms: []
+  - name: QlikSense
+    synonyms: []
+  - name: Protobuf
+    synonyms: []
+  - name: DDD
+    synonyms: [domain driven development, domain-driven development]
+  - name: SberCloud
+    synonyms: [sber cloud]
+  - name: Bitrix24
+    synonyms: []
+  - name: amoCRM
+    synonyms: []
+  - name: HTTP
+    synonyms: []
+  - name: SDD
+    synonyms: [spec-driven development, spec driven development]
+  - name: Litestar
+    synonyms: []
+  - name: TanStack
+    synonyms: []
+  - name: Zustand
+    synonyms: []
+  - name: Tailwind
+    synonyms: []
+  - name: NATS
+    synonyms: []
+  - name: MQTT
+    synonyms: []
+  - name: AWS Lambda
+    synonyms: [Lambda]
+  - name: ElastiCache
+    synonyms: []
+  - name: Оbservability
+    synonyms: ['/(?i)\bнаблюдаемост[а-я]{1,2}\b/', observability]
+  - name: Software Engineer
+    synonyms: []
+    not_skill: true
+  - name: qdrant
+    synonyms: []
+  - name: iGaming
+    synonyms: []
+  - name: Data Engineer
+    synonyms: []
+    not_skill: true
+  - name: operations research
+    synonyms: []
+  - name: Odoo
+    synonyms: []
+  - name: Разработка платформы
+    synonyms: []
+    not_skill: true
+  - name: Monitoring
+    synonyms: []
+  - name: AI Engineer
+    synonyms: []
+    not_skill: true
+  - name: QA Automation
+    synonyms: []
+  - name: Hugging Face
+    synonyms: [huggingface]
+  - name: DeepSpeed
+    synonyms: []
+  - name: Flash Attention
+    synonyms: []
+  - name: transformers
+    synonyms: []
+  - name: OpenCV
+    synonyms: []
+  - name: OCR
+    synonyms: []
+  - name: RecSys
+    synonyms: [рексис]
+  - name: Parquet
+    synonyms: []
+  - name: k6
+    synonyms: []
+  - name: Docker Compose
+    synonyms:
+      - docker-compose
+  - name: DevTools
+    synonyms: []
+  - name: BeautifulSoup
+    synonyms: []
+  - name: Аналитический склад ума
+    synonyms: []
+    not_skill: true
+  - name: Scrapy
+    synonyms: []
+  - name: ROS2
+    synonyms: []
+  - name: Module Federation
+    synonyms: []
+  - name: Mantine
+    synonyms: []
+  - name: databases
+    synonyms: []
+    not_skill: true
+  - name: integrations
+    synonyms: []
+    not_skill: true
+  - name: api design
+    synonyms: []
+    not_skill: true
+  - name: Разработка
+    synonyms: []
+    not_skill: true
+  - name: Backend
+    synonyms: []
+    not_skill: true
+  - name: Fullstack
+    synonyms: []
+    not_skill: true
+  - name: cloud-native
+    synonyms: []
+    not_skill: true
+  - name: Robotics
+    synonyms: []
+  - name: automation
+    synonyms: []
+    not_skill: true
+  - name: open-source repositories
+    synonyms: []
+    not_skill: true
