@@ -269,6 +269,8 @@ export interface FeedFilters {
   only_overrides?: boolean
   edited?: boolean // edited by the employer on the platform (spec 028 §4.2)
   linked?: boolean | 'pending'
+  /** Sources of the position's vacancies, any of them (spec §8.2, #229). */
+  group_source?: string[]
   missing?: string[] // fields filtered as «не задано»
   strict?: string[] // list fields whose value set must equal the selection («строго»)
   exclude?: string[] // list fields whose selection is excluded («исключить»)

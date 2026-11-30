@@ -18,6 +18,8 @@ export interface BadgeLabels {
   outcome: (v: string) => string
   /** The company filter holds ids of the registry (spec 021 §4.1). */
   company?: (id: string) => string
+  /** The position's sources are ids of `sources` (spec §8.2, #229). */
+  source?: (id: string) => string
 }
 
 const PLAIN: BadgeLabels = { priority: String, stage: String, outcome: String }
@@ -35,6 +37,7 @@ const LISTS: [keyof FeedFilters, string, string][] = [
   ['tags', 'Теги', 'tags'],
   ['language', 'Язык вакансии', 'language'], // spec 030 §6.2
   ['priority', 'Приоритет', 'priority'],
+  ['group_source', 'Источник позиции', 'group_source'], // spec §8.2, #229
 ]
 
 const SEGMENTS: [keyof FeedFilters, string, Record<string, string>][] = [
@@ -91,7 +94,9 @@ export function filterBadges(f: FeedFilters, labels: BadgeLabels = PLAIN): Filte
         ? labels.priority(Number(v))
         : key === 'company' && labels.company
           ? labels.company(String(v))
-          : (VALUE_LABELS[field]?.[String(v)] ?? String(v)),
+          : key === 'group_source' && labels.source
+            ? labels.source(String(v))
+            : (VALUE_LABELS[field]?.[String(v)] ?? String(v)),
     )
     if (missing.has(field)) values.unshift('не задано')
     if (!values.length) continue
