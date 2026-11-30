@@ -88,7 +88,14 @@ MissingField = Literal[
 ]
 # List fields with «строго»: the value set equals the selected one (spec §8.2).
 StrictField = Literal[
-    "work_format", "employment", "seniority", "specialization", "skills", "tags", "language"
+    "work_format",
+    "employment",
+    "seniority",
+    "specialization",
+    "skills",
+    "tags",
+    "language",
+    "group_source",
 ]
 # List fields with «исключить»: none of the selected values (spec §8.2).
 ExcludeField = Literal[
@@ -104,6 +111,7 @@ ExcludeField = Literal[
     "tags",
     "language",
     "priority",
+    "group_source",
 ]
 # Metadata fields with «только подтверждённые» (spec §8.2).
 ConfirmedField = Literal[
@@ -170,6 +178,7 @@ class FeedQuery(BaseModel):
     only_overrides: bool = False
     edited: bool = False  # spec 028 §4.2
     linked: bool | Literal["pending"] | None = None
+    group_source: list[str] = []  # sources of the position's vacancies (spec §8.2, #229)
     missing: list[MissingField | Literal["match"]] = []  # "match": no score (spec 011 §6.7)
     strict: list[StrictField] = []
     exclude: list[ExcludeField] = []
@@ -240,6 +249,7 @@ class FeedFilters:
     only_overrides: bool = False
     edited: bool = False  # edited by the employer (spec 028 §4.2)
     linked: bool | Literal["pending"] | None = None  # in a group; pending: to confirm (004)
+    group_source: list[str] = field(default_factory=list)  # §8.2, #229
     missing: list[MissingField] = field(default_factory=list)  # «не задано»
     strict: list[StrictField] = field(default_factory=list)  # «строго»
     exclude: list[ExcludeField] = field(default_factory=list)  # «исключить»
@@ -390,6 +400,28 @@ def is_linked() -> ColumnElement[bool]:
     return (
         select(member.id).where(member.group_id == Vacancy.group_id, member.id != Vacancy.id)
     ).exists()
+
+
+def group_source_in(sources: list[str]) -> ColumnElement[bool]:
+    """The position has a vacancy from one of these sources (spec §8.2, #229)."""
+    member = aliased(Vacancy)
+    return (
+        select(member.id)
+        .where(member.group_id == Vacancy.group_id, member.source_id.in_(sources))
+        .exists()
+    )
+
+
+def group_source_exact(sources: list[str]) -> ColumnElement[bool]:
+    """The position's sources are exactly these: each is present, no other (spec §8.2, #229)."""
+    selected = set(sources)
+    member = aliased(Vacancy)
+    outside = (
+        select(member.id)
+        .where(member.group_id == Vacancy.group_id, member.source_id.notin_(selected))
+        .exists()
+    )
+    return and_(*(group_source_in([source]) for source in selected), ~outside)
 
 
 def edited_by_employer() -> ColumnElement[bool]:
@@ -570,6 +602,15 @@ def conditions(f: FeedFilters) -> list[ColumnElement[bool]]:
         c.append(group_pending())
     elif f.linked is not None:
         c.append(is_linked() if f.linked else ~is_linked())
+    if f.group_source:  # the position's sources (spec §8.2, #229)
+        inside = group_source_in(f.group_source)
+        exact = group_source_exact(f.group_source)
+        strict = "group_source" in f.strict
+        if "group_source" in f.exclude:
+            # «строго» + «исключить» hides only the exact set, as the metadata lists do.
+            c.append(~(exact if strict else inside))
+        else:
+            c.append(exact if strict else inside)
     if f.edited:
         c.append(edited_by_employer())
     if f.only_overrides:

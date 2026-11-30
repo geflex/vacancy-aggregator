@@ -5,7 +5,7 @@ import type { FeedFilters, TodayStats } from '../api/types'
 import { daysAgoPeriod, deadlinePeriodStart, lastDaysAgoPeriod } from './deadline'
 import { filterBadges } from './filterBadges'
 
-const LIST_KEYS = ['company', 'contacts', 'place', 'work_format', 'remote_country', 'employment', 'seniority', 'specialization', 'skills', 'tags', 'language', 'stage', 'outcome', 'extra', 'missing', 'strict', 'exclude', 'confirmed', 'hide_reasons'] as const
+const LIST_KEYS = ['company', 'contacts', 'place', 'work_format', 'remote_country', 'employment', 'seniority', 'specialization', 'skills', 'tags', 'language', 'stage', 'outcome', 'extra', 'group_source', 'missing', 'strict', 'exclude', 'confirmed', 'hide_reasons'] as const
 const NUMBER_LIST_KEYS = ['priority'] as const
 const NUMBER_KEYS = ['salary_min', 'salary_max', 'experience_min', 'experience_max', 'match_min', 'match_max', 'rank_by', 'rank_document'] as const
 const BOOL_KEYS = ['has_contacts', 'has_application', 'applied_to_company', 'only_overrides', 'edited', 'returned', 'hidden_auto', 'show_archived', 'show_outcome', 'dedup'] as const
@@ -15,6 +15,7 @@ const FIELD_KEYS: Record<string, (keyof FeedFilters)[]> = {
   company: ['company'], contacts: ['contacts', 'has_contacts', 'contacts_email'], place: ['place'], work_format: ['work_format'], remote_country: ['remote_country'], employment: ['employment'],
   seniority: ['seniority'], specialization: ['specialization'], skills: ['skills'], tags: ['tags'], language: ['language'],
   priority: ['priority'],
+  group_source: ['group_source'],
   salary: ['salary_min', 'salary_max'], salary_currency: ['currency'], english_level: ['english_min'],
   experience_min: ['experience_min', 'experience_max'],
 }

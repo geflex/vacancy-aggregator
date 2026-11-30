@@ -36,6 +36,7 @@ import { HIDE_REASONS } from '../lib/hideReasons'
 import { VALUE_LABELS } from '../lib/format'
 import { LANGUAGE_NAMES, languageName } from '../lib/languages'
 import { placeKey, usePlaceIndex } from '../lib/places'
+import { useSourceLabels } from '../lib/sourceLabels'
 import { type ChangeFilters, FilterChip } from './FilterChip'
 import { HelpLabel } from './HelpLabel'
 import { PlaceSelect } from './PlaceSelect'
@@ -175,12 +176,21 @@ const EXCLUDE_HELP = (
   </Text>
 )
 
+const SOURCE_EXCLUDE_HELP = (
+  <Text size="sm">
+    Скрыть позиции, в группе которых есть хотя бы одна вакансия из выбранных источников; одиночная
+    вакансия такого источника тоже уходит. Со «строго» уходят только позиции, у которых источники ровно
+    выбранные.
+  </Text>
+)
+
 /** A list filter label with «исключить» (and «строго», «только подтверждённые» where the field has them). */
-function ListLabel({ label, strict, exclude, confirmed, onStrict, onExclude, onConfirmed }: {
+function ListLabel({ label, strict, exclude, confirmed, excludeHelp, onStrict, onExclude, onConfirmed }: {
   label: string
   strict?: boolean // undefined: no «строго» (a scalar field)
   exclude: boolean
   confirmed?: boolean // undefined: not metadata
+  excludeHelp?: ReactNode
   onStrict: (on: boolean) => void
   onExclude: (on: boolean) => void
   onConfirmed: (on: boolean) => void
@@ -197,7 +207,7 @@ function ListLabel({ label, strict, exclude, confirmed, onStrict, onExclude, onC
         )}
         <ConfirmedToggle on={confirmed} onChange={onConfirmed} />
         <ModeToggle on={exclude} onChange={onExclude} icon={<IconBan size={14} />} color="red"
-          help={<><Text size="sm" fw={700}>Исключить.</Text>{EXCLUDE_HELP}</>} />
+          help={<><Text size="sm" fw={700}>Исключить.</Text>{excludeHelp ?? EXCLUDE_HELP}</>} />
       </Group>
     </Group>
   )
@@ -503,6 +513,7 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId }: {
   const placeCounts = new Map((fv.place ?? []).map(([v, n]) => [placeKey(v), n]))
   const catalog = useLabels().catalog
   const language = useLanguageSettings()
+  const sources = useSourceLabels()
   // The fields set in the draft are lit (spec §8.2, B59).
   const badgeLabels = useBadgeLabels(sourceId)
   const lit = new Set(filterBadges(draft, badgeLabels).map((b) => b.field))
@@ -535,11 +546,12 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId }: {
   })
   const strict = draft.strict ?? []
   const exclude = draft.exclude ?? []
-  // List filter label: «строго» (unless `withStrict` is off) and «исключить».
-  const listLabel = (label: string, field: string, withStrict = true) => ({
+  // List filter label: «строго» (unless `withStrict` is off) and «исключить»; «только
+  // подтверждённые» — only where the field has confirmed values (`withConfirmed` is off for sources).
+  const listLabel = (label: string, field: string, withStrict = true, withConfirmed = true, excludeHelp?: ReactNode) => ({
     label: (
       <ListLabel label={label} strict={withStrict ? strict.includes(field) : undefined} exclude={exclude.includes(field)}
-        confirmed={confirmedOf(field)}
+        confirmed={withConfirmed ? confirmedOf(field) : undefined} excludeHelp={excludeHelp}
         onStrict={(on) => set({ strict: withField(strict, field, on) })}
         onExclude={(on) => set({ exclude: withField(exclude, field, on) })}
         onConfirmed={(on) => set({ confirmed: withField(confirmed, field, on) })} />
@@ -670,6 +682,19 @@ const DrawerFields = memo(function DrawerFields({ draft, setDraft, sourceId }: {
           { value: 'false', label: 'Нет' },
           { value: 'pending', label: 'Подтвердить' },
         ]}
+      />
+      {/* Sources of any vacancy of the position (spec §8.2, #229): a string list with
+          suggestions, the URL keeps source ids. */}
+      <TagsInput
+        {...listLabel('Источник позиции', 'group_source', true, false, SOURCE_EXCLUDE_HELP)}
+        description="Источники вакансий группы; «строго» — ровно эти, «исключить» — ни одного из них"
+        placeholder="начните вводить название источника"
+        data={sources.labels}
+        value={(draft.group_source ?? []).map(sources.label)}
+        onChange={(values) => {
+          const ids = [...new Set(values.map((v) => sources.id(v)).filter((v): v is string => !!v))]
+          set({ group_source: ids.length ? ids : undefined })
+        }}
       />
       {/* Spec 029 §6: which positions by hiding, notes, hiding reasons. */}
       <SegmentedField

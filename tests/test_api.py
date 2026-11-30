@@ -466,6 +466,39 @@ async def test_similar_link_dedup_unlink(client) -> None:
     assert len(await ids(client)) == 4  # group of one dissolved
 
 
+async def test_position_source_filter(client) -> None:
+    """The sources of the position's vacancies (spec §8.2, #229)."""
+    a = await vid(client, "Senior Python Developer", "hh")
+    b = await vid(client, "Senior Python Developer", "tg")
+    await client.post(f"/api/vacancies/{a}/links", json={"other_id": b})
+
+    # Any selected source, over every vacancy of the group; the position is shown once.
+    assert set(await ids(client, group_source="tg")) == {
+        "Senior Python Developer@hh",
+        "Старый Python стажёр@tg",
+    }
+    assert set(await ids(client, group_source="hh")) == {
+        "Senior Python Developer@hh",
+        "Java разработчик@hh",
+    }
+    # «Строго» — the source set of the group is exactly the selected one.
+    assert await ids(client, group_source="tg", strict="group_source") == [
+        "Старый Python стажёр@tg"
+    ]
+    assert await ids(client, group_source=["hh", "tg"], strict="group_source") == [
+        "Senior Python Developer@hh"
+    ]
+    # «Исключить» — no vacancy of the selected source in the group, alone or linked.
+    assert await ids(client, group_source="tg", exclude="group_source") == ["Java разработчик@hh"]
+    # «Строго» + «исключить» hides only the exact set (spec §8.2).
+    assert set(
+        await ids(client, group_source="hh", strict="group_source", exclude="group_source")
+    ) == {"Senior Python Developer@hh", "Старый Python стажёр@tg"}
+    # Source feeds show every member; the filter still looks at the whole group.
+    assert await ids(client, source_id="tg", group_source="hh") == ["Senior Python Developer@tg"]
+    assert await ids(client, source_id="tg", group_source="tg", exclude="group_source") == []
+
+
 async def test_duplicates_candidates(client, db: async_sessionmaker[AsyncSession]) -> None:
     """The duplicates tab and its counters (spec 042 §3.4, §4, §6)."""
     py = await vid(client, "Senior Python Developer", "hh")
