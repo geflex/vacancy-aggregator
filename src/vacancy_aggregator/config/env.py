@@ -9,7 +9,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class EnvSettings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", env_ignore_empty=True, extra="ignore"
+        env_file=".env",
+        env_file_encoding="utf-8",
+        env_ignore_empty=True,
+        extra="ignore",
+        # Field names work in the constructor too: with `extra="ignore"` a keyword matching only
+        # the field (not its `VA_*` alias) was silently dropped, and tests wrote to the real
+        # `data/` instead of `tmp_path`.
+        validate_by_name=True,
     )
 
     database_url: str = "postgresql+asyncpg://va:va@localhost:5434/va"
