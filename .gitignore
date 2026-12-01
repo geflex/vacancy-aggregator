@@ -41,4 +41,4 @@ frontend/dist/
 .stand/
 
 # User's config
-config/
+/config/
