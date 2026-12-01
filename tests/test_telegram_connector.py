@@ -35,9 +35,15 @@ class FakeClient:
 
 @pytest.fixture
 def env(tmp_path: Path) -> EnvSettings:
-    env = EnvSettings(data_dir=tmp_path, telegram_api_id=1, telegram_api_hash="hash")
+    env = EnvSettings(
+        _env_file=None,
+        data_dir=tmp_path,
+        telegram_api_id=1,
+        telegram_api_hash="hash",
+    )
     path = telegram.session_path(env)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    # Never the real `data/`: an ignored `data_dir` overwrote the working Telegram session once.
+    assert path.parent == tmp_path
     path.write_text("session", encoding="utf-8")
     return env
 
