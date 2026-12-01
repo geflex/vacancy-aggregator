@@ -260,7 +260,7 @@ class ChatCommand(_Model):
     # `prompt`/`cover_letter` only: one prompt instead of steps.
     prompt: str | None = None
     context: list[ContextBlock] = Field(default_factory=list)
-    history: bool = True
+    history: bool = False
     lang: LetterLang = "auto"
     steps: dict[str, Step] = Field(default_factory=dict)
     review: FeedReviewSettings | None = None
@@ -287,11 +287,14 @@ class ChatCommand(_Model):
     @model_validator(mode="before")
     @classmethod
     def _no_preset(cls, data: Any) -> Any:
-        if isinstance(data, dict) and "preset" in data:
-            raise ValueError(
-                "поле preset убрано: команда сама задаёт provider, model, params и steps "
-                "(va llm migrate)"
-            )
+        if isinstance(data, dict):
+            if "preset" in data:
+                raise ValueError(
+                    "поле preset убрано: команда сама задаёт provider, model, params и steps "
+                    "(va llm migrate)"
+                )
+            if "history" not in data and data.get("kind") == "prompt":
+                data["history"] = True
         return data
 
     @property
@@ -455,7 +458,7 @@ def _command_errors(command: ChatCommand) -> list[str]:
         errors.append(f"{where}: у фича-команды не задаётся prompt")
     if command.kind != "prompt" and command.context:
         errors.append(f"{where}: context — только у kind=prompt")
-    if command.kind != "prompt" and not command.history:
+    if command.kind != "prompt" and command.history:
         errors.append(f"{where}: history — только у kind=prompt")
     if command.kind != "cover_letter" and command.lang != "auto":
         errors.append(f"{where}: lang — только у kind=cover_letter")
