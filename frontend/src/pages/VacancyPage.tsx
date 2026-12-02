@@ -357,7 +357,7 @@ function DuplicatesCounters({ counts, stale, onOpen }: {
   onOpen: (target: string) => void
 }) {
   const counters = [
-    { label: 'Слинкованные', value: counts?.linked, hint: 'вакансии, слинкованные с этой', target: 'duplicates-linked' },
+    { label: 'Слинкованные', value: (counts?.linked ?? 0) + 1, hint: 'всего вакансий в группе', target: 'duplicates-linked', dimmed: (counts?.linked ?? 0) == 0 },
     { label: 'Подтвердить', value: counts?.pending, hint: 'автоссылки, которые ждут подтверждения', target: 'duplicates-linked' },
     {
       label: 'Текст',
@@ -371,11 +371,11 @@ function DuplicatesCounters({ counts, stale, onOpen }: {
   ]
   return (
     <Group gap={6} wrap="wrap">
-      {counters.map(({ label, value, hint, target }) => (
+      {counters.map(({ label, value, hint, target, dimmed }) => (
         <Tooltip key={label} label={hint} multiline maw={280}>
           <UnstyledButton onClick={() => onOpen(target)} aria-label={`${label}: ${hint}`}>
-            <Badge size="sm" variant="light" color={value === 0 ? 'gray' : 'indigo'}
-              style={{ cursor: 'pointer', opacity: value === 0 ? 0.6 : 1 }}>
+            <Badge size="sm" variant="light" color={(dimmed ?? value === 0) ? 'gray' : 'indigo'}
+              style={{ cursor: 'pointer', opacity: dimmed ?? value === 0 ? 0.6 : 1 }}>
               {label} {value ?? '—'}
             </Badge>
           </UnstyledButton>
