@@ -80,7 +80,7 @@ async def _out(
     specializations: SpecializationStore,
 ) -> PlacesOut:
     registry = store.load()
-    counts = {key(n): c for n, c in await place_facet(session, [], registry)}
+    counts = {key(n): c for n, c in await place_facet(session, registry)}
     version = extraction_version(skills.load(), specializations.load(), registry)
     total, stale = await vacancy_counts(session, version)
     return PlacesOut(

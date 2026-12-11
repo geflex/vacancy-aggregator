@@ -24,18 +24,18 @@ _STATE_ID = 1
 RECOMPUTE_BATCH = 20
 
 
-def _company(vacancy: Any) -> Any:
+def _company(vacancy: type[Vacancy]) -> Any:
     """The vacancy's company of the registry (spec 021 §4.1): `Водород` and `ЗАО Водород` are
     one; a spelling not in the registry yet — by itself; '' — no company."""
     norm = vacancy_norm(vacancy)
     return func.coalesce(cast(company_id_of(norm), Text), norm, "")
 
 
-def _has_description(vacancy: Any) -> Any:
+def _has_description(vacancy: type[Vacancy]) -> Any:
     return func.btrim(vacancy.effective_description) != ""
 
 
-def is_alone(vacancy: Any) -> Any:
+def is_alone(vacancy: type[Vacancy]) -> Any:
     """Its position has no other vacancies: "not in a group" of spec 004 (006 §2)."""
     member = aliased(Vacancy)
     return ~exists(

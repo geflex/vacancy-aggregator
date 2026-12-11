@@ -27,7 +27,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import InstrumentedAttribute, Session, aliased
 from sqlalchemy.types import Text
 
 from vacancy_aggregator.companies.names import find_duplicates, has_legal_form, key
@@ -52,27 +52,27 @@ class CompanyError(Exception):
 # --- SQL helpers ------------------------------------------------------------------------------
 
 
-def norm_of(raw: Any) -> ColumnElement[str]:
+def norm_of(raw: Any) -> ColumnElement[str | None]:
     return func.va_company_norm(raw)
 
 
-def company_text(metadata: Any) -> ColumnElement[str]:
+def company_text(metadata: InstrumentedAttribute[dict[str, Any]]) -> ColumnElement[str]:
     """`<metadata> ->> 'company'` with the key inline, not a bound parameter: so the expression
     indexes match and equal expressions are equal to Postgres (GROUP BY)."""
     return metadata.op("->>", return_type=Text)(literal_column("'company'"))
 
 
-def vacancy_norm(vacancy: Any = Vacancy) -> ColumnElement[str]:
+def vacancy_norm(vacancy: type[Vacancy] = Vacancy) -> InstrumentedAttribute[str | None]:
     """The norm of the vacancy's effective company (indexed: `ix_vacancies_company_norm`)."""
-    return norm_of(company_text(vacancy.effective_metadata))
+    return vacancy.company_norm
 
 
-def group_norm(group: Any = VacancyGroup) -> ColumnElement[str]:
+def group_norm(group: type[VacancyGroup] = VacancyGroup) -> ColumnElement[str | None]:
     """The norm of the position's merged company (indexed: `ix_vacancy_groups_company_norm`)."""
     return norm_of(company_text(group.merged))
 
 
-def company_id_of(norm: ColumnElement[str]) -> ColumnElement[int]:
+def company_id_of(norm: InstrumentedAttribute[str | None]) -> ColumnElement[int]:
     """The company of a norm, NULL for an empty company or a name not in the registry yet."""
     return select(CompanyName.company_id).where(CompanyName.norm == norm).scalar_subquery()
 
@@ -278,6 +278,8 @@ async def rename(session: AsyncSession, company_id: int, name: str) -> Company:
     if other is not None:
         raise CompanyError("такое название уже у другой компании — объедините их", 409)
     norm = (await session.scalars(select(norm_of(bindparam("n", name, type_=Text))))).one()
+    if not norm:
+        raise CompanyError("после нормализации название стало пустым")
     owner = await session.scalar(select(CompanyName.company_id).where(CompanyName.norm == norm))
     if owner is not None and owner != company_id:
         raise CompanyError("такое написание у другой компании — объедините их", 409)

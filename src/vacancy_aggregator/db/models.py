@@ -48,6 +48,7 @@ SEARCH_VECTOR_SQL = (
 SIMILARITY_TEXT_SQL = (
     f"lower({EFFECTIVE_TITLE_SQL} || ' ' || left({EFFECTIVE_DESCRIPTION_SQL}, 3000))"
 )
+COMPANY_NORM_SQL = f"va_company_norm({EFFECTIVE_METADATA_SQL} ->> 'company')"
 
 
 def _now() -> Any:
@@ -150,7 +151,7 @@ class Vacancy(Base):
         # Rechecking due vacancies of a source by their own links (spec 036 §4.3).
         Index("ix_vacancies_source_checked", "source_id", "checked_at"),
         # The company the vacancy belongs to (spec 021, plan §1).
-        Index("ix_vacancies_company_norm", text(f"va_company_norm({COMPANY_OF_VACANCY_SQL})")),
+        Index("ix_vacancies_company_norm", "company_norm"),
         Index("ix_vacancies_group_id", "group_id"),
     )
 
@@ -212,6 +213,9 @@ class Vacancy(Base):
     )
     similarity_text: Mapped[str] = mapped_column(
         Text, Computed(SIMILARITY_TEXT_SQL, persisted=True)
+    )
+    company_norm: Mapped[str | None] = mapped_column(
+        Text, Computed(COMPANY_NORM_SQL, persisted=True)
     )
 
     group: Mapped[VacancyGroup] = relationship(foreign_keys=[group_id])
