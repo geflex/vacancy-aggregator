@@ -191,7 +191,7 @@ class RawSuggestion(BaseModel):
     )
     skills: list[str] = Field(
         default_factory=list,
-        description="Навыки новой группы (group_new), от 1 до 8 имён из резюме.",
+        description="Навыки новой группы (group_new).",
     )
     after: str | None = Field(
         default=None,
@@ -207,7 +207,7 @@ class TailorReply(BaseModel):
 
     suggestions: list[RawSuggestion] = Field(
         default_factory=list,
-        description="Предложения в порядке важности, не больше 12.",
+        description="Предложения в порядке важности.",
     )
 
 

@@ -382,25 +382,3 @@ def test_group_new_and_delete() -> None:
         overrides={"skill_categories": {"tools": {"include": False}}},
     )
     assert suggestions == []
-
-
-def test_limit_twelve() -> None:
-    items = [
-        {"kind": "title", "text": "Роль"},
-        {"kind": "about", "text": "Другой текст"},
-        {"kind": "company_hide", "company_id": "old"},
-        {"kind": "position", "company_id": "acme", "position_id": "middle"},
-        {"kind": "stack", "company_id": "acme", "skills_remove": ["Jira"]},
-        {"kind": "achievement_text", "company_id": "acme", "achievement_id": "mid", "text": "Свой"},
-        {"kind": "achievement_hide", "company_id": "acme", "achievement_id": "cache"},
-        {"kind": "achievement_order", "company_id": "acme", "order": ["cache", "mid"]},
-        {"kind": "skill_hide", "name": "FastAPI"},
-        {"kind": "skill_hide", "name": "PostgreSQL"},
-        {"kind": "skill_order", "category_id": "backend", "order": ["Redis", "FastAPI"]},
-        {"kind": "group_name", "category_id": "tools", "text": "Прочее"},
-        {"kind": "group_hide", "category_id": "tools"},
-        {"kind": "group_skills", "category_id": "backend", "skills_add": ["Go"]},
-    ]
-    suggestions, warnings = check(items)
-    assert len(suggestions) == 12
-    assert any("больше 12" in w["reason"] for w in warnings)

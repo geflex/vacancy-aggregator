@@ -205,7 +205,7 @@ async def generate(
     started = time.monotonic()
     input_tokens = output_tokens = 0
     suggestions: list[Suggestion] = []
-    warnings: list[dict[str, Any]] = []
+    warnings: list[material.ValidatorWarning] = []
     status, error = "error", None
     for _ in range(ATTEMPTS):
         try:
