@@ -10,7 +10,7 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, cast
+from typing import Any, TypedDict, cast
 
 from vacancy_aggregator.cv.categories import variant_categories
 from vacancy_aggregator.cv.model import (
@@ -37,9 +37,6 @@ from vacancy_aggregator.tailor.schema import (
     TailorReply,
 )
 
-MAX_SUGGESTIONS = 12
-MAX_STACK_CHANGES = 6
-MAX_GROUP_SKILLS = 8
 STACK_FIELDS = ("added", "removed", "skills")
 
 
@@ -169,10 +166,6 @@ def _groups(profile: Profile, o: Overrides, lang: Lang, inherited_ids: set[str])
             }
         )
     return out
-
-
-def _group(profile: Profile, o: Overrides, lang: Lang, inherited_ids: set[str], group_id: str):
-    return next((g for g in _groups(profile, o, lang, inherited_ids) if g["id"] == group_id), None)
 
 
 def _resume_skills(
@@ -422,13 +415,18 @@ def _plain(value: str | None, limit: int, *, lines: int = 1) -> str | None:
     return text
 
 
+class ValidatorWarning(TypedDict):
+    kind: str
+    reason: str
+
+
 class _Validator:
     def __init__(self, ctx: Context, reply: TailorReply) -> None:
         self.ctx = ctx
         self.o = Overrides.model_validate(ctx.overrides)
         self.reply = reply
         self.suggestions: list[Suggestion] = []
-        self.warnings: list[dict[str, Any]] = []
+        self.warnings: list[ValidatorWarning] = []
         self.seen: set[tuple] = set()
         self.by_company = {c.id: c for c in ctx.profile.companies}
         self.included = _included(ctx.resolution)
@@ -583,14 +581,9 @@ class _Validator:
 
     # -- the kinds --
 
-    def run(self) -> tuple[list[Suggestion], list[dict[str, Any]]]:
+    def run(self) -> tuple[list[Suggestion], list[ValidatorWarning]]:
         for raw in self.reply.suggestions:
             getattr(self, f"_{raw.kind}")(raw)
-        if len(self.suggestions) > MAX_SUGGESTIONS:
-            self.warnings.append(
-                {"kind": "", "reason": f"больше {MAX_SUGGESTIONS} правок: лишние отброшены"}
-            )
-            self.suggestions = self.suggestions[:MAX_SUGGESTIONS]
         return self.suggestions, self.warnings
 
     def _title(self, raw: RawSuggestion) -> None:
@@ -716,11 +709,6 @@ class _Validator:
                 continue
             if key(found) not in {key(s) for s in removed}:
                 removed.append(found)
-        if len(added) + len(removed) > MAX_STACK_CHANGES:
-            self.warnings.append(
-                {"kind": raw.kind, "reason": f"стек: больше {MAX_STACK_CHANGES} изменений"}
-            )
-            added, removed = added[:MAX_STACK_CHANGES], []
         if not added and not removed:
             return self.warn(raw, "стек не меняется")
         new = [s for s in current if key(s) not in {key(r) for r in removed}] + added
@@ -985,11 +973,6 @@ class _Validator:
                 continue
             if key(found) not in {key(s) for s in removed}:
                 removed.append(found)
-        if len(added) + len(removed) > MAX_STACK_CHANGES:
-            self.warnings.append(
-                {"kind": raw.kind, "reason": f"группа: больше {MAX_STACK_CHANGES} изменений"}
-            )
-            added, removed = added[:MAX_STACK_CHANGES], []
         if not added and not removed:
             return self.warn(raw, "состав группы не меняется")
         new = [s for s in current if key(s) not in {key(r) for r in removed}] + added
@@ -1033,11 +1016,6 @@ class _Validator:
                 skills.append(found)
         if not skills:
             return self.warn(raw, "у новой группы нет известных навыков")
-        if len(skills) > MAX_GROUP_SKILLS:
-            self.warnings.append(
-                {"kind": raw.kind, "reason": f"группа: больше {MAX_GROUP_SKILLS} навыков"}
-            )
-            skills = skills[:MAX_GROUP_SKILLS]
         after = raw.after if raw.after in self.group_by_id else None
         self.new_count += 1
         taken = set(self.group_by_id) | set(self.inherited_ids)
@@ -1111,7 +1089,7 @@ def _ordered(values: list[str], current: list[str], *, by_key: bool = False) -> 
     return out
 
 
-def validate(reply: TailorReply, ctx: Context) -> tuple[list[Suggestion], list[dict[str, Any]]]:
+def validate(reply: TailorReply, ctx: Context) -> tuple[list[Suggestion], list[ValidatorWarning]]:
     """The reply checked against the resume and the rules §3; the suggestions in the model's
     order of importance and what was dropped with its reason."""
     return _Validator(ctx, reply).run()
