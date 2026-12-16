@@ -1,4 +1,4 @@
-import { Button, Group, Modal, SegmentedControl, Select, Stack, TextInput } from '@mantine/core'
+import { Button, Group, Modal, SegmentedControl, Stack, TextInput } from '@mantine/core'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 
@@ -8,6 +8,8 @@ import { LANGS } from '../../lib/cv'
 import { SubmitButton } from '../SubmitButton'
 import { CopyVariantForm } from './CopyVariantModal'
 import { CreateDocumentForm } from './CreateDocumentModal'
+import { ExternalCvsBadge } from './ExternalCvsBadge'
+import { buildGenericCvId, CvSelect, hasPlatform, parseGenericCvId } from './CvSelect'
 
 const LAST_PARENT = 'cv-last-parent'
 const PROFILE = 'profile'
@@ -16,7 +18,7 @@ type Props = {
   opened: boolean
   onClose: () => void
   /** «Резюме под вакансию» (spec 009 §4.3): linked to it, named after it. */
-  vacancy?: { id: number; name: string }
+  vacancy?: { id: number; name: string; platform: string }
 }
 
 /** A new variant: a child of another variant or of the profile; for a vacancy — also a copy
@@ -39,11 +41,16 @@ export function CreateVariantModal({ opened, onClose, vacancy }: Props) {
 }
 
 function CreateVariantForm({ onClose, vacancy }: Omit<Props, 'opened'>) {
-  const variants = useCvVariants().data ?? []
+  const variants = (useCvVariants().data ?? []).map(
+    (v) => ({genericId: buildGenericCvId({kind: "variant", id: v.id}), isOnPlatform: vacancy ? hasPlatform(v, vacancy.platform) : 0, ...v})
+  )
+  if (vacancy) variants.sort((a, b) => b.isOnPlatform - a.isOnPlatform)
+  const variantsById = new Map(variants.map((item) => [item.genericId, item] as const))
+
   const navigate = useNavigate()
   const create = useCreateCvVariant()
   const [name, setName] = useState(vacancy?.name ?? '')
-  const [parent, setParent] = useState<string>(() => {
+  const [parentGeneric, setParentGeneric] = useState<string>(() => {
     if (!vacancy) return PROFILE
     try {
       return localStorage.getItem(LAST_PARENT) ?? PROFILE
@@ -52,10 +59,12 @@ function CreateVariantForm({ onClose, vacancy }: Omit<Props, 'opened'>) {
     }
   })
   const [lang, setLang] = useState<CvLang>('ru')
-  const parentId = parent === PROFILE ? null : Number(parent)
+  const parentParsed = parseGenericCvId(parentGeneric)
+  if (!parentParsed) throw Error(`invalid id: '${parentGeneric}'`)
+  const parentId = parentParsed.kind === "profile" ? null : parentParsed.id
   const submit = () => {
     try {
-      localStorage.setItem(LAST_PARENT, parent)
+      localStorage.setItem(LAST_PARENT, parentGeneric)
     } catch {
       /* private mode */
     }
@@ -73,9 +82,17 @@ function CreateVariantForm({ onClose, vacancy }: Omit<Props, 'opened'>) {
   return (
     <Stack gap="sm">
       <TextInput label="Название" data-autofocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
-      <Select label="Основа" value={parent} onChange={(v) => setParent(v ?? PROFILE)} allowDeselect={false}
-        data={[{ value: PROFILE, label: 'Профиль (без родителя)' }, ...variants.map((v) => ({ value: String(v.id), label: v.name }))]}
-        description="Вариант хранит только отличия от основы; правки основы видны в нём" />
+      <CvSelect 
+        label="Основа" 
+        value={parentGeneric}
+        onChange={(v) => setParentGeneric(v ?? PROFILE)}
+        data={[
+          { value: PROFILE, label: 'Профиль (без родителя)' },
+          ...variants.map((v) => ({ value: v.genericId, label: v.name })),
+        ]}
+        description="Вариант хранит только отличия от основы; правки основы видны в нём" 
+        renderRightOptionSection={(o) => <ExternalCvsBadge clickable={false} cvs={variantsById.get(o.value)?.external_cvs ?? []} />}
+      />
       {parentId === null && (
         <SegmentedControl data={LANGS} value={lang} onChange={(v) => setLang(v as CvLang)} />
       )}

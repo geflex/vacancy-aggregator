@@ -37,6 +37,7 @@ from vacancy_aggregator.api.schemas.chat import (
     DraftWrite,
 )
 from vacancy_aggregator.api.schemas.cv import (
+    AttachedExternalCv,
     CvAdaptationApplied,
     CvAdaptationApplyIn,
     CvAdaptationDetail,
@@ -76,6 +77,9 @@ from vacancy_aggregator.api.schemas.cv import (
     CvVariantPatch,
     CvVariantRef,
     CvVersionRef,
+    ExternalCvCreate,
+    ExternalCvOut,
+    ExternalCvPatch,
 )
 from vacancy_aggregator.api.schemas.feed_review import (
     FeedReviewActionOut,
@@ -286,6 +290,7 @@ __all__ = [
     "ApplicationCatalog",
     "ApplicationEventOut",
     "ApplicationOut",
+    "AttachedExternalCv",
     "BoardItem",
     "BulkDeleteRequest",
     "BulkHideRequest",
@@ -367,6 +372,9 @@ __all__ = [
     "EnqueueResult",
     "ExclusionOut",
     "ExclusionPage",
+    "ExternalCvCreate",
+    "ExternalCvOut",
+    "ExternalCvPatch",
     "ExtractIn",
     "ExtractOut",
     "Facets",

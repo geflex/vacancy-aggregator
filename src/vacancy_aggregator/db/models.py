@@ -519,6 +519,23 @@ class SavedFilter(Base):
     updated_at: Mapped[datetime] = _now()
 
 
+class ExternalCv(Base):
+    __tablename__ = "external_cv"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    platform: Mapped[str] = mapped_column(Text)
+    link: Mapped[str] = mapped_column(Text)
+    variant_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cv_variants.id", ondelete="RESTRICT")
+    )
+    snapshot_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cv_snapshots.id", ondelete="RESTRICT")
+    )
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+
+
 class CvProfile(Base):
     """The resume profile, one document (spec 009 §3, §9); created empty on first read."""
 

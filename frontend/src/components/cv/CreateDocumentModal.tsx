@@ -1,10 +1,12 @@
-import { Button, Group, Modal, Select, Stack, Text, TextInput } from '@mantine/core'
+import { Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { useCreateCvDocument, useCvSnapshots, useCvVariants } from '../../api/hooks'
-import type { CvDocumentOut } from '../../api/types'
+import type { CvDocumentOut, CvSnapshotOut, CvVariantOut } from '../../api/types'
 import { SubmitButton } from '../SubmitButton'
+import { buildGenericCvId, CvSelect, hasPlatform, parseGenericCvId, type GenericCvId } from './CvSelect'
+import { ExternalCvsBadge } from './ExternalCvsBadge'
 
 export type DocumentSource = { origin: 'variant' | 'snapshot'; id: number; name: string }
 
@@ -12,7 +14,7 @@ type FormProps = {
   /** Fixed source; none — chosen in the form (variants and snapshots). */
   source?: DocumentSource | null
   /** «Резюме под вакансию» / «Поправить TeX…»: linked to it, named after it (spec 020 §3.2). */
-  vacancy?: { id: number; name: string }
+  vacancy?: { id: number; name: string, platform?: string }
   /** Open the editor in a new tab: the application dialog stays (spec 020 §6). */
   newTab?: boolean
   onClose: () => void
@@ -31,23 +33,37 @@ export function CreateDocumentModal({ opened, ...props }: FormProps & { opened: 
 export function CreateDocumentForm({ source, vacancy, newTab = false, onClose, onCreated }: FormProps) {
   const navigate = useNavigate()
   const create = useCreateCvDocument()
-  const variants = useCvVariants().data ?? []
-  const snapshots = useCvSnapshots(!source).data ?? []
-  const [picked, setPicked] = useState<string | null>(null)
-  const chosen: DocumentSource | null = source ?? (() => {
-    if (!picked) return null
-    const [origin, id] = picked.split(':')
-    const list = origin === 'variant' ? variants : snapshots
-    const item = list.find((x) => x.id === Number(id))
-    return item ? { origin: origin as DocumentSource['origin'], id: item.id, name: item.name } : null
+  const variants = (useCvVariants().data ?? []).map(
+    (v) => ({genericId: buildGenericCvId({kind: "variant", id: v.id}), isOnPlatform: vacancy?.platform ? hasPlatform(v, vacancy?.platform) : 0, ...v})
+  )
+  const snapshots = (useCvSnapshots(!source).data ?? []).map(
+    (s) => ({genericId: buildGenericCvId({kind: "snapshot", id: s.id}), isOnPlatform: vacancy?.platform ? hasPlatform(s, vacancy?.platform) : 0, ...s})
+  )
+  if (vacancy) {
+    variants.sort((a, b) => b.isOnPlatform - a.isOnPlatform)
+    snapshots.sort((a, b) => b.isOnPlatform - a.isOnPlatform)
+  }
+  const cvsById = new Map<GenericCvId, CvVariantOut | CvSnapshotOut>([
+    ...variants.map((v) => [v.genericId, v] as const),
+    ...snapshots.map((s) => [s.genericId, s] as const),
+  ])
+  const [chosenGeneric, setChosenGeneric] = useState<string | null>(null)
+  const chosenParsed: DocumentSource | null = source ?? (() => {
+    const parsed = parseGenericCvId(chosenGeneric)
+    if (!parsed || !chosenGeneric) return null
+    if (parsed.kind !== "snapshot" && parsed.kind !== "variant")
+      throw new Error(`Invalid kind: ${parsed.kind}`)
+    const item = cvsById.get(chosenGeneric)
+    return item ? { origin: parsed.kind, id: item.id, name: item.name } : null
   })()
+
   const [name, setName] = useState(vacancy?.name ?? (source ? `${source.name} (TeX)` : ''))
   const submit = () => {
-    if (!chosen) return
+    if (!chosenParsed) return
     // Opened before the request: a window opened later is taken for a pop-up and blocked.
     const tab = newTab ? window.open('', '_blank') : null
     create.mutate(
-      { origin: chosen.origin, source_id: chosen.id, name: name.trim() || undefined, vacancy_id: vacancy?.id ?? null },
+      { origin: chosenParsed.origin, source_id: chosenParsed.id, name: name.trim() || undefined, vacancy_id: vacancy?.id ?? null },
       {
         onSuccess: (made) => {
           onCreated?.(made)
@@ -62,21 +78,37 @@ export function CreateDocumentForm({ source, vacancy, newTab = false, onClose, o
   return (
     <Stack gap="sm">
       {!source && (
-        <Select label="Из чего" placeholder="вариант или снимок" searchable value={picked} onChange={setPicked}
+        <CvSelect 
+          label="Из чего" 
+          placeholder="вариант или снимок" 
+          value={chosenGeneric} 
+          onChange={setChosenGeneric}
           data={[
-            { group: 'Варианты', items: variants.map((v) => ({ value: `variant:${v.id}`, label: v.name })) },
-            { group: 'Снимки', items: snapshots.filter((s) => s.source_name?.endsWith('.tex')).map((s) => ({ value: `snapshot:${s.id}`, label: `${s.name} · ${s.created_at.slice(0, 10)}` })) },
-          ]} />
+            { 
+              group: 'Варианты', 
+              items: variants.map((v) => ({ value: v.genericId, label: v.name })) 
+            },
+            { 
+              group: 'Снимки', 
+              items: snapshots.filter(
+                (s) => s.source_name?.endsWith('.tex')
+              ).map(
+                (s) => ({ value: s.genericId, label: `${s.name} · ${s.created_at.slice(0, 10)}` })
+              ) 
+            },
+          ]}
+          renderRightOptionSection={(o) => <ExternalCvsBadge clickable={false} cvs={cvsById.get(o.value)?.external_cvs ?? []} />}
+        />
       )}
-      <TextInput label="Название" data-autofocus value={name} placeholder={chosen ? `${chosen.name} (TeX)` : undefined}
+      <TextInput label="Название" data-autofocus value={name} placeholder={chosenParsed ? `${chosenParsed.name} (TeX)` : undefined}
         onChange={(e) => setName(e.currentTarget.value)} />
       <Text size="xs" c="dimmed">
-        Документ получит текущий исходник LaTeX и навыки {chosen?.origin === 'snapshot' ? 'снимка' : 'варианта'}. Дальше он не связан
+        Документ получит текущий исходник LaTeX и навыки {chosenParsed?.origin === 'snapshot' ? 'снимка' : 'варианта'}. Дальше он не связан
         с профилем: правки профиля в него не попадут.
       </Text>
       <Group justify="flex-end">
         <Button variant="subtle" onClick={onClose}>Отмена</Button>
-        <SubmitButton loading={create.isPending} disabled={!chosen} onClick={submit}>Создать</SubmitButton>
+        <SubmitButton loading={create.isPending} disabled={!chosenGeneric} onClick={submit}>Создать</SubmitButton>
       </Group>
     </Stack>
   )

@@ -21,6 +21,7 @@ import { BoardPage } from './pages/BoardPage'
 import { CvListPage } from './pages/CvListPage'
 import { CvProfilePage } from './pages/CvProfilePage'
 import { CvTemplatesPage } from './pages/CvTemplatesPage'
+import { ExternalCvPage } from './pages/ExternalCvPage'
 import { CvDocumentPage } from './pages/CvDocumentPage'
 import { CvFilePage, CvSnapshotPage } from './pages/CvSnapshotPage'
 import { CvVariantPage } from './pages/CvVariantPage'
@@ -104,6 +105,7 @@ const router = createBrowserRouter([
       { path: '/cv', element: <CvListPage /> },
       { path: '/cv/profile/:tab?', element: <CvProfilePage /> },
       { path: '/cv/templates/:id?', element: <CvTemplatesPage /> },
+      { path: '/cv/external', element: <ExternalCvPage /> },
       { path: '/cv/snapshots/:id', element: <CvSnapshotPage /> },
       { path: '/cv/files/:id', element: <CvFilePage /> },
       { path: '/cv/documents/:id', element: <CvDocumentPage /> },

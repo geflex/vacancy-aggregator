@@ -13,6 +13,13 @@ export interface CvLibraryApplication {
   applied_at: string
 }
 
+
+export interface LibraryAttachedExternalCv {
+  id: number
+  platform: string
+  name: string
+}
+
 export interface CvLibraryItem {
   key: string // "v:1", "d:1", "s:1", "f:1"
   kind: CvLibraryKind
@@ -39,6 +46,7 @@ export interface CvLibraryItem {
   build_pages: number | null
   edits: number // a variant's own edits and their summary (spec 009 §4.5)
   edits_summary: string[]
+  external_cvs: LibraryAttachedExternalCv[]
 }
 
 export interface CvLibraryQuery {
@@ -97,6 +105,7 @@ export interface CvSnapshotOut {
   children: CvVariantRef[]
   manual: boolean // taken by hand, never removed automatically (spec 016 §3.2)
   has_resolved: boolean // keeps a resolved CV — a cover letter can be generated from it (spec 034 §2)
+  external_cvs: LibraryAttachedExternalCv[]
 }
 
 /** «Сделать снимок» (spec 016 §3.2): `existing` — one with the same content was already there. */
@@ -207,4 +216,15 @@ export interface CvFileOut {
   created_at: string
   updated_at: string
   applications: CvLibraryApplication[]
+}
+
+export interface ExternalCvOut {
+  id: number
+  name: string
+  platform: string
+  link: string
+  snapshot_id: number | null
+  variant_id: number | null
+  created_at: string
+  updated_at: string
 }

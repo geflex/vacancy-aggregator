@@ -7,7 +7,7 @@ from fastapi.responses import Response
 
 from vacancy_aggregator.api.deps import ResumesDep, SessionDep
 from vacancy_aggregator.api.routes.cv._common import http_error
-from vacancy_aggregator.api.routes.cv.library import _applications, _lib, _stored
+from vacancy_aggregator.api.routes.cv.library import _applications, _get_cv_file_response, _lib
 from vacancy_aggregator.api.schemas import (
     CvFileOut,
     CvFilePatch,
@@ -110,4 +110,4 @@ async def download_file(
     session: SessionDep, resumes: ResumesDep, file_id: int, download: bool = True
 ) -> Response:
     item = await _lib(library.get_file(session, file_id))
-    return _stored(resumes, item.path, item.content_type, item.filename, download)
+    return _get_cv_file_response(resumes, item.path, item.content_type, item.filename, download)

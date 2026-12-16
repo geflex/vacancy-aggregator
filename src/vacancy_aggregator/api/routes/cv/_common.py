@@ -6,6 +6,7 @@ from fastapi import HTTPException
 
 from vacancy_aggregator.api.deps import SessionDep
 from vacancy_aggregator.api.schemas import (
+    AttachedExternalCv,
     CvProfileOut,
     CvVacancyRef,
     CvVariantDetail,
@@ -15,8 +16,9 @@ from vacancy_aggregator.api.schemas import (
 from vacancy_aggregator.cv.edits import summarize as summarize_edits
 from vacancy_aggregator.cv.model import Profile
 from vacancy_aggregator.cv.resolve import Resolution
-from vacancy_aggregator.db.models import CvVariant
+from vacancy_aggregator.db.models import CvVariant, ExternalCv
 from vacancy_aggregator.domain import cv as domain
+from vacancy_aggregator.domain import cv_library
 from vacancy_aggregator.domain.cv import CvError
 from vacancy_aggregator.skills import Registry
 
@@ -48,8 +50,11 @@ async def _vacancy_refs(session: SessionDep, ids: set[int]) -> dict[int, CvVacan
     }
 
 
-def _summary(
-    variant: CvVariant, resolution: Resolution, vacancies: dict[int, CvVacancyRef]
+def _cv_variant_out(
+    variant: CvVariant,
+    resolution: Resolution,
+    vacancies: dict[int, CvVacancyRef],
+    external_cvs: list[ExternalCv],
 ) -> dict[str, Any]:
     return {
         "id": variant.id,
@@ -60,6 +65,9 @@ def _summary(
         "updated_at": variant.updated_at,
         "errors": len(resolution.errors),
         "warnings": len(resolution.issues) - len(resolution.errors),
+        "external_cvs": [
+            AttachedExternalCv(id=cv.id, platform=cv.platform, name=cv.name) for cv in external_cvs
+        ],
     }
 
 
@@ -69,6 +77,7 @@ def _version_ref(version: Any) -> CvVersionRef | None:
     return CvVersionRef(id=version.id, number=version.number, created_at=version.created_at)
 
 
+# TODO: rename to `_cv_variant_detail`
 async def _detail(session: SessionDep, variant: CvVariant, registry: Registry) -> CvVariantDetail:
     bases = await domain.Bases(session).load()
     base = await bases.of(variant)
@@ -76,8 +85,9 @@ async def _detail(session: SessionDep, variant: CvVariant, registry: Registry) -
     vacancies = await _vacancy_refs(session, {variant.vacancy_id} if variant.vacancy_id else set())
     snapshot = base.snapshot
     edits = summarize_edits(variant.overrides, base.profile)
+    external_cvs = await cv_library.list_external_cvs(session, variant_id=variant.id)
     return CvVariantDetail(
-        **_summary(variant, resolution, vacancies),
+        **_cv_variant_out(variant, resolution, vacancies, external_cvs=external_cvs),
         own=variant.overrides,
         inherited=base.inherited,
         resolution=resolution.model_dump(),

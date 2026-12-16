@@ -49,6 +49,8 @@ export const cvKeys = {
   vacancySkills: (id: number) => ['cv', 'vacancy-skills', id] as const,
   matches: (vacancyId: number) => ['cv', 'matches', vacancyId] as const,
   library: (query: CvLibraryQuery) => ['cv', 'library', query] as const,
+  externalCvs: ["cv", "external-cvs"] as const,
+  externalCv: (id: number) => ["cv", "external-cvs", id] as const,
   snapshots: ['cv', 'snapshots'] as const,
   snapshot: (id: number) => ['cv', 'snapshot', id] as const,
   files: ['cv', 'files'] as const,
