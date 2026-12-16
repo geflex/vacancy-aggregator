@@ -42,14 +42,16 @@ import { OUTCOME_COLORS, STAGE_COLORS, useLabels } from '../../../lib/applicatio
 import { formatDate, plural } from '../../../lib/format'
 import { editable, itemPath } from './query'
 import type { RowActions } from './query'
+import { ExternalCvsBadge } from '../ExternalCvsBadge'
 
 // --- rows ----------------------------------------------------------------------------------------
 
 export function KindIcon({ kind }: { kind: CvLibraryKind }) {
-  if (kind === 'variant') return <Tooltip label="Вариант"><IconFileCv size={16} color="var(--mantine-color-blue-6)" /></Tooltip>
-  if (kind === 'snapshot') return <Tooltip label="Снимок — не меняется"><IconCamera size={16} color="var(--mantine-color-teal-6)" /></Tooltip>
-  if (kind === 'document') return <Tooltip label="TeX-документ — свёрстан вручную"><IconFileTypography size={16} color="var(--mantine-color-violet-6)" /></Tooltip>
-  return <Tooltip label="Файл"><IconFileText size={16} color="var(--mantine-color-gray-6)" /></Tooltip>
+  if (kind === 'variant') 
+    return <Tooltip label="Вариант"><IconFileCv style={{flexShrink: 0}} size={16} color="var(--mantine-color-blue-6)" /></Tooltip>
+  if (kind === 'snapshot') return <Tooltip label="Снимок — не меняется"><IconCamera style={{flexShrink: 0}} size={16} color="var(--mantine-color-teal-6)" /></Tooltip>
+  if (kind === 'document') return <Tooltip label="TeX-документ — свёрстан вручную"><IconFileTypography style={{flexShrink: 0}} size={16} color="var(--mantine-color-violet-6)" /></Tooltip>
+  return <Tooltip label="Файл"><IconFileText style={{flexShrink: 0}} size={16} color="var(--mantine-color-gray-6)" /></Tooltip>
 }
 
 /** «N · дальше: M · оффер: K» with the applications on hover (spec 016 §5.3). */
@@ -99,6 +101,7 @@ function Badges({ item }: { item: CvLibraryItem }) {
   return (
     <>
       {item.lang && <Badge size="sm" variant="light">{item.lang.toUpperCase()}</Badge>}
+      <ExternalCvsBadge clickable cvs={item.external_cvs} />
       {item.kind === 'variant' && <EditsBadge count={item.edits} summary={item.edits_summary} />}
       {item.errors > 0 && <Badge size="sm" color="red">ошибок: {item.errors}</Badge>}
       {item.build_failed && <Badge size="sm" color="red">не собирается</Badge>}

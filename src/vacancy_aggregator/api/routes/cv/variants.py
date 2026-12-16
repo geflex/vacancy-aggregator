@@ -1,5 +1,6 @@
 """Resume variants: CRUD, preview, PDF, source, text (spec 009, 010)."""
 
+from itertools import groupby
 from urllib.parse import quote
 
 from fastapi import APIRouter
@@ -7,8 +8,8 @@ from fastapi.responses import HTMLResponse, Response
 
 from vacancy_aggregator.api.deps import SessionDep, SkillStoreDep
 from vacancy_aggregator.api.routes.cv._common import (
+    _cv_variant_out,
     _detail,
-    _summary,
     _vacancy_refs,
     _variant,
     http_error,
@@ -28,6 +29,7 @@ from vacancy_aggregator.cv.render import (
 )
 from vacancy_aggregator.db.models import CvVariant
 from vacancy_aggregator.domain import cv as domain
+from vacancy_aggregator.domain import cv_library
 from vacancy_aggregator.domain.cv import CvError
 from vacancy_aggregator.skills import Registry
 
@@ -43,9 +45,22 @@ async def list_variants(session: SessionDep, store: SkillStoreDep) -> list[CvVar
     vacancies = await _vacancy_refs(session, {v.vacancy_id for v in variants if v.vacancy_id})
     registry = store.load()
     out = []
+    external_cvs = await cv_library.list_external_cvs(session)
+    ext_cvs_by_variant = {
+        v: list(cvs) for v, cvs in groupby(external_cvs, lambda cv: cv.variant_id)
+    }
     for variant in variants:
         _, _, resolution = await domain.resolve_variant(session, variant, registry)
-        out.append(CvVariantOut(**_summary(variant, resolution, vacancies)))
+        out.append(
+            CvVariantOut(
+                **_cv_variant_out(
+                    variant,
+                    resolution,
+                    vacancies,
+                    external_cvs=ext_cvs_by_variant.get(variant.id, []),
+                )
+            )
+        )
     return out
 
 

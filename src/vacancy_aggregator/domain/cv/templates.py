@@ -25,10 +25,12 @@ from .variants import all_variants
 # --- templates (spec 010 §3) ---------------------------------------------------------------------
 
 
+# TODO: rename this
 def _own(row: CvTemplate) -> Template:
     return Template(id=str(row.id), name=row.name, engine=row.engine, body=row.body)
 
 
+# TODO: rename this
 async def _template_row(session: AsyncSession, template_id: str) -> CvTemplate:
     row = await session.get(CvTemplate, int(template_id)) if template_id.isdigit() else None
     if row is None:
@@ -47,6 +49,7 @@ async def get_template(session: AsyncSession, template_id: str) -> Template:
     return _own(await _template_row(session, template_id))
 
 
+# TODO: rename this
 async def template_for(session: AsyncSession, template_id: str, output: Output = "pdf") -> Template:
     """The variant's template of the output; a deleted one, or one of another output's engine,
     falls back to the output's built-in (LaTeX for the PDF)."""
@@ -94,6 +97,7 @@ async def update_template(
     return _own(row)
 
 
+# TODO: rename this
 def _with_template(overrides: dict[str, Any], old: str, new: str | None) -> dict[str, Any]:
     """Every layout field that chose template `old` (PDF, Markdown, TXT) chooses `new`."""
     layout = overrides.get("layout") or {}

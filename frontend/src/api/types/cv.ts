@@ -207,6 +207,12 @@ export interface CvProfileUsage {
   positions: Record<string, Record<string, CvUsedIn[]>>
 }
 
+export interface AttachedExternalCv {
+  id: number
+  platform: string
+  name: string
+}
+
 export interface CvVariantOut {
   id: number
   name: string
@@ -216,6 +222,7 @@ export interface CvVariantOut {
   updated_at: string
   errors: number
   warnings: number
+  external_cvs: AttachedExternalCv[]
 }
 
 export interface CvVariantDetail extends CvVariantOut {

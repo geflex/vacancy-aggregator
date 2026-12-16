@@ -63,8 +63,9 @@ function CvLibrary() {
         <Group gap="xs">
           <Button component={Link} to="/cv/profile" variant="default" leftSection={<IconUser size={16} />}>Профиль</Button>
           <Button component={Link} to="/cv/templates" variant="default" leftSection={<IconTemplate size={16} />}>Шаблоны</Button>
-          <Button leftSection={<IconPlus size={16} />} onClick={() => setCreating(true)}>Новый вариант</Button>
-          <Button variant="light" leftSection={<IconUpload size={16} />} onClick={() => setUploading(true)}>Загрузить файл</Button>
+          <Button component={Link} to="/cv/external" variant="default" leftSection={<IconTemplate size={16} />}>Внешние резюме</Button>
+          <Button leftSection={<IconPlus size={16} />} onClick={() => setCreating(true)}>Создать</Button>
+          <Button variant="light" leftSection={<IconUpload size={16} />} onClick={() => setUploading(true)}>Загрузить</Button>
           <NewDocumentMenu />
         </Group>
         <Group gap="xs">

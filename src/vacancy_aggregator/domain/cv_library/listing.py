@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 from datetime import date, datetime
+from itertools import groupby
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -18,6 +19,7 @@ from vacancy_aggregator.db.models import (
 )
 from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.domain import cv_documents
+from vacancy_aggregator.domain.cv_library import external as external_cv
 from vacancy_aggregator.skills.registry import Registry
 
 from .common import PAGE_SIZE, RECENT_APPLICATIONS, Kind
@@ -44,6 +46,12 @@ class LibraryFileInfo(BaseModel):
     name: str
     size: int
     content_type: str
+
+
+class AttachedExternalCv(BaseModel):
+    id: int
+    platform: str
+    name: str
 
 
 class LibraryItem(BaseModel):
@@ -73,6 +81,7 @@ class LibraryItem(BaseModel):
     build_pages: int | None = None
     edits: int = 0  # a variant's own edits (spec 009 §4.5)
     edits_summary: list[str] = []
+    external_cvs: list[AttachedExternalCv] = []
 
 
 class LibraryQuery(BaseModel):
@@ -186,6 +195,14 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
         if (owner := _snapshot_owner(s)) is not None:
             snapshot_counts[owner] = snapshot_counts.get(owner, 0) + 1
 
+    external_cvs = await external_cv.list_external_cvs(session)
+    external_cvs_by_variant = {
+        v: list(cvs) for v, cvs in groupby(external_cvs, lambda cv: cv.variant_id)
+    }
+    external_cvs_by_snapshot = {
+        s: list(cvs) for s, cvs in groupby(external_cvs, lambda cv: cv.snapshot_id)
+    }
+
     out: list[LibraryItem] = []
     bases = await cv_domain.Bases(session).load()
     snapshot_names = {s.id: s.name for s in snapshots}
@@ -214,6 +231,10 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "snapshots_count": snapshot_counts.get(f"v:{v.id}", 0),
             "edits": edits.count,
             "edits_summary": edits.summary,
+            "external_cvs": [
+                AttachedExternalCv(id=cv.id, platform=cv.platform, name=cv.name)
+                for cv in external_cvs_by_variant.get(v.id, [])
+            ],
         }
         out.append(LibraryItem(**_with_applications(item, of_variant.get(v.id, []))))
     docs_by_id = {d.id: d for d in documents}
@@ -263,6 +284,10 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "file": LibraryFileInfo(
                 name=s.pdf_name, size=s.pdf_size, content_type="application/pdf"
             ),
+            "external_cvs": [
+                AttachedExternalCv(id=cv.id, platform=cv.platform, name=cv.name)
+                for cv in external_cvs_by_snapshot.get(s.id, [])
+            ],
         }
         out.append(LibraryItem(**_with_applications(item, of_snapshot.get(s.id, []))))
     for f in files:

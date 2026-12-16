@@ -58,7 +58,7 @@ export function NewDocumentMenu() {
       <Menu.Dropdown>
         <Menu.Item leftSection={<IconPlus size={14} />} onClick={() => create.mutate({ origin: 'empty' }, { onSuccess: open })}>Пустой</Menu.Item>
         <Menu.Item leftSection={<IconUpload size={14} />} onClick={() => input.current?.click()}>Загрузить .tex</Menu.Item>
-        <Menu.Label>Из варианта или снимка — «Править как TeX» в его меню</Menu.Label>
+        <Menu.Label>Если нужно создать tex-документ из варианта или снимка — нажмите «Править как TeX» в меню нужного варианта или снимка</Menu.Label>
       </Menu.Dropdown>
     </Menu>
     </>

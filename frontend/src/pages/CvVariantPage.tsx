@@ -348,7 +348,7 @@ function VariantHeader({ ctx, onOnlyEdits, viewLang }: { ctx: Ctx; onOnlyEdits: 
           <CopyVariantModal source={{ id: v.id, name: v.name }} child opened={heir} onClose={() => setHeir(false)} />
           <TakeSnapshotModal source={taking ? { kind: 'variant', id: v.id, name: v.name } : null} onClose={() => setTaking(false)} />
           <CreateDocumentModal source={{ origin: 'variant', id: v.id, name: v.name }} opened={tex} onClose={() => setTex(false)}
-            vacancy={v.vacancy ? { id: v.vacancy.id, name: `${v.name} (TeX)` } : undefined} />
+            vacancy={v.vacancy ? { id: v.vacancy.id, platform: undefined, name: `${v.name} (TeX)` } : undefined} />
         </Group>
       </Stack>
     </Card>

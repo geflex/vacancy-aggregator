@@ -1,19 +1,19 @@
-import { Button, Group, Modal, Select, Stack, Text, TextInput } from '@mantine/core'
+import { Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { useCopyCvVariant, useCreateCvVariantChild, useCvVariants } from '../../api/hooks'
 import type { CvVariantOut } from '../../api/types'
 import { SubmitButton } from '../SubmitButton'
-
-const PROFILE = 'profile'
+import { buildGenericCvId, CvSelect, hasPlatform, parseGenericCvId, PROFILE, type GenericCvId } from './CvSelect'
+import { ExternalCvsBadge } from './ExternalCvsBadge'
 
 type Props = {
   /** The variant to copy; `null` — chosen in the dialog (from a vacancy, spec 016 §7). */
   source: { id: number; name: string } | null
   opened: boolean
   onClose: () => void
-  vacancy?: { id: number; name: string }
+  vacancy?: { id: number; name: string, platform: string }
   /** «Создать наследника»: the parent is the source variant, no own overrides (spec 016 §7). */
   child?: boolean
 }
@@ -31,63 +31,89 @@ export function CopyVariantModal({ source, opened, onClose, vacancy, child = fal
   )
 }
 
-export function CopyVariantForm({ source, onClose, vacancy, child = false }: Omit<Props, 'opened'>) {
-  const variants = useCvVariants().data ?? []
+function variantGenericId(id: number) : GenericCvId { return buildGenericCvId({kind: "variant", id}) }
+
+export function CopyVariantForm({ source: sourceVariant, onClose, vacancy, child: isChild = false }: Omit<Props, 'opened'>) {
+  const variants = (useCvVariants().data ?? []).map(
+    (v) => ({genericId: variantGenericId(v.id), isOnPlatform: vacancy ? hasPlatform(v, vacancy?.platform) : 0, ...v})
+  )
+  if (vacancy) variants.sort((a, b) => b.isOnPlatform - a.isOnPlatform)
   const navigate = useNavigate()
   const copy = useCopyCvVariant()
   const createChild = useCreateCvVariantChild()
-  const [chosen, setChosen] = useState<string | null>(source ? String(source.id) : null)
-  const original: CvVariantOut | undefined = variants.find((v) => String(v.id) === chosen)
-  const [name, setName] = useState(child && source ? `${source.name} — наследник` : vacancy?.name ?? (source ? `${source.name} (копия)` : ''))
-  // `undefined` — the same parent as the copied variant.
-  const [parent, setParent] = useState<string | undefined>(undefined)
-  const parentValue = parent ?? (original?.parent_id ? String(original.parent_id) : PROFILE)
+  const [baseGeneric, setBaseGeneric] = useState<GenericCvId | null>(sourceVariant ? variantGenericId(sourceVariant.id) : null)
+  const original: CvVariantOut | undefined = variants.find((v) => v.genericId === baseGeneric)
+  const [name, setName] = useState(isChild && sourceVariant ? `${sourceVariant.name} — наследник` : vacancy?.name ?? (sourceVariant ? `${sourceVariant.name} (копия)` : ''))
+  // `null` — the same parent as the copied variant.
+  const [parentGeneric, setParentGeneric] = useState<GenericCvId | null>(null)
+  const parentValue = parentGeneric ?? (original?.parent_id ? variantGenericId(original.parent_id) : PROFILE)
   const onSuccess = (v: { id: number }) => { onClose(); navigate(`/cv/${v.id}`) }
   const submit = () => {
-    if (!chosen) return
-    if (child) {
+    if (!baseGeneric) return
+    const baseRawId = parseGenericCvId(baseGeneric)?.id
+    if (!baseRawId) throw Error(`cannot parse id from '${baseGeneric}'`)
+    if (isChild) {
       createChild.mutate(
-        { id: Number(chosen), name: name.trim() || undefined, vacancy_id: vacancy?.id ?? null },
+        { id: baseRawId, name: name.trim() || undefined, vacancy_id: vacancy?.id ?? null },
         { onSuccess },
       )
       return
     }
+    const parentParsedId = parseGenericCvId(parentGeneric)
     copy.mutate(
       {
-        id: Number(chosen),
+        id: baseRawId,
         name: name.trim() || undefined,
-        ...(parent !== undefined ? { parent_id: parent === PROFILE ? null : Number(parent) } : {}),
+        parent_id: (
+          parentParsedId === null ? undefined : 
+          parentParsedId.kind === "profile" ? null : 
+          parentParsedId.id
+        ),
         vacancy_id: vacancy?.id ?? null,
       },
       { onSuccess },
     )
   }
-  const error = child ? createChild.error : copy.error
+
+  const variantsById = new Map(variants.map((v) => [v.genericId, v]))
+
+  const error = isChild ? createChild.error : copy.error
   return (
     <Stack gap="sm">
-      {!source && (
-        <Select label="Что копировать" searchable required value={chosen} allowDeselect={false}
-          data={variants.map((v) => ({ value: String(v.id), label: v.name }))} onChange={setChosen} />
+      {!sourceVariant && (
+        <CvSelect 
+          label="Что копировать" 
+          required
+          value={baseGeneric}
+          onChange={setBaseGeneric}
+          data={variants.map((v) => ({ value: v.genericId, label: v.name }))}
+          renderRightOptionSection={(o) => <ExternalCvsBadge clickable={false} cvs={variantsById.get(o.value)?.external_cvs ?? []} />}
+        />
       )}
       <TextInput label="Название" data-autofocus value={name} onChange={(e) => setName(e.currentTarget.value)}
-        placeholder={!child && original ? `${original.name} (копия)` : undefined} />
-      {child ? (
+        placeholder={!isChild && original ? `${original.name} (копия)` : undefined} />
+      {isChild ? (
         <Text size="sm" c="dimmed">
           Наследник получит правки варианта и будет хранить только свои отличия.
         </Text>
       ) : (
-        <Select label="Основа" value={parentValue} allowDeselect={false} onChange={(v) => setParent(v ?? PROFILE)}
+        <CvSelect 
+          label="Основа" 
+          value={parentValue}
+          onChange={(v) => setParentGeneric(v ?? PROFILE)}
           data={[
             { value: PROFILE, label: 'Профиль (без родителя)' },
-            ...variants.filter((v) => String(v.id) !== chosen).map((v) => ({ value: String(v.id), label: v.name })),
+            ...variants.filter((v) => v.genericId !== baseGeneric).map((v) => ({ value: v.genericId, label: v.name })),
           ]}
-          description="Копия получает те же правки, что и исходный вариант; наследники не копируются" />
+          description="Копия получает те же правки, что и исходный вариант; наследники не копируются" 
+          renderRightOptionSection={(o) => <ExternalCvsBadge clickable={false} cvs={variantsById.get(o.value)?.external_cvs ?? []} />}
+        />
       )}
       {error && <Text size="sm" c="red">{error.message}</Text>}
       <Group justify="flex-end">
         <Button variant="subtle" onClick={onClose}>Отмена</Button>
-        <SubmitButton loading={child ? createChild.isPending : copy.isPending} disabled={!chosen} onClick={submit}>
-          {child ? 'Создать наследника' : 'Копировать'}
+        <SubmitButton loading={isChild ? createChild.isPending : copy.isPending} disabled={!baseGeneric} onClick={submit}>
+          {isChild ? 'Создать наследника' : 'Копировать'}
         </SubmitButton>
       </Group>
     </Stack>

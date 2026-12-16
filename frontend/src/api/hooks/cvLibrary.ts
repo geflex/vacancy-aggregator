@@ -14,6 +14,7 @@ import type {
   CvSnapshotTaken,
   CvVariantDivergence,
   CvVariantDetail,
+  ExternalCvOut,
 } from '../types'
 import { cvKeys } from './keys'
 
@@ -22,6 +23,50 @@ export function useCvLibrary(query: CvLibraryQuery) {
     queryKey: cvKeys.library(query),
     queryFn: () => api<CvLibraryPage>(`/cv/library${toQuery({ ...query })}`),
     placeholderData: keepPreviousData,
+  })
+}
+
+export function useExternalCvs({ platform=undefined, enabled=true }: {platform?: string; enabled?: boolean}) {
+  return useQuery({
+    queryKey: [cvKeys.externalCvs, platform],
+    queryFn: () => api<ExternalCvOut[]>(`/cv/external${toQuery({ platform })}`),
+    enabled: enabled,
+  })
+}
+
+export function useCreateExternalCv() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data: Partial<ExternalCvOut>) =>
+      api<ExternalCvOut>('/cv/external', { method: 'POST', json: data }),
+    onSuccess: (data) => {
+      qc.setQueryData(cvKeys.externalCv(data.id), data)
+      qc.invalidateQueries({ queryKey: cvKeys.externalCvs })
+    },
+  })
+}
+
+export type ExternalCvPatch = { name?: string; link?: string; variant_id?: number | null; snapshot_id?: number | null }
+
+export function usePatchExternalCv(id: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (patch: ExternalCvPatch) => api<ExternalCvOut>(`/cv/external/${id}`, { method: 'PATCH', json: patch }),
+    onSuccess: (data) => {
+      qc.setQueryData(cvKeys.externalCv(id), data)
+      qc.invalidateQueries({ queryKey: cvKeys.externalCvs })
+    },
+  })
+}
+
+export function useDeleteExternalCv() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) =>
+      api<void>(`/cv/external/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: cvKeys.externalCvs })
+    },
   })
 }
 

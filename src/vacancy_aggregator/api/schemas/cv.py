@@ -34,6 +34,12 @@ class CvVacancyRef(BaseModel):
     company: str | None
 
 
+class AttachedExternalCv(BaseModel):
+    id: int
+    platform: str
+    name: str
+
+
 class CvVariantOut(BaseModel):
     id: int
     name: str
@@ -43,6 +49,7 @@ class CvVariantOut(BaseModel):
     updated_at: datetime
     errors: int
     warnings: int
+    external_cvs: list[AttachedExternalCv] = []
 
 
 class CvVariantMatch(BaseModel):
@@ -133,6 +140,7 @@ class CvSnapshotOut(BaseModel):
     manual: bool = False  # taken by hand, never removed automatically (spec 016 §3.2)
     # The snapshot keeps a resolved CV, so a cover letter can be generated from it (spec 034 §2).
     has_resolved: bool = False
+    external_cvs: list[AttachedExternalCv] = []
 
 
 class CvSnapshotTake(BaseModel):
@@ -255,6 +263,32 @@ class CvVariantPatch(BaseModel):
     vacancy_id: int | None = None
     overrides: dict[str, Any] | None = None
     detach: bool = False
+
+
+class ExternalCvCreate(BaseModel):
+    platform: str
+    name: str
+    link: str
+    variant_id: int | None = None
+    snapshot_id: int | None = None
+
+
+class ExternalCvPatch(BaseModel):
+    name: str | None = None
+    link: str | None = None
+    variant_id: int | None = None
+    snapshot_id: int | None = None
+
+
+class ExternalCvOut(BaseModel):
+    id: int
+    platform: str
+    name: str
+    link: str
+    variant_id: int | None = None
+    snapshot_id: int | None = None
+    created_at: datetime
+    updated_at: datetime
 
 
 class CvTemplateCreate(BaseModel):

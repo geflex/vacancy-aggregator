@@ -600,6 +600,7 @@ export function ReviewCard({
               <Select
                 size="xs"
                 label="Основное резюме"
+                searchable
                 style={{ flex: 1 }}
                 value={item.cv_variant_id ? String(item.cv_variant_id) : '0'}
                 data={[
