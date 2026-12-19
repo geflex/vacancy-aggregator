@@ -58,12 +58,12 @@ def format_salary(metadata: dict[str, Any]) -> str | None:
     return f"{amount} {currency}{period}".replace(",", " ").strip()
 
 
-def snapshot(
+def build_snapshot(
     vacancy_id: int,
     title: str,
     *,
     url: str | None = None,
-    company: Any = None,
+    company: str | Any = None,
     metadata: dict[str, Any] | None = None,
     published_at: datetime | None = None,
     first_seen_at: datetime | None = None,

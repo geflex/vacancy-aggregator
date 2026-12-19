@@ -2,10 +2,9 @@
 
 import logging
 import uuid
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -23,16 +22,21 @@ from vacancy_aggregator.db.models import Run, Source
 from vacancy_aggregator.db.session import get_sessionmaker
 from vacancy_aggregator.domain.deletion import exclude_new
 from vacancy_aggregator.domain.revisions import RevisionOrigin
-from vacancy_aggregator.domain.run_lists import save_progress
+from vacancy_aggregator.domain.run_lists import (
+    NewVacancy,
+    RunCounters,
+    build_snapshot,
+    save_progress,
+)
 from vacancy_aggregator.domain.sources import sync_sources
 from vacancy_aggregator.domain.vacancies import excluded_ids, is_known, is_stored, upsert_vacancy
 from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.language import allowed as language_allowed
 from vacancy_aggregator.matching.keywords import match_keywords
+from vacancy_aggregator.runs.common import ConnectorFactory
 from vacancy_aggregator.runs.follow import Follower, keyword_text
 from vacancy_aggregator.runs.locks import LockBusy, hold, source_key
 from vacancy_aggregator.runs.recheck import recheck_vacancies
-from vacancy_aggregator.runs.results import NewVacancy, snapshot
 from vacancy_aggregator.runs.stall import StallGuard, stalled_error
 
 log = logging.getLogger(__name__)
@@ -50,7 +54,7 @@ class RunResult:
     source_id: str
     source_name: str
     trigger: str
-    status: str = "running"
+    status: Literal["running", "failed", "partial", "success", "busy"] = "running"
     fetched: int = 0
     matched: int = 0
     created: int = 0
@@ -69,9 +73,6 @@ class RunResult:
     returned_items: list[NewVacancy] = field(default_factory=list)
     # Every event once, in the order the run saw it (the lists above are by kind).
     events: list[NewVacancy] = field(default_factory=list)
-
-
-ConnectorFactory = Callable[[str], Connector]
 
 
 def default_connector_factory(platform: str) -> Connector:
@@ -169,7 +170,7 @@ async def _process_batch(
         elif upserted.status == "created":
             result.created += 1
             metadata = {**extracted, **item.metadata}
-            event = snapshot(
+            event = build_snapshot(
                 upserted.vacancy_id,
                 item.title,
                 url=item.url,
@@ -189,7 +190,7 @@ async def _process_batch(
                 result.updated += 1
             if upserted.status == "updated" or upserted.returned:
                 metadata = {**extracted, **item.metadata}
-                event = snapshot(
+                event = build_snapshot(
                     upserted.vacancy_id,
                     item.title,
                     url=item.url,

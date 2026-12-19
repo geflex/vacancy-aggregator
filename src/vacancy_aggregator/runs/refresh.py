@@ -25,9 +25,10 @@ from vacancy_aggregator.connectors.base import (
 from vacancy_aggregator.db.models import Run, Vacancy
 from vacancy_aggregator.runs.by_link import add_by_link, refresh_link
 from vacancy_aggregator.runs.checks import apply_gone, apply_item, apply_miss
+from vacancy_aggregator.runs.common import ConnectorFactory
 from vacancy_aggregator.runs.follow import Follower, one_vacancy_context, with_redirects
 from vacancy_aggregator.runs.locks import hold, vacancy_key
-from vacancy_aggregator.runs.pipeline import ConnectorFactory, default_connector_factory
+from vacancy_aggregator.runs.pipeline import default_connector_factory
 from vacancy_aggregator.runs.queue import CHANNEL
 from vacancy_aggregator.runs.stall import StallGuard, mark_stalled, stalled_error
 

@@ -43,6 +43,7 @@ from vacancy_aggregator.connectors.followed import (
 from vacancy_aggregator.connectors.registry import is_redirect, vacancy_ref
 from vacancy_aggregator.db.models import Vacancy
 from vacancy_aggregator.domain.vacancies import excluded_ids
+from vacancy_aggregator.runs.common import ConnectorFactory
 
 FOLLOW_ATTEMPTS = 3  # failed openings of one link before giving up
 RETRIES_PER_RUN = 10
@@ -108,7 +109,7 @@ class Follower:
     settings: Settings
     env: EnvSettings
     sessionmaker: async_sessionmaker[AsyncSession]
-    connector_factory: Any  # runs.pipeline.ConnectorFactory
+    connector_factory: ConnectorFactory
     log: logging.Logger
     options: FetchOptions = DEFAULT_OPTIONS
     errors: list[str] = dataclasses.field(default_factory=list)

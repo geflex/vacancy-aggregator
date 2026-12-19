@@ -73,7 +73,7 @@ def _application_out(row: registry.ApplicationRow) -> CompanyApplication:
 
 
 async def company_fields(
-    session: Session, entries: list[tuple[Any, int]]
+    session: Session, entries: list[tuple[str | Any, int]]
 ) -> tuple[list[dict[str, Any]], dict[int, list[registry.ApplicationRow]]]:
     """Company fields of `(raw company, group id)` entries (spec 021 §4.3): applications to
     the company count without the entry's own position's. Also applications by company."""

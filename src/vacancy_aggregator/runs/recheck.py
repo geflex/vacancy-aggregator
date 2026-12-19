@@ -9,7 +9,6 @@ closes it after `archive_misses` in a row.
 import asyncio
 import logging
 import random
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -28,10 +27,15 @@ from vacancy_aggregator.connectors.base import (
 )
 from vacancy_aggregator.db.models import Vacancy
 from vacancy_aggregator.domain import hide_watch, recheck
-from vacancy_aggregator.domain.run_lists import save_progress
+from vacancy_aggregator.domain.run_lists import (
+    NewVacancy,
+    RunCounters,
+    build_snapshot,
+    save_progress,
+)
 from vacancy_aggregator.runs.checks import apply_gone, apply_item, apply_miss
+from vacancy_aggregator.runs.common import ConnectorFactory
 from vacancy_aggregator.runs.follow import Follower, one_vacancy_context, with_redirects
-from vacancy_aggregator.runs.results import snapshot
 
 log = logging.getLogger(__name__)
 
@@ -51,7 +55,7 @@ async def recheck_vacancies(
     settings: Settings,
     env: EnvSettings,
     sessionmaker: async_sessionmaker[AsyncSession],
-    connector_factory: Callable[[str], Connector],
+    connector_factory: ConnectorFactory,
     options: FetchOptions,
     *,
     run_id: int,
@@ -167,7 +171,7 @@ async def recheck_vacancies(
                     events = []
                     if checked.updated or checked.returned:
                         metadata = {**item.metadata, **(checked.extracted or {})}
-                        event = snapshot(
+                        event = build_snapshot(
                             vacancy_id,
                             item.title,
                             url=item.url,
