@@ -11,7 +11,7 @@ import logging
 import random
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -50,6 +50,13 @@ class RecheckResult:
     error: str | None = None  # the connector failed: the recheck stopped
 
 
+class RunResultProto(RunCounters, Protocol):
+    returned: int
+    updated_items: list[NewVacancy]
+    returned_items: list[NewVacancy]
+    events: list[NewVacancy]
+
+
 async def recheck_vacancies(
     source: SourceConfig,
     settings: Settings,
@@ -60,7 +67,7 @@ async def recheck_vacancies(
     *,
     run_id: int,
     now: datetime,
-    run: Any,
+    run: RunResultProto,  # TODO: remove this arg and protocol, return attrs in the result instead
     follower: Follower | None = None,
 ) -> RecheckResult:
     """Open the selected vacancies; the run's counters and lists grow inside each transaction

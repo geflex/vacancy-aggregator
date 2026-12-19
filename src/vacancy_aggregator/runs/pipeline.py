@@ -24,7 +24,6 @@ from vacancy_aggregator.domain.deletion import exclude_new
 from vacancy_aggregator.domain.revisions import RevisionOrigin
 from vacancy_aggregator.domain.run_lists import (
     NewVacancy,
-    RunCounters,
     build_snapshot,
     save_progress,
 )
