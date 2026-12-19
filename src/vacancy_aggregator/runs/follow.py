@@ -24,6 +24,7 @@ from sqlalchemy import Integer, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.config import PLATFORMS, EnvSettings, Settings, SourceConfig
+from vacancy_aggregator.config.models import FollowPlatform
 from vacancy_aggregator.connectors.base import (
     DEFAULT_OPTIONS,
     ConnectorError,
@@ -119,7 +120,7 @@ class Follower:
     async def follow_batch(
         self,
         source_id: str,
-        platforms: list[str],
+        platforms: list[FollowPlatform],
         items: list[NormalizedVacancy],
         since: datetime,
     ) -> None:
@@ -157,7 +158,7 @@ class Follower:
     async def find(
         self,
         post: NormalizedVacancy,
-        platforms: list[str],
+        platforms: list[FollowPlatform],
         known: Mapping[str, str | None] | None = None,
     ) -> tuple[Target | None, dict[str, str | None]]:
         """The post's target after expanding its redirect links (`known`: expanded before, not

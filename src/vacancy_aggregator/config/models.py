@@ -407,10 +407,26 @@ class HirehiSource(WebSource):
     platform: Literal["hirehi"]
 
 
-# `telegraph`: telegra.ph articles (spec 005 §3.1), not a platform of a source.
-FollowPlatform = Literal[
-    "hh", "talanto", "hirify", "rvc", "habr", "geekjob", "getmatch", "hirehi", "telegraph"
+type WebPlatform = Literal[
+    "hh", "talanto", "hirify", "rvc", "habr", "geekjob", "getmatch", "hirehi"
 ]
+WEB_PLATFORMS: tuple[WebPlatform, ...] = (
+    "hh",
+    "talanto",
+    "hirify",
+    "rvc",
+    "habr",
+    "geekjob",
+    "getmatch",
+    "hirehi",
+)
+
+type FollowPlatform = WebPlatform | Literal["telegraph"]
+FOLLOW_PLATFORMS: tuple[FollowPlatform, ...] = (*WEB_PLATFORMS, "telegraph")
+
+# `telegraph`: telegra.ph articles (spec 005 §3.1), not a platform of a source.
+type Platform = WebPlatform | Literal["telegram"]
+PLATFORMS: tuple[Platform, ...] = (*WEB_PLATFORMS, "telegram")
 
 
 class TelegramSource(SourceBase):
@@ -418,7 +434,7 @@ class TelegramSource(SourceBase):
     url: str
     # Spec 005: a post linking to one vacancy of these platforms (or to one telegra.ph article)
     # takes its data from there.
-    follow_links: list[FollowPlatform] = []
+    follow_links: list[FollowPlatform] = Field(default_factory=lambda: list(FOLLOW_PLATFORMS))
 
     @field_validator("url")
     @classmethod
@@ -439,8 +455,6 @@ SourceConfig = Annotated[
     | TelegramSource,
     Field(discriminator="platform"),
 ]
-
-PLATFORMS = ("hh", "talanto", "hirify", "rvc", "habr", "geekjob", "getmatch", "hirehi", "telegram")
 
 
 class Settings(_Model):
