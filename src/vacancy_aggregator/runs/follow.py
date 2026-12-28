@@ -187,6 +187,7 @@ class Follower:
             stored = StoredVacancy(target.external_id, target.url, post.title, None)
             data = await connector.fetch_one(self._context(target.platform), stored)
         except Exception as exc:
+            await self.options.save_error(exc, target.url)
             if not isinstance(exc, ConnectorError):
                 self.log.exception("following %s failed", target.url)
             error = str(exc) or type(exc).__name__

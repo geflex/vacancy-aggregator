@@ -245,12 +245,15 @@ async def test_connector_failure_keeps_items_and_cursor(db) -> None:
     assert runs[1].error == "нет доступа к @x" and runs[1].finished_at is not None
 
 
-async def test_unexpected_connector_exception_is_a_failed_run(db) -> None:
+async def test_unexpected_connector_exception_is_a_failed_run(db, tmp_path) -> None:
     def factory(_: str) -> Connector:
         raise RuntimeError("boom")
 
-    result = await run_source("fake", SETTINGS, env=EnvSettings(), sessionmaker=db,
-                              connector_factory=factory)  # fmt: skip
+    env = EnvSettings(data_dir=tmp_path, save_failures=True)
+    result = await run_source("fake", SETTINGS, env=env, sessionmaker=db, connector_factory=factory)
+    (directory,) = (tmp_path / "failures/fake").iterdir()
+    assert directory.name.endswith(f"-{result.run_id}")
+    assert [p.name for p in directory.iterdir()] == ["meta.json"]
     assert result.status == "failed" and "boom" in result.error
 
 

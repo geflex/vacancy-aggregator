@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from vacancy_aggregator.config import EnvSettings, parse_config
 from vacancy_aggregator.connectors.base import (
+    DEFAULT_OPTIONS,
     Connector,
     ConnectorError,
     NormalizedVacancy,
@@ -401,17 +402,24 @@ async def test_fetch_one_falls_back_to_the_mirror() -> None:
     ]
 
 
-async def test_fetch_one() -> None:
+async def test_fetch_one(tmp_path) -> None:
+    env = EnvSettings(data_dir=tmp_path, save_failures=True)
+    ctx = follow.one_vacancy_context(
+        SETTINGS.sources[0], SETTINGS, env, DEFAULT_OPTIONS.for_run(env, "tg", 7, "manual")
+    )
     asked: list[str] = []
     stored = StoredVacancy(PATH, ARTICLE, "Пост", None)
-    data = await TelegraphConnector(api(asked=asked)).fetch_one(None, stored)  # type: ignore[arg-type]
+    data = await TelegraphConnector(api(asked=asked)).fetch_one(ctx, stored)
     assert data is not None and data.title == "AI Engineer Python Developer"
     assert asked == [f"https://api.telegra.ph/getPage/{PATH}?return_content=true"]
     gone = TelegraphConnector(api(body={"ok": False, "error": "PAGE_NOT_FOUND"}))
-    assert await gone.fetch_one(None, stored) is None  # type: ignore[arg-type]
+    assert await gone.fetch_one(ctx, stored) is None
     with pytest.raises(ConnectorError, match=r"api\.graph\.org"):
         # Both hosts answer 5xx: a platform error, not a gone article.
-        await TelegraphConnector(api(502, {})).fetch_one(None, stored)  # type: ignore[arg-type]
+        await TelegraphConnector(api(502, {})).fetch_one(ctx, stored)
+    (directory,) = (tmp_path / "failures/tg").iterdir()
+    assert json.loads((directory / "meta.json").read_text())["status"] == 502
+    assert (directory / "response.txt").is_file()
 
 
 # --- telegra.ph runs ------------------------------------------------------------------------

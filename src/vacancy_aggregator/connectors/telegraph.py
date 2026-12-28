@@ -127,6 +127,7 @@ class TelegraphConnector(Connector):
         async with httpx.AsyncClient(timeout=TIMEOUT, transport=self.transport) as client:
             for host in API_HOSTS:
                 url = f"{host}{GET_PAGE}/{quote(vacancy.external_id)}"
+                response = None
                 try:
                     response = await client.get(url, params={"return_content": "true"})
                     response.raise_for_status()
@@ -135,13 +136,18 @@ class TelegraphConnector(Connector):
                 except (httpx.HTTPError, ValueError) as exc:
                     # A blocked or broken host: the same article is served by the mirror.
                     error = f"{urlsplit(host).hostname}: {exc or type(exc).__name__}"
-        if data is None:
-            raise ConnectorError(f"telegra.ph: {error}")
-        return from_inputs(
-            {
-                "parser": "telegraph",
-                "fetched_at": datetime.now(UTC).isoformat(),
-                "path": vacancy.external_id,
-                "data": data,
-            }
-        )
+        try:
+            if data is None:
+                raise ConnectorError(f"telegra.ph: {error}")
+            return from_inputs(
+                {
+                    "parser": "telegraph",
+                    "fetched_at": datetime.now(UTC).isoformat(),
+                    "path": vacancy.external_id,
+                    "data": data,
+                }
+            )
+        except Exception as exc:
+            if ctx.options.failure:
+                await ctx.options.failure.capture(exc, url, response=response)
+            raise

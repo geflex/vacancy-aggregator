@@ -38,7 +38,12 @@ from patchright.async_api import (
 from patchright.async_api import Error as PlaywrightError
 from patchright.async_api import TimeoutError as PlaywrightTimeout
 
-from vacancy_aggregator.connectors.base import ConnectorError, RunContext, UnavailableError
+from vacancy_aggregator.connectors.base import (
+    ConnectorError,
+    GoneError,
+    RunContext,
+    UnavailableError,
+)
 
 log = logging.getLogger(__name__)
 
@@ -315,9 +320,24 @@ async def browser_context(ctx: RunContext, *, proxy: str | None = None) -> Async
                 ctx.log.debug("page: %s", frame.url)
 
         page.on("framenavigated", log_navigation)
+        status = None
+
+        def navigation_response(response: Response) -> None:
+            nonlocal status
+            if response.request.is_navigation_request() and response.frame == page.main_frame:
+                status = response.status
+
+        if ctx.options.failure:
+            page.on("response", navigation_response)
         token = _throttle.set(Throttle(*ctx.request_delay))
         try:
             yield page
+        except (GoneError, UnavailableError):
+            raise
+        except Exception as exc:
+            if ctx.options.failure:
+                await ctx.options.failure.capture(exc, page=page, status=status)
+            raise
         finally:
             _throttle.reset(token)
             if ctx.options.trace:

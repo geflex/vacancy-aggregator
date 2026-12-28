@@ -253,6 +253,7 @@ async def add_by_link(
         run = await session.get_one(Run, run_id)
         now = datetime.now(UTC)
         run.status, run.started_at, run.progress_at = "running", now, now
+        options = options.for_run(env, run.source_id, run_id, run.trigger)
         link, chosen, vacancy_id = run.link or "", run.link_source, run.vacancy_id
 
     status, error, fetched, created, updated = "success", None, 0, 0, 0
@@ -300,10 +301,13 @@ async def add_by_link(
     except _Done:
         pass
     except ConnectorError as exc:
+        await options.save_error(exc, link)
         status, error = "failed", str(exc)
     except httpx.HTTPError as exc:
+        await options.save_error(exc, link)
         status, error = "failed", f"не удалось раскрыть ссылку ({exc or type(exc).__name__})"
     except Exception as exc:
+        await options.save_error(exc, link)
         log.exception("adding by link %s failed", link)
         status, error = "failed", f"{type(exc).__name__}: {exc}"
 

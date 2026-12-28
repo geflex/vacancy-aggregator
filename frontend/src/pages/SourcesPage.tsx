@@ -26,7 +26,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 
-import { keys, useRunSources, useRuns, useRunVacancies, useSaveSettings, useSettings, useSources } from '../api/hooks'
+import { keys, useRunFailure, useRunSources, useRuns, useRunVacancies, useSaveSettings, useSettings, useSources } from '../api/hooks'
 import type { EnqueueResult, RunOut, RunVacancyOut, RunVacanciesOut, SettingsDocument, SourceDocument, SourceOut } from '../api/types'
 import { PageHeader } from '../components/PageHeader'
 import { QueryErrorAlert, QueryStatus } from '../components/QueryStatus'
@@ -58,6 +58,7 @@ function counters(r: RunOut) {
 
 const TRIGGERS: Record<string, string> = {
   schedule: 'по расписанию',
+  add_by_link: 'добавление по ссылке',
   manual: 'вручную',
   cli: 'CLI',
   refresh: 'обновление вакансии',
@@ -108,6 +109,33 @@ function VacancyList({ title, items }: { title: string; items: RunVacancyOut[] }
   )
 }
 
+function RunFailure({ run }: { run: RunOut }) {
+  const query = useRunFailure(run.id)
+  const failure = query.data
+  return (
+    <Stack gap="xs" mb="lg" style={{ overflowWrap: 'anywhere' }}>
+      <Title order={5}>Контекст ошибки</Title>
+      <Text size="sm">Запуск — {TRIGGERS[run.trigger] ?? run.trigger} ({run.trigger})</Text>
+      {run.error && <Text size="sm" c="red">{run.error}</Text>}
+      {!failure ? <QueryStatus query={query} size="xs" /> : !failure.files.length ? (
+        <Text size="sm" c="dimmed">Контекст не сохранён</Text>
+      ) : (
+        <>
+          {failure.url && <Text size="sm">URL — {failure.url}</Text>}
+          <Group gap="md">
+            {failure.files.map((name) => (
+              <Anchor key={name} size="sm" href={`/api/runs/${run.id}/failure/${name}`}
+                target={name === 'screenshot.png' ? '_blank' : undefined} rel="noreferrer">
+                {name === 'screenshot.png' ? 'Открыть скриншот' : `Скачать ${name}`}
+              </Anchor>
+            ))}
+          </Group>
+        </>
+      )}
+    </Stack>
+  )
+}
+
 /** The full lists of one run (spec 039 §7.2); old runs have none saved. */
 function RunListsDrawer({ run, onClose }: { run: RunOut | null; onClose: () => void }) {
   const lists = useRunVacancies(run?.id ?? 0, !!run)
@@ -117,6 +145,7 @@ function RunListsDrawer({ run, onClose }: { run: RunOut | null; onClose: () => v
   return (
     <Drawer opened={!!run} onClose={onClose} position="right" size="xl"
       title={run ? `Прогон ${formatDate(run.started_at ?? run.requested_at)} — ${run.source_id}` : ''}>
+      {run && (run.status === 'failed' || run.status === 'partial') && <RunFailure run={run} />}
       {!run ? null : lists.data === undefined ? <QueryStatus query={lists} /> : data && empty ? (
         <Text size="sm" c="dimmed">Списки не сохранены</Text>
       ) : (

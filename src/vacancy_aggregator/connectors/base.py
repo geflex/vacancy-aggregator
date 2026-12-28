@@ -3,7 +3,7 @@
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
@@ -12,6 +12,7 @@ from urllib.parse import SplitResult, urlsplit
 
 from vacancy_aggregator.config import EnvSettings, Settings, SourceConfig
 from vacancy_aggregator.config.models import SourceBase
+from vacancy_aggregator.connectors.failures import Failure
 from vacancy_aggregator.vacancy import NormalizedVacancy as NormalizedVacancy  # re-export
 from vacancy_aggregator.vacancy import WebInputs
 
@@ -36,6 +37,15 @@ class FetchOptions:
     headed: bool = False  # visible browser for debugging
     trace: bool = False  # Playwright trace into data/traces/
     record_dir: Path | None = None  # save raw pages/responses as test fixtures
+    failure: Failure | None = None
+
+    def for_run(self, env: EnvSettings, source: str, run_id: int, trigger: str) -> "FetchOptions":
+        failure = Failure(env.data_dir, source, run_id, trigger) if env.save_failures else None
+        return replace(self, failure=failure)
+
+    async def save_error(self, exc: Exception, url: str | None = None) -> None:
+        if self.failure is not None:
+            await self.failure.capture(exc, url)
 
 
 DEFAULT_OPTIONS = FetchOptions()
