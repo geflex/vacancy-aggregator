@@ -25,7 +25,7 @@ from vacancy_aggregator.db.models import (
     VacancyInput,
     VacancyRevision,
 )
-from vacancy_aggregator.vacancy import NormalizedVacancy
+from vacancy_aggregator.vacancy import Inputs, NormalizedVacancy
 
 log = logging.getLogger(__name__)
 
@@ -117,7 +117,7 @@ def is_edit(changes: Mapping[str, Any]) -> bool:
     return bool(changes.keys() - NOT_EDITS)
 
 
-def pack(inputs: dict[str, Any]) -> bytes:
+def pack(inputs: Mapping[str, Any]) -> bytes:
     return zlib.compress(json.dumps(inputs, ensure_ascii=False).encode(), 6)
 
 
@@ -126,13 +126,15 @@ def unpack(data: bytes) -> dict[str, Any]:
     return result
 
 
-async def save_inputs(session: AsyncSession, vacancy_id: int, inputs: dict[str, Any]) -> None:
+async def save_inputs(
+    session: AsyncSession, vacancy_id: int, inputs: Inputs | dict[str, Any]
+) -> None:
     """The vacancy's last input data (§3.5), replacing the previous ones."""
     values = {
         "vacancy_id": vacancy_id,
         "fetched_at": datetime.fromisoformat(inputs["fetched_at"]),
         "gone_at": None,
-        "card_title": inputs.get("card_title"),
+        "card_title": inputs.get("card_title"),  # no such field in the codebase
         "data": pack(inputs),
     }
     stmt = insert(VacancyInput).values(**values)

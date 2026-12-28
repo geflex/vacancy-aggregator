@@ -35,6 +35,7 @@ from vacancy_aggregator.connectors.base import (
     NormalizedVacancy,
     OldIds,
     RunContext,
+    StopReason,
     StoredVacancy,
     Visit,
     on_site,
@@ -55,8 +56,10 @@ from vacancy_aggregator.connectors.pagedata import (
     ld_salary,
     ru_date,
 )
-from vacancy_aggregator.connectors.web_inputs import fetched_at, web_inputs, with_inputs
+from vacancy_aggregator.connectors.web_inputs import fetched_at, web_inputs
 from vacancy_aggregator.fields import skill_list
+from vacancy_aggregator.utils import Range
+from vacancy_aggregator.vacancy import WebInputs
 
 BASE = "https://geekjob.ru"
 SERVICE_PARAMS = ("sort",)  # set by the collector: dropped from a pasted search URL
@@ -163,7 +166,7 @@ def _seniority(levels: list[str]) -> str | None:
     return next((x for x in _LEVEL_ORDER if x in found), None)
 
 
-def to_vacancy(external_id: str, detail: dict[str, Any]) -> NormalizedVacancy:
+def to_vacancy(external_id: str, detail: dict[str, Any]) -> NormalizedVacancy[WebInputs]:
     formats = [f.lower() for f in detail["format"] if f]
     work_format = [
         value
@@ -220,18 +223,173 @@ def search_url(params: dict[str, Any]) -> str:
     return f"{BASE}/vacancies?{urlencode({**params, 'sort': 1}, doseq=True)}"
 
 
-def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
+def from_inputs(inputs: WebInputs) -> NormalizedVacancy[WebInputs] | None:
     """The vacancy from its input data (spec 028 §3.5); None if the page is not a vacancy."""
     detail = parse_detail(inputs["detail"], fetched_at(inputs))
     if detail is None:
         return None
-    return with_inputs(to_vacancy(inputs["external_id"], detail), inputs)
+    item = to_vacancy(inputs["external_id"], detail)
+    item.inputs = inputs
+    return item
+
+
+class GeekjobFeedScraper:
+    def __init__(
+        self,
+        ctx: RunContext,
+        page: Page,
+        recorder: Recorder,
+        seen: set[str],
+        old: OldIds,
+        preset_no: int,
+        is_search: bool,
+    ) -> None:
+        self._ctx = ctx
+        self._page = page
+        self._recorder = recorder
+        self._seen = seen
+        self._old = old
+        self._preset_no = preset_no
+        self._is_search = is_search
+        self.stop_reason: StopReason | None = None
+        self._pages = Range(MAX_PAGES)
+
+    @property
+    def page_no(self) -> int:
+        return self._pages.current
+
+    async def __aiter__(self) -> AsyncIterator[NormalizedVacancy[WebInputs]]:
+        ctx, page = self._ctx, self._page
+        for page_no in self._pages:
+            if self._is_search:  # drawn by the site's JS after its request
+                with contextlib.suppress(PlaywrightTimeout):
+                    await page.locator(CARD).first.wait_for(timeout=15_000)
+            html = await page.content()
+            self._recorder.save_page(f"list-p{self._preset_no}-{page_no}.html", html)
+            cards = parse_cards(html, datetime.now(UTC))
+            if not cards:
+                if page_no or self._is_search:  # a search may find nothing
+                    self.stop_reason = StopReason.NO_CARDS
+                    return
+                await check_not_blocked(page, "geekjob")
+                raise ConnectorError(
+                    "geekjob: на странице вакансий нет карточек — возможно, изменился сайт"
+                )
+
+            fresh = 0
+            for card in cards:
+                vid = card.external_id
+                if vid in self._seen or vid in self._old:
+                    continue
+                visit = await ctx.visit(vid, card.title, card.published_at)
+                if visit is Visit.KNOWN:
+                    continue
+                if card.published_at and card.published_at + DAY < ctx.since:
+                    if not self._is_search:  # the list is newest first
+                        self.stop_reason = StopReason.CAUGHT_UP
+                        return
+                    self._old.add(vid, card.published_at + DAY)
+                    continue
+                fresh += 1  # new: the page is not caught up yet
+                self._seen.add(vid)
+                vacancy = await self._open(card)
+                if vacancy.published_at and vacancy.published_at < ctx.since:
+                    self._old.add(vid, vacancy.published_at)
+                    continue
+                yield vacancy
+                if len(self._seen) >= ctx.max_items:
+                    self.stop_reason = StopReason.MAX_ITEMS
+                    return
+
+            if not self._is_search and not fresh:
+                self.stop_reason = StopReason.CAUGHT_UP
+                return
+            if self._pages.is_last_iteration:
+                self.stop_reason = StopReason.MAX_PAGES
+                return
+            more = await (self._show_more() if self._is_search else self._next_page(cards))
+            if not more:
+                self.stop_reason = StopReason.NO_NEXT_PAGE
+                return
+
+    async def _open(self, card: Card) -> NormalizedVacancy[WebInputs]:
+        """Click the title: the site opens the vacancy in a new tab; read it and close the tab."""
+        page = self._page
+
+        def partial(msg: str, err: Exception | None) -> NormalizedVacancy[WebInputs]:
+            return self._ctx.partial_vacancy(
+                card.external_id,
+                card.title,
+                f"{BASE}/vacancy/{card.external_id}",
+                msg,
+                err,
+                card.published_at,
+            )
+
+        await pause()
+        title = page.locator(f'{CARD} {CARD_TITLE}[href="{card.path}"]').first
+        try:
+            async with page.context.expect_page(timeout=20_000) as new_tab:
+                await click(page, title)
+            tab = await new_tab.value
+        except Exception as exc:
+            return partial("vacancy did not open", exc)
+        try:
+            await tab.locator(f"{VACANCY} h1").wait_for(timeout=20_000)
+            html = await tab.content()
+            self._recorder.save_page(f"detail-{card.external_id}.html", html)
+            vacancy = from_inputs(web_inputs("geekjob", card.external_id, html))
+            if vacancy is None:
+                await check_not_blocked(tab, "geekjob")
+                return partial("no details on a page", None)
+            await read_pause(len(vacancy.description_text or ""))
+            return vacancy
+        except ConnectorError:
+            raise
+        except Exception as exc:
+            await check_not_blocked(tab, "geekjob")
+            return partial("vacancy did not load", exc)
+        finally:
+            await tab.close()
+
+    async def _next_page(self, cards: list[Card]) -> bool:
+        page = self._page
+        link = page.locator(NEXT_PAGE)
+        if not await link.count() or not await link.first.is_visible():
+            self._ctx.log.info("No 'next page' button found")
+            return False
+        await pause()
+        self._ctx.log.info("Clicking the 'next page' button")
+        await click(page, link.first)
+        await page.wait_for_function(
+            f"""() => {{
+                const a = document.querySelector("{CARD} {CARD_TITLE}");
+                return a && a.getAttribute('href') !== {cards[0].path!r};
+            }}""",
+            timeout=20_000,
+        )
+        return True
+
+    async def _show_more(self) -> bool:
+        page = self._page
+        button = page.locator(SHOW_MORE)
+        if not await button.count() or not await button.first.is_visible():
+            self._ctx.log.info("No 'show more' button found")
+            return False
+        count = await page.locator(CARD).count()
+        await pause()
+        self._ctx.log.info("Clicking the 'show more' button")
+        await click(page, button.first)
+        await page.wait_for_function(
+            f"() => document.querySelectorAll({CARD!r}).length > {count}", timeout=20_000
+        )
+        return True
 
 
 class GeekjobConnector(Connector):
     platform: ClassVar[str] = "geekjob"
 
-    async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
+    async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy[WebInputs]]:
         recorder = Recorder(ctx)
         old = OldIds(ctx.cursor, ctx.since)
         seen: set[str] = set()
@@ -243,55 +401,19 @@ class GeekjobConnector(Connector):
                     await pause()
                 search = is_search(params)
                 await open_start(page, search_url(params), site="geekjob")
-                for page_no in range(MAX_PAGES):
-                    if search:  # drawn by the site's JS after its request
-                        with contextlib.suppress(PlaywrightTimeout):
-                            await page.locator(CARD).first.wait_for(timeout=15_000)
-                    html = await page.content()
-                    recorder.save_page(f"list-p{preset_no}-{page_no}.html", html)
-                    cards = parse_cards(html, datetime.now(UTC))
-                    if not cards:
-                        if page_no or search:  # a search may find nothing
-                            break
-                        await check_not_blocked(page, "geekjob")
-                        raise ConnectorError(
-                            "geekjob: на странице вакансий нет карточек — возможно, изменился сайт"
-                        )
-                    fresh, reached_old = 0, False
-                    for card in cards:
-                        vid = card.external_id
-                        if vid in seen or vid in old:
-                            continue
-                        visit = await ctx.visit(vid, card.title, card.published_at)
-                        if visit is Visit.KNOWN:
-                            continue
-                        if card.published_at and card.published_at + DAY < ctx.since:
-                            if not search:  # the list is newest first
-                                reached_old = True
-                                break
-                            old.add(vid, card.published_at + DAY)
-                            continue
-                        fresh += 1  # new: the page is not caught up yet
-                        seen.add(vid)
-                        vacancy = await self._open(page, card, ctx, recorder)
-                        if vacancy is None:
-                            continue
-                        if vacancy.published_at and vacancy.published_at < ctx.since:
-                            old.add(vid, vacancy.published_at)
-                            continue
-                        yield vacancy
-                        if len(seen) >= ctx.max_items:
-                            break
-                    if reached_old or len(seen) >= ctx.max_items:
-                        break
-                    if not search and not fresh:  # caught up with the known ones
-                        break
-                    more = await (self._show_more(page) if search else self._next_page(page, cards))
-                    if not more:
-                        break
+                feed = GeekjobFeedScraper(ctx, page, recorder, seen, old, preset_no, search)
+                async for vacancy in feed:
+                    yield vacancy
+                if feed.stop_reason:
+                    ctx.log.info(
+                        "Parsing stopped on page %s. Reason: %s", feed.page_no, feed.stop_reason
+                    )
+
         ctx.set_cursor({"old": old.dump()})
 
-    async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
+    async def fetch_one(
+        self, ctx: RunContext, vacancy: StoredVacancy
+    ) -> NormalizedVacancy[WebInputs] | None:
         url = vacancy.url or f"{BASE}/vacancy/{vacancy.external_id}"
         async with browser_context(ctx) as page:
             response = await open_start(page, url, site="geekjob")
@@ -300,63 +422,3 @@ class GeekjobConnector(Connector):
         if item is None and response is not None and response.status in (404, 410):
             raise GoneError(f"geekjob: вакансия {vacancy.external_id} — HTTP {response.status}")
         return item
-
-    async def _open(
-        self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
-    ) -> NormalizedVacancy | None:
-        """Click the title: the site opens the vacancy in a new tab; read it and close the tab."""
-        await pause()
-        title = page.locator(f'{CARD} {CARD_TITLE}[href="{card.path}"]').first
-        try:
-            async with page.context.expect_page(timeout=20_000) as new_tab:
-                await click(page, title)
-            tab = await new_tab.value
-        except Exception:
-            ctx.log.warning("geekjob: vacancy %s did not open, skipped", card.external_id)
-            return None
-        try:
-            await tab.locator(f"{VACANCY} h1").wait_for(timeout=20_000)
-            html = await tab.content()
-            recorder.save_page(f"detail-{card.external_id}.html", html)
-            vacancy = from_inputs(web_inputs("geekjob", card.external_id, html))
-            if vacancy is None:
-                await check_not_blocked(tab, "geekjob")
-                ctx.log.warning("geekjob: no details on %s", tab.url)
-                return None
-            await read_pause(len(vacancy.description_text or ""))
-            return vacancy
-        except ConnectorError:
-            raise
-        except Exception:
-            await check_not_blocked(tab, "geekjob")
-            ctx.log.warning("geekjob: vacancy %s did not load, skipped", card.external_id)
-            return None
-        finally:
-            await tab.close()
-
-    async def _next_page(self, page: Page, cards: list[Card]) -> bool:
-        link = page.locator(NEXT_PAGE)
-        if not await link.count() or not await link.first.is_visible():
-            return False
-        await pause()
-        await click(page, link.first)
-        await page.wait_for_function(
-            f"""() => {{
-                const a = document.querySelector("{CARD} {CARD_TITLE}");
-                return a && a.getAttribute('href') !== {cards[0].path!r};
-            }}""",
-            timeout=20_000,
-        )
-        return True
-
-    async def _show_more(self, page: Page) -> bool:
-        button = page.locator(SHOW_MORE)
-        if not await button.count() or not await button.first.is_visible():
-            return False
-        count = await page.locator(CARD).count()
-        await pause()
-        await click(page, button.first)
-        await page.wait_for_function(
-            f"() => document.querySelectorAll({CARD!r}).length > {count}", timeout=20_000
-        )
-        return True

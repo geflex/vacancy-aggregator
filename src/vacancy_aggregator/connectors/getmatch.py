@@ -34,6 +34,7 @@ from vacancy_aggregator.connectors.base import (
     NormalizedVacancy,
     OldIds,
     RunContext,
+    StopReason,
     StoredVacancy,
     Visit,
     on_site,
@@ -48,8 +49,10 @@ from vacancy_aggregator.connectors.browser import (
 from vacancy_aggregator.connectors.htmltext import html_to_text
 from vacancy_aggregator.connectors.human import click, open_start, read_pause
 from vacancy_aggregator.connectors.pagedata import job_posting, ld_date, ld_employment
-from vacancy_aggregator.connectors.web_inputs import web_inputs, with_inputs
+from vacancy_aggregator.connectors.web_inputs import web_inputs
 from vacancy_aggregator.fields import ENGLISH_LEVELS, skill_list
+from vacancy_aggregator.utils import Range
+from vacancy_aggregator.vacancy import WebInputs
 
 BASE = "https://getmatch.ru"
 SERVICE_PARAMS = ("p", "s")  # page and the site's click label: dropped from a pasted URL
@@ -218,12 +221,136 @@ def search_url(params: dict[str, Any]) -> str:
     return f"{BASE}/vacancies?{urlencode(params, doseq=True)}" if params else f"{BASE}/vacancies"
 
 
-def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
+def from_inputs(inputs: WebInputs) -> NormalizedVacancy | None:
     """The vacancy from its input data (spec 028 §3.5); None if the page is not a vacancy."""
     detail = parse_detail(inputs["detail"])
     if detail is None:
         return None
-    return with_inputs(to_vacancy(inputs["external_id"], detail), inputs)
+    item = to_vacancy(inputs["external_id"], detail)
+    item.inputs = inputs
+    return item
+
+
+class GetmatchFeedScraper:
+    def __init__(
+        self,
+        ctx: RunContext,
+        page: Page,
+        recorder: Recorder,
+        seen: set[str],
+        old: OldIds,
+        preset_no: int,
+    ) -> None:
+        self._ctx = ctx
+        self._page = page
+        self._recorder = recorder
+        self._seen = seen
+        self._old = old
+        self._preset_no = preset_no
+        self.stop_reason: StopReason | None = None
+        self._pages = Range(MAX_PAGES)
+
+    @property
+    def page_no(self) -> int:
+        return self._pages.current
+
+    async def __aiter__(self) -> AsyncIterator[NormalizedVacancy]:
+        ctx, page = self._ctx, self._page
+        for page_no in self._pages:
+            with contextlib.suppress(PlaywrightTimeout):  # drawn by the site's JS
+                await page.locator(CARD).first.wait_for(timeout=15_000)
+            html = await page.content()
+            self._recorder.save_page(f"list-p{self._preset_no}-{page_no}.html", html)
+            cards = parse_cards(html)
+            if not cards:
+                if page_no or "Найдено 0" in html or "ничего не найдено" in html.lower():
+                    self.stop_reason = StopReason.NO_CARDS
+                    return
+                await check_not_blocked(page, "getmatch")
+                raise ConnectorError(
+                    "getmatch: на странице поиска нет карточек вакансий — возможно, изменился сайт"
+                )
+            fresh = 0
+            for card in cards:
+                vid = card.external_id
+                if vid in self._seen or vid in self._old:
+                    continue
+                visit = await ctx.visit(vid, card.title, None)
+                if visit is Visit.KNOWN:
+                    continue
+                fresh += 1  # new: the page is not caught up yet
+                self._seen.add(vid)
+                vacancy = await self._open(card)
+                if vacancy.published_at and vacancy.published_at < ctx.since:
+                    self._old.add(vid, vacancy.published_at)
+                    continue
+                yield vacancy
+                if len(self._seen) >= ctx.max_items:
+                    self.stop_reason = StopReason.MAX_ITEMS
+                    return
+
+            if not fresh:
+                self.stop_reason = StopReason.CAUGHT_UP
+                return
+            if self._pages.is_last_iteration:
+                self.stop_reason = StopReason.MAX_PAGES
+                return
+            if not await self._next_page(cards):
+                self.stop_reason = StopReason.NO_NEXT_PAGE
+                return
+
+    async def _open(self, card: Card) -> NormalizedVacancy:
+        """Click the title: the site opens the vacancy in a new tab; read it and close the tab."""
+        page = self._page
+
+        def partial(msg: str, err: Exception | None) -> NormalizedVacancy:
+            return self._ctx.partial_vacancy(
+                card.external_id, card.title, f"{BASE}/vacancies/{card.external_id}", msg, err
+            )
+
+        await pause()
+        title = page.locator(f'{CARD} {CARD_TITLE}[href="{card.href}"]').first
+        try:
+            async with page.context.expect_page(timeout=20_000) as new_tab:
+                await click(page, title)
+            tab = await new_tab.value
+        except Exception as exc:
+            return partial("vacancy did not open", exc)
+        try:
+            await tab.locator(TITLE).wait_for(timeout=20_000)
+            html = await tab.content()
+            self._recorder.save_page(f"detail-{card.external_id}.html", html)
+            vacancy = from_inputs(web_inputs("getmatch", card.external_id, html))
+            if vacancy is None:
+                await check_not_blocked(tab, "getmatch")
+                return partial("no details on a page", None)
+            await read_pause(len(vacancy.description_text or ""))
+            return vacancy
+        except ConnectorError:
+            raise
+        except Exception as exc:
+            await check_not_blocked(tab, "getmatch")
+            return partial("vacancy did not load", exc)
+        finally:
+            await tab.close()
+
+    async def _next_page(self, cards: list[Card]) -> bool:
+        page = self._page
+        button = page.locator(NEXT_PAGE)
+        if not await button.count() or not await button.first.is_enabled():
+            self._ctx.log.info("No 'next page' button found")
+            return False
+        await pause()
+        self._ctx.log.info("Clicking the 'next page' button")
+        await click(page, button.first)
+        await page.wait_for_function(
+            f"""() => {{
+                const a = document.querySelector("{CARD} {CARD_TITLE}");
+                return a && a.getAttribute('href') !== {cards[0].href!r};
+            }}""",
+            timeout=20_000,
+        )
+        return True
 
 
 class GetmatchConnector(Connector):
@@ -240,44 +367,14 @@ class GetmatchConnector(Connector):
                 if preset_no:
                     await pause()
                 await open_start(page, search_url(params), site="getmatch")
-                for page_no in range(MAX_PAGES):
-                    with contextlib.suppress(PlaywrightTimeout):  # drawn by the site's JS
-                        await page.locator(CARD).first.wait_for(timeout=15_000)
-                    html = await page.content()
-                    recorder.save_page(f"list-p{preset_no}-{page_no}.html", html)
-                    cards = parse_cards(html)
-                    if not cards:
-                        if page_no or "Найдено 0" in html or "ничего не найдено" in html.lower():
-                            break
-                        await check_not_blocked(page, "getmatch")
-                        raise ConnectorError(
-                            "getmatch: на странице поиска нет карточек вакансий — "
-                            "возможно, изменился сайт"
-                        )
-                    fresh = 0
-                    for card in cards:
-                        vid = card.external_id
-                        if vid in seen or vid in old:
-                            continue
-                        visit = await ctx.visit(vid, card.title, None)
-                        if visit is Visit.KNOWN:
-                            continue
-                        fresh += 1  # new: the page is not caught up yet
-                        seen.add(vid)
-                        vacancy = await self._open(page, card, ctx, recorder)
-                        if vacancy is None:
-                            continue
-                        if vacancy.published_at and vacancy.published_at < ctx.since:
-                            old.add(vid, vacancy.published_at)
-                            continue
-                        yield vacancy
-                        if len(seen) >= ctx.max_items:
-                            break
-                    # Not sorted by date (003 §2): no new or in-window cards — caught up.
-                    if not fresh or len(seen) >= ctx.max_items:
-                        break
-                    if not await self._next_page(page, cards):
-                        break
+                feed = GetmatchFeedScraper(ctx, page, recorder, seen, old, preset_no)
+                async for vacancy in feed:
+                    yield vacancy
+                if feed.stop_reason:
+                    ctx.log.info(
+                        "Parsing stopped on page %s. Reason: %s", feed.page_no, feed.stop_reason
+                    )
+
         ctx.set_cursor({"old": old.dump()})
 
     async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
@@ -289,51 +386,3 @@ class GetmatchConnector(Connector):
         if item is None and response is not None and response.status in (404, 410):
             raise GoneError(f"getmatch: вакансия {vacancy.external_id} — HTTP {response.status}")
         return item
-
-    async def _open(
-        self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
-    ) -> NormalizedVacancy | None:
-        """Click the title: the site opens the vacancy in a new tab; read it and close the tab."""
-        await pause()
-        title = page.locator(f'{CARD} {CARD_TITLE}[href="{card.href}"]').first
-        try:
-            async with page.context.expect_page(timeout=20_000) as new_tab:
-                await click(page, title)
-            tab = await new_tab.value
-        except Exception:
-            ctx.log.warning("getmatch: vacancy %s did not open, skipped", card.external_id)
-            return None
-        try:
-            await tab.locator(TITLE).wait_for(timeout=20_000)
-            html = await tab.content()
-            recorder.save_page(f"detail-{card.external_id}.html", html)
-            vacancy = from_inputs(web_inputs("getmatch", card.external_id, html))
-            if vacancy is None:
-                await check_not_blocked(tab, "getmatch")
-                ctx.log.warning("getmatch: no details on %s", tab.url)
-                return None
-            await read_pause(len(vacancy.description_text or ""))
-            return vacancy
-        except ConnectorError:
-            raise
-        except Exception:
-            await check_not_blocked(tab, "getmatch")
-            ctx.log.warning("getmatch: vacancy %s did not load, skipped", card.external_id)
-            return None
-        finally:
-            await tab.close()
-
-    async def _next_page(self, page: Page, cards: list[Card]) -> bool:
-        button = page.locator(NEXT_PAGE)
-        if not await button.count() or not await button.first.is_enabled():
-            return False
-        await pause()
-        await click(page, button.first)
-        await page.wait_for_function(
-            f"""() => {{
-                const a = document.querySelector("{CARD} {CARD_TITLE}");
-                return a && a.getAttribute('href') !== {cards[0].href!r};
-            }}""",
-            timeout=20_000,
-        )
-        return True

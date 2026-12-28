@@ -181,3 +181,33 @@ def test_archived_page() -> None:
     card = parse_cards(SEARCH)[0]
     v = to_vacancy(card, detail)
     assert v.is_archived and "Python Developer" in v.title
+
+
+async def test_failed_tab_keeps_direct_link_and_warns_without_traceback(monkeypatch, caplog):
+    import logging
+    from unittest.mock import AsyncMock, Mock
+
+    from vacancy_aggregator.connectors import hh
+    from vacancy_aggregator.connectors.base import RunContext
+
+    monkeypatch.setattr(hh, "pause", AsyncMock())
+    page = Mock()
+    page.context.expect_page.side_effect = TimeoutError("no tab")
+    ctx = RunContext(
+        Mock(platform="hh"),
+        Mock(),
+        Mock(),
+        [],
+        None,
+        Mock(),
+        1,
+        AsyncMock(),
+        logging.getLogger("test.hh"),
+    )
+    feed = hh.HhFeedScraper(ctx, page, Mock(), set(), Mock(), 0)
+    vacancy = await feed._open(hh.Card("42", "Python"))
+    assert vacancy.partially_fetched and vacancy.url == f"{hh.BASE}/vacancy/42"
+    (record,) = caplog.records
+    assert record.levelno == logging.WARNING and record.exc_info is None
+    assert record.message == vacancy.error
+    assert "42" in record.message and "no tab" in record.message

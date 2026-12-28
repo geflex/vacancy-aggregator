@@ -137,6 +137,7 @@ def _merged(events: list[NewVacancy]) -> list[NewVacancy]:
 # The run counters written with every batch of vacancies (spec 040 §3.1).
 class RunCounters(Protocol):
     fetched: int
+    partially_fetched: int
     matched: int
     created: int
     updated: int
@@ -222,6 +223,7 @@ async def save_progress(
         .values(
             progress_at=datetime.now(UTC),
             fetched=counters.fetched,
+            partially_fetched=counters.partially_fetched,
             matched=counters.matched,
             created=counters.created,
             updated=counters.updated,

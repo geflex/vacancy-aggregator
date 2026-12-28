@@ -35,6 +35,7 @@ from vacancy_aggregator.connectors.base import (
     NormalizedVacancy,
     OldIds,
     RunContext,
+    StopReason,
     StoredVacancy,
     Visit,
     on_site,
@@ -48,8 +49,10 @@ from vacancy_aggregator.connectors.browser import (
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
 from vacancy_aggregator.connectors.human import click, open_start, read_pause, vacancy_tab
-from vacancy_aggregator.connectors.web_inputs import fetched_at, web_inputs, with_inputs
+from vacancy_aggregator.connectors.web_inputs import fetched_at, web_inputs
 from vacancy_aggregator.fields import skill_list
+from vacancy_aggregator.utils import Range
+from vacancy_aggregator.vacancy import WebInputs
 
 BASE = "https://talanto.work"
 MAX_PAGES = 10  # per preset, 24 cards each
@@ -109,7 +112,7 @@ def parse_salary(text: str) -> dict[str, Any]:
 class Card:
     external_id: str
     path: str
-    label: str  # "Company: Title"
+    title: str
 
 
 def parse_cards(html: str) -> list[Card]:
@@ -118,7 +121,7 @@ def parse_cards(html: str) -> list[Card]:
         href = link.attributes.get("href") or ""
         m = _UUID_RE.search(href)
         if m:
-            cards.append(Card(m.group(1), href, link.attributes.get("aria-label") or ""))
+            cards.append(Card(m.group(1), href, link.text(strip=True)))
     return list({c.external_id: c for c in cards}.values())
 
 
@@ -225,12 +228,136 @@ def search_url(params: dict[str, Any]) -> str:
     return f"{BASE}/?{urlencode(params, doseq=True)}" if params else f"{BASE}/"
 
 
-def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
+def from_inputs(inputs: WebInputs) -> NormalizedVacancy | None:
     """The vacancy from its input data (spec 028 §3.5); None if the page is not a vacancy."""
     detail = parse_detail(inputs["detail"], fetched_at(inputs))
     if detail is None:
         return None
-    return with_inputs(to_vacancy(Card(inputs["external_id"], "", ""), detail), inputs)
+    item = to_vacancy(Card(inputs["external_id"], "", ""), detail)
+    item.inputs = inputs
+    return item
+
+
+class TalantoFeedScraper:
+    def __init__(
+        self,
+        ctx: RunContext,
+        page: Page,
+        recorder: Recorder,
+        seen: set[str],
+        old: OldIds,
+        preset_no: int,
+    ) -> None:
+        self._ctx = ctx
+        self._page = page
+        self._recorder = recorder
+        self._seen = seen
+        self._old = old
+        self._preset_no = preset_no
+        self.stop_reason: StopReason | None = None
+        self._pages = Range(MAX_PAGES)
+
+    @property
+    def page_no(self) -> int:
+        return self._pages.current
+
+    async def __aiter__(self) -> AsyncIterator[NormalizedVacancy]:
+        page = self._page
+
+        for page_no in self._pages:
+            html = await page.content()
+            self._recorder.save_page(f"list-p{self._preset_no}-{page_no}.html", html)
+            cards = parse_cards(html)
+            if not cards:
+                if page_no or "не найден" in html.lower():  # "Вакансии не найдены"
+                    self.stop_reason = StopReason.NO_CARDS
+                    return
+                await check_not_blocked(page, "talanto")
+                raise ConnectorError(
+                    "talanto: на странице поиска нет карточек вакансий — возможно, изменился сайт"
+                )
+
+            fresh = 0
+            for card in cards:
+                vid = card.external_id
+                if vid in self._seen or vid in self._old:
+                    continue
+                visit = await self._ctx.visit(vid, card.title, None)
+                if visit is Visit.KNOWN:
+                    continue
+                fresh += 1  # new: the page is not caught up yet
+                self._seen.add(vid)
+                vacancy = await self._open(card)
+                if vacancy.published_at and vacancy.published_at < self._ctx.since:
+                    self._old.add(vid, vacancy.published_at)
+                    continue
+                yield vacancy
+                if len(self._seen) >= self._ctx.max_items:
+                    self.stop_reason = StopReason.MAX_ITEMS
+                    return
+
+            if not fresh:
+                self.stop_reason = StopReason.CAUGHT_UP
+                return
+            if self._pages.is_last_iteration:
+                self.stop_reason = StopReason.MAX_PAGES
+                return
+            if not await self._next_page(cards):
+                self.stop_reason = StopReason.NO_NEXT_PAGE
+                return
+
+    async def _open(self, card: Card) -> NormalizedVacancy:
+        """Ctrl+click the card's title: the vacancy opens in a new tab; read it and close the tab.
+
+        The title is the card's link (the company in the card links to a search by company).
+        """
+        page = self._page
+
+        def partial(msg: str, err: Exception | None) -> NormalizedVacancy:
+            return self._ctx.partial_vacancy(
+                card.external_id, card.title, f"{BASE}/jobs/{card.external_id}", msg, err
+            )
+
+        await pause()
+        link = page.locator(f'{CARD_LINK}[href="{card.path}"]')
+        if not await link.count():
+            return partial("vacancy is no longer in the feed", None)
+        try:
+            async with vacancy_tab(page, link.first) as tab:
+                try:
+                    await tab.locator("h1").first.wait_for(timeout=20_000)
+                except PlaywrightTimeout as exc:
+                    await check_not_blocked(tab, "talanto")
+                    return partial("no title", exc)
+                html = await tab.content()
+                self._recorder.save_page(f"detail-{card.external_id}.html", html)
+                vacancy = from_inputs(web_inputs("talanto", card.external_id, html))
+                if vacancy is None:
+                    await check_not_blocked(tab, "talanto")
+                    return partial("no details on a page", None)
+                await read_pause(len(vacancy.description_text or ""))
+                return vacancy
+        except PlaywrightTimeout as exc:
+            return partial("vacancy did not open", exc)
+
+    async def _next_page(self, cards: list[Card]) -> bool:
+        page = self._page
+
+        button = page.locator(NEXT_PAGE)
+        if not await button.count() or not await button.first.is_enabled():
+            self._ctx.log.info("No 'next page' button found")
+            return False
+        await pause()
+        self._ctx.log.info("Clicking the 'next page' button")
+        await click(page, button.first)
+        await page.wait_for_function(
+            f"""() => {{
+                const a = document.querySelector("{CARD_LINK}");
+                return a && a.getAttribute('href') !== {cards[0].path!r};
+            }}""",
+            timeout=20_000,
+        )
+        return True
 
 
 class TalantoConnector(Connector):
@@ -247,44 +374,15 @@ class TalantoConnector(Connector):
                 if preset_no:
                     await pause()
                 await open_start(page, search_url(params), site="talanto")
-                page_no = 0
-                while True:
-                    html = await page.content()
-                    recorder.save_page(f"list-p{preset_no}-{page_no}.html", html)
-                    cards = parse_cards(html)
-                    if not cards:
-                        if page_no or "не найден" in html.lower():  # "Вакансии не найдены"
-                            break
-                        await check_not_blocked(page, "talanto")
-                        raise ConnectorError(
-                            "talanto: на странице поиска нет карточек вакансий — "
-                            "возможно, изменился сайт"
-                        )
-                    fresh = 0
-                    for card in cards:
-                        vid = card.external_id
-                        if vid in seen or vid in old:
-                            continue
-                        visit = await ctx.visit(vid, card.label, None)
-                        if visit is Visit.KNOWN:
-                            continue
-                        fresh += 1  # new: the page is not caught up yet
-                        seen.add(vid)
-                        vacancy = await self._open(page, card, ctx, recorder)
-                        if vacancy is None:
-                            continue
-                        if vacancy.published_at and vacancy.published_at < ctx.since:
-                            old.add(vid, vacancy.published_at)
-                            continue
-                        yield vacancy
-                        if len(seen) >= ctx.max_items:
-                            break
-                    # A page without new or in-window cards means we caught up.
-                    if not fresh or len(seen) >= ctx.max_items or page_no + 1 >= MAX_PAGES:
-                        break
-                    if not await self._next_page(page, cards):
-                        break
-                    page_no += 1
+
+                feed = TalantoFeedScraper(ctx, page, recorder, seen, old, preset_no)
+                async for vacancy in feed:
+                    yield vacancy
+                if feed.stop_reason:
+                    ctx.log.info(
+                        "Parsing stopped on page %s. Reason: %s", feed.page_no, feed.stop_reason
+                    )
+
         ctx.set_cursor({"old": old.dump()})
 
     async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
@@ -296,53 +394,3 @@ class TalantoConnector(Connector):
             # A closed vacancy page: the platform's definitive answer (spec 036 §5.1).
             raise GoneError(f"talanto: вакансия {vacancy.external_id} закрыта (HTTP 410)")
         return from_inputs(web_inputs("talanto", vacancy.external_id, html))
-
-    async def _open(
-        self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
-    ) -> NormalizedVacancy | None:
-        """Ctrl+click the card's title: the vacancy opens in a new tab; read it and close the tab.
-
-        The title is the card's link (the company in the card links to a search by company).
-        """
-        await pause()
-        link = page.locator(f'{CARD_LINK}[href="{card.path}"]')
-        if not await link.count():
-            ctx.log.warning(
-                "talanto: vacancy %s is no longer in the list, skipped", card.external_id
-            )
-            return None
-        try:
-            async with vacancy_tab(page, link.first) as tab:
-                try:
-                    await tab.locator("h1").first.wait_for(timeout=20_000)
-                except PlaywrightTimeout:
-                    await check_not_blocked(tab, "talanto")
-                    ctx.log.warning("talanto: no details on %s", tab.url)
-                    return None
-                html = await tab.content()
-                recorder.save_page(f"detail-{card.external_id}.html", html)
-                vacancy = from_inputs(web_inputs("talanto", card.external_id, html))
-                if vacancy is None:
-                    await check_not_blocked(tab, "talanto")
-                    ctx.log.warning("talanto: no details on %s", tab.url)
-                    return None
-                await read_pause(len(vacancy.description_text or ""))
-                return vacancy
-        except PlaywrightTimeout:
-            ctx.log.warning("talanto: vacancy %s did not open, skipped", card.external_id)
-            return None
-
-    async def _next_page(self, page: Page, cards: list[Card]) -> bool:
-        button = page.locator(NEXT_PAGE)
-        if not await button.count() or not await button.first.is_enabled():
-            return False
-        await pause()
-        await click(page, button.first)
-        await page.wait_for_function(
-            f"""() => {{
-                const a = document.querySelector("{CARD_LINK}");
-                return a && a.getAttribute('href') !== {cards[0].path!r};
-            }}""",
-            timeout=20_000,
-        )
-        return True

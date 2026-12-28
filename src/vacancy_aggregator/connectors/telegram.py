@@ -36,6 +36,7 @@ from vacancy_aggregator.telegram_links import (
     TelegramTarget,
     parse_telegram_link,
 )
+from vacancy_aggregator.vacancy import Inputs
 
 GENERAL_TOPIC_ID = 1
 _TITLE_DECOR_RE = re.compile(r"[*_`~|>\[\]]|[\U0001F000-\U0001FAFF☀-➿️‍]")
@@ -168,9 +169,16 @@ def group_albums(posts: Iterable[TgPost]) -> list[list[TgPost]]:
     return sorted(result, key=lambda g: g[0].id, reverse=True)
 
 
+class TelegramInputs(Inputs):
+    posts: list[dict[str, Any]]
+    target: dict[str, Any]
+    is_group_chat: bool
+    is_private: bool
+
+
 def posts_to_vacancy(
     group: list[TgPost], target: TelegramTarget, *, is_group_chat: bool, is_private: bool = False
-) -> NormalizedVacancy | None:
+) -> NormalizedVacancy[TelegramInputs] | None:
     """`is_private`: a chat with a bot (or a person): no public post links (spec §3.3)."""
     texts = [p for p in group if p.text.strip()]
     if not texts:
@@ -207,7 +215,7 @@ def posts_to_vacancy(
 
 def post_inputs(
     group: list[TgPost], target: TelegramTarget, *, is_group_chat: bool, is_private: bool
-) -> dict[str, Any]:
+) -> TelegramInputs:
     """Input data of a post (spec 028 §3.5): its messages and how they were read."""
     return {
         "parser": "telegram",
@@ -219,7 +227,7 @@ def post_inputs(
     }
 
 
-def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
+def from_inputs(inputs: TelegramInputs) -> NormalizedVacancy[TelegramInputs] | None:
     """The vacancy from its input data (spec 028 §3.5); None if the post has no text."""
     item = posts_to_vacancy(
         [TgPost.from_json(p) for p in inputs["posts"]],
@@ -234,7 +242,7 @@ def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
 
 def to_vacancy(
     group: list[TgPost], target: TelegramTarget, *, is_group_chat: bool, is_private: bool
-) -> NormalizedVacancy | None:
+) -> NormalizedVacancy[TelegramInputs] | None:
     """The vacancy of a post as collected: parsed from its input data."""
     return from_inputs(
         post_inputs(group, target, is_group_chat=is_group_chat, is_private=is_private)
@@ -296,7 +304,7 @@ class TelegramConnector(Connector):
                 f"Telegram: нет доступа к {name} — аккаунт не состоит в чате или чат приватный"
             ) from exc
 
-    async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
+    async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy[TelegramInputs]]:
         source = source_as(ctx, TelegramSource)
         url = source.url
         try:
@@ -355,7 +363,9 @@ class TelegramConnector(Connector):
                 yield vacancy
         ctx.set_cursor({"last_id": max_id})
 
-    async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
+    async def fetch_one(
+        self, ctx: RunContext, vacancy: StoredVacancy
+    ) -> NormalizedVacancy[TelegramInputs] | None:
         """The same message again (its album too, if it has one)."""
         url = getattr(ctx.source, "url", "")
         try:

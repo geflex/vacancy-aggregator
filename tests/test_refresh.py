@@ -7,7 +7,12 @@ import pytest
 from sqlalchemy import select
 
 from vacancy_aggregator.config import EnvSettings, parse_config
-from vacancy_aggregator.connectors.base import Connector, GoneError, NormalizedVacancy
+from vacancy_aggregator.connectors.base import (
+    Connector,
+    GoneError,
+    NormalizedVacancy,
+    UnavailableError,
+)
 from vacancy_aggregator.db.models import Exclusion, Run, Vacancy
 from vacancy_aggregator.domain import position_sync
 from vacancy_aggregator.domain.deletion import delete_vacancies
@@ -83,11 +88,17 @@ async def test_refresh_updates_platform_data_keeps_manual_edits(db) -> None:
 
 async def test_refresh_of_an_unavailable_vacancy_counts_misses(db) -> None:
     vacancy_id = await _vacancy(db)
-    run = await _refresh(db, vacancy_id, FakeConnector(None))
+
+    class Unavailable(FakeConnector):
+        async def fetch_one(self, ctx, vacancy):
+            raise UnavailableError("403")
+
+    run = await _refresh(db, vacancy_id, Unavailable(None))
     assert run.status == "success" and "недоступна (1 из 3)" in run.error
     async with db() as s:
         vacancy = await s.get_one(Vacancy, vacancy_id)
         assert not vacancy.is_archived and vacancy.misses == 1
+        assert vacancy.source_metadata["company"] == "A"
     run = await _refresh(db, vacancy_id, FakeConnector(None))
     assert "2 из 3" in run.error
     run = await _refresh(db, vacancy_id, FakeConnector(None))

@@ -18,9 +18,9 @@ from vacancy_aggregator.connectors.base import (
     NormalizedVacancy,
     RunContext,
 )
-from vacancy_aggregator.db.models import Run, Source
+from vacancy_aggregator.db.models import Run, Source, Vacancy
 from vacancy_aggregator.db.session import get_sessionmaker
-from vacancy_aggregator.domain.deletion import exclude_new
+from vacancy_aggregator.domain.deletion import discard_unmatched_cards, exclude_new
 from vacancy_aggregator.domain.revisions import RevisionOrigin
 from vacancy_aggregator.domain.run_lists import (
     NewVacancy,
@@ -32,6 +32,7 @@ from vacancy_aggregator.domain.vacancies import excluded_ids, is_known, is_store
 from vacancy_aggregator.extract import extract_metadata
 from vacancy_aggregator.language import allowed as language_allowed
 from vacancy_aggregator.matching.keywords import match_keywords
+from vacancy_aggregator.runs.checks import apply_miss
 from vacancy_aggregator.runs.common import ConnectorFactory
 from vacancy_aggregator.runs.follow import Follower, keyword_text
 from vacancy_aggregator.runs.locks import LockBusy, hold, source_key
@@ -55,11 +56,12 @@ class RunResult:
     trigger: str
     status: Literal["running", "failed", "partial", "success", "busy"] = "running"
     fetched: int = 0
+    partially_fetched: int = 0
     matched: int = 0
     created: int = 0
     updated: int = 0
     skipped: int = 0
-    item_errors: int = 0
+    item_errors: int = 0  # db errors
     auto_linked: int = 0  # spec 004 §4a
     returned: int = 0  # hidden positions returned (spec 029 §4.3)
     # New ones not in an allowed language: hidden / excluded instead of stored (spec 030 §7, §8).
@@ -123,18 +125,26 @@ async def _process_batch(
 ) -> None:
     excluded = await excluded_ids(session, source_id, (i.external_id for i in batch))
     result.skipped += sum(i.external_id in excluded for i in batch)
-    # max_age holds for every connector, whatever its own paging does (spec §6).
-    candidates = [
-        i
-        for i in batch
-        if i.external_id not in excluded and (i.published_at is None or i.published_at >= since)
-    ]
+    candidates = [item for item in batch if item.external_id not in excluded]
     matches = await match_keywords(
         session, [keyword_text(i) for i in candidates], keywords, exclude_keywords
     )
+    rejected = {
+        item.external_id
+        for item, match in zip(candidates, matches, strict=True)
+        if not match.accepts_card(partial=item.partially_fetched)
+        or (item.published_at is not None and item.published_at < since)
+    }
+    protected = await discard_unmatched_cards(
+        session,
+        source_id=source_id,
+        external_ids={
+            i.external_id for i in candidates if i.external_id in rejected and not i.is_archived
+        },
+    )
     events: list[NewVacancy] = []  # this batch's snapshots, fixed with the vacancies (spec 040 §3)
-    for item, match in zip(candidates, matches, strict=True):
-        if not match.accepted:
+    for item in candidates:
+        if item.external_id in rejected and item.external_id not in protected:
             continue
         result.matched += 1
         try:
@@ -157,6 +167,16 @@ async def _process_batch(
                     hiding=settings.hiding,
                     language=settings.vacancy_language,
                 )
+                if item.partially_fetched:
+                    vacancy = await session.get_one(Vacancy, upserted.vacancy_id)
+                    await apply_miss(
+                        session,
+                        vacancy,
+                        settings.source(source_id),
+                        settings,
+                        run_id=result.run_id,
+                        now=datetime.now(UTC),
+                    )
         except Exception:
             result.item_errors += 1
             log.exception("source %s: failed to store item %s", source_id, item.external_id)
@@ -339,6 +359,8 @@ async def _run_locked(
                 connector = connector_factory(source.platform)
                 async for item in connector.fetch(ctx):
                     result.fetched += 1
+                    if item.partially_fetched:
+                        result.partially_fetched += 1
                     batch.append(item)
                     if len(batch) >= BATCH_SIZE:
                         await store(batch)
@@ -382,14 +404,17 @@ async def _run_locked(
                     source, settings, env, sessionmaker, connector_factory, options,
                     run_id=run_id, now=now, run=result, follower=follower,
                 )  # fmt: skip
+                log.info("source %s: selected for recheck %s", source_id, rechecked.selected)
                 result.item_errors += rechecked.item_errors
                 recheck_error = rechecked.error
             except Exception as exc:
-                log.exception("source %s: rechecking hidden vacancies failed", source_id)
+                log.exception("source %s: rechecking vacancies failed", source_id)
                 recheck_error = f"{type(exc).__name__}: {exc}"
 
         if result.status != "failed":
             problems = []
+            if result.partially_fetched:
+                problems.append(f"не удалось открыть {result.partially_fetched} карточек из ленты")
             if result.item_errors:
                 problems.append(f"не удалось сохранить {result.item_errors} вакансий (см. лог)")
             if follower is not None and follower.errors:
@@ -415,6 +440,7 @@ async def _run_locked(
             # of the database (spec 040 §3.1, §5.3).
             run.interrupted_at = finished
         else:
+            run.partially_fetched = result.partially_fetched
             run.fetched, run.matched, run.created = result.fetched, result.matched, result.created
             run.updated, run.skipped = result.updated, result.skipped
             run.hidden_language, run.deleted_language = (

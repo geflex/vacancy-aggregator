@@ -35,6 +35,7 @@ from vacancy_aggregator.connectors.base import (
     NormalizedVacancy,
     OldIds,
     RunContext,
+    StopReason,
     StoredVacancy,
     Visit,
     on_site,
@@ -55,6 +56,8 @@ from vacancy_aggregator.connectors.web_inputs import (
     with_inputs,
 )
 from vacancy_aggregator.fields import skill_list
+from vacancy_aggregator.utils import Range
+from vacancy_aggregator.vacancy import WebInputs
 
 BASE = "https://hirify.me"
 SERVICE_PARAMS = ("page",)  # set by the collector: dropped from a pasted search URL
@@ -317,13 +320,144 @@ def search_url(params: dict[str, Any], page: int = 1) -> str:
     return f"{BASE}/?{urlencode(query)}" if query else f"{BASE}/"
 
 
-def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
+def from_inputs(inputs: WebInputs) -> NormalizedVacancy | None:
     """The vacancy from its input data (spec 028 §3.5); None if the page is not a vacancy."""
     detail = parse_detail(inputs["detail"], fetched_at(inputs))
     card = card_from_input(Card, inputs, lambda html: parse_cards(html, fetched_at(inputs)))
     if detail is None or card is None:
         return None
     return with_inputs(to_vacancy(card, detail), inputs)
+
+
+class HirifyFeedScraper:
+    def __init__(
+        self,
+        ctx: RunContext,
+        page: Page,
+        recorder: Recorder,
+        seen: set[str],
+        old: OldIds,
+        mark: datetime | None,
+        preset_no: int,
+    ) -> None:
+        self._ctx = ctx
+        self._page = page
+        self._recorder = recorder
+        self._seen = seen
+        self._old = old
+        self._preset_no = preset_no
+        self._mark = mark
+        self.stop_reason: StopReason | None = None
+        self.newest: datetime | None = None
+        self._pages = Range(MAX_PAGES)
+
+    @property
+    def page_no(self) -> int:
+        return self._pages.current
+
+    async def __aiter__(self) -> AsyncIterator[NormalizedVacancy]:
+        ctx, page = self._ctx, self._page
+
+        for page_no in self._pages:
+            html = await page.content()
+            self._recorder.save_page(f"list-p{self._preset_no}-{page_no}.html", html)
+            cards = parse_cards(html, datetime.now(UTC))
+            if not cards:
+                if page_no or "не найдено" in html.lower():
+                    self.stop_reason = StopReason.CAUGHT_UP
+                    return
+                await check_not_blocked(page, "hirify")
+                raise ConnectorError(
+                    "hirify: на странице поиска нет карточек вакансий — возможно, изменился сайт"
+                )
+            if not page_no:
+                self.newest = max((c.updated_at for c in cards if c.updated_at), default=None)
+
+            fresh = 0
+            for card in cards:
+                updated = card.updated_at
+                if updated and (updated < ctx.since or (self._mark and updated < self._mark)):
+                    self.stop_reason = (
+                        StopReason.CAUGHT_UP
+                    )  # everything below was seen or is too old
+                    return
+                vid = card.external_id
+                if vid in self._seen or vid in self._old:
+                    continue
+                visit = await ctx.visit(vid, card.title, None)
+                if visit is Visit.KNOWN:
+                    continue
+                fresh += 1  # new: the page is not caught up yet
+                self._seen.add(vid)
+                vacancy = await self._open(card)
+                if vacancy.published_at and vacancy.published_at < ctx.since:
+                    self._old.add(vid, vacancy.published_at)  # an old vacancy bumped up by the site
+                    continue
+                yield vacancy
+
+                if len(self._seen) >= ctx.max_items:
+                    self.stop_reason = StopReason.MAX_ITEMS
+                    return
+
+            if self._mark is None and not fresh:
+                self.stop_reason = StopReason.CAUGHT_UP
+                break
+            if self._pages.is_last_iteration:
+                self.stop_reason = StopReason.MAX_PAGES
+                return
+            if not await self._next_page(cards):
+                self.stop_reason = StopReason.NO_NEXT_PAGE
+                return
+
+    async def _open(self, card: Card) -> NormalizedVacancy:
+        """Ctrl+click the card's title (inside its link): the vacancy opens in a new tab."""
+        page = self._page
+
+        def partial(msg: str, err: Exception | None) -> NormalizedVacancy:
+            return self._ctx.partial_vacancy(
+                card.external_id, card.title, f"{BASE}{card.path}", msg, err
+            )
+
+        await pause()
+        link = page.locator(f'{CARD}[data-vacancy-id="{card.external_id}"] h3')
+        if not await link.count():
+            return partial("vacancy is no longer in the feed", None)
+        try:
+            async with vacancy_tab(page, link.first) as tab:
+                try:
+                    await tab.locator("h1").first.wait_for(timeout=20_000)
+                except PlaywrightTimeout as exc:
+                    await check_not_blocked(tab, "hirify")
+                    return partial("no title", exc)
+                html = await tab.content()
+                self._recorder.save_page(f"detail-{card.external_id}.html", html)
+                vacancy = from_inputs(web_inputs("hirify", card.external_id, html, card))
+                if vacancy is None:
+                    await check_not_blocked(tab, "hirify")
+                    return partial("no details on a page", None)
+                await read_pause(len(vacancy.description_text or ""))
+                return vacancy
+        except PlaywrightTimeout as exc:
+            return partial("vacancy did not open", exc)
+
+    async def _next_page(self, cards: list[Card]) -> bool:
+        page = self._page
+        button = page.locator("button, a").filter(has_text=NEXT_PAGE)
+        if not await button.count() or not await button.first.is_enabled():
+            self._ctx.log.info("No 'next page' button found")
+            return False
+        await pause()
+        self._ctx.log.info("Clicking the 'next page' button")
+        await click(page, button.first)
+        first = cards[0].external_id
+        await page.wait_for_function(
+            f"""() => {{
+                const c = document.querySelector('{CARD}');
+                return c && c.getAttribute('data-vacancy-id') !== {first!r};
+            }}""",
+            timeout=20_000,
+        )
+        return True
 
 
 class HirifyConnector(Connector):
@@ -343,54 +477,19 @@ class HirifyConnector(Connector):
                     await pause()
                 key = preset_key(params)
                 mark = _parse_dt(marks.get(key))
-                newest: datetime | None = None
                 await open_start(page, search_url(params), site="hirify")
-                for page_no in range(1, MAX_PAGES + 1):
-                    html = await page.content()
-                    recorder.save_page(f"list-p{preset_no}-{page_no}.html", html)
-                    cards = parse_cards(html, datetime.now(UTC))
-                    if not cards:
-                        if page_no > 1 or "не найдено" in html.lower():
-                            break
-                        await check_not_blocked(page, "hirify")
-                        raise ConnectorError(
-                            "hirify: на странице поиска нет карточек вакансий — "
-                            "возможно, изменился сайт"
-                        )
-                    if page_no == 1:
-                        newest = max((c.updated_at for c in cards if c.updated_at), default=None)
-                    fresh, caught_up = 0, False
-                    for card in cards:
-                        updated = card.updated_at
-                        if updated and (updated < ctx.since or (mark and updated < mark)):
-                            caught_up = True  # everything below was seen or is too old
-                            break
-                        vid = card.external_id
-                        if vid in seen or vid in old:
-                            continue
-                        visit = await ctx.visit(vid, card.title, None)
-                        if visit is Visit.KNOWN:
-                            continue
-                        fresh += 1  # new: the page is not caught up yet
-                        seen.add(vid)
-                        vacancy = await self._open(page, card, ctx, recorder)
-                        if vacancy is None:
-                            continue
-                        if vacancy.published_at and vacancy.published_at < ctx.since:
-                            old.add(
-                                vid, vacancy.published_at
-                            )  # an old vacancy bumped up by the site
-                            continue
-                        yield vacancy
-                        if len(seen) >= ctx.max_items:
-                            break
-                    if caught_up or (mark is None and fresh == 0) or len(seen) >= ctx.max_items:
-                        break
-                    if not await self._next_page(page, cards):
-                        break
+                feed = HirifyFeedScraper(ctx, page, recorder, seen, old, mark, preset_no)
+                async for vacancy in feed:
+                    yield vacancy
+                if feed.stop_reason:
+                    ctx.log.info(
+                        "Parsing stopped on page %s. Reason: %s", feed.page_no, feed.stop_reason
+                    )
+
                 # Even when cut by max_items: like telegram, the first run takes only the newest.
-                if newest:
-                    marks[key] = (newest - MARK_MARGIN).isoformat()
+                if feed.newest:
+                    marks[key] = (feed.newest - MARK_MARGIN).isoformat()
+
         ctx.set_cursor({"updated_at": marks, "old": old.dump()})
 
     async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
@@ -407,51 +506,3 @@ class HirifyConnector(Connector):
             return None
         card = Card(vacancy.external_id, path, vacancy.title, None)
         return from_inputs(web_inputs("hirify", card.external_id, html, card))
-
-    async def _open(
-        self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
-    ) -> NormalizedVacancy | None:
-        """Ctrl+click the card's title (inside its link): the vacancy opens in a new tab."""
-        await pause()
-        link = page.locator(f'{CARD}[data-vacancy-id="{card.external_id}"] h3')
-        if not await link.count():
-            ctx.log.warning(
-                "hirify: vacancy %s is no longer in the list, skipped", card.external_id
-            )
-            return None
-        try:
-            async with vacancy_tab(page, link.first) as tab:
-                try:
-                    await tab.locator("h1").first.wait_for(timeout=20_000)
-                except PlaywrightTimeout:
-                    await check_not_blocked(tab, "hirify")
-                    ctx.log.warning("hirify: no details on %s", tab.url)
-                    return None
-                html = await tab.content()
-                recorder.save_page(f"detail-{card.external_id}.html", html)
-                vacancy = from_inputs(web_inputs("hirify", card.external_id, html, card))
-                if vacancy is None:
-                    await check_not_blocked(tab, "hirify")
-                    ctx.log.warning("hirify: no details on %s", tab.url)
-                    return None
-                await read_pause(len(vacancy.description_text or ""))
-                return vacancy
-        except PlaywrightTimeout:
-            ctx.log.warning("hirify: vacancy %s did not open, skipped", card.external_id)
-            return None
-
-    async def _next_page(self, page: Page, cards: list[Card]) -> bool:
-        button = page.locator("button, a").filter(has_text=NEXT_PAGE)
-        if not await button.count() or not await button.first.is_enabled():
-            return False
-        await pause()
-        await click(page, button.first)
-        first = cards[0].external_id
-        await page.wait_for_function(
-            f"""() => {{
-                const c = document.querySelector('{CARD}');
-                return c && c.getAttribute('data-vacancy-id') !== {first!r};
-            }}""",
-            timeout=20_000,
-        )
-        return True

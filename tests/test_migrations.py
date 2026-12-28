@@ -222,3 +222,29 @@ async def test_models_match_migrations(engine) -> None:
             lambda sync: compare_metadata(MigrationContext.configure(sync), Base.metadata)
         )
     assert diff == []
+
+
+def test_0054_existing_vacancies_are_complete(temporary_database) -> None:
+    async def read_card(url):
+        conn = await asyncpg.connect(_dsn(url))
+        try:
+            return await conn.fetchrow(
+                "SELECT title, partially_fetched, error FROM vacancies WHERE external_id = '42'"
+            )
+        finally:
+            await conn.close()
+
+    with temporary_database() as url:
+        cfg = _alembic(url)
+        command.upgrade(cfg, "44bfe063e34b")
+        asyncio.run(
+            _execute(
+                url,
+                "INSERT INTO sources (id, platform, name) VALUES ('s', 'hh', 's')",
+                "INSERT INTO vacancy_groups DEFAULT VALUES",
+                "INSERT INTO vacancies (source_id, external_id, title, group_id)"
+                " VALUES ('s', '42', 'Python', currval('vacancy_groups_id_seq'))",
+            )
+        )
+        command.upgrade(cfg, "0054")
+        assert tuple(asyncio.run(read_card(url))) == ("Python", False, None)

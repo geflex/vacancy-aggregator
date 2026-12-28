@@ -17,7 +17,7 @@ from vacancy_aggregator.connectors import hh
 from vacancy_aggregator.connectors.base import Connector, NormalizedVacancy, RunContext, Visit
 from vacancy_aggregator.connectors.browser import BlockedError
 from vacancy_aggregator.connectors.web_inputs import web_inputs
-from vacancy_aggregator.db.models import Vacancy, VacancyRevision
+from vacancy_aggregator.db.models import Exclusion, Vacancy, VacancyRevision
 from vacancy_aggregator.domain import recheck, revisions, saved_filters
 from vacancy_aggregator.runs.pipeline import run_source
 
@@ -263,3 +263,24 @@ def test_a_saved_query_is_parsed_as_feed_filters() -> None:
 
 async def _no_sleep(_: float) -> None:
     return None
+
+
+async def test_partial_has_priority_over_sets_and_uses_one_slot(db, monkeypatch) -> None:
+    monkeypatch.setattr("vacancy_aggregator.runs.recheck.asyncio.sleep", _no_sleep)
+    await collect(db, external_id="138858145")
+    partial = await collect(db, external_id="138858146")
+    excluded = await collect(db, external_id="138858147")
+    await collect(db, external_id="138858148")
+    set_id = await saved_set(db)
+    await unchecked_long_ago(db)
+    async with db.begin() as session:
+        await session.execute(
+            update(Vacancy)
+            .where(Vacancy.id.in_([partial, excluded]))
+            .values(partially_fetched=True)
+        )
+        session.add(Exclusion(source_id="hh", external_id="138858147", title="excluded"))
+
+    connector = Platform(None)
+    await run(db, connector, settings([set_id], extra=", max_items_per_run: 3"))
+    assert connector.opened == ["138858146", "138858145", "138858148"]

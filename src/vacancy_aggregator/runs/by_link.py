@@ -12,7 +12,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, get_args
+from typing import Any
 
 import httpx
 from pydantic import TypeAdapter
@@ -20,7 +20,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.config import EnvSettings, Settings, SourceConfig
-from vacancy_aggregator.config.models import MANUAL_SOURCE_ID, FollowPlatform
+from vacancy_aggregator.config.models import FOLLOW_PLATFORMS, MANUAL_SOURCE_ID
 from vacancy_aggregator.connectors.base import (
     DEFAULT_OPTIONS,
     ConnectorError,
@@ -55,7 +55,7 @@ from vacancy_aggregator.telegram_links import (
 log = logging.getLogger(__name__)
 
 TRIGGER = "add_by_link"
-FOLLOW_ALL = list(get_args(FollowPlatform))  # a post added by a link follows every platform
+FOLLOW_ALL = list(FOLLOW_PLATFORMS)  # a post added by a link follows every platform
 NOT_RECOGNIZED = "Ссылка не на вакансию поддерживаемой площадки или пост Telegram"
 
 
@@ -234,7 +234,7 @@ async def _fetch_one(
                 one_vacancy_context(source, settings, env, options), stored
             )
         except UnavailableError:
-            return None  # hidden from search on the platform: gone for us (spec 029 §4.4)
+            return None  # No search card to recover from when adding by link.
     finally:
         await connector.close()
 

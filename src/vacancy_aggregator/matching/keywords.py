@@ -20,6 +20,10 @@ class KeywordMatch:
     def accepted(self) -> bool:
         return self.included and not self.excluded
 
+    def accepts_card(self, *, partial: bool) -> bool:
+        """A missing keyword can still occur in the detail. A stop word is decisive."""
+        return not self.excluded and (self.included or partial)
+
 
 def _any_of(prefix: str, keywords: Sequence[str]) -> tuple[str, dict[str, str]]:
     """tsquery SQL matching any keyword; multi-word keywords are phrases."""

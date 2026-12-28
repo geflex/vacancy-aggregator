@@ -10,11 +10,11 @@ from typing import Any, get_origin
 from urllib.parse import parse_qsl
 
 from pydantic import ValidationError
-from sqlalchemy import or_, select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.config.models import Settings
-from vacancy_aggregator.db.models import SavedFilter, Vacancy, VacancyGroup
+from vacancy_aggregator.db.models import Exclusion, SavedFilter, Vacancy, VacancyGroup
 from vacancy_aggregator.domain import feed, skill_match, stats
 from vacancy_aggregator.domain.cv import ranking_experience
 from vacancy_aggregator.domain.feed import FeedQuery
@@ -111,6 +111,10 @@ async def due_by_sets(
                 Vacancy.source_id == source_id,
                 Vacancy.group_id.in_(group_ids),
                 Vacancy.is_archived.is_(False),
+                ~exists().where(
+                    Exclusion.source_id == Vacancy.source_id,
+                    Exclusion.external_id == Vacancy.external_id,
+                ),
                 due,
             )
             .order_by(Vacancy.checked_at.asc().nulls_first(), Vacancy.id)
