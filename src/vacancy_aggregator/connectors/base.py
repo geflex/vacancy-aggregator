@@ -13,6 +13,7 @@ from urllib.parse import SplitResult, urlsplit
 from vacancy_aggregator.config import EnvSettings, Settings, SourceConfig
 from vacancy_aggregator.config.models import SourceBase
 from vacancy_aggregator.vacancy import NormalizedVacancy as NormalizedVacancy  # re-export
+from vacancy_aggregator.vacancy import WebInputs
 
 Cursor = dict[str, Any]
 
@@ -65,6 +66,28 @@ class RunContext:
     request_delay: tuple[float, float] = (1.5, 4.0)
     block_resources: bool = False
     new_cursor: Cursor | None = None
+
+    def partial_vacancy(
+        self,
+        external_id: str,
+        title: str,
+        url: str,
+        message: str,
+        exc: Exception | None,
+        published_at: datetime | None = None,
+    ) -> NormalizedVacancy[WebInputs]:
+        error = f"{self.source.platform}: vacancy {external_id}: {message}"
+        if exc is not None:
+            error += f": {type(exc).__name__}: {exc}"
+        self.log.warning("%s", error)
+        return NormalizedVacancy(
+            external_id=external_id,
+            title=title,
+            url=url,
+            published_at=published_at,
+            partially_fetched=True,
+            error=error,
+        )
 
     async def visit(
         self, external_id: str, title: str | None = None, published_at: datetime | None = None
@@ -161,3 +184,11 @@ class Connector(ABC):
 
     async def close(self) -> None:  # noqa: B027 - optional hook
         """Release clients/browsers."""
+
+
+class StopReason(Enum):
+    MAX_ITEMS = "MAX_ITEMS"
+    MAX_PAGES = "MAX_PAGES"
+    NO_NEXT_PAGE = "NO_NEXT_PAGE"
+    CAUGHT_UP = "CAUGHT_UP"
+    NO_CARDS = "NO_CARDS"

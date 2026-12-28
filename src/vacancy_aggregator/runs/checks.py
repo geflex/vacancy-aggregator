@@ -16,9 +16,12 @@ from vacancy_aggregator.config import Settings
 from vacancy_aggregator.config.models import SourceConfig
 from vacancy_aggregator.db.models import Vacancy
 from vacancy_aggregator.domain import revisions
+from vacancy_aggregator.domain.deletion import discard_unmatched_cards
 from vacancy_aggregator.domain.revisions import Kind, RevisionOrigin
 from vacancy_aggregator.domain.vacancies import upsert_vacancy
 from vacancy_aggregator.extract import extract_metadata
+from vacancy_aggregator.matching.keywords import match_keywords
+from vacancy_aggregator.runs.follow import keyword_text
 from vacancy_aggregator.vacancy import NormalizedVacancy
 
 log = logging.getLogger(__name__)
@@ -26,6 +29,7 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class CheckResult:
+    discarded: bool = False
     updated: bool = False
     closed: bool = False
     returned: bool = False
@@ -48,6 +52,21 @@ async def apply_item(
     """The platform served the vacancy: store it; an archive page closes it immediately."""
     was_archived = vacancy.is_archived
     item.external_id = vacancy.external_id
+    if vacancy.partially_fetched and not item.is_archived:
+        (match,) = await match_keywords(
+            session,
+            [keyword_text(item)],
+            settings.keywords_for(source),
+            settings.exclude_keywords_for(source),
+        )
+        since = now - settings.max_age_for(source)
+        too_old = item.published_at is not None and item.published_at < since
+        if too_old or not match.accepts_card(partial=item.partially_fetched):
+            protected = await discard_unmatched_cards(
+                session, source_id=source.id, external_ids={vacancy.external_id}
+            )
+            if not protected:
+                return CheckResult(discarded=True)
     own = [u for u in [item.metadata.get("tg.channel")] if u]
     text = f"{item.title}\n{item.description_text or ''}"
     extracted = extract_metadata(text, ignore_usernames=own)

@@ -301,6 +301,8 @@ const ARCHIVE_HELP = 'Сколько проверок подряд должны 
 /** A placeholder of an empty field: the value it inherits (spec 001 §8.4). */
 const inherited = (value: unknown) => `${value ?? 'нет'} (как в настройках)`
 
+const FOLLOW_PLATFORMS = ['hh', 'talanto', 'hirify', 'rvc', 'habr', 'geekjob', 'getmatch', 'hirehi', 'telegraph'] as const
+
 /** One source's settings (the card of a source, spec 001 §8.4); `defaults`: the saved global settings. */
 export function SourceForm({ source, defaults, onChange, onRemove }: {
   source: SourceDocument
@@ -335,8 +337,8 @@ export function SourceForm({ source, defaults, onChange, onRemove }: {
         )}
         {tg && (
           <MultiSelect label="Данные по ссылкам на" description="пост со ссылкой на одну вакансию площадки берёт её данные"
-            placeholder="не переходить" data={(['hh', 'talanto', 'hirify', 'rvc', 'habr', 'geekjob', 'getmatch', 'hirehi', 'telegraph'] as const).map((p) => ({ value: p, label: PLATFORM_LABELS[p] }))}
-            value={(source.follow_links as string[]) ?? []} onChange={(v) => set('follow_links', v.length ? v : undefined)} />
+            placeholder="не переходить" data={FOLLOW_PLATFORMS.map((p) => ({ value: p, label: PLATFORM_LABELS[p] }))}
+            value={(source.follow_links as string[]) ?? [...FOLLOW_PLATFORMS]} onChange={(v) => set('follow_links', v)} />
         )}
         <TagsInput label="Свои ключевые слова" description="вместо общих; пусто — общие" value={(source.keywords as string[]) ?? []}
           onChange={(v) => set('keywords', v.length ? v : undefined)} />

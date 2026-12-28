@@ -15,7 +15,7 @@ from typing import Any, Protocol
 
 from selectolax.lexbor import LexborHTMLParser
 
-from vacancy_aggregator.vacancy import NormalizedVacancy
+from vacancy_aggregator.vacancy import CardFieldsInput, CardHtmlInput, NormalizedVacancy, WebInputs
 
 
 class _Card(Protocol):
@@ -45,7 +45,7 @@ def _is_datetime(annotation: Any) -> bool:
     return annotation is datetime or datetime in args
 
 
-def card_input(card: Any) -> dict[str, Any]:
+def card_input(card: Any) -> CardHtmlInput | CardFieldsInput:
     """The card as input data: its HTML if it came from a search page, else its fields."""
     html = getattr(card, "html", "")
     if html:
@@ -60,14 +60,14 @@ def card_input(card: Any) -> dict[str, Any]:
 
 
 def card_from_input[C: _Card](
-    card_type: type[C], inputs: dict[str, Any], parse: Callable[[str], list[C]]
+    card_type: type[C], inputs: WebInputs, parse: Callable[[str], list[C]]
 ) -> C | None:
     """The card back: parsed from its HTML (by the connector's own `parse_cards`) or rebuilt."""
     data, external_id = inputs["card"], inputs["external_id"]
     if data is None:
         return None
     if "html" in data:
-        return next((c for c in parse(data["html"]) if c.external_id == external_id), None)
+        return next((c for c in parse(data["html"]) if c.external_id == external_id), None)  # type: ignore[typeddict-item]
     hints = typing.get_type_hints(card_type)
     fields = dict(data["fields"])
     for name, value in fields.items():
@@ -82,23 +82,22 @@ def web_inputs(
     detail: str,
     card: Any = None,
     fetched_at: datetime | None = None,
-) -> dict[str, Any]:
+) -> WebInputs:
     """`card`: only where the vacancy takes data from it (a title, a link, a date). The pages
     are kept slim: the item is parsed from these very data, so a run and a re-parse agree."""
     return {
         "parser": platform,
         "external_id": external_id,
-        "fetched_at": (fetched_at or datetime.now(UTC)).isoformat(),
+        "fetched_at": (datetime.now(UTC) if fetched_at is None else fetched_at).isoformat(),
         "detail": slim_html(detail),
         "card": card_input(card) if card is not None else None,
     }
 
 
-def fetched_at(inputs: dict[str, Any]) -> datetime:
+def fetched_at(inputs: WebInputs) -> datetime:
     return datetime.fromisoformat(inputs["fetched_at"])
 
 
-def with_inputs(item: NormalizedVacancy | None, inputs: dict[str, Any]) -> NormalizedVacancy | None:
-    if item is not None:
-        item.inputs = inputs
+def with_inputs(item: NormalizedVacancy, inputs: WebInputs) -> NormalizedVacancy:
+    item.inputs = inputs
     return item

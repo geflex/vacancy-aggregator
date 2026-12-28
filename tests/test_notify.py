@@ -1,9 +1,9 @@
 """Spec 039: the batch permission and the template message of a run."""
 
 from vacancy_aggregator.config.models import NotificationRun, NotificationSettings
+from vacancy_aggregator.domain.run_lists import format_salary
 from vacancy_aggregator.notify.telegram_bot import should_notify
 from vacancy_aggregator.runs.pipeline import RunResult
-from vacancy_aggregator.runs.results import format_salary
 
 
 def result(source="hh", status="success", created=0, trigger="schedule", error=None):

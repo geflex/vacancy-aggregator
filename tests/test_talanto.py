@@ -23,7 +23,7 @@ NOW = datetime(2026, 10, 27, 12, 0, tzinfo=UTC)
 def _vacancy(short_id: str):
     path = FIXTURES / f"detail-{short_id}.html"
     detail = parse_detail(path.read_text(encoding="utf-8"), NOW)
-    card = Card(external_id=f"{short_id}-uuid", path=f"/jobs/{short_id}-uuid", label="")
+    card = Card(external_id=f"{short_id}-uuid", path=f"/jobs/{short_id}-uuid", title="")
     return to_vacancy(card, detail)
 
 
@@ -77,9 +77,30 @@ def test_locked_company_is_dropped() -> None:
 
 
 def test_closed_vacancy_is_not_a_vacancy() -> None:
-    """HTTP 410 "Вакансия закрыта": None, so a refresh archives it and keeps the data."""
+    """The closed page has no live vacancy data. fetch_one handles its HTTP status."""
     html = (FIXTURES / "closed-d09db42f.html").read_text(encoding="utf-8")
     assert parse_detail(html, NOW) is None
+
+
+@pytest.mark.parametrize("status", [200, 410])
+async def test_closed_page_http_status_distinguishes_miss_from_gone(monkeypatch, status):
+    from unittest.mock import AsyncMock, MagicMock, Mock
+
+    from vacancy_aggregator.connectors import talanto
+    from vacancy_aggregator.connectors.base import GoneError, StoredVacancy
+
+    html = (FIXTURES / "closed-d09db42f.html").read_text(encoding="utf-8")
+    browser = MagicMock()
+    browser.return_value.__aenter__.return_value.content = AsyncMock(return_value=html)
+    monkeypatch.setattr(talanto, "browser_context", browser)
+    monkeypatch.setattr(talanto, "open_start", AsyncMock(return_value=Mock(status=status)))
+    stored = StoredVacancy("d09db42f", None, "Developer", None)
+    connector = talanto.TalantoConnector()
+    if status == 410:
+        with pytest.raises(GoneError, match="410"):
+            await connector.fetch_one(Mock(), stored)
+    else:
+        assert await connector.fetch_one(Mock(), stored) is None
 
 
 def test_hybrid() -> None:

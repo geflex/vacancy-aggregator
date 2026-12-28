@@ -66,7 +66,7 @@ def apply_followed(
     """The platform data replaces the post's (§4); the post's link, date and `tg.*` stay."""
     own = {k: v for k, v in post.metadata.items() if k.startswith("tg.")}
     follow = _follow(target, 0, None)
-    inputs = None
+    inputs: dict[str, Any] | None = None
     if post.inputs is not None:
         inputs = {
             "parser": "follow",

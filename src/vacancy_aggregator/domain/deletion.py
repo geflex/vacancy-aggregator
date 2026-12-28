@@ -2,12 +2,27 @@
 
 from collections.abc import Sequence
 
-from sqlalchemy import ColumnElement, delete, func, select, update
+from sqlalchemy import ColumnElement, delete, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
-from vacancy_aggregator.db.models import Application, Exclusion, Vacancy, VacancyGroup
+from vacancy_aggregator.db.models import (
+    Application,
+    ChatThread,
+    CoverLetterDraft,
+    CvAdaptation,
+    CvDocument,
+    CvVariant,
+    Exclusion,
+    FeedReviewItem,
+    FeedReviewMark,
+    InterviewSession,
+    LinkRejection,
+    LlmGeneration,
+    Vacancy,
+    VacancyGroup,
+)
 from vacancy_aggregator.db.session import rowcount
 from vacancy_aggregator.domain.applications import Released
 from vacancy_aggregator.domain.groups import repair_groups
@@ -110,6 +125,70 @@ async def delete_vacancies(
     await session.flush()
     await repair_groups(session, groups)
     return len(rows)
+
+
+async def _has_user_data(session: AsyncSession, *, vacancy: Vacancy, group: VacancyGroup) -> bool:
+    if (
+        vacancy.manual_metadata
+        or vacancy.filled_previous
+        or group.notes
+        or group.priority
+        or group.hidden
+        or group.resolutions
+        or group.returned_at
+    ):
+        return True
+
+    # Deleting a card can cascade to user data or detach it from the vacancy.
+    references = (
+        Application.vacancy_id,
+        ChatThread.vacancy_id,
+        ChatThread.context_vacancy_id,
+        CoverLetterDraft.vacancy_id,
+        CvVariant.vacancy_id,
+        CvDocument.vacancy_id,
+        CvAdaptation.vacancy_id,
+        InterviewSession.vacancy_id,
+        LlmGeneration.vacancy_id,
+        LinkRejection.vacancy_id,
+        LinkRejection.other_id,
+        FeedReviewItem.target_vacancy_id,
+    )
+    used = or_(
+        exists().where(Vacancy.group_id == group.id, Vacancy.id != vacancy.id),
+        exists().where(FeedReviewItem.position_id == group.id),
+        exists().where(FeedReviewMark.position_id == group.id),
+        *(exists().where(column == vacancy.id) for column in references),
+    )
+    return bool(await session.scalar(select(used)))
+
+
+async def discard_unmatched_cards(
+    session: AsyncSession, *, source_id: str, external_ids: set[str]
+) -> set[str]:
+    """Delete only untouched partials. Return protected IDs that should still get details."""
+    if not external_ids:
+        return set()
+    rows = await session.execute(
+        select(Vacancy, VacancyGroup)
+        .join(VacancyGroup, VacancyGroup.id == Vacancy.group_id)
+        .where(
+            Vacancy.source_id == source_id,
+            Vacancy.external_id.in_(external_ids),
+            Vacancy.partially_fetched.is_(True),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    keep = set()
+    discard = []
+    for vacancy, group in rows:
+        if await _has_user_data(session, vacancy=vacancy, group=group):
+            keep.add(vacancy.external_id)
+        else:
+            discard.append(vacancy.id)
+    await delete_vacancies(session, discard, exclude=False)
+    return keep
 
 
 async def remove_exclusions(session: AsyncSession, ids: Sequence[int]) -> int:

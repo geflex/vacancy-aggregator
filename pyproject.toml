@@ -76,6 +76,7 @@ files = ["src"]
 plugins = ["pydantic.mypy"]
 warn_unused_ignores = true
 warn_redundant_casts = true
+check_untyped_defs = true
 
 [[tool.mypy.overrides]]
 # Libraries without type information.

@@ -30,12 +30,18 @@ from vacancy_aggregator.connectors.base import (
     GoneError,
     NormalizedVacancy,
     RunContext,
+    StopReason,
     StoredVacancy,
     Visit,
     on_site,
     source_as,
 )
-from vacancy_aggregator.connectors.browser import Recorder, browser_context, pause
+from vacancy_aggregator.connectors.browser import (
+    Recorder,
+    browser_context,
+    check_not_blocked,
+    pause,
+)
 from vacancy_aggregator.connectors.htmltext import html_to_text
 from vacancy_aggregator.connectors.human import click, open_start, read_pause
 from vacancy_aggregator.connectors.web_inputs import (
@@ -45,6 +51,7 @@ from vacancy_aggregator.connectors.web_inputs import (
     with_inputs,
 )
 from vacancy_aggregator.fields import seniority_from_title, skill_list
+from vacancy_aggregator.vacancy import WebInputs
 
 BASE = "https://app.rvc.global"
 
@@ -292,7 +299,7 @@ def masked_id_of(vacancy: StoredVacancy) -> str | None:
     return masked
 
 
-def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
+def from_inputs(inputs: WebInputs) -> NormalizedVacancy | None:
     """The vacancy from its input data (spec 028 §3.5); None if the page shows no vacancy."""
     now = fetched_at(inputs)
     detail = parse_detail(inputs["detail"], now)
@@ -302,9 +309,148 @@ def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
     return with_inputs(to_vacancy(card, detail), inputs)
 
 
+class RvcFeedScraper:
+    def __init__(
+        self,
+        ctx: RunContext,
+        page: Page,
+        recorder: Recorder,
+        seen: set[str],
+        preset_no: int,
+    ) -> None:
+        self._ctx = ctx
+        self._page = page
+        self._recorder = recorder
+        self._seen = seen
+        self._preset_no = preset_no
+        self._next_broken = False
+        self.stop_reason: StopReason | None = None
+        self.page_no = 0
+
+    async def __aiter__(self) -> AsyncIterator[NormalizedVacancy]:
+        ctx, page = self._ctx, self._page
+        while True:
+            html = await page.content()
+            self._recorder.save_page(f"list-p{self._preset_no}-{self.page_no}.html", html)
+            cards = parse_cards(html, datetime.now(UTC))
+            if not cards:
+                # Newest first: a page without new or in-window cards means we caught up.
+                if not self.page_no and re.search(r">\s*0\s+jobs\s*<", html):
+                    self.stop_reason = StopReason.NO_CARDS
+                    return
+                raise ConnectorError(
+                    "rvc: на странице поиска нет карточек вакансий — возможно, изменился сайт"
+                )
+
+            fresh = 0
+            for card in cards:
+                if card.published_at and card.published_at < ctx.since:
+                    self.stop_reason = StopReason.CAUGHT_UP
+                    return
+                if card.external_id in self._seen:
+                    continue
+                visit = await ctx.visit(card.external_id, card.title, card.published_at)
+                if visit is Visit.KNOWN:
+                    continue
+                fresh += 1  # new: the page is not caught up yet
+                self._seen.add(card.external_id)
+                vacancy = await self._open(card)
+                yield vacancy
+                if len(self._seen) >= ctx.max_items:
+                    self.stop_reason = StopReason.MAX_ITEMS
+                    return
+
+            if not fresh:
+                self.stop_reason = StopReason.CAUGHT_UP
+                return
+            if not await self._next_page(cards):
+                self.stop_reason = StopReason.NO_NEXT_PAGE
+                return
+            self.page_no += 1
+
+    async def _open(self, card: Card) -> NormalizedVacancy:
+        """Click the card; the side panel shows the vacancy and the URL gets `job=<maskedId>`."""
+
+        page = self._page
+
+        def partial(msg: str, err: Exception | None) -> NormalizedVacancy:
+            return self._ctx.partial_vacancy(
+                card.external_id, card.title, card.url, msg, err, card.published_at
+            )
+
+        await pause()
+        try:
+            await click(page, page.locator(f'{CARD}[data-job-masked-id="{card.masked_id}"]'))
+            await page.wait_for_url(re.compile(f"job={re.escape(card.masked_id)}"), timeout=15_000)
+            await (
+                page.locator(DETAIL_TITLE).filter(has_text=card.title[:40]).wait_for(timeout=15_000)
+            )
+        except ConnectorError:
+            raise
+        except Exception as exc:
+            await check_not_blocked(page, "rvc")
+            if "/vacancy/view/" in page.url:  # the app opened the full page: back to the list
+                await page.go_back()
+            return partial("vacancy did not open", exc)
+        html = await page.content()
+        self._recorder.save_page(f"detail-{card.external_id}.html", html)
+        vacancy = from_inputs(web_inputs("rvc", card.external_id, html, card))
+        if vacancy is None:
+            return partial("no details on a page", None)
+        await read_pause(len(vacancy.description_html or ""))
+        return vacancy
+
+    async def _next_page(self, cards: list[Card]) -> bool:
+        """'Next' in the pagination, else 'Load more'; waits for the new cards.
+
+        After hydration the site's pagination links may only change the URL and keep the list
+        (seen 2026-10-27) — a person would then press "Load more", and so do we for the rest of
+        the run.
+        """
+        page, logger = self._page, self._ctx.log
+
+        first = cards[0].masked_id
+        count = await page.locator(CARD).count()
+        next_button = page.locator("button, a").filter(has_text=re.compile(r"^\s*Next\s*$"))
+        next_button_found = await next_button.count()
+
+        if self._next_broken:
+            logger.info("'next page' button is broken, using 'Load more'")
+        elif not next_button_found:
+            logger.info("No 'next page' button found, using 'Load more'")
+
+        if not self._next_broken and await next_button.count():
+            await pause()
+            logger.info("Clicking the 'next page' button")
+            await click(page, next_button.first)
+            try:
+                await page.wait_for_function(
+                    f"""() => {{
+                        const c = document.querySelector('{CARD}');
+                        return c && c.getAttribute('data-job-masked-id') !== {first!r};
+                    }}""",
+                    timeout=10_000,
+                )
+                return True
+            except PlaywrightTimeout:
+                logger.info("rvc: the pagination did not change the list, using 'Load more'")
+                self._next_broken = True
+        more = page.locator("button").filter(has_text=re.compile(r"Load more", re.I))
+        if await more.count():
+            await pause()
+            logger.info("Clicking the 'Load more' button")
+            await click(page, more.first)
+            await page.wait_for_function(
+                f"() => document.querySelectorAll('{CARD}').length > {count}", timeout=20_000
+            )
+            return True
+        else:
+            logger.info("No 'Load more' button found")
+        return False
+
+
 class RvcConnector(Connector):
     platform: ClassVar[str] = "rvc"
-    _next_broken: bool = False
 
     async def fetch(self, ctx: RunContext) -> AsyncIterator[NormalizedVacancy]:
         recorder = Recorder(ctx)
@@ -318,41 +464,13 @@ class RvcConnector(Connector):
                     await pause()
                 await open_start(page, search_url(params), site="rvc")
                 await self._dismiss_cookies(page)
-                page_no = 0
-                while True:
-                    html = await page.content()
-                    recorder.save_page(f"list-p{preset_no}-{page_no}.html", html)
-                    cards = parse_cards(html, datetime.now(UTC))
-                    if not cards:
-                        if page_no == 0 and re.search(r">\s*0\s+jobs\s*<", html):
-                            break  # nothing matches the preset
-                        raise ConnectorError(
-                            "rvc: на странице поиска нет карточек вакансий — "
-                            "возможно, изменился сайт"
-                        )
-                    fresh, too_old = 0, False
-                    for card in cards:
-                        if card.published_at and card.published_at < ctx.since:
-                            too_old = True
-                            break
-                        if card.external_id in seen:
-                            continue
-                        visit = await ctx.visit(card.external_id, card.title, card.published_at)
-                        if visit is Visit.KNOWN:
-                            continue
-                        fresh += 1  # new: the page is not caught up yet
-                        seen.add(card.external_id)
-                        vacancy = await self._open(page, card, ctx, recorder)
-                        if vacancy is not None:
-                            yield vacancy
-                        if len(seen) >= ctx.max_items:
-                            break
-                    # Newest first: a page without new or in-window cards means we caught up.
-                    if too_old or not fresh or len(seen) >= ctx.max_items:
-                        break
-                    if not await self._next_page(page, cards, ctx):
-                        break
-                    page_no += 1
+                feed = RvcFeedScraper(ctx, page, recorder, seen, preset_no)
+                async for vacancy in feed:
+                    yield vacancy
+                if feed.stop_reason:
+                    ctx.log.info(
+                        "Parsing stopped on page %s. Reason: %s", feed.page_no, feed.stop_reason
+                    )
 
     async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
         """The site's own link to a vacancy: the list with `job=<maskedId>` in the side panel."""
@@ -394,63 +512,3 @@ class RvcConnector(Connector):
             return
         with contextlib.suppress(PlaywrightTimeout, PlaywrightError):
             await click(page, button)
-
-    async def _open(
-        self, page: Page, card: Card, ctx: RunContext, recorder: Recorder
-    ) -> NormalizedVacancy | None:
-        """Click the card; the side panel shows the vacancy and the URL gets `job=<maskedId>`."""
-        await pause()
-        await click(page, page.locator(f'{CARD}[data-job-masked-id="{card.masked_id}"]'))
-        try:
-            await page.wait_for_url(re.compile(f"job={re.escape(card.masked_id)}"), timeout=15_000)
-            await (
-                page.locator(DETAIL_TITLE).filter(has_text=card.title[:40]).wait_for(timeout=15_000)
-            )
-        except Exception:
-            ctx.log.warning("rvc: vacancy %s did not open, skipped", card.masked_id)
-            if "/vacancy/view/" in page.url:  # the app opened the full page: back to the list
-                await page.go_back()
-            return None
-        html = await page.content()
-        recorder.save_page(f"detail-{card.external_id}.html", html)
-        vacancy = from_inputs(web_inputs("rvc", card.external_id, html, card))
-        if vacancy is None:
-            ctx.log.warning("rvc: no details for %s", card.masked_id)
-            return None
-        await read_pause(len(vacancy.description_html or ""))
-        return vacancy
-
-    async def _next_page(self, page: Page, cards: list[Card], ctx: RunContext) -> bool:
-        """'Next' in the pagination, else 'Load more'; waits for the new cards.
-
-        After hydration the site's pagination links may only change the URL and keep the list
-        (seen 2026-10-27) — a person would then press "Load more", and so do we for the rest of
-        the run.
-        """
-        first = cards[0].masked_id
-        count = await page.locator(CARD).count()
-        next_button = page.locator("button, a").filter(has_text=re.compile(r"^\s*Next\s*$"))
-        if not self._next_broken and await next_button.count():
-            await pause()
-            await click(page, next_button.first)
-            try:
-                await page.wait_for_function(
-                    f"""() => {{
-                        const c = document.querySelector('{CARD}');
-                        return c && c.getAttribute('data-job-masked-id') !== {first!r};
-                    }}""",
-                    timeout=10_000,
-                )
-                return True
-            except PlaywrightTimeout:
-                ctx.log.info("rvc: the pagination did not change the list, using 'Load more'")
-                self._next_broken = True
-        more = page.locator("button").filter(has_text=re.compile(r"Load more", re.I))
-        if await more.count():
-            await pause()
-            await click(page, more.first)
-            await page.wait_for_function(
-                f"() => document.querySelectorAll('{CARD}').length > {count}", timeout=20_000
-            )
-            return True
-        return False

@@ -12,7 +12,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, get_args
+from typing import Any
 
 import httpx
 from pydantic import TypeAdapter
@@ -20,7 +20,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.config import EnvSettings, Settings, SourceConfig
-from vacancy_aggregator.config.models import MANUAL_SOURCE_ID, FollowPlatform
+from vacancy_aggregator.config.models import FOLLOW_PLATFORMS, MANUAL_SOURCE_ID
 from vacancy_aggregator.connectors.base import (
     DEFAULT_OPTIONS,
     ConnectorError,
@@ -35,6 +35,7 @@ from vacancy_aggregator.domain import revisions
 from vacancy_aggregator.domain.same_page import TELEGRAM, find_existing
 from vacancy_aggregator.domain.vacancies import upsert_vacancy
 from vacancy_aggregator.extract import extract_metadata
+from vacancy_aggregator.runs.common import ConnectorFactory
 from vacancy_aggregator.runs.follow import (
     ARTICLES,
     Follower,
@@ -42,7 +43,7 @@ from vacancy_aggregator.runs.follow import (
     one_vacancy_context,
     with_redirects,
 )
-from vacancy_aggregator.runs.pipeline import ConnectorFactory, default_connector_factory
+from vacancy_aggregator.runs.pipeline import default_connector_factory
 from vacancy_aggregator.runs.queue import CHANNEL
 from vacancy_aggregator.telegram_links import (
     InvalidTelegramLink,
@@ -54,7 +55,7 @@ from vacancy_aggregator.telegram_links import (
 log = logging.getLogger(__name__)
 
 TRIGGER = "add_by_link"
-FOLLOW_ALL = list(get_args(FollowPlatform))  # a post added by a link follows every platform
+FOLLOW_ALL = list(FOLLOW_PLATFORMS)  # a post added by a link follows every platform
 NOT_RECOGNIZED = "Ссылка не на вакансию поддерживаемой площадки или пост Telegram"
 
 
@@ -118,7 +119,7 @@ def settings_source(settings: Settings, ref: LinkRef, chosen: str | None) -> Sou
     return next((s for s in sources if s.id == chosen), sources[0] if sources else None)
 
 
-def _synthetic(platform: str, **values: Any) -> SourceConfig:
+def _build_synthetic_source_config(platform: str, **values: Any) -> SourceConfig:
     """A source with the global settings, for a platform without sources of its own."""
     data = {"id": f"by_link_{platform}", "platform": platform, **values}
     return TypeAdapter(SourceConfig).validate_python(data)
@@ -178,9 +179,9 @@ async def load(
         if source is None:
             # telegra.ph has no sources and no settings of its own: any context will do.
             source = (
-                _synthetic(TELEGRAM, url="https://t.me/telegram")
+                _build_synthetic_source_config(TELEGRAM, url="https://t.me/telegram")
                 if (ref.platform == ARTICLES)
-                else _synthetic(ref.platform)
+                else _build_synthetic_source_config(ref.platform)
             )
         stored = StoredVacancy(ref.key.split(":", 1)[1], ref.url, "", None)
         item = await _fetch_one(connector_factory, ref.platform, source, stored, settings, env,
@@ -190,7 +191,11 @@ async def load(
         item = dataclasses.replace(item, followed_url=ref.url)
     else:
         update = {"url": ref.post.chat_url}
-        source = source.model_copy(update=update) if source else _synthetic(TELEGRAM, **update)
+        source = (
+            source.model_copy(update=update)
+            if source
+            else _build_synthetic_source_config(TELEGRAM, **update)
+        )
         stored = StoredVacancy(str(ref.post.message_id), ref.url, "", None)
         item = await _fetch_one(connector_factory, TELEGRAM, source, stored, settings, env,
                                 options)  # fmt: skip
@@ -229,7 +234,7 @@ async def _fetch_one(
                 one_vacancy_context(source, settings, env, options), stored
             )
         except UnavailableError:
-            return None  # hidden from search on the platform: gone for us (spec 029 §4.4)
+            return None  # No search card to recover from when adding by link.
     finally:
         await connector.close()
 

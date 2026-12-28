@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, exists, func, or_, select
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vacancy_aggregator.config.models import (
@@ -76,6 +76,180 @@ async def _hide_for_language(session: AsyncSession, vacancy: Vacancy) -> None:
     await groups.ensure_snapshot(session, group, fresh=True)
 
 
+def _content_values(item: NormalizedVacancy, metadata: dict, origin: Any) -> dict[str, Any]:
+    return {
+        "title": item.title,
+        "url": item.url,
+        "description_text": item.description_text,
+        "description_html": item.description_html,
+        "published_at": item.published_at,
+        "source_metadata": metadata,
+        "metadata_origin": origin,
+        "is_archived": item.is_archived,
+        "followed_url": item.followed_url,
+        "platform_skills": platform_skill_names(item.metadata),
+    }
+
+
+async def _create_vacancy(
+    session: AsyncSession,
+    source_id: str,
+    item: NormalizedVacancy,
+    metadata: dict[str, Any],
+    origin: dict[str, Any],
+    version: str,
+    now: datetime,
+    dedup: DedupSettings | None,
+    language: VacancyLanguageSettings | None,
+) -> UpsertResult:
+    vacancy = Vacancy(
+        source_id=source_id,
+        external_id=item.external_id,
+        raw=item.raw,
+        # Spec 048 §3.1: a new vacancy's range is the date the platform gave, if any.
+        first_published_at=item.published_at,
+        last_published_at=item.published_at,
+        first_seen_at=now,
+        last_seen_at=now,
+        updated_at=now,
+        skills_version=version,
+        checked_at=now,
+        partially_fetched=item.partially_fetched,
+        error=item.error,
+        **_content_values(item, metadata, origin),
+    )
+    position_sync.new_vacancy(session, vacancy)
+    await position_sync.apply(session)
+
+    if item.inputs is not None:
+        await revisions.save_inputs(session, vacancy.id, item.inputs)
+    await index_vacancy(session, vacancy.id)
+
+    # The same page added by a link (spec 023 §3.1): a confirmed link, no auto link needed.
+    same_page = await link_same_page(session, vacancy.id)
+    linked = False
+    if dedup is not None:
+        await store_similar(session, vacancy.id, dedup)
+        if not same_page:
+            linked = await auto_link(session, vacancy.id, dedup)
+
+    auto_hidden = (
+        language is not None
+        and language.mode == "hide"
+        and not (linked or same_page)
+        and not language_allowed(metadata.get("language"), language.allowed)
+    )
+    if auto_hidden:
+        await _hide_for_language(session, vacancy)
+    await position_sync.apply(session)
+
+    return UpsertResult("created", vacancy.id, linked, auto_hidden=auto_hidden, first_seen_at=now)
+
+
+async def _archive_vacancy(session, existing, revision, now) -> UpsertResult:
+    """The platform's archive page: close the vacancy, keep the data we have (spec 036 §5.1)."""
+    existing.last_seen_at = now
+    existing.checked_at = now
+    existing.misses = 0
+
+    if existing.is_archived:
+        return UpsertResult("unchanged", existing.id, first_seen_at=existing.first_seen_at)
+
+    run_id = revision.run_id if revision is not None else None
+    await revisions.record_closed(session, existing, run_id, now)
+    existing.is_archived = True
+    existing.updated_at = now
+    position_sync.touch(session, existing)
+    await position_sync.apply(session)
+    return UpsertResult("updated", existing.id, first_seen_at=existing.first_seen_at)
+
+
+async def _update_vacancy(
+    session: AsyncSession,
+    existing: Vacancy,
+    item: NormalizedVacancy,
+    metadata: dict[str, Any],
+    origin: dict[str, Any],
+    version: str,
+    filled: dict[str, Any],
+    now: datetime,
+    dedup: DedupSettings | None,
+    revision: revisions.RevisionOrigin | None,
+    hiding: HidingSettings | None,
+) -> UpsertResult:
+    new_values = _content_values(item, metadata, origin)
+
+    # Деталка в этом прогоне не открылась (item.partially_fetched=True), но
+    # раньше уже открывалась (existing.partially_fetched=False) — полные данные
+    # не перезаписываем данными из ленты. partially_fetched монотонный:
+    # false никогда не вернётся в true.
+    skip_content = item.partially_fetched and not existing.partially_fetched
+
+    if skip_content:
+        changed = False
+        text_changed = False
+    else:
+        # Spec 048 §3.1: a republication widens the range, an empty date keeps it.
+        publications.remember(existing, item.published_at)
+        changed = any(getattr(existing, f) != new_values[f] for f in _CONTENT_FIELDS)
+        text_changed = (existing.title, existing.description_text) != (
+            item.title,
+            item.description_text,
+        )
+
+    recorded = (
+        await revisions.record(session, existing, item, revision, now)
+        if revision is not None and not skip_content
+        else None
+    )
+    if item.inputs is not None and not skip_content:
+        await revisions.save_inputs(session, existing.id, item.inputs)
+
+    # Наблюдение в этом прогоне — всегда, даже если контент не перезаписываем.
+    existing.last_seen_at = now
+    existing.checked_at = now
+
+    # error — информационное поле: отражаем результат последней попытки.
+    existing.error = item.error
+
+    # Collection applies the shared miss/close policy after saving the card (056 §5).
+    if not item.partially_fetched:
+        existing.misses = 0
+        existing.partially_fetched = False  # монотонный: true → false, обратно никогда
+
+    if not skip_content:
+        existing.raw = item.raw
+        existing.skills_version = version
+        if existing.filled_previous != filled:
+            # Auxiliary data: it does not make the vacancy «updated» (spec 047 §6.3).
+            existing.filled_previous = filled
+
+    if changed:
+        for key, value in new_values.items():
+            setattr(existing, key, value)
+        existing.updated_at = now
+        position_sync.touch(session, existing)
+    await position_sync.apply(session)
+
+    returned = (
+        recorded is not None
+        and hiding is not None
+        and await hide_watch.check(session, existing, recorded, item, hiding, now)
+    )
+
+    if text_changed:
+        await index_vacancy(session, existing.id)
+        if dedup is not None:
+            await store_similar(session, existing.id, dedup)
+
+    return UpsertResult(
+        "updated" if changed else "unchanged",
+        existing.id,
+        returned=returned,
+        first_seen_at=existing.first_seen_at,
+    )
+
+
 async def upsert_vacancy(
     session: AsyncSession,
     source_id: str,
@@ -94,134 +268,33 @@ async def upsert_vacancy(
     `hide`, a new vacancy alone in its position and not in an allowed language is hidden
     (spec 030 §7): only collection passes it, adding by a link and by hand do not.
     """
+    now = datetime.now(UTC)
     registry, places = current_registry(), current_places()
     version = extraction_version(registry, current_specializations(), places)
     metadata, origin = build_source_metadata(item.metadata, extracted or {}, registry)
     apply_remote_country(metadata, origin, item.raw, places)
-    now = datetime.now(UTC)
 
     existing = await session.scalar(
         select(Vacancy)
         .where(Vacancy.source_id == source_id, Vacancy.external_id == item.external_id)
         .with_for_update()
     )
-    # The hand fill's values survive the collection; what the platform gives this time is kept
-    # for «вернуть исходное» (spec 047 §6.3).
+
     filled = dict(existing.filled_previous or {}) if existing else {}
     if existing is not None:
         metadata, origin, filled = keep_filled(
             existing.source_metadata, existing.metadata_origin, filled, metadata, origin
         )
     apply_place(metadata, origin, existing.manual_metadata if existing else None, places)
-    new_values: dict[str, Any] = {
-        "title": item.title,
-        "url": item.url,
-        "description_text": item.description_text,
-        "description_html": item.description_html,
-        "published_at": item.published_at,
-        "source_metadata": metadata,
-        "metadata_origin": origin,
-        "is_archived": item.is_archived,
-        "followed_url": item.followed_url,
-        "platform_skills": platform_skill_names(item.metadata),
-    }
+
     if existing is None:
-        vacancy = Vacancy(
-            source_id=source_id,
-            external_id=item.external_id,
-            raw=item.raw,
-            # Spec 048 §3.1: a new vacancy's range is the date the platform gave, if any.
-            first_published_at=item.published_at,
-            last_published_at=item.published_at,
-            first_seen_at=now,
-            last_seen_at=now,
-            updated_at=now,
-            skills_version=version,
-            checked_at=now,
-            **new_values,
+        return await _create_vacancy(
+            session, source_id, item, metadata, origin, version, now, dedup, language
         )
-        position_sync.new_vacancy(session, vacancy)
-        await position_sync.apply(session)
-        if item.inputs is not None:
-            await revisions.save_inputs(session, vacancy.id, item.inputs)
-        await index_vacancy(session, vacancy.id)
-        # The same page added by a link (spec 023 §3.1): a confirmed link, no auto link needed.
-        same_page = await link_same_page(session, vacancy.id)
-        linked = False
-        if dedup is not None:
-            await store_similar(session, vacancy.id, dedup)
-            if not same_page:
-                linked = await auto_link(session, vacancy.id, dedup)
-        auto_hidden = (
-            language is not None
-            and language.mode == "hide"
-            and not (linked or same_page)
-            and not language_allowed(metadata.get("language"), language.allowed)
-        )
-        if auto_hidden:
-            await _hide_for_language(session, vacancy)
-        await position_sync.apply(session)
-        return UpsertResult(
-            "created", vacancy.id, linked, auto_hidden=auto_hidden, first_seen_at=now
-        )
-
     if item.is_archived:
-        # The platform's archive page: close the vacancy, keep the data we have (spec 036 §5.1).
-        existing.last_seen_at = now
-        existing.checked_at = now
-        existing.misses = 0
-        if not existing.is_archived:
-            run_id = revision.run_id if revision is not None else None
-            await revisions.record_closed(session, existing, run_id, now)
-            existing.is_archived = True
-            existing.updated_at = now
-            position_sync.touch(session, existing)
-            await position_sync.apply(session)
-            return UpsertResult("updated", existing.id, first_seen_at=existing.first_seen_at)
-        return UpsertResult("unchanged", existing.id, first_seen_at=existing.first_seen_at)
-
-    # Spec 048 §3.1: a republication widens the range, an empty date keeps it.
-    publications.remember(existing, item.published_at)
-    changed = any(getattr(existing, f) != new_values[f] for f in _CONTENT_FIELDS)
-    text_changed = (existing.title, existing.description_text) != (
-        item.title,
-        item.description_text,
-    )
-    recorded = (
-        await revisions.record(session, existing, item, revision, now)
-        if revision is not None
-        else None
-    )
-    if item.inputs is not None:
-        await revisions.save_inputs(session, existing.id, item.inputs)
-    existing.last_seen_at = now
-    existing.checked_at = now
-    existing.misses = 0
-    existing.raw = item.raw
-    existing.skills_version = version
-    if existing.filled_previous != filled:
-        # Auxiliary data: it does not make the vacancy «updated» (spec 047 §6.3).
-        existing.filled_previous = filled
-    if changed:
-        for key, value in new_values.items():
-            setattr(existing, key, value)
-        existing.updated_at = now
-        position_sync.touch(session, existing)
-    await position_sync.apply(session)
-    returned = (
-        recorded is not None
-        and hiding is not None
-        and await hide_watch.check(session, existing, recorded, item, hiding, now)
-    )
-    if text_changed:
-        await index_vacancy(session, existing.id)
-        if dedup is not None:
-            await store_similar(session, existing.id, dedup)
-    return UpsertResult(
-        "updated" if changed else "unchanged",
-        existing.id,
-        returned=returned,
-        first_seen_at=existing.first_seen_at,
+        return await _archive_vacancy(session, existing, revision, now)
+    return await _update_vacancy(
+        session, existing, item, metadata, origin, version, filled, now, dedup, revision, hiding
     )
 
 
@@ -253,7 +326,7 @@ async def is_stored(session: AsyncSession, source_id: str, external_id: str) -> 
 async def is_known(session: AsyncSession, source_id: str, external_id: str) -> bool:
     """Already stored or excluded — lets connectors stop paging early.
 
-    A stored vacancy without a description counts as unknown: the connector opens it again and
+    An active vacancy without a description counts as unknown: the connector opens it again and
     the upsert completes it (e.g. pages where the description failed to load).
     """
     stmt = select(
@@ -261,7 +334,12 @@ async def is_known(session: AsyncSession, source_id: str, external_id: str) -> b
             exists().where(
                 Vacancy.source_id == source_id,
                 Vacancy.external_id == external_id,
-                Vacancy.description_text.is_not(None),
+                or_(
+                    Vacancy.is_archived.is_(True),
+                    and_(
+                        Vacancy.description_text.is_not(None), Vacancy.partially_fetched.is_(False)
+                    ),
+                ),
             ),
             exists().where(Exclusion.source_id == source_id, Exclusion.external_id == external_id),
         )

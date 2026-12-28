@@ -203,6 +203,7 @@ def divergence(
                     after=getattr(new, field),
                 )
             )
+    # TODO: use changes.extend(_regords(...)) instead of mutating `changes` inside
     _records(
         changes, "Шапка", old.contacts, new.contacts, lambda c: c.id, lambda c: f"{c.label} {c.url}"
     )

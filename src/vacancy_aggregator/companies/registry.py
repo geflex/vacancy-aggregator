@@ -220,7 +220,7 @@ class Ref:
     notes: str
 
 
-async def refs_of(session: AsyncSession, raws: Iterable[Any]) -> dict[str, Ref]:
+async def refs_of(session: AsyncSession, raws: Iterable[str]) -> dict[str, Ref]:
     """Raw spelling → its company, for spellings in the registry."""
     wanted = list({r for r in raws if isinstance(r, str) and r.strip()})
     if not wanted:

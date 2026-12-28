@@ -98,3 +98,5 @@ specs/
 | 053 | [Память и дополнительные сведения профиля](053-memory-profile-extra/spec.md) | Implemented |
 | 054 | [Разбор ленты: экран решений](054-review-screen/spec.md) | Implemented |
 | 055 | [Команда как пресет: модели и параметры провайдера, единый `llm.yaml`](055-llm-command-preset/spec.md) | Implemented |
+| 056 | [Сбор вакансий, которые не открылись в выдаче](056-recheck-skipped/spec.md) | Implemented |
+| 057 | [Читаемость backend и постепенный рефакторинг](057-backend-readability/spec.md) | Draft |

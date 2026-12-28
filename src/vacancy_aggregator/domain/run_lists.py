@@ -1,9 +1,8 @@
 """The lists a run leaves behind (spec 039 §4): saving, the history and the digest input."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
 
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -58,12 +57,12 @@ def format_salary(metadata: dict[str, Any]) -> str | None:
     return f"{amount} {currency}{period}".replace(",", " ").strip()
 
 
-def snapshot(
+def build_snapshot(
     vacancy_id: int,
     title: str,
     *,
     url: str | None = None,
-    company: Any = None,
+    company: str | Any = None,
     metadata: dict[str, Any] | None = None,
     published_at: datetime | None = None,
     first_seen_at: datetime | None = None,
@@ -136,15 +135,15 @@ def _merged(events: list[NewVacancy]) -> list[NewVacancy]:
 
 
 # The run counters written with every batch of vacancies (spec 040 §3.1).
-COUNTERS = (
-    "fetched",
-    "matched",
-    "created",
-    "updated",
-    "skipped",
-    "hidden_language",
-    "deleted_language",
-)
+class RunCounters(Protocol):
+    fetched: int
+    partially_fetched: int
+    matched: int
+    created: int
+    updated: int
+    skipped: int
+    hidden_language: int
+    deleted_language: int
 
 
 async def save_events(session: AsyncSession, run_id: int, events: list[NewVacancy]) -> None:
@@ -211,16 +210,27 @@ async def save_events(session: AsyncSession, run_id: int, events: list[NewVacanc
 async def save_progress(
     session: AsyncSession,
     run_id: int,
-    result: object,
+    counters: RunCounters,
     events: list[NewVacancy],
 ) -> None:
     """Fix the counters and the lists in the transaction of the batch (spec 040 §3.1).
 
     `progress_at` moves with them: a run that keeps saving results is alive (spec 040 §5.3).
     """
-    counters: Mapping[str, Any] = {name: getattr(result, name) for name in COUNTERS}
     await session.execute(
-        update(Run).where(Run.id == run_id).values(progress_at=datetime.now(UTC), **counters)
+        update(Run)
+        .where(Run.id == run_id)
+        .values(
+            progress_at=datetime.now(UTC),
+            fetched=counters.fetched,
+            partially_fetched=counters.partially_fetched,
+            matched=counters.matched,
+            created=counters.created,
+            updated=counters.updated,
+            skipped=counters.skipped,
+            hidden_language=counters.hidden_language,
+            deleted_language=counters.deleted_language,
+        )
     )
     await save_events(session, run_id, events)
 

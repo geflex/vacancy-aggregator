@@ -12,7 +12,12 @@ from vacancy_aggregator.api.app import create_app
 from vacancy_aggregator.api.deps import get_resumes, get_session, get_store
 from vacancy_aggregator.config import EnvSettings, parse_config
 from vacancy_aggregator.config.store import ConfigStore
-from vacancy_aggregator.connectors.base import Connector, ConnectorError, NormalizedVacancy
+from vacancy_aggregator.connectors.base import (
+    Connector,
+    ConnectorError,
+    NormalizedVacancy,
+    UnavailableError,
+)
 from vacancy_aggregator.db.models import Run, Vacancy
 from vacancy_aggregator.domain import groups, position_sync
 from vacancy_aggregator.domain.applications import ResumeStore
@@ -122,6 +127,8 @@ async def test_errors_create_nothing(db) -> None:
         "вакансии нет на площадке",
         None,
     )
+    unavailable = await _add(db, HH, {"hh": Fake({"123": UnavailableError("403")})})
+    assert unavailable.status == "failed" and unavailable.vacancy_id is None
     captcha = await _add(db, HH, {"hh": Fake({"123": ConnectorError("hh: капча")})})
     assert (captcha.status, captcha.error) == ("failed", "hh: капча")
     async with db() as s:

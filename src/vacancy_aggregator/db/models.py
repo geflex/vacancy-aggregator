@@ -174,6 +174,10 @@ class Vacancy(Base):
     # Spec 036 §5: consecutive checks that did not confirm the vacancy, and the last such check.
     misses: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     checked_at: Mapped[datetime | None]
+    error: Mapped[str | None] = mapped_column(Text)
+    partially_fetched: Mapped[bool] = mapped_column(
+        Boolean, server_default=text("false"), default=False
+    )
     # Every vacancy has a position (spec 006 §2); a new one gets its own on flush.
     group_id: Mapped[int] = mapped_column(ForeignKey("vacancy_groups.id"))
     # Spec 004: stored similar pairs were computed with these settings (None: not computed).
@@ -427,6 +431,7 @@ class Run(Base):
     started_at: Mapped[datetime | None]
     finished_at: Mapped[datetime | None]
     fetched: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    partially_fetched: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     matched: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     created: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     updated: Mapped[int] = mapped_column(Integer, server_default=text("0"))

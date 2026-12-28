@@ -21,6 +21,7 @@ from vacancy_aggregator.connectors.base import (
     StoredVacancy,
 )
 from vacancy_aggregator.connectors.htmltext import html_to_text
+from vacancy_aggregator.vacancy import Inputs
 
 BASE = "https://telegra.ph"
 # The same service and API on two domains: a provider may block one of them (spec 005 §3.1).
@@ -76,7 +77,12 @@ def nodes_to_html(nodes: list[Any]) -> str:
     return "".join(out)
 
 
-def parse_page(path: str, data: dict[str, Any]) -> NormalizedVacancy | None:
+class TelegraphInputs(Inputs):
+    path: str
+    data: Any
+
+
+def parse_page(path: str, data: dict[str, Any]) -> NormalizedVacancy[TelegraphInputs] | None:
     """An API answer as the article's data; no such article -> None."""
     if not data.get("ok"):
         error = data.get("error") or "неизвестная ошибка"
@@ -96,7 +102,7 @@ def parse_page(path: str, data: dict[str, Any]) -> NormalizedVacancy | None:
     )
 
 
-def from_inputs(inputs: dict[str, Any]) -> NormalizedVacancy | None:
+def from_inputs(inputs: TelegraphInputs) -> NormalizedVacancy[TelegraphInputs] | None:
     """The article from its input data (spec 028 §3.5): the API answer as it came."""
     item = parse_page(inputs["path"], inputs["data"])
     if item is not None:
@@ -114,7 +120,9 @@ class TelegraphConnector(Connector):
         raise ConnectorError("telegra.ph — не источник, только переход по ссылкам")
         yield
 
-    async def fetch_one(self, ctx: RunContext, vacancy: StoredVacancy) -> NormalizedVacancy | None:
+    async def fetch_one(
+        self, ctx: RunContext, vacancy: StoredVacancy
+    ) -> NormalizedVacancy[TelegraphInputs] | None:
         data, error = None, None
         async with httpx.AsyncClient(timeout=TIMEOUT, transport=self.transport) as client:
             for host in API_HOSTS:
