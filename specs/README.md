@@ -100,3 +100,4 @@ specs/
 | 055 | [Команда как пресет: модели и параметры провайдера, единый `llm.yaml`](055-llm-command-preset/spec.md) | Implemented |
 | 056 | [Сбор вакансий, которые не открылись в выдаче](056-recheck-skipped/spec.md) | Implemented |
 | 057 | [Читаемость backend и постепенный рефакторинг](057-backend-readability/spec.md) | Draft |
+| 058 | [Внешние резюме и их связь с библиотекой и откликами](058-external-cvs/spec.md) | Implemented |
