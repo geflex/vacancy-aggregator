@@ -280,3 +280,27 @@ def test_vacancy_language_is_validated(block: str) -> None:
 def test_vacancy_language_codes_are_normalized() -> None:
     text = "keywords: [python]\nvacancy_language: {mode: detect, allowed: [RU, ru]}"
     assert parse_config(text, Path("s.yaml")).settings.vacancy_language.allowed == ["ru"]
+
+
+def test_telegram_follows_all_supported_platforms_unless_overridden() -> None:
+    settings = _parse("""
+keywords: [python]
+sources:
+  - {id: all, platform: telegram, url: '@python_jobs'}
+  - {id: some, platform: telegram, url: '@other_jobs', follow_links: [hh]}
+  - {id: none, platform: telegram, url: '@more_jobs', follow_links: []}
+""").settings
+    default, some, disabled = settings.sources
+    assert set(default.follow_links) == {
+        "hh",
+        "habr",
+        "getmatch",
+        "geekjob",
+        "hirehi",
+        "rvc",
+        "talanto",
+        "hirify",
+        "telegraph",
+    }
+    assert some.follow_links == ["hh"]
+    assert disabled.follow_links == []

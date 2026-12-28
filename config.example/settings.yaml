@@ -131,6 +131,7 @@ sources:
     params:
       profession: python
 
+  # По умолчанию разрешены все поддерживаемые ссылки. Для отключения задайте follow_links: [].
   - platform: telegram
     url: https://t.me/job_python
     id: tg-python-job
