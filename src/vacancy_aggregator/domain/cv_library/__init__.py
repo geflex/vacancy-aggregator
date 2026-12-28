@@ -33,7 +33,13 @@ from .copies import (
     snapshot_divergence,
     variant_divergence,
 )
-from .external import create_external_cv, delete_external_cv, list_external_cvs, update_external_cv
+from .external import (
+    create_external_cv,
+    delete_external_cv,
+    group_external_cvs,
+    list_external_cvs,
+    update_external_cv,
+)
 from .files import (
     _UNSET,
     _check_props,
@@ -152,6 +158,7 @@ __all__ = [
     "find_snapshot",
     "get_file",
     "get_snapshot",
+    "group_external_cvs",
     "import_archive",
     "library",
     "links_of",

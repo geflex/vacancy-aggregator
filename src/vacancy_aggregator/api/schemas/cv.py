@@ -1,9 +1,9 @@
 """Resumes: profile, variants, library, TeX documents, templates (specs 009–020)."""
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints, field_validator
 
 from vacancy_aggregator.cv.match import Match
 
@@ -265,19 +265,29 @@ class CvVariantPatch(BaseModel):
     detach: bool = False
 
 
+ExternalCvName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
 class ExternalCvCreate(BaseModel):
     platform: str
-    name: str
+    name: ExternalCvName
     link: str
     variant_id: int | None = None
     snapshot_id: int | None = None
 
 
 class ExternalCvPatch(BaseModel):
-    name: str | None = None
+    name: ExternalCvName | None = None
     link: str | None = None
     variant_id: int | None = None
     snapshot_id: int | None = None
+
+    @field_validator("name", "link")
+    @classmethod
+    def required_text(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("поле не может быть null")
+        return value
 
 
 class ExternalCvOut(BaseModel):

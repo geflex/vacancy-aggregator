@@ -2,7 +2,6 @@
 
 from collections.abc import Iterable
 from datetime import date, datetime
-from itertools import groupby
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -196,12 +195,10 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             snapshot_counts[owner] = snapshot_counts.get(owner, 0) + 1
 
     external_cvs = await external_cv.list_external_cvs(session)
-    external_cvs_by_variant = {
-        v: list(cvs) for v, cvs in groupby(external_cvs, lambda cv: cv.variant_id)
-    }
-    external_cvs_by_snapshot = {
-        s: list(cvs) for s, cvs in groupby(external_cvs, lambda cv: cv.snapshot_id)
-    }
+    external_cvs_by_variant = external_cv.group_external_cvs(external_cvs, lambda cv: cv.variant_id)
+    external_cvs_by_snapshot = external_cv.group_external_cvs(
+        external_cvs, lambda cv: cv.snapshot_id
+    )
 
     out: list[LibraryItem] = []
     bases = await cv_domain.Bases(session).load()

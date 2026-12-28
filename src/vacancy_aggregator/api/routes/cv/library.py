@@ -325,10 +325,9 @@ async def list_snapshots(session: SessionDep) -> list[CvSnapshotOut]:
     rows = await library.all_snapshots(session)
     variants = {v.id: v for v in await domain.all_variants(session)}
     docs = {d.id: d for d in await documents.all_documents(session)}
-    external_cvs: dict[int, list[ExternalCv]] = {}
-    for ext_cv in await library.list_external_cvs(session):
-        if ext_cv.snapshot_id:
-            external_cvs.setdefault(ext_cv.snapshot_id, []).append(ext_cv)
+    external_cvs = library.group_external_cvs(
+        await library.list_external_cvs(session), lambda cv: cv.snapshot_id
+    )
     out = []
     for s, has_resolved in rows:
         item = _snapshot_out(

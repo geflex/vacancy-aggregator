@@ -304,9 +304,9 @@ function ItemEditor({
           disabled={snapshots.isLoading}
           description={
             draft.variant_id && currentSnapshot && currentSnapshot.variant?.id !== draft.variant_id && (
-              <Group justify='flex-start' gap={6}>
+              <Group component="span" gap={6}>
                 <IconAlertTriangle size={16} />
-                <Text size='xs'>Снимок привязан к другому варианту</Text>
+                <Text span size="xs">Снимок привязан к другому варианту</Text>
               </Group>
             )
           }

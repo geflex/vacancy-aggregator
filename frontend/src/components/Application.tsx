@@ -250,8 +250,12 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
       },
     })
   const useCv = source === 'variant' && hasCv
-  // If external cv is selected -> use its snapshot
-  const getActualValue = (v: string | null) => v?.startsWith('ext:') ? `s:${v.slice(4)}` : v
+  const externalSnapshots = new Map(externalCvs.map((cv) => [`ext:${cv.id}`, cv.snapshot_id]))
+  const getActualValue = (value: string | null) => {
+    if (!value?.startsWith('ext:')) return value
+    const snapshotId = externalSnapshots.get(value)
+    return snapshotId == null ? null : `s:${snapshotId}`
+  }
   const actualChosen = getActualValue(chosen)
   const chosenVariant = actualChosen?.startsWith('v:') ? sortedVariants.find((v) => v.genericId === actualChosen) : undefined
   const chosenSnapshot = actualChosen?.startsWith('s:') ? snapshots.find((s) => s.genericId === actualChosen) : undefined
@@ -330,7 +334,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
               ...(externalCvs.length && vacancy
                 ? [{
                     group: `Внешние резюме ${PLATFORM_LABELS[vacancy.platform]}`,
-                    items: externalCvs.map((ext) => option(`ext:${ext.snapshot_id}`, ext.name, !ext.snapshot_id)),
+                    items: externalCvs.map((ext) => option(`ext:${ext.id}`, ext.name, !ext.snapshot_id)),
                   }]
                 : []),
               {

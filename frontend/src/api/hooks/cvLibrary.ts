@@ -28,7 +28,7 @@ export function useCvLibrary(query: CvLibraryQuery) {
 
 export function useExternalCvs({ platform=undefined, enabled=true }: {platform?: string; enabled?: boolean}) {
   return useQuery({
-    queryKey: [cvKeys.externalCvs, platform],
+    queryKey: [...cvKeys.externalCvs, platform],
     queryFn: () => api<ExternalCvOut[]>(`/cv/external${toQuery({ platform })}`),
     enabled: enabled,
   })
@@ -39,10 +39,7 @@ export function useCreateExternalCv() {
   return useMutation({
     mutationFn: (data: Partial<ExternalCvOut>) =>
       api<ExternalCvOut>('/cv/external', { method: 'POST', json: data }),
-    onSuccess: (data) => {
-      qc.setQueryData(cvKeys.externalCv(data.id), data)
-      qc.invalidateQueries({ queryKey: cvKeys.externalCvs })
-    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['cv'] }),
   })
 }
 
@@ -52,10 +49,7 @@ export function usePatchExternalCv(id: number) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (patch: ExternalCvPatch) => api<ExternalCvOut>(`/cv/external/${id}`, { method: 'PATCH', json: patch }),
-    onSuccess: (data) => {
-      qc.setQueryData(cvKeys.externalCv(id), data)
-      qc.invalidateQueries({ queryKey: cvKeys.externalCvs })
-    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['cv'] }),
   })
 }
 
@@ -64,9 +58,7 @@ export function useDeleteExternalCv() {
   return useMutation({
     mutationFn: (id: number) =>
       api<void>(`/cv/external/${id}`, { method: 'DELETE' }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: cvKeys.externalCvs })
-    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['cv'] }),
   })
 }
 

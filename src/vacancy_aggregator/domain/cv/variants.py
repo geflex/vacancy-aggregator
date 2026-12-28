@@ -20,6 +20,7 @@ from vacancy_aggregator.db.models import (
     CvProfileVersion,
     CvSnapshot,
     CvVariant,
+    ExternalCv,
     Vacancy,
     VacancyGroup,
 )
@@ -31,8 +32,10 @@ from .profile import get_profile
 # --- variants ------------------------------------------------------------------------------------
 
 
-async def get_variant(session: AsyncSession, variant_id: int) -> CvVariant:
-    variant = await session.get(CvVariant, variant_id)
+async def get_variant(
+    session: AsyncSession, variant_id: int, *, for_update: bool = False
+) -> CvVariant:
+    variant = await session.get(CvVariant, variant_id, with_for_update=for_update)
     if variant is None:
         raise CvError(404, "вариант резюме не найден")
     return variant
@@ -219,7 +222,11 @@ async def update_variant(
 async def delete_variant(session: AsyncSession, variant_id: int) -> None:
     """Children are flattened: what they inherited from the variant becomes their own and their
     parent is the variant's parent, so their resumes do not change (spec §4.1)."""
-    variant = await get_variant(session, variant_id)
+    variant = await get_variant(session, variant_id, for_update=True)
+    if await session.scalar(
+        select(ExternalCv.id).where(ExternalCv.variant_id == variant_id).limit(1)
+    ):
+        raise CvError(409, "Сначала снимите привязку варианта во всех внешних резюме")
     children = await session.scalars(select(CvVariant).where(CvVariant.parent_id == variant.id))
     for child in children:
         child.overrides = clean(merge(variant.overrides, child.overrides))

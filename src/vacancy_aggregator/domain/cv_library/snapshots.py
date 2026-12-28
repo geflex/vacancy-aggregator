@@ -19,6 +19,7 @@ from vacancy_aggregator.db.models import (
     CvProfileVersion,
     CvSnapshot,
     CvVariant,
+    ExternalCv,
 )
 from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.domain import cv_documents
@@ -346,8 +347,10 @@ def alt_paths(snapshot: CvSnapshot) -> list[str]:
     return [p for p in (alt.get("pdf_path"), alt.get("source_path")) if p]
 
 
-async def get_snapshot(session: AsyncSession, snapshot_id: int) -> CvSnapshot:
-    snapshot = await session.get(CvSnapshot, snapshot_id)
+async def get_snapshot(
+    session: AsyncSession, snapshot_id: int, *, for_update: bool = False
+) -> CvSnapshot:
+    snapshot = await session.get(CvSnapshot, snapshot_id, with_for_update=for_update)
     if snapshot is None:
         raise CvError(404, "снимок резюме не найден")
     return snapshot
@@ -422,7 +425,11 @@ async def children_of(session: AsyncSession, snapshot_id: int) -> list[CvVariant
 async def delete_snapshot(session: AsyncSession, snapshot_id: int) -> list[str]:
     """Applications keep their files (spec 016 §3.3); children are flattened onto the snapshot's
     base and keep their profile (spec 017 §5.4). Returns the paths nobody needs now."""
-    snapshot = await get_snapshot(session, snapshot_id)
+    snapshot = await get_snapshot(session, snapshot_id, for_update=True)
+    if await session.scalar(
+        select(ExternalCv.id).where(ExternalCv.snapshot_id == snapshot_id).limit(1)
+    ):
+        raise CvError(409, "Сначала снимите привязку снимка во всех внешних резюме")
     for child in await children_of(session, snapshot.id):
         child.overrides = cv_domain.clean(merge(snapshot.overrides or {}, child.overrides))
         child.parent_snapshot_id = None
@@ -462,11 +469,17 @@ async def release(session: AsyncSession, released: Released) -> list[str]:
         if not ids:
             return []
         used = set(await session.scalars(select(column).where(column.in_(ids))))
-        rows = await session.scalars(select(model).where(model.id.in_(ids - used)))
+        rows = await session.scalars(
+            select(model).where(model.id.in_(ids - used)).with_for_update()
+        )
         return list(rows)
 
     for snapshot in await orphans(CvSnapshot, Application.cv_snapshot_id, released.snapshot_ids):
         if snapshot.origin == "manual":  # taken by hand, kept (§3.3)
+            continue
+        if await session.scalar(
+            select(ExternalCv.id).where(ExternalCv.snapshot_id == snapshot.id).limit(1)
+        ):
             continue
         if await children_of(session, snapshot.id):  # a base of variants (spec 017 §5)
             continue
