@@ -1,6 +1,5 @@
 """Resume variants: CRUD, preview, PDF, source, text (spec 009, 010)."""
 
-from itertools import groupby
 from urllib.parse import quote
 
 from fastapi import APIRouter
@@ -46,9 +45,7 @@ async def list_variants(session: SessionDep, store: SkillStoreDep) -> list[CvVar
     registry = store.load()
     out = []
     external_cvs = await cv_library.list_external_cvs(session)
-    ext_cvs_by_variant = {
-        v: list(cvs) for v, cvs in groupby(external_cvs, lambda cv: cv.variant_id)
-    }
+    ext_cvs_by_variant = cv_library.group_external_cvs(external_cvs, lambda cv: cv.variant_id)
     for variant in variants:
         _, _, resolution = await domain.resolve_variant(session, variant, registry)
         out.append(

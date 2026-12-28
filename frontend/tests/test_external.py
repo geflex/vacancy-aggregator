@@ -3,7 +3,6 @@
 from urllib.parse import urlsplit
 
 import pytest
-from patchright.sync_api import TimeoutError as BrowserTimeout
 from patchright.sync_api import expect, sync_playwright
 
 BASE = "http://127.0.0.1:5196"
@@ -61,6 +60,8 @@ def test_apply(page):
 
 
 def test_edit(page):
+    errors = []
+    page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
     page.goto(PAGE)
     page.get_by_role("button", name="hh.ru: Published").click()
     expect(page.get_by_role("combobox", name="Платформа")).to_be_disabled()
@@ -71,24 +72,31 @@ def test_edit(page):
     expect(page.get_by_text("Снимок привязан к другому варианту")).to_be_hidden()
     with page.expect_request("**/api/cv/external/8") as saved:
         page.get_by_role("button", name="Сохранить").click()
+    assert not errors
     assert saved.value.method == "PATCH"
     assert saved.value.post_data_json == dict(
         name=ENTRY["name"], link=ENTRY["link"], variant_id=3, snapshot_id=7
     )
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="#334: stale directory")
-def test_created_entry_replaces_draft(page):
+def test_directory_refreshes_after_create_edit_and_delete(page):
     entries = []
 
     def directory(route):
         if route.request.method == "POST":
             entries.append(route.request.post_data_json | {"id": 10})
             route.fulfill(json=entries[0])
+        elif route.request.method == "PATCH":
+            entries[0].update(route.request.post_data_json)
+            route.fulfill(json=entries[0])
+        elif route.request.method == "DELETE":
+            entries.clear()
+            route.fulfill(content_type="application/json", body="null")
         else:
             route.fulfill(json=entries)
 
     page.route(BASE + "/api/cv/external", directory)
+    page.route(BASE + "/api/cv/external/10", directory)
     page.goto(PAGE)
     expect(page.get_by_text("Внешних резюме пока нет.")).to_be_visible()
     page.get_by_role("button", name="Создать").click()
@@ -97,26 +105,30 @@ def test_created_entry_replaces_draft(page):
         page.get_by_role("button", name="Сохранить").click()
     assert entries[0]["name"] == "Backend"
     expect(page.get_by_role("button", name="hh.ru: Backend")).to_be_visible()
-
-
-class DuplicateOptionsError(Exception):
-    pass
+    page.get_by_role("textbox", name="Название").fill("Python")
+    page.get_by_role("button", name="Сохранить").click()
+    expect(page.get_by_role("button", name="hh.ru: Python")).to_be_visible()
+    page.get_by_role("button", name="Удалить").click()
+    page.get_by_role("dialog").get_by_role("button", name="Удалить").click()
+    expect(page.get_by_text("Внешних резюме пока нет.")).to_be_visible()
 
 
 @pytest.mark.parametrize("snapshot_id", [7, None])
-@pytest.mark.xfail(
-    strict=True, raises=DuplicateOptionsError, reason="#341: duplicate option values"
-)
 def test_same_snapshot_does_not_break_form(page, snapshot_id):
     entries = [ENTRY | dict(id=i, name=f"CV {i}", snapshot_id=snapshot_id) for i in (1, 2)]
     page.route(BASE + "/api/cv/external?platform=hh", lambda route: route.fulfill(json=entries))
     with page.expect_response(BASE + "/api/cv/external?platform=hh"):
         page.goto(PAGE + "?apply")
-    try:
-        page.get_by_role("combobox", name="Резюме").click(timeout=5000)
-        expect(page.get_by_role("option", name="Frozen")).to_be_visible()
-    except (AssertionError, BrowserTimeout):
-        error = page.locator("body").get_attribute("data-render-error") or ""
-        if "Duplicate options are not supported" in error:
-            raise DuplicateOptionsError(error) from None
-        raise
+    page.get_by_role("combobox", name="Резюме").click()
+    expect(page.get_by_role("option", name="Frozen")).to_be_visible()
+    for name in ("CV 1", "CV 2"):
+        option = page.get_by_role("option", name=name)
+        if snapshot_id is None:
+            expect(option).to_be_disabled()
+        else:
+            expect(option).to_be_enabled()
+    if snapshot_id is not None:
+        page.get_by_role("option", name="CV 2").click()
+        with page.expect_request("**/api/vacancies/5/application") as submitted:
+            page.get_by_role("button", name="Откликнуться").click()
+        assert 'name="cv_snapshot_id"\r\n\r\n7\r\n' in submitted.value.post_data

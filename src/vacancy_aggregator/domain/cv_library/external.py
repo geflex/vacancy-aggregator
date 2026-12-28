@@ -1,9 +1,11 @@
 """External CVs attached to platforms"""
 
+from collections.abc import Callable
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vacancy_aggregator.db.models import ExternalCv
+from vacancy_aggregator.db.models import CvSnapshot, CvVariant, ExternalCv
 from vacancy_aggregator.domain.cv import CvError
 from vacancy_aggregator.utils import UNSET, Unset
 
@@ -25,6 +27,34 @@ async def list_external_cvs(
     return list(await session.scalars(expr.order_by(ExternalCv.platform, ExternalCv.name)))
 
 
+def group_external_cvs(
+    cvs: list[ExternalCv], key: Callable[[ExternalCv], int | None]
+) -> dict[int, list[ExternalCv]]:
+    groups: dict[int, list[ExternalCv]] = {}
+    for cv in cvs:
+        if (target := key(cv)) is not None:
+            groups.setdefault(target, []).append(cv)
+    return groups
+
+
+async def _check_links(
+    session: AsyncSession, variant_id: int | Unset | None, snapshot_id: int | Unset | None
+) -> None:
+    # Keep the targets alive until commit, even if another tab deletes one.
+    for model, target, label in (
+        (CvVariant, variant_id, "вариант"),
+        (CvSnapshot, snapshot_id, "снимок"),
+    ):
+        if isinstance(target, int):
+            query = (
+                select(model.id)
+                .where(model.id == target)
+                .with_for_update(read=True, key_share=True)
+            )
+            if await session.scalar(query) is None:
+                raise CvError(422, f"{label} резюме не найден")
+
+
 async def _get_external_cv(session: AsyncSession, cv_id: int) -> ExternalCv:
     cv = await session.get(ExternalCv, cv_id)
     if cv is None:
@@ -41,9 +71,7 @@ async def create_external_cv(
     variant_id: int | None,
     snapshot_id: int | None,
 ) -> ExternalCv:
-    name = name.strip()
-    if not name:
-        raise CvError(422, "название внешнего резюме обязательно")
+    await _check_links(session, variant_id, snapshot_id)
     cv = ExternalCv(
         name=name, link=link, platform=platform, variant_id=variant_id, snapshot_id=snapshot_id
     )
@@ -62,6 +90,7 @@ async def update_external_cv(
     snapshot_id: int | Unset | None = UNSET,
 ) -> ExternalCv:
     cv = await _get_external_cv(session, cv_id)
+    await _check_links(session, variant_id, snapshot_id)
     if name is not UNSET:
         cv.name = name
     if link is not UNSET:
