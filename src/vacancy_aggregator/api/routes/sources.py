@@ -1,8 +1,11 @@
 """Sources, starting runs and run history (spec §6, §8.4)."""
 
+import json
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
 from vacancy_aggregator.api.deps import SessionDep, SettingsDep, StoreDep
 from vacancy_aggregator.api.schemas import (
@@ -13,8 +16,9 @@ from vacancy_aggregator.api.schemas import (
     SourceOrder,
     SourceOut,
 )
-from vacancy_aggregator.config import ConfigError
+from vacancy_aggregator.config import ConfigError, get_env
 from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
+from vacancy_aggregator.connectors.failures import files_for
 from vacancy_aggregator.connectors.registry import parse_search_url, search_urls
 from vacancy_aggregator.db.models import Run
 from vacancy_aggregator.domain.sources import get_run as get_run_of
@@ -114,3 +118,43 @@ async def list_runs(
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
 ) -> list[Run]:
     return await recent_runs(session, source_id, limit)
+
+
+class RunFailureOut(BaseModel):
+    url: str | None
+    files: list[str]
+
+
+@router.get("/runs/{run_id}/failure")
+async def run_failure(session: SessionDep, run_id: int) -> RunFailureOut:
+    run = await get_run(session, run_id)
+    files = files_for(get_env().data_dir, run.source_id, run_id)
+    url = None
+    if meta := files.get("meta.json"):
+        try:
+            value = json.loads(meta.read_text(encoding="utf-8"))
+            if isinstance(value, dict) and isinstance(value.get("url"), str):
+                url = value["url"]
+        except (ValueError, OSError):
+            pass  # A partial or expired snapshot must not hide other files.
+    return RunFailureOut(url=url, files=list(files))
+
+
+@router.get("/runs/{run_id}/failure/{name}")
+async def failure_file(session: SessionDep, run_id: int, name: str) -> FileResponse:
+    run = await get_run(session, run_id)
+    path = files_for(get_env().data_dir, run.source_id, run_id).get(name)
+    if path is None:
+        raise HTTPException(404, "file not found")
+    screenshot = name == "screenshot.png"
+    return FileResponse(
+        path,
+        filename=name,
+        media_type="image/png" if screenshot else "application/octet-stream",
+        content_disposition_type="inline" if screenshot else "attachment",
+        headers={
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )

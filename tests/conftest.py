@@ -15,6 +15,8 @@ from sqlalchemy.ext.asyncio import (
 
 # No backups before migrations in tests (spec 019 §3); tests of backups turn them on themselves.
 os.environ.setdefault("VA_DB_BACKUP", "0")
+# Fake runs must never rotate the operator's snapshots. Tests opt in under tmp_path.
+os.environ["VA_SAVE_FAILURES"] = "false"
 
 POSTGRES_IMAGE = "postgres:17-alpine"
 

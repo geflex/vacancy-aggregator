@@ -262,8 +262,12 @@ async def recheck_vacancies(
                 await _apply_gone(vacancy_id)
                 continue
             except ConnectorError as exc:  # blocked or the site changed: don't keep knocking
+                await options.save_error(exc, stored_item.url)
                 result.error = str(exc)
                 break
+            except Exception as exc:
+                await options.save_error(exc, stored_item.url)
+                raise
             try:
                 await _save_progress(vacancy_id, item, error)
             except Exception:

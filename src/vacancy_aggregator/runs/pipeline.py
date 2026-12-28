@@ -301,6 +301,7 @@ async def _run_locked(
             run.status, run.started_at, run.progress_at = "running", now, now
         await session.flush()
         run_id = run.id
+        options = options.for_run(env, source_id, run_id, run.trigger)
         db_source = await session.get_one(Source, source_id)
         cursor = db_source.cursor
 
@@ -366,8 +367,10 @@ async def _run_locked(
                         await store(batch)
                         batch = []
             except ConnectorError as exc:
+                await options.save_error(exc, getattr(source, "url", None))
                 result.status, result.error = "failed", str(exc)
             except Exception as exc:
+                await options.save_error(exc, getattr(source, "url", None))
                 log.exception("source %s: run failed", source_id)
                 result.status, result.error = "failed", f"{type(exc).__name__}: {exc}"
             finally:

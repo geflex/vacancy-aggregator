@@ -40,3 +40,11 @@ export function useNotificationTest() {
       api<NotificationTestOut>('/notifications/test', { method: 'POST', json: body }),
   })
 }
+
+export function useRunFailure(runId: number) {
+  return useQuery({
+    queryKey: keys.runFailure(runId),
+    queryFn: () => api<{ url: string | null; files: string[] }>(`/runs/${runId}/failure`),
+    staleTime: 0,
+  })
+}

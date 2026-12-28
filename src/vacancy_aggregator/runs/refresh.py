@@ -131,6 +131,9 @@ async def _refresh_locked(
         except GoneError:
             # The platform definitively has no such vacancy (spec 036 §5.1).
             return None, True
+        except Exception as exc:
+            await options.save_error(exc, stored_.url)
+            raise
 
     async def __maybe_follow_links(source_: SourceConfig, item_: NormalizedVacancy | None):
         follow_error: str | None = None
@@ -207,6 +210,7 @@ async def _refresh_locked(
 
     async with sessionmaker.begin() as session:
         run = await __set_running(session)
+        options = options.for_run(env, run.source_id, run_id, run.trigger)
         vacancy = await session.get(Vacancy, run.vacancy_id) if run.vacancy_id else None
         stored = (
             StoredVacancy(vacancy.external_id, vacancy.url, vacancy.title, vacancy.raw)

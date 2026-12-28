@@ -13,6 +13,7 @@ export const keys = {
   activeTasks: ['tasks', 'active'] as const,
   runs: (sourceId?: string, limit?: number) => ['runs', sourceId, limit] as const,
   runVacancies: (runId: number) => ['runs', runId, 'vacancies'] as const,
+  runFailure: (runId: number) => ['runs', runId, 'failure'] as const,
   defaultTemplate: ['notifications', 'default-template'] as const,
   settings: ['settings'] as const,
   yamlFiles: ['yaml-files'] as const,
