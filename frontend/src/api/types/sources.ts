@@ -23,6 +23,7 @@ export interface RunOut {
 }
 
 export interface SourceOut {
+  has_connector: boolean
   id: string
   name: string
   platform: string

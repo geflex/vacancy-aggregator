@@ -12,7 +12,7 @@ export function useSourceLabels() {
   const entries = sources.map((s) => ({
     id: s.id,
     // A source without a name is shown by its id; the platform tells equal names apart.
-    label: `${s.name || s.id}${(counts.get(s.name) ?? 0) > 1 ? ` · ${PLATFORM_LABELS[s.platform] ?? s.platform}` : ''}`,
+    label: `${s.name || s.id}${(counts.get(s.name) ?? 0) > 1 ? ` · ${PLATFORM_LABELS[s.platform] ?? s.name}` : ''}`,
   }))
   const byId = new Map(entries.map((e) => [e.id, e.label]))
   const byLabel = new Map(entries.map((e) => [e.label, e.id]))

@@ -19,7 +19,7 @@ export const PLATFORM_LABELS: Record<string, string> = {
   hirehi: 'HireHi',
   telegraph: 'telegra.ph', // spec 005 §3.1: articles a post links to, not a source platform
   telegram: 'Telegram',
-  manual: 'Вручную',
+  manual: 'Другой источник',
 }
 
 export const VALUE_LABELS: Record<string, Record<string, string>> = {

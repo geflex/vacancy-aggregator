@@ -174,7 +174,7 @@ export function FeedPage() {
   // Options that change nothing stay in the URL but don't refetch the feed (spec §8.2).
   const filters: FeedFilters = { ...feedQuery(urlFilters, today.data), source_id: sourceId }
   const feed = useFeed(filters, !today.isPending)
-  const sources = useSources()
+  const sources = useSources(Boolean(sourceId))
   const run = useRunSources()
   const markSeen = useMarkSeen()
   const bulkDelete = useBulkDelete(filters)
@@ -267,7 +267,7 @@ export function FeedPage() {
           </Text>
         </div>
         <Group gap="xs">
-          {sourceId && source?.platform !== 'manual' && (
+          {sourceId && source?.has_connector && (
             <Button
               size="xs"
               variant="light"
