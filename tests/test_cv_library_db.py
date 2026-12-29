@@ -371,6 +371,7 @@ async def test_create_variant_heir(client) -> None:  # noqa: F811
 
 async def test_export_import_archive(client, db) -> None:  # noqa: F811
     variant = await _setup(client)
+    await client.patch(f"/api/cv/variants/{variant['id']}", json={"note": "private"})
     await _apply(client, 1, cv_variant_id=variant["id"])
     await client.post(
         "/api/cv/files", files={"file": ("base.pdf", b"%PDF base", "application/pdf")}
@@ -391,7 +392,9 @@ async def test_export_import_archive(client, db) -> None:  # noqa: F811
     names = sorted((i["kind"], i["name"]) for i in listed["items"])
     assert names == [("file", "base"), ("snapshot", "Senior"), ("variant", "Senior")]
     snapshot = next(i for i in listed["items"] if i["kind"] == "snapshot")
+    assert snapshot["note"] == "private"
     new_variant = next(i for i in listed["items"] if i["kind"] == "variant")
+    assert new_variant["note"] == "private"
     assert snapshot["parent_key"] == new_variant["key"]
     pdf = await client.get(f"/api/cv/snapshots/{snapshot['id']}/pdf")
     assert pdf.content.startswith(b"%PDF")
@@ -576,3 +579,58 @@ async def test_backfill_alt(client, db, tmp_path) -> None:  # noqa: F811
         missing = await library.backfill_alt(s, resumes, snapshot, registry)
         assert not missing.built and "основы" in (missing.error or "")
         assert snapshot.alt is None
+
+
+async def test_cv_purpose(client, monkeypatch) -> None:  # noqa: F811
+    from vacancy_aggregator.specializations import SpecializationStore
+    from vacancy_aggregator.specializations.registry import parse_specializations
+
+    names = ["Backend", "QA"]
+    monkeypatch.setattr(
+        SpecializationStore,
+        "load",
+        lambda _: parse_specializations(
+            {"specializations": [{"name": n, "synonyms": []} for n in names]}
+        ),
+    )
+    variant = await _setup(client)
+    path = f"/api/cv/variants/{variant['id']}"
+    assert variant["note"] == "" and variant["specializations"] == []
+    purpose = {"note": 'Only "API"\nsecond line', "specializations": ["QA", "Backend"]}
+    assert (await client.patch(path, json=purpose)).status_code == 200
+    for suffix in ("copy", "children"):
+        copy = (await client.post(f"{path}/{suffix}", json={})).json()
+        assert copy["note"] == purpose["note"] and copy["specializations"] == names[::-1]
+    snap = (await _take(client, variant["id"]))["snapshot"]
+    doc = (
+        await client.post(
+            "/api/cv/documents", json={"origin": "variant", "source_id": variant["id"]}
+        )
+    ).json()
+    assert purpose["note"] not in doc["body"]
+    file = (
+        await client.post(
+            "/api/cv/files", files={"file": ("base.pdf", b"%PDF base", "application/pdf")}
+        )
+    ).json()
+    await client.patch(f"/api/cv/files/{file['id']}", json=purpose)
+    assert all(purpose.items() <= row.items() for row in (await _library(client))["items"])
+    names.remove("QA")
+    for kind, item in [
+        ("variants", variant),
+        ("snapshots", snap),
+        ("documents", doc),
+        ("files", file),
+    ]:
+        url = f"/api/cv/{kind}/{item['id']}"
+        for bad in [["Backend", "Backend"], ["unknown"], "Backend", None]:
+            response = await client.patch(url, json={"note": "lost", "specializations": bad})
+            assert response.status_code == 422
+        assert purpose.items() <= (await client.get(url)).json().items()
+        result = (await client.patch(url, json={"note": "  "})).json()
+        assert not result["note"] and result["specializations"] == purpose["specializations"]
+        assert (await client.patch(url, json={"specializations": []})).json()[
+            "specializations"
+        ] == []
+        assert (await client.patch(url, json=purpose)).status_code == 422
+        assert (await client.patch(f"/api/cv/{kind}/999999", json=purpose)).status_code == 404

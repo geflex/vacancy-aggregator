@@ -54,6 +54,8 @@ class AttachedExternalCv(BaseModel):
 
 
 class LibraryItem(BaseModel):
+    specializations: list[str]
+    note: str | None
     key: str  # "v:1", "d:1", "s:1", "f:1"
     kind: Kind
     id: int
@@ -216,6 +218,8 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "kind": "variant",
             "id": v.id,
             "name": v.name,
+            "note": v.note,
+            "specializations": v.specializations,
             "lang": resolution.cv.lang,
             "parent_key": parent_key,
             "base": base_name,
@@ -247,6 +251,8 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "kind": "document",
             "id": d.id,
             "name": d.name,
+            "note": d.note,
+            "specializations": d.specializations,
             "lang": d.lang,
             "parent_key": parent_key,
             "base": base_name,
@@ -270,6 +276,8 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "kind": "snapshot",
             "id": s.id,
             "name": s.name,
+            "note": s.note,
+            "specializations": s.specializations,
             "lang": s.lang,
             "parent_key": _snapshot_owner(s) if base else None,
             "base": base.name if base else None,
@@ -293,6 +301,8 @@ async def _items(session: AsyncSession, registry: Registry) -> list[LibraryItem]
             "kind": "file",
             "id": f.id,
             "name": f.name,
+            "note": f.note,
+            "specializations": f.specializations,
             "lang": f.lang,
             "parent_key": None,
             "base": None,

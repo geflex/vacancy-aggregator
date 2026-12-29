@@ -1,6 +1,6 @@
 // The resume library, TeX documents, divergence, profile versions (016, 017, 020, 024).
 
-import type { CvVariantRef, CvVersionRef } from './cv'
+import type { CvPurpose, CvVariantRef, CvVersionRef } from './cv'
 
 export type CvLibraryKind = 'variant' | 'document' | 'snapshot' | 'file'
 
@@ -20,7 +20,7 @@ export interface LibraryAttachedExternalCv {
   name: string
 }
 
-export interface CvLibraryItem {
+export interface CvLibraryItem extends CvPurpose {
   key: string // "v:1", "d:1", "s:1", "f:1"
   kind: CvLibraryKind
   id: number
@@ -83,7 +83,7 @@ export interface CvSnapshotAlt {
   source_name: string | null
 }
 
-export interface CvSnapshotOut {
+export interface CvSnapshotOut extends CvPurpose {
   id: number
   name: string
   variant: CvVariantRef | null
@@ -114,7 +114,7 @@ export interface CvSnapshotTaken {
   existing: boolean
 }
 
-export interface CvDocumentOut {
+export interface CvDocumentOut extends CvPurpose {
   id: number
   name: string
   lang: string | null
@@ -204,7 +204,7 @@ export interface CvSnapshotDivergence {
   report: CvDivergence | null
 }
 
-export interface CvFileOut {
+export interface CvFileOut extends CvPurpose {
   id: number
   name: string
   filename: string

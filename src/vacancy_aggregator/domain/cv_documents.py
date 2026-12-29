@@ -20,6 +20,7 @@ from vacancy_aggregator.db.models import CvDocument, CvSnapshot, CvVariant, Vaca
 from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.domain.applications import ResumeStore
 from vacancy_aggregator.domain.cv import CvError
+from vacancy_aggregator.domain.cv.purpose import SpecializationChange
 from vacancy_aggregator.skills.registry import NOT_SKILL, Registry, key
 
 type Origin = Literal["empty", "variant", "snapshot", "document"]
@@ -213,6 +214,8 @@ async def create(
         keyed = variant_experience(profile, resolution, registry, date.today())
         names = _names_of(resolution.cv.model_dump(mode="json"), registry)
         document.name = name or f"{variant.name} (TeX)"
+        document.specializations = list(variant.specializations)
+        document.note = variant.note or None
         document.body = built.source
         document.lang = resolution.cv.lang
         document.experience = _named(keyed, names, registry)
@@ -231,6 +234,8 @@ async def create(
         resolved = snapshot.resolved or {}
         names = _names_of(resolved.get("cv"), registry)
         document.name = name or f"{snapshot.name} (TeX)"
+        document.specializations = list(snapshot.specializations)
+        document.note = snapshot.note or None
         document.body = body
         document.lang = snapshot.lang
         if snapshot.document_id is not None:  # a snapshot of a document keeps its names
@@ -245,6 +250,7 @@ async def create(
         document.body = source.body
         document.initial_body = source.initial_body
         document.lang, document.note = source.lang, source.note
+        document.specializations = list(source.specializations)
         document.experience = dict(source.experience or {})
         document.source_variant_id = source.source_variant_id
         document.source_snapshot_id = source.source_snapshot_id
@@ -322,10 +328,13 @@ async def update(
     name: str | None = None,
     lang: str | None = _UNSET,
     note: str | None = _UNSET,
+    specializations: SpecializationChange | None = None,
     vacancy_id: int | None = _UNSET,
     skills: dict[str, Any] | None = None,
 ) -> CvDocument:
     document = await get(session, document_id)
+    if specializations is not None:
+        specializations.apply(document)
     _check_props(None if lang is _UNSET else lang)
     if name is not None:
         if not name.strip():

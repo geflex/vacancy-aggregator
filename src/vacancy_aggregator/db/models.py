@@ -592,6 +592,8 @@ class CvVariant(Base):
     017 §5); a root may be pinned to a profile version."""
 
     __tablename__ = "cv_variants"
+    specializations: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    note: Mapped[str] = mapped_column(Text, server_default=text("''"))
     __table_args__ = (
         CheckConstraint(
             "parent_id IS NULL OR (parent_snapshot_id IS NULL AND profile_version_id IS NULL)",
@@ -664,6 +666,8 @@ class CvSnapshot(Base):
     """An unchangeable copy of a resume, made by an application or by hand (spec 016 §3)."""
 
     __tablename__ = "cv_snapshots"
+    specializations: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    note: Mapped[str] = mapped_column(Text, server_default=text("''"))
     __table_args__ = (
         Index("ix_cv_snapshots_variant_hash", "cv_variant_id", "content_hash"),
         Index("ix_cv_snapshots_document_hash", "document_id", "content_hash"),
@@ -715,6 +719,7 @@ class CvDocument(Base):
     """A hand-edited LaTeX resume (spec 020): built like a variant, not tied to the profile."""
 
     __tablename__ = "cv_documents"
+    specializations: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     __table_args__ = (
         CheckConstraint(
             "source_variant_id IS NULL OR source_snapshot_id IS NULL",
@@ -751,6 +756,7 @@ class CvFile(Base):
     """An uploaded resume file in the library (spec 016 §4)."""
 
     __tablename__ = "cv_files"
+    specializations: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     __table_args__ = (
         CheckConstraint("origin IN ('application', 'upload')", name="ck_cv_files_origin"),
     )

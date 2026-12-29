@@ -41,6 +41,7 @@ async def copy_variant(
         parent_id=source.parent_id if parent_id is _UNSET else parent_id,
         vacancy_id=vacancy_id,
         overrides=copy.deepcopy(source.overrides),
+        purpose_source=source,
     )
 
 
@@ -109,6 +110,7 @@ async def copy_snapshot(
         (name or "").strip() or default,
         vacancy_id=vacancy_id,
         overrides={} if child else copy.deepcopy(snapshot.overrides or {}),
+        purpose_source=snapshot,
     )
     variant.parent_snapshot_id = snapshot.id if child else None
     variant.profile_version_id = pin

@@ -4,7 +4,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from vacancy_aggregator.api.deps import SessionDep
+from vacancy_aggregator.api.deps import SessionDep, SpecializationStoreDep
 from vacancy_aggregator.api.schemas import (
     AttachedExternalCv,
     CvProfileOut,
@@ -13,6 +13,7 @@ from vacancy_aggregator.api.schemas import (
     CvVariantRef,
     CvVersionRef,
 )
+from vacancy_aggregator.api.schemas.cv import CvPurposePatch
 from vacancy_aggregator.cv.edits import summarize as summarize_edits
 from vacancy_aggregator.cv.model import Profile
 from vacancy_aggregator.cv.resolve import Resolution
@@ -20,7 +21,16 @@ from vacancy_aggregator.db.models import CvVariant, ExternalCv
 from vacancy_aggregator.domain import cv as domain
 from vacancy_aggregator.domain import cv_library
 from vacancy_aggregator.domain.cv import CvError
+from vacancy_aggregator.domain.cv.purpose import SpecializationChange
 from vacancy_aggregator.skills import Registry
+
+
+def specialization_change(
+    body: CvPurposePatch, store: SpecializationStoreDep
+) -> SpecializationChange | None:
+    if "specializations" not in body.model_fields_set:
+        return None
+    return SpecializationChange(body.specializations, store.load().names)
 
 
 def http_error(exc: CvError) -> HTTPException:
@@ -59,6 +69,8 @@ def _cv_variant_out(
     return {
         "id": variant.id,
         "name": variant.name,
+        "note": variant.note,
+        "specializations": variant.specializations,
         "parent_id": variant.parent_id,
         "vacancy": vacancies.get(variant.vacancy_id) if variant.vacancy_id else None,
         "lang": resolution.cv.lang,

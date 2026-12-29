@@ -1,3 +1,4 @@
+import { PurposeButton } from '../components/cv/Purpose'
 import {
   Accordion,
   ActionIcon,
@@ -276,6 +277,7 @@ function VariantHeader({ ctx, onOnlyEdits, viewLang }: { ctx: Ctx; onOnlyEdits: 
               setEditingName(false)
               if (name.trim() && name !== v.name) patch.mutate({ name })
             }} />
+          <PurposeButton kind="variant" item={v} />
           <Select label="Родитель" allowDeselect={false} w={240}
             value={v.parent_id ? String(v.parent_id) : v.parent_snapshot ? `s:${v.parent_snapshot.id}` : 'profile'}
             data={[

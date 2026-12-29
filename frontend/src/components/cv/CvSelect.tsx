@@ -1,7 +1,8 @@
+import { PurposeHint } from './PurposeHint'
 import { ActionIcon, Group, Select, Tooltip, Text } from "@mantine/core";
 import { itemPath } from "./library/query";
-import { IconCamera, IconExternalLink, IconFileCv, IconFileTypography } from "@tabler/icons-react";
-import type { CvLibraryKind, CvSnapshotOut, CvVariantOut } from "../../api/types";
+import { IconCamera, IconFileText, IconExternalLink, IconFileCv, IconFileTypography } from "@tabler/icons-react";
+import type { CvLibraryKind, CvPurpose, CvSnapshotOut, CvVariantOut } from "../../api/types";
 import { useEffect, useRef, useState } from "react";
 
 export const PROFILE = 'profile'
@@ -33,6 +34,9 @@ interface CvSelectProps<T extends GenericCvId> {
   description?: string | null;
   placeholder?: string;
   required?: boolean;
+  purposeOf?: (id: T) => CvPurpose | undefined
+  optionName?: (id: T) => string | undefined
+  wanted?: Set<string>
 }
 
 export function CvSelect<T extends GenericCvId>({
@@ -45,7 +49,22 @@ export function CvSelect<T extends GenericCvId>({
   description = null,
   placeholder = undefined,
   required = false,
+  purposeOf,
+  optionName,
+  wanted = new Set<string>(),
 }: CvSelectProps<T>) {
+  const [hint, setHint] = useState<string | null>(null)
+  const timer = useRef<number | undefined>(undefined)
+  const hold = () => window.clearTimeout(timer.current)
+  const hide = () => { hold(); setHint(null) }
+  const deferHide = () => { hold(); timer.current = window.setTimeout(hide, 180) }
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+  const purpose = (id: T, selected = false) => {
+    const item = purposeOf?.(id)
+    const key = selected ? 'selected:' + id : id
+    return item && <PurposeHint item={item} wanted={wanted} active={hint === key}
+      show={() => { hold(); setHint(key) }} hide={hide} deferHide={deferHide} hold={hold} />
+  }
   const sectionRef = useRef<HTMLDivElement>(null)
   const [sectionWidth, setSectionWidth] = useState(0)
 
@@ -72,6 +91,24 @@ export function CvSelect<T extends GenericCvId>({
       required={required}
       style={style}
       searchable
+      // ScrollArea's table expands all rows to the longest name, clipping the scores.
+      withScrollArea={false}
+      onDropdownClose={hide}
+      onSearchChange={hide}
+      onKeyDownCapture={event => {
+        if (event.key === 'Escape' && hint) {
+          event.stopPropagation()
+          hide()
+        }
+      }}
+      onKeyUp={event => {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+        const active = document.getElementById(event.currentTarget.getAttribute('aria-activedescendant') ?? '')
+        hold()
+        const id = active?.querySelector<HTMLElement>('[data-cv-id]')?.dataset.cvId as T | undefined
+        const item = id && purposeOf?.(id)
+        setHint(id && item && (item.note?.trim() || item.specializations?.length) ? id : null)
+      }}
       value={value}
       onChange={(val) => {
         if (val !== null) {
@@ -85,6 +122,8 @@ export function CvSelect<T extends GenericCvId>({
       rightSectionWidth="auto"
       rightSectionPointerEvents="all"
       styles={{
+        wrapper: { containerType: 'inline-size' },
+        dropdown: { containerType: 'inline-size', maxHeight: 280, overflowY: 'auto' },
         section: {
           right: 0,
         },
@@ -96,17 +135,26 @@ export function CvSelect<T extends GenericCvId>({
       leftSection={value && (<GenericCvIcon genericId={value} />)}
       rightSection={
         <Group ref={sectionRef} justify="flex-end" wrap="nowrap" gap={4} px="xs">
+          {value && purpose(value, true)}
           {value && renderRightOptionSection?.({ value })}
           <GenericOpenCvButton genericId={value} />
         </Group>
       }
       renderOption={({ option }) => {
+        const name = optionName?.(option.value)
+        const suffix = name && option.label.startsWith(name) ? option.label.slice(name.length) : ''
         return (
-          <Group gap="xs" wrap="nowrap" justify="space-between" w="100%">
-            <Group gap={6} wrap="nowrap">
+          <Group gap="xs" wrap="nowrap" justify="space-between" w="100%" miw={0}>
+            <Group gap={6} wrap="nowrap" data-cv-id={option.value} miw={0} style={{ flex: 1 }}>
               <GenericCvIcon genericId={option.value} />
-              <Text size="sm">{option.label}</Text>
+              {suffix ? (
+                <Group component="span" title={option.label} miw={0} wrap="nowrap" gap={0} style={{ flex: 1 }}>
+                  <Text span size="sm" truncate>{name}</Text>
+                  <Text span size="xs" truncate maw="65%" style={{ flexShrink: 0, whiteSpace: 'pre' }}>{suffix}</Text>
+                </Group>
+              ) : <Text size="sm" truncate title={option.label}>{option.label}</Text>}
             </Group>
+            {purpose(option.value)}
             {renderRightOptionSection?.(option)}
           </Group>
         )
@@ -135,6 +183,7 @@ export function parseGenericCvId(genericId: GenericCvId | null): GenericCvIdPars
     genericId.startsWith('v:') ? {kind: "variant", id: Number(genericId.slice(2))} as const :
     genericId.startsWith('d:') ? {kind: "document", id: Number(genericId.slice(2))} as const :
     genericId.startsWith('s:') ? {kind: "snapshot", id: Number(genericId.slice(2))} as const :
+    genericId.startsWith('f:') ? {kind: 'file', id: Number(genericId.slice(2))} as const :
     genericId.startsWith('ext:') ? {kind: "external", id: Number(genericId.slice(4))} as const :
     genericId === PROFILE ? {kind: "profile"} as const :
     null
@@ -145,6 +194,7 @@ export function parseGenericCvId(genericId: GenericCvId | null): GenericCvIdPars
 
 export function buildGenericCvId(parsedId: GenericCvIdParsed): GenericCvId {
   const {kind, id = null} = parsedId
+  if (kind === "file") return `f:${id}`
   if (kind === "variant") return `v:${id}`
   if (kind === "document") return `d:${id}`
   if (kind === "snapshot") return `s:${id}`
@@ -155,6 +205,7 @@ export function buildGenericCvId(parsedId: GenericCvIdParsed): GenericCvId {
 
 function GenericCvIcon({ genericId } : { genericId: GenericCvId | null }) {
   const parsed = parseGenericCvId(genericId)
+  if (parsed?.kind === "file") return <IconFileText size={16} style={{ flexShrink: 0 }} />
   if (parsed?.kind === "variant") 
     return <IconFileCv style={{flexShrink: 0}} size={16} color="var(--mantine-color-blue-6)" />
   if (parsed?.kind === "snapshot" || parsed?.kind === "external") 

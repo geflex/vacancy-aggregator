@@ -1,3 +1,4 @@
+import { PurposeButton } from '../components/cv/Purpose'
 import { ActionIcon, Alert, Anchor, Autocomplete, Badge, Button, Card, Group, NumberInput, Select, Stack, Text, Tooltip } from '@mantine/core'
 import { getHotkeyHandler } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
@@ -18,7 +19,7 @@ import { LANGS } from '../lib/cv'
 import { matchHint } from '../lib/match'
 import { formatDate, plural } from '../lib/format'
 import { skillKey } from '../lib/skills'
-import { ApplicationsList, NameInput, NoteInput } from './CvSnapshotPage'
+import { ApplicationsList, NameInput } from './CvSnapshotPage'
 import { useSkillFilter } from '../lib/synonyms'
 import { useLeaveGuard } from '../lib/unsaved'
 import { QueryStatus } from '../components/QueryStatus'
@@ -84,6 +85,7 @@ function DocumentEditor({ document: d }: { document: CvDocumentOut }) {
             <Card withBorder>
               <Stack gap="xs">
                 <Group gap="xs" align="flex-end">
+                  <PurposeButton kind="document" item={d} />
                   <NameInput value={d.name} onSave={(name) => patch.mutate({ name })} />
                   <Button variant="default" leftSection={<IconCopy size={14} />} loading={copy.isPending} onClick={doCopy}>Копировать</Button>
                   <Tooltip label={dirty ? 'Сначала сохраните документ' : 'Без отклика — например, версия, размещённая на площадке'}>
@@ -95,7 +97,6 @@ function DocumentEditor({ document: d }: { document: CvDocumentOut }) {
                   </Tooltip>
                 </Group>
                 <Select label="Язык" placeholder="не указан" clearable data={LANGS} value={d.lang} onChange={(lang) => patch.mutate({ lang })} />
-                <NoteInput value={d.note ?? ''} onSave={(note) => patch.mutate({ note })} />
                 <Group gap="xs">
                   <IconFileTypography size={16} color="var(--mantine-color-teal-6)" />
                   <Text size="sm" c="dimmed">Основа:</Text>

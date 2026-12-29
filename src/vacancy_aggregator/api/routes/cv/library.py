@@ -8,9 +8,19 @@ from urllib.parse import quote
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 
-from vacancy_aggregator.api.deps import ResumesDep, SessionDep, SkillStoreDep
+from vacancy_aggregator.api.deps import (
+    ResumesDep,
+    SessionDep,
+    SkillStoreDep,
+    SpecializationStoreDep,
+)
 from vacancy_aggregator.api.routes.cv._common import _detail as _variant_detail
-from vacancy_aggregator.api.routes.cv._common import _profile_out, _version_ref, http_error
+from vacancy_aggregator.api.routes.cv._common import (
+    _profile_out,
+    _version_ref,
+    http_error,
+    specialization_change,
+)
 from vacancy_aggregator.api.schemas import (
     AttachedExternalCv,
     CvCopyIn,
@@ -128,6 +138,8 @@ def _snapshot_out(
     return CvSnapshotOut(
         id=snapshot.id,
         name=snapshot.name,
+        specializations=snapshot.specializations,
+        note=snapshot.note,
         variant=CvVariantRef(id=variant.id, name=variant.name) if variant else None,
         lang=snapshot.lang,
         pdf_name=snapshot.pdf_name,
@@ -353,9 +365,15 @@ async def get_snapshot(session: SessionDep, snapshot_id: int) -> CvSnapshotOut:
 
 @router.patch("/snapshots/{snapshot_id}", response_model=CvSnapshotOut)
 @handle_exc
-async def rename_snapshot(session: SessionDep, snapshot_id: int, body: CvRename) -> CvSnapshotOut:
-    """Only the name: the content of a snapshot never changes (spec 016 §3.3)."""
+async def rename_snapshot(
+    session: SessionDep, snapshot_id: int, specializations: SpecializationStoreDep, body: CvRename
+) -> CvSnapshotOut:
+    """Only metadata can change (061)."""
     snapshot = await library.get_snapshot(session, snapshot_id)
+    if change := specialization_change(body, specializations):
+        change.apply(snapshot)
+    if body.note is not None:
+        snapshot.note = body.note
     await library.rename(session, snapshot, body.name)
     return await _snapshot_detail(session, snapshot)
 

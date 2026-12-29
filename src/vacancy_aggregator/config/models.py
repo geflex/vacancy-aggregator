@@ -256,6 +256,7 @@ class RankingSettings(_Model):
 
     # Missing skills of a vacancy with few skills cost less: divided by at least 4 (§6.2).
     soften_few_skills: bool = True
+    cv_order: Literal["specialization_first", "skills_first"] = "specialization_first"
 
 
 class AnalystSettings(_Model):

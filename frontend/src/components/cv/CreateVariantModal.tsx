@@ -91,6 +91,7 @@ function CreateVariantForm({ onClose, vacancy }: Omit<Props, 'opened'>) {
           ...variants.map((v) => ({ value: v.genericId, label: v.name })),
         ]}
         description="Вариант хранит только отличия от основы; правки основы видны в нём" 
+        purposeOf={id => variantsById.get(id)}
         renderRightOptionSection={(o) => <ExternalCvsBadge clickable={false} cvs={variantsById.get(o.value)?.external_cvs ?? []} />}
       />
       {parentId === null && (

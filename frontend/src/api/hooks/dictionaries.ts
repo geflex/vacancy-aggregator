@@ -105,8 +105,9 @@ export function useEditCompany() {
 }
 
 /** The specializations registry (spec 013); polled while vacancies are being re-extracted. */
-export function useSpecializations() {
+export function useSpecializations(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: keys.specializations,
     queryFn: () => api<SpecializationsOut>('/specializations'),
     refetchInterval: (q) => ((q.state.data?.stale ?? 0) > 0 ? 3000 : false),

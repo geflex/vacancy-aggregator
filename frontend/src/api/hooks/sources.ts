@@ -35,9 +35,9 @@ export function useRuns(sourceId?: string, poll = false, limit = 100) {
   })
 }
 
-export function useSettings() {
+export function useSettings(enabled = true) {
   // Always fresh on open: the file may have been edited by hand or in another tab.
-  return useQuery({ queryKey: keys.settings, queryFn: () => api<SettingsOut>('/settings'), staleTime: 0, refetchOnMount: 'always' })
+  return useQuery({ enabled, queryKey: keys.settings, queryFn: () => api<SettingsOut>('/settings'), staleTime: 0, refetchOnMount: 'always' })
 }
 
 /** `vacancy_language` of the settings for the cards (spec 030 §6.1): the cached settings, not

@@ -1,3 +1,4 @@
+import { matchingNames, ranked } from '../lib/cvPurpose'
 import {
   ActionIcon,
   Anchor,
@@ -23,7 +24,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
-import { useApplicationMutation, useCvDocuments, useCvFiles, useCvMatches, useCvSnapshots, useCvVariants, useExternalCvs, usePlatformLabels, useVacancy } from '../api/hooks'
+import { useSettings, useSpecializations, useApplicationMutation, useCvDocuments, useCvFiles, useCvMatches, useCvSnapshots, useCvVariants, useExternalCvs, usePlatformLabels, useVacancy } from '../api/hooks'
 import { chatKeys, useDeleteDraft, useDraft, useSaveDraft } from '../api/chat'
 import { ApiError } from '../api/client'
 import type { ApplicationEvent, SkillMatch, VacancyDetail, VacancyItem } from '../api/types'
@@ -154,16 +155,25 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
     window.addEventListener('focus', refresh)
     return () => window.removeEventListener('focus', refresh)
   }, [opened, refetchDocuments, refetchMatches])
-  // Best match first, unscored last; equal ones keep the list's order (spec 011 §6.6).
-  const score = (key: string) => matchOf.get(key)?.score ?? -1
-
-  const sortedVariants = variants.sort((a, b) => score(b.genericId) - score(a.genericId))
-  const sortedSnapshots = snapshots.sort((a, b) => score(b.genericId) - score(a.genericId))
-  const sortedDocuments = documents.sort((a, b) => score(b.genericId) - score(a.genericId))
+  const skillsFirst = useSettings(opened).data?.effective?.ranking?.cv_order === 'skills_first'
+  const registry = useSpecializations(opened).data?.specializations ?? []
+  const wanted = matchingNames(vacancy?.metadata?.specialization, registry.map(s => s.name))
+  const purposes = new Map([...variants, ...documents, ...snapshots].map(item => [item.genericId, item] as const))
+  const publication = (ext: { snapshot_id: number | null }) => purposes.get(`s:${ext.snapshot_id}`)
+  const score = (item: { genericId: string }) => matchOf.get(item.genericId)?.score ?? -1
+  const sortLocal = <T extends (typeof variants | typeof documents | typeof snapshots)[number]>(items: T[]) =>
+    ranked(items, item => item, wanted, score, skillsFirst)
+  const sortedVariants = sortLocal(variants)
+  const sortedSnapshots = sortLocal(snapshots)
+  const sortedDocuments = sortLocal(documents)
+  const sortedExternal = ranked(externalCvs, publication, wanted)
+  const sortedFiles = ranked(files, file => file, wanted)
+  const filesById = new Map(files.map(file => [`f:${file.id}`, file]))
 
   const hasCv = variants.length > 0 || snapshots.length > 0 || documents.length > 0
-  // A fresh edit for this vacancy beats the variant it came from (spec 020 §6); newest first.
-  const boundDocument = documents.find((d) => d.vacancy?.id === vacancyId)
+  // Keep the previous preselection among documents bound to this vacancy (spec 020 §6).
+  const boundDocument = documents.filter(d => d.vacancy?.id === vacancyId)
+    .sort((a, b) => score(b) - score(a))[0]
   const [tex, setTex] = useState<DocumentSource | null>(null)
   const [source, setSource] = useState<'variant' | 'file'>('variant')
   const [fileMode, setFileMode] = useState<'new' | 'library'>('new')
@@ -319,13 +329,13 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
             data={[{ value: 'variant', label: 'Вариант резюме' }, { value: 'file', label: 'Файл' }]} />
         )}
         {useCv ? (
-          <Group gap="xs" align="flex-end" wrap="nowrap">
-          <CvSelect 
+          <Group gap="xs" align="flex-end">
+          <CvSelect
             label="Резюме" 
             required
             value={chosen} 
             onChange={setChoice} 
-            style={{ flex: 1 }}
+            style={{ flex: '1 1 280px', minWidth: 0 }}
             description={chosenSnapshot
               ? 'Снимок отправится как есть — таким, каким он сохранён в библиотеке'
               : chosenDocument
@@ -335,7 +345,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
               ...(externalCvs.length && vacancy
                 ? [{
                     group: `Внешние резюме ${labels[vacancy.platform] ?? vacancy.platform}`,
-                    items: externalCvs.map((ext) => option(`ext:${ext.id}`, ext.name, !ext.snapshot_id)),
+                    items: sortedExternal.map((ext) => option(`ext:${ext.id}`, ext.name, !ext.snapshot_id)),
                   }]
                 : []),
               {
@@ -369,7 +379,10 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
                   }]
                 : []),
             ]}
-            renderRightOptionSection={(o) => (<MatchBadge match={matchOf.get(getActualValue(o.value) ?? '') ?? null} tooltip={false} />)}
+            optionName={id => purposes.get(id)?.name}
+            purposeOf={id => purposes.get(getActualValue(id) ?? '')}
+            wanted={wanted}
+            renderRightOptionSection={(o) => (<MatchBadge match={matchOf.get(getActualValue(o.value) ?? '') ?? null} tooltip={false} compact />)}
             />
           <Tooltip label={texSource ? 'Создать TeX-документ под эту вакансию и открыть его в новой вкладке' : 'Выберите вариант без ошибок или снимок с исходником LaTeX'}>
             <Button variant="light" color="violet" leftSection={<IconFileTypography size={16} />} disabled={!texSource}
@@ -383,9 +396,12 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
                 data={[{ value: 'new', label: 'Загрузить новый' }, { value: 'library', label: 'Из библиотеки' }]} />
             )}
             {fromLibrary ? (
-              <Select label="Резюме" required searchable limit={200} value={libraryFile} onChange={setLibraryFile} leftSection={<IconFileText size={16} />}
-                data={files.map((f) => ({
-                  value: String(f.id),
+              <CvSelect label="Резюме" required value={libraryFile ? `f:${libraryFile}` : null}
+                onChange={id => setLibraryFile(id.slice(2))} wanted={wanted}
+                optionName={id => filesById.get(id)?.name}
+                purposeOf={id => filesById.get(id)}
+                data={sortedFiles.map(f => ({
+                  value: `f:${f.id}`,
                   label: `${f.name}${f.lang ? ` (${f.lang.toUpperCase()})` : ''} — ${f.filename}, ${formatDate(f.created_at)}`,
                 }))} />
             ) : (

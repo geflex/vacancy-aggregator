@@ -1,3 +1,4 @@
+import { PurposeModal, PurposeButton } from '../Purpose'
 import {
   ActionIcon,
   Anchor,
@@ -18,6 +19,7 @@ import {
   IconDots,
   IconDownload,
   IconFileCv,
+  IconTarget,
   IconFileText,
   IconFileTypography,
   IconGitBranch,
@@ -39,7 +41,7 @@ import { EditsBadge } from '../EditsBadge'
 import { SnapshotCopyModal } from '../Divergence'
 import { TakeSnapshotModal } from '../TakeSnapshotModal'
 import { OUTCOME_COLORS, STAGE_COLORS, useLabels } from '../../../lib/applications'
-import { formatDate, plural } from '../../../lib/format'
+import { formatDate, formatDay, plural } from '../../../lib/format'
 import { editable, itemPath } from './query'
 import type { RowActions } from './query'
 import { ExternalCvsBadge } from '../ExternalCvsBadge'
@@ -100,7 +102,7 @@ export function Applications({ item, compact = false }: { item: CvLibraryItem; c
 function Badges({ item }: { item: CvLibraryItem }) {
   return (
     <>
-      {item.lang && <Badge size="sm" variant="light">{item.lang.toUpperCase()}</Badge>}
+      {item.lang && <Badge size="sm" variant="light" style={{ flexShrink: 0 }}>{item.lang.toUpperCase()}</Badge>}
       <ExternalCvsBadge clickable cvs={item.external_cvs} />
       {item.kind === 'variant' && <EditsBadge count={item.edits} summary={item.edits_summary} />}
       {item.errors > 0 && <Badge size="sm" color="red">ошибок: {item.errors}</Badge>}
@@ -112,6 +114,7 @@ function Badges({ item }: { item: CvLibraryItem }) {
 export function Actions({ item, actions }: { item: CvLibraryItem; actions: RowActions }) {
   const { onCopy, onTex } = actions
   const [snapshotCopy, setSnapshotCopy] = useState<'copy' | 'child' | null>(null)
+  const [purpose, setPurpose] = useState(false)
   const [variantChild, setVariantChild] = useState(false)
   const [taking, setTaking] = useState(false)
   const variants = useCvVariants().data ?? []
@@ -174,6 +177,7 @@ export function Actions({ item, actions }: { item: CvLibraryItem; actions: RowAc
         <ActionIcon size="sm" variant="subtle" color="gray"><IconDots size={14} /></ActionIcon>
       </Menu.Target>
       <Menu.Dropdown>
+        <Menu.Item leftSection={<IconTarget size={14} />} onClick={() => setPurpose(true)}>Назначение</Menu.Item>
         {item.kind === 'variant' && (
           <Menu.Item leftSection={<IconCopy size={14} />} onClick={() => onCopy({ id: item.id, name: item.name })}>Копировать</Menu.Item>
         )}
@@ -214,6 +218,7 @@ export function Actions({ item, actions }: { item: CvLibraryItem; actions: RowAc
         </Menu.Item>
         <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={confirmDelete}>Удалить</Menu.Item>
       </Menu.Dropdown>
+      {purpose && <PurposeModal kind={item.kind} item={item} close={() => setPurpose(false)} />}
       <CopyVariantModal source={variantChild ? { id: item.id, name: item.name } : null} child opened={variantChild}
         onClose={() => setVariantChild(false)} />
       <SnapshotCopyModal snapshot={snapshotCopy ? { id: item.id, name: item.name } : null} child={snapshotCopy === 'child'}
@@ -225,13 +230,16 @@ export function Actions({ item, actions }: { item: CvLibraryItem; actions: RowAc
 }
 
 export function Row({ item, depth, lead, actions }: { item: CvLibraryItem; depth: number; lead?: ReactNode; actions: RowActions }) {
+  const date = editable(item) ? item.updated_at : item.created_at
   return (
-    <Group justify="space-between" py={6} pr="md" pl={12 + depth * 24} wrap="nowrap"
+    <Group justify="space-between" gap="xs" py={6} pr={{ base: 6, sm: 'md' }}
+      pl={{ base: 6 + depth * 12, sm: 12 + depth * 24 }} wrap="nowrap"
       style={{ borderBottom: '1px solid var(--mantine-color-default-border)', opacity: item.matched ? 1 : 0.45 }}>
       <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
         <div style={{ width: 18, display: 'flex' }}>{lead}</div>
         <KindIcon kind={item.kind} />
-        <Text component={Link} to={itemPath(item)} fw={item.kind === 'variant' ? 500 : 400} truncate>{item.name}</Text>
+        <Text component={Link} to={itemPath(item)} title={item.name} fw={item.kind === 'variant' ? 500 : 400} truncate>{item.name}</Text>
+        <PurposeButton compact kind={item.kind} item={item} />
         <Badges item={item} />
         {item.vacancy && (
           <Text component={Link} to={`/vacancies/${item.vacancy.id}`} size="sm" c="dimmed" truncate>
@@ -242,8 +250,11 @@ export function Row({ item, depth, lead, actions }: { item: CvLibraryItem; depth
       </Group>
       <Group gap="xs" wrap="nowrap">
         <Applications item={item} />
-        <Tooltip label={editable(item) ? 'Правка' : 'Создан'}>
-          <Text size="xs" c="dimmed" ta="right" style={{ whiteSpace: 'nowrap' }}>{formatDate(editable(item) ? item.updated_at : item.created_at)}</Text>
+        <Tooltip label={`${editable(item) ? 'Правка' : 'Создан'} · ${formatDate(date)}`}>
+          <Text size="xs" c="dimmed" ta="right" style={{ whiteSpace: 'nowrap' }}>
+            <Text span inherit visibleFrom="sm">{formatDate(date)}</Text>
+            <Text span inherit hiddenFrom="sm">{formatDay(date)}</Text>
+          </Text>
         </Tooltip>
         <Actions item={item} actions={actions} />
       </Group>
