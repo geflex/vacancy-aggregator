@@ -275,3 +275,45 @@ def test_0055_creation_method(temporary_database) -> None:
         )
         command.upgrade(cfg, "0055")
         assert asyncio.run(read_methods(url)) == {"1": "manual", "2": "by_link", "3": "collected"}
+
+
+def test_0056_cv_purpose(temporary_database) -> None:
+    async def check(url):
+        conn = await asyncpg.connect(_dsn(url))
+        try:
+            rows = await conn.fetch("""
+                SELECT name, note, specializations FROM cv_variants
+                UNION ALL SELECT name, note, specializations FROM cv_snapshots
+                UNION ALL SELECT name, note, specializations FROM cv_documents
+                UNION ALL SELECT name, note, specializations FROM cv_files
+            """)
+            assert {r["name"]: r["note"] for r in rows} == {
+                "variant": "",
+                "snapshot": "",
+                "document": "old note",
+                "file": "old file note",
+            }
+            assert all(json.loads(r["specializations"]) == [] for r in rows)
+        finally:
+            await conn.close()
+
+    with temporary_database() as url:
+        cfg = _alembic(url)
+        command.upgrade(cfg, "0055")
+        asyncio.run(
+            _execute(
+                url,
+                "INSERT INTO cv_variants (name) VALUES ('variant')",
+                "INSERT INTO cv_snapshots (name,pdf_name,pdf_path,pdf_size) "
+                "VALUES ('snapshot','s','s',1)",
+                "INSERT INTO cv_documents (name,body,initial_body,note) "
+                "VALUES ('document','','','old note')",
+                """INSERT INTO cv_files (name,filename,content_type,size,path,sha256,origin,note)
+               VALUES ('file','f','text/plain',1,'f','abc','upload','old file note')""",
+            )
+        )
+        command.upgrade(cfg, "0056")
+        asyncio.run(check(url))
+        command.downgrade(cfg, "0055")
+        command.upgrade(cfg, "0056")
+        asyncio.run(check(url))

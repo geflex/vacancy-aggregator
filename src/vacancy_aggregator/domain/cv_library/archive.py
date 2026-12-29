@@ -20,6 +20,7 @@ from vacancy_aggregator.db.models import (
 from vacancy_aggregator.domain import cv as cv_domain
 from vacancy_aggregator.domain.applications import ResumeStore, StoredFile
 from vacancy_aggregator.domain.cv import CvError
+from vacancy_aggregator.domain.cv.purpose import archived_specializations
 
 from .common import note_with_level, sha256_of
 from .snapshots import alt_paths
@@ -58,6 +59,8 @@ async def export_archive(session: AsyncSession, resumes: ResumeStore) -> bytes:
         {
             "id": s.id,
             "name": s.name,
+            "specializations": s.specializations,
+            "note": s.note,
             "cv_variant_id": s.cv_variant_id,
             "document_id": s.document_id,
             "lang": s.lang,
@@ -92,6 +95,7 @@ async def export_archive(session: AsyncSession, resumes: ResumeStore) -> bytes:
         {
             "id": f.id,
             "name": f.name,
+            "specializations": f.specializations,
             "filename": f.filename,
             "content_type": f.content_type,
             "sha256": f.sha256,
@@ -207,6 +211,8 @@ async def import_archive(session: AsyncSession, resumes: ResumeStore, content: b
                 "plain_text": alt_data.get("text"),
             }
         created = CvSnapshot(
+            specializations=archived_specializations(s),
+            note=str(s.get("note") or ""),
             name=str(s.get("name") or stored_pdf.name),
             cv_variant_id=new_ids.get(s.get("cv_variant_id")),
             document_id=imported.documents.get(s.get("document_id")),
@@ -259,6 +265,7 @@ async def import_archive(session: AsyncSession, resumes: ResumeStore, content: b
         stored = await save(f.get("filename") or "resume", f.get("content_type") or "", body)
         session.add(
             CvFile(
+                specializations=archived_specializations(f),
                 name=str(f.get("name") or Path(stored.name).stem),
                 filename=stored.name,
                 content_type=f.get("content_type") or "application/octet-stream",

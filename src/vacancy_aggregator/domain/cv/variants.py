@@ -24,6 +24,7 @@ from vacancy_aggregator.db.models import (
     Vacancy,
     VacancyGroup,
 )
+from vacancy_aggregator.domain.cv.purpose import SpecializationChange
 from vacancy_aggregator.skills.registry import Registry
 
 from .errors import CvError, clean_overrides
@@ -132,7 +133,7 @@ class Bases:
         return Base(profile=profile, version=version, layers=layers, root=root, snapshot=snapshot)
 
 
-async def _check_parent(session: AsyncSession, variant_id: int | None, parent_id: int) -> None:
+async def _check_parent(session: AsyncSession, variant_id: int | None, parent_id: int) -> CvVariant:
     by_id = {v.id: v for v in await all_variants(session)}
     if parent_id not in by_id:
         raise CvError(422, "родительский вариант не найден")
@@ -140,6 +141,7 @@ async def _check_parent(session: AsyncSession, variant_id: int | None, parent_id
         v.id == variant_id for v in chain_of(by_id[parent_id], by_id)
     ):
         raise CvError(422, "цикл наследования: родитель — наследник этого варианта")
+    return by_id[parent_id]
 
 
 async def _check_vacancy(session: AsyncSession, vacancy_id: int) -> None:
@@ -154,14 +156,18 @@ async def create_variant(
     parent_id: int | None = None,
     vacancy_id: int | None = None,
     overrides: dict[str, Any] | None = None,
+    purpose_source: CvVariant | CvSnapshot | None = None,
 ) -> CvVariant:
     if not name.strip():
         raise CvError(422, "название варианта обязательно")
     if parent_id is not None:
-        await _check_parent(session, None, parent_id)
+        parent = await _check_parent(session, None, parent_id)
+        purpose_source = purpose_source or parent
     if vacancy_id is not None:
         await _check_vacancy(session, vacancy_id)
     variant = CvVariant(
+        note=purpose_source.note if purpose_source else "",
+        specializations=list(purpose_source.specializations) if purpose_source else [],
         name=name.strip(),
         parent_id=parent_id,
         vacancy_id=vacancy_id,
@@ -185,8 +191,14 @@ async def update_variant(
     vacancy_id: int | None = _UNSET,
     overrides: dict[str, Any] | None = None,
     detach: bool = False,
+    specializations: SpecializationChange | None = None,
+    note: str | None = None,
 ) -> CvVariant:
     variant = await get_variant(session, variant_id)
+    if specializations is not None:
+        specializations.apply(variant)
+    if note is not None:
+        variant.note = note
     if name is not None:
         if not name.strip():
             raise CvError(422, "название варианта обязательно")

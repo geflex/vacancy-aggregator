@@ -8,6 +8,7 @@ import { ApplyModal } from '../src/components/Application'
 import { Layout } from '../src/components/Layout'
 import { ManualSourceEditor } from '../src/components/ManualSourceEditor'
 import { MoveVacancy } from '../src/components/ManualSourceSelect'
+import { CvListPage } from '../src/pages/CvListPage'
 import { ExternalCvPage } from '../src/pages/ExternalCvPage'
 
 createRoot(document.getElementById('root')!, {
@@ -19,7 +20,7 @@ createRoot(document.getElementById('root')!, {
     <QueryClientProvider client={new QueryClient()}>
       <MantineProvider>
         <ModalsProvider>
-          {location.search === '?sources' ? (
+          {location.search === '?library' ? <CvListPage /> : location.search === '?sources' ? (
             <>
               <ManualSourceEditor />
               <MoveVacancy vacancy={{ id: 5, source_id: 'manual' }} />

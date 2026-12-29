@@ -1,4 +1,4 @@
-"""Spec 058. Run with Vite on 127.0.0.1:5196 and `uv run pytest frontend/tests`."""
+"""Browser tests. Run with Vite on 127.0.0.1:5196 and `uv run pytest frontend/tests`."""
 
 from urllib.parse import urlsplit
 
@@ -206,3 +206,229 @@ def test_create_source_and_move_vacancy(page):
         page.get_by_role("button", name="Сохранить").click()
     assert request.value.method == "PATCH"
     assert request.value.post_data_json == {"source_id": "li"}
+
+
+@pytest.mark.parametrize("skills_first,width", [(False, 1280), (True, 390)])
+def test_purpose_order(page, skills_first, width):
+    page.set_viewport_size({"width": width, "height": 850})
+    names = ["Fullstack", "Backend", "QA"]
+    values = [names[:2], ["Backend"], ["Backend"], ["QA"], []]
+    variants = [
+        dict(
+            id=i,
+            name=f"CV-{i}",
+            lang="ru",
+            errors=0,
+            specializations=spec,
+            note="Private\nAPI only" if i == 1 else "",
+        )
+        for i, spec in enumerate(values, 1)
+    ]
+    variants[-1]["name"] += " Long title" * 20
+    order = "skills_first" if skills_first else "specialization_first"
+    for url, data in {
+        "settings": {"effective": {"ranking": {"cv_order": order}}},
+        "specializations": {"specializations": [{"name": name} for name in names]},
+        "vacancies/5": dict(
+            platform="hh", company_applications_list=[], metadata={"specialization": [" BACKEND "]}
+        ),
+        "cv/variants": variants,
+        "vacancies/5/cv-matches": dict(
+            variants=[
+                dict(variant_id=i, match=dict(score=score, missing=[], short=[]))
+                for i, score in [(1, 76), (2, 76), (4, 95), (5, 89)]
+            ],
+            snapshots=[],
+            documents=[],
+        ),
+    }.items():
+        page.route(BASE + "/api/" + url, lambda route, request, data=data: route.fulfill(json=data))
+    page.goto(PAGE + "?apply")
+    combo = page.get_by_role("combobox", name="Резюме")
+    combo.click()
+    rows = page.get_by_role("option").filter(has_text="CV-")
+    expect(rows).to_have_count(5)
+    expect(rows.nth(0)).to_contain_text("CV-4" if skills_first else "CV-1")
+    assert [row.inner_text()[:4] for row in rows.all()] == [
+        f"CV-{n}" for n in ([4, 5, 1, 2, 3] if skills_first else [1, 2, 3, 4, 5])
+    ]
+    box = page.get_by_role("listbox").bounding_box()
+    for option in rows.all():
+        bounds = option.bounding_box()
+        assert bounds["x"] + bounds["width"] <= box["x"] + box["width"] + 1
+        assert bounds["height"] <= 40
+    for index, score in [(1, 76), (2, 76), (4, 95), (5, 89)]:
+        badge = rows.filter(has_text=f"CV-{index}").get_by_text(f"{score}%", exact=True)
+        expect(badge).to_be_visible()
+        bounds = badge.bounding_box()
+        assert box["x"] <= bounds["x"]
+        assert bounds["x"] + bounds["width"] <= box["x"] + box["width"] + 1
+    row = rows.filter(has_text="CV-1")
+    expect(row).not_to_contain_text("Private")
+    icon = row.locator('[aria-label="Заметка"]')
+    if skills_first:
+        icon.click()
+    else:
+        icon.hover()
+    expect(page.get_by_text("API only", exact=False)).to_be_visible()
+    expect(combo).to_have_value("")
+    combo.press("Escape")
+    expect(page.get_by_text("API only", exact=False)).not_to_be_visible()
+    expect(row).to_be_visible()
+    row.get_by_text("CV-1", exact=True).click()
+    expect(combo).to_have_value("CV-1 (RU)")
+
+
+def test_purpose_modal(page):
+    item = dict(
+        id=2,
+        key="v:2",
+        parent_key=None,
+        kind="variant",
+        name="Working",
+        note="My note",
+        specializations=["Backend"],
+        external_cvs=[],
+        matched=True,
+        created_at="2026-12-01",
+        updated_at="2026-12-01",
+    )
+    page.route(
+        "**/api/cv/library**",
+        lambda route: route.fulfill(json=dict(items=[item], page=1, pages=1, total=1, matched=1)),
+    )
+    page.route(
+        "**/api/specializations",
+        lambda route: route.fulfill(
+            json={"specializations": [{"name": "Backend"}, {"name": "QA"}]}
+        ),
+    )
+    page.route("**/api/cv/variants/2", lambda route: route.fulfill(json=item))
+    page.goto(PAGE + "?library")
+    button = page.get_by_role("button", name="Назначение", exact=False)
+    button.click()
+    page.get_by_label("Заметка", exact=True).fill("New note")
+    page.get_by_role("button", name="Отмена").click()
+    page.get_by_role("button", name="Закрыть", exact=True).click()
+    button.click()
+    expect(page.get_by_label("Заметка", exact=True)).to_have_value("My note")
+    page.get_by_label("Заметка", exact=True).fill("New note")
+    page.get_by_role("combobox", name="Специализации").click()
+    page.get_by_role("option", name="QA").click()
+    with page.expect_request("**/api/cv/variants/2") as request:
+        page.get_by_role("button", name="Сохранить", exact=True).click()
+    assert request.value.post_data_json == {
+        "note": "New note",
+        "specializations": ["Backend", "QA"],
+    }
+
+
+def test_keyboard_publication_hint(page):
+    snapshot = dict(
+        id=7,
+        name="Frozen",
+        lang="ru",
+        created_at="2026-12-01",
+        specializations=["QA"],
+        note="Snapshot hint",
+    )
+    page.route("**/api/cv/snapshots", lambda route: route.fulfill(json=[snapshot]))
+    page.goto(PAGE + "?apply")
+    combo = page.get_by_role("combobox", name="Резюме")
+    combo.click()
+    expect(page.get_by_role("option", name="Published")).to_contain_text("QA")
+    combo.press("ArrowDown")
+    expect(page.get_by_text("Snapshot hint", exact=False)).to_be_visible()
+    combo.press("ArrowDown")
+    expect(page.get_by_text("Snapshot hint", exact=False)).not_to_be_visible()
+
+
+def test_library_file_hint(page):
+    file = dict(
+        id=10,
+        name="Working PDF",
+        filename="cv.pdf",
+        created_at="2026-12-01",
+        lang="en",
+        specializations=["Backend"],
+        note="File hint",
+    )
+    page.route("**/api/cv/files", lambda route: route.fulfill(json=[file]))
+    page.goto(PAGE + "?apply")
+    page.get_by_text("Файл", exact=True).click()
+    page.get_by_text("Из библиотеки", exact=True).click()
+    page.get_by_role("combobox", name="Резюме").click()
+    row = page.get_by_role("option", name="Working PDF")
+    row.locator('[aria-label="Заметка"]').hover()
+    expect(page.get_by_text("File hint", exact=False)).to_be_visible()
+    row.get_by_text("Working PDF", exact=True).click()
+    with page.expect_request("**/api/vacancies/5/application") as sent:
+        page.get_by_role("button", name="Откликнуться").click()
+    assert 'name="cv_file_id"\r\n\r\n10\r\n' in sent.value.post_data
+
+
+def test_purpose_keeps_unsaved_tex(page):
+    document = dict(
+        id=4,
+        name="TeX",
+        body="original",
+        skills={},
+        applications=[],
+        snapshots=[],
+        lang="ru",
+        version=3,
+        note=None,
+        specializations=[],
+        build_ok=True,
+    )
+    patches = []
+
+    def respond(route):
+        if route.request.method == "PATCH":
+            patches.append(route.request.post_data_json)
+            if len(patches) == 1:
+                route.fulfill(status=422, json={"detail": "Попробуйте снова"})
+                return
+            document.update(patches[-1])
+        route.fulfill(json=document)
+
+    page.route("**/api/cv/documents/4", respond)
+    page.route("**/api/specializations", lambda route: route.fulfill(json={"specializations": []}))
+    page.route("**/api/skills", lambda route: route.fulfill(json={"skills": []}))
+    page.goto(BASE + "/cv/documents/4")
+    editor = page.locator('textarea[wrap="off"]')
+    editor.fill("unsaved")
+    page.get_by_role("button", name="Назначение").click()
+    dialog = page.get_by_role("dialog")
+    field = dialog.get_by_label("Заметка", exact=True)
+    field.fill("Internal")
+    save = dialog.get_by_role("button", name="Сохранить")
+    save.click()
+    expect(field).to_have_value("Internal")
+    expect(dialog.get_by_text("Попробуйте снова")).to_be_visible()
+    save.click()
+    expect(dialog).not_to_be_visible()
+    expect(editor).to_have_value("unsaved")
+    expect(page.get_by_role("button", name="Сохранить", exact=True)).to_be_enabled()
+    assert patches == [{"note": "Internal"}] * 2
+
+
+def test_ranking_settings(page):
+    doc = {"ranking": {"soften_few_skills": False}, "sources": [], "keywords": ["python"]}
+
+    def settings(route):
+        if route.request.method == "PUT":
+            doc.update(route.request.post_data_json["document"])
+        route.fulfill(json=dict(document=doc, effective=doc, warnings=[], raw="", version="1"))
+
+    page.route("**/api/settings", settings)
+    page.goto(BASE + "/settings/ranking")
+    combo = page.get_by_role("combobox", name="Сортировка внутри каждой группы")
+    expect(combo).to_have_value("Сначала специализация, затем навыки", timeout=15000)
+    combo.click()
+    page.get_by_role("option", name="Сначала навыки, затем специализация").click()
+    with page.expect_response("**/api/settings"):
+        page.get_by_role("button", name="Сохранить", exact=True).click()
+    assert doc["ranking"] == {"cv_order": "skills_first", "soften_few_skills": False}
+    page.reload()
+    expect(combo).to_have_value("Сначала навыки, затем специализация")

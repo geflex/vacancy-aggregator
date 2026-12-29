@@ -130,6 +130,8 @@ async def snapshot_of(
         }
     snapshot = CvSnapshot(
         name=variant.name,
+        specializations=list(variant.specializations),
+        note=variant.note or "",
         cv_variant_id=variant.id,
         lang=resolution.cv.lang,
         content_hash=content_hash,
@@ -179,6 +181,8 @@ async def snapshot_of_document(
     )
     snapshot = CvSnapshot(
         name=document.name,
+        specializations=list(document.specializations),
+        note=document.note or "",
         document_id=document.id,
         lang=document.lang,
         content_hash=content_hash,
@@ -356,10 +360,11 @@ async def get_snapshot(
     return snapshot
 
 
-async def rename(session: AsyncSession, item: CvSnapshot | CvFile, name: str) -> None:
-    if not name.strip():
-        raise CvError(422, "название обязательно")
-    item.name = name.strip()
+async def rename(session: AsyncSession, item: CvSnapshot | CvFile, name: str | None) -> None:
+    if name is not None:
+        if not name.strip():
+            raise CvError(422, "название обязательно")
+        item.name = name.strip()
     item.updated_at = func.now()
     await session.flush()
     await session.refresh(item)  # the stored `updated_at`

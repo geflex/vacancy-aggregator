@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from vacancy_aggregator.db.models import CvFile
 from vacancy_aggregator.domain.applications import ResumeStore, StoredFile
 from vacancy_aggregator.domain.cv import CvError
+from vacancy_aggregator.domain.cv.purpose import SpecializationChange
 
 from .common import sha256_of
 from .snapshots import rename, unreferenced
@@ -76,8 +77,11 @@ async def update_file(
     name: str | None = None,
     lang: str | None = _UNSET,
     note: str | None = None,
+    specializations: SpecializationChange | None = None,
 ) -> CvFile:
     item = await get_file(session, file_id)
+    if specializations is not None:
+        specializations.apply(item)
     _check_props(None if lang is _UNSET else lang)
     if name is not None:
         await rename(session, item, name)

@@ -303,27 +303,40 @@ function RankingTab({ doc, setDoc }: { doc: Doc; setDoc: (d: Doc) => void }) {
     setDoc(next)
   }
   return (
-    <Card withBorder>
-      <Title order={5} mb="xs">Оценка совпадения навыков</Title>
-      <Switch label="Мягче к коротким вакансиям" checked={on}
-        onChange={(e) => toggle(e.currentTarget.checked)} />
-      <Text size="sm" c="dimmed" mt="xs" maw={720}>
-        У вакансий с парой навыков — обычно укороченные описания из LinkedIn или агрегаторов — один недостающий
-        навык обваливает оценку. С флагом недостающее делится не на число навыков вакансии, а минимум на 4:
-        один недостающий обязательный навык стоит не больше 25 пунктов. «Будет плюсом» весит половину. От 4 навыков
-        оценка не меняется. Действует везде: бейдж и сортировка ленты, фильтр по совпадению, отклики, аналитик.
-      </Text>
-      <Table mt="sm" maw={420} withRowBorders={false} verticalSpacing={2}>
-        <Table.Thead>
-          <Table.Tr><Table.Th>Есть навыков</Table.Th><Table.Th>Без флага</Table.Th><Table.Th>С флагом</Table.Th></Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {FEW_SKILLS_EXAMPLES.map(([label, plain, soft]) => (
-            <Table.Tr key={label}><Table.Td>{label}</Table.Td><Table.Td>{plain}%</Table.Td><Table.Td>{soft}%</Table.Td></Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
-    </Card>
+    <Stack>
+      <Card withBorder>
+        <Title order={5} mb="xs">Оценка совпадения навыков</Title>
+        <Switch label="Мягче к коротким вакансиям" checked={on}
+          onChange={(e) => toggle(e.currentTarget.checked)} />
+        <Text size="sm" c="dimmed" mt="xs" maw={720}>
+          У вакансий с парой навыков — обычно укороченные описания из LinkedIn или агрегаторов — один недостающий
+          навык обваливает оценку. С флагом недостающее делится не на число навыков вакансии, а минимум на 4:
+          один недостающий обязательный навык стоит не больше 25 пунктов. «Будет плюсом» весит половину. От 4 навыков
+          оценка не меняется. Действует везде: бейдж и сортировка ленты, фильтр по совпадению, отклики, аналитик.
+        </Text>
+        <Table mt="sm" maw={420} withRowBorders={false} verticalSpacing={2}>
+          <Table.Thead>
+            <Table.Tr><Table.Th>Есть навыков</Table.Th><Table.Th>Без флага</Table.Th><Table.Th>С флагом</Table.Th></Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {FEW_SKILLS_EXAMPLES.map(([label, plain, soft]) => (
+              <Table.Tr key={label}><Table.Td>{label}</Table.Td><Table.Td>{plain}%</Table.Td><Table.Td>{soft}%</Table.Td></Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Card>
+      <Card withBorder>
+        <Title order={5} mb="xs">Порядок резюме при отклике</Title>
+        <Select label="Сортировка внутри каждой группы" allowDeselect={false} maw={420}
+          data={[
+            { value: 'specialization_first', label: 'Сначала специализация, затем навыки' },
+            { value: 'skills_first', label: 'Сначала навыки, затем специализация' },
+          ]}
+          value={doc.ranking?.cv_order ?? 'specialization_first'}
+          onChange={value => value && setDoc(setPath(doc, ['ranking', 'cv_order'], value))} />
+        <Text size="sm" c="dimmed" mt="xs">Второй критерий учитывается при равенстве первого. Оценка навыков и порядок вакансий в ленте не изменятся.</Text>
+      </Card>
+    </Stack>
   )
 }
 

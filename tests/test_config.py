@@ -304,3 +304,14 @@ sources:
     }
     assert some.follow_links == ["hh"]
     assert disabled.follow_links == []
+
+
+def test_cv_order() -> None:
+    base = "keywords: [python]\nsources: [{id: example, platform: talanto}]\n"
+    assert _parse(base).settings.ranking.cv_order == "specialization_first"
+    ranking = _parse(
+        base + "ranking: {cv_order: skills_first, soften_few_skills: false}"
+    ).settings.ranking
+    assert ranking.cv_order == "skills_first" and not ranking.soften_few_skills
+    with pytest.raises(ConfigError):
+        _parse(base + "ranking: {cv_order: unknown}")

@@ -41,6 +41,8 @@ class AttachedExternalCv(BaseModel):
 
 
 class CvVariantOut(BaseModel):
+    specializations: list[str]
+    note: str
     id: int
     name: str
     parent_id: int | None
@@ -116,6 +118,8 @@ class CvSnapshotAlt(BaseModel):
 
 
 class CvSnapshotOut(BaseModel):
+    specializations: list[str]
+    note: str
     """Spec 016 §3."""
 
     id: int
@@ -165,6 +169,7 @@ class CvSnapshotCopy(BaseModel):
 
 
 class CvFileOut(BaseModel):
+    specializations: list[str]
     """Spec 016 §4."""
 
     id: int
@@ -181,6 +186,7 @@ class CvFileOut(BaseModel):
 
 
 class CvDocumentOut(BaseModel):
+    specializations: list[str]
     """A TeX document (spec 020 §4); `body` — only for one document, not in lists."""
 
     id: int
@@ -214,10 +220,26 @@ class CvDocumentSave(BaseModel):
     version: int
 
 
-class CvDocumentPatch(BaseModel):
+class CvPurposePatch(BaseModel):
+    specializations: list[str] = []
+    note: str | None = None
+
+    @field_validator("specializations")
+    @classmethod
+    def unique_names(cls, values: list[str]) -> list[str]:
+        if len(set(values)) != len(values):
+            raise ValueError("Специализации не должны повторяться")
+        return values
+
+    @field_validator("note")
+    @classmethod
+    def clean_note(cls, value: str | None) -> str | None:
+        return "" if value is not None and not value.strip() else value
+
+
+class CvDocumentPatch(CvPurposePatch):
     name: str | None = None
     lang: str | None = None
-    note: str | None = None
     vacancy_id: int | None = None
     skills: dict[str, float | None] | None = None
 
@@ -226,14 +248,13 @@ class CvDocumentPreview(BaseModel):
     body: str
 
 
-class CvRename(BaseModel):
-    name: str
+class CvRename(CvPurposePatch):
+    name: str | None = None
 
 
-class CvFilePatch(BaseModel):
+class CvFilePatch(CvPurposePatch):
     name: str | None = None
     lang: str | None = None
-    note: str | None = None
 
 
 class CvVariantDetail(CvVariantOut):
@@ -255,7 +276,7 @@ class CvVariantCreate(BaseModel):
     overrides: dict[str, Any] = {}
 
 
-class CvVariantPatch(BaseModel):
+class CvVariantPatch(CvPurposePatch):
     """Only the fields present are changed; `overrides` is the variant's own, as a whole."""
 
     name: str | None = None

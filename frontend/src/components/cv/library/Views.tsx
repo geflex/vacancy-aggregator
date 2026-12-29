@@ -1,3 +1,4 @@
+import { PurposeButton } from '../Purpose'
 import { Badge, Group, Table, Text, UnstyledButton } from '@mantine/core'
 import {
   IconChevronDown,
@@ -109,7 +110,8 @@ export function ListView({ items, query, setQuery, actions }: {
               <Table.Td maw={380}>
                 <Group gap="xs" wrap="nowrap">
                   <KindIcon kind={item.kind} />
-                  <Text component={Link} to={itemPath(item)} size="sm" fw={item.kind === 'variant' ? 500 : 400} truncate>{item.name}</Text>
+                  <Text component={Link} to={itemPath(item)} title={item.name} size="sm" fw={item.kind === 'variant' ? 500 : 400} truncate>{item.name}</Text>
+                  <PurposeButton compact kind={item.kind} item={item} />
                   {item.kind === 'variant' && <EditsBadge size="xs" count={item.edits} summary={item.edits_summary} />}
                   {item.errors > 0 && <Badge size="xs" color="red">ошибок: {item.errors}</Badge>}
                   {item.build_failed && <Badge size="xs" color="red">не собирается</Badge>}

@@ -87,6 +87,7 @@ export function CopyVariantForm({ source: sourceVariant, onClose, vacancy, child
           value={baseGeneric}
           onChange={setBaseGeneric}
           data={variants.map((v) => ({ value: v.genericId, label: v.name }))}
+          purposeOf={id => variantsById.get(id)}
           renderRightOptionSection={(o) => <ExternalCvsBadge clickable={false} cvs={variantsById.get(o.value)?.external_cvs ?? []} />}
         />
       )}
@@ -106,6 +107,7 @@ export function CopyVariantForm({ source: sourceVariant, onClose, vacancy, child
             ...variants.filter((v) => v.genericId !== baseGeneric).map((v) => ({ value: v.genericId, label: v.name })),
           ]}
           description="Копия получает те же правки, что и исходный вариант; наследники не копируются" 
+          purposeOf={id => variantsById.get(id)}
           renderRightOptionSection={(o) => <ExternalCvsBadge clickable={false} cvs={variantsById.get(o.value)?.external_cvs ?? []} />}
         />
       )}

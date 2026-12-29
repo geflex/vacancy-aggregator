@@ -5,8 +5,8 @@ from typing import Annotated
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 
-from vacancy_aggregator.api.deps import ResumesDep, SessionDep
-from vacancy_aggregator.api.routes.cv._common import http_error
+from vacancy_aggregator.api.deps import ResumesDep, SessionDep, SpecializationStoreDep
+from vacancy_aggregator.api.routes.cv._common import http_error, specialization_change
 from vacancy_aggregator.api.routes.cv.library import _applications, _get_cv_file_response, _lib
 from vacancy_aggregator.api.schemas import (
     CvFileOut,
@@ -24,6 +24,7 @@ async def _file_out(session: SessionDep, item: CvFile, *, applications: bool = T
     return CvFileOut(
         id=item.id,
         name=item.name,
+        specializations=item.specializations,
         filename=item.filename,
         content_type=item.content_type,
         size=item.size,
@@ -83,7 +84,9 @@ async def get_file(session: SessionDep, file_id: int) -> CvFileOut:
 
 
 @router.patch("/files/{file_id}", response_model=CvFileOut)
-async def patch_file(session: SessionDep, file_id: int, body: CvFilePatch) -> CvFileOut:
+async def patch_file(
+    session: SessionDep, file_id: int, specializations: SpecializationStoreDep, body: CvFilePatch
+) -> CvFileOut:
     fields = body.model_fields_set
     item = await _lib(
         library.update_file(
@@ -91,6 +94,7 @@ async def patch_file(session: SessionDep, file_id: int, body: CvFilePatch) -> Cv
             file_id,
             name=body.name,
             note=body.note,
+            specializations=specialization_change(body, specializations),
             **{k: getattr(body, k) or None for k in ("lang",) if k in fields},
         )
     )

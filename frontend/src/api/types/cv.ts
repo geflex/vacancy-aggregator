@@ -213,7 +213,12 @@ export interface AttachedExternalCv {
   name: string
 }
 
-export interface CvVariantOut {
+export interface CvPurpose {
+  note: string | null
+  specializations: string[]
+}
+
+export interface CvVariantOut extends CvPurpose {
   id: number
   name: string
   parent_id: number | null

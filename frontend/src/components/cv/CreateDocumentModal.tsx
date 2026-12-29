@@ -97,6 +97,7 @@ export function CreateDocumentForm({ source, vacancy, newTab = false, onClose, o
               ) 
             },
           ]}
+          purposeOf={id => cvsById.get(id)}
           renderRightOptionSection={(o) => <ExternalCvsBadge clickable={false} cvs={cvsById.get(o.value)?.external_cvs ?? []} />}
         />
       )}

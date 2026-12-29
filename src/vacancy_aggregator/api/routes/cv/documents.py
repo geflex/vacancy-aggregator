@@ -5,8 +5,13 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import Response
 
-from vacancy_aggregator.api.deps import ResumesDep, SessionDep, SkillStoreDep
-from vacancy_aggregator.api.routes.cv._common import _vacancy_refs
+from vacancy_aggregator.api.deps import (
+    ResumesDep,
+    SessionDep,
+    SkillStoreDep,
+    SpecializationStoreDep,
+)
+from vacancy_aggregator.api.routes.cv._common import _vacancy_refs, specialization_change
 from vacancy_aggregator.api.routes.cv.library import _applications, _lib
 from vacancy_aggregator.api.routes.cv.variants import _file
 from vacancy_aggregator.api.schemas import (
@@ -40,6 +45,7 @@ async def _document_out(
     out = CvDocumentOut(
         id=document.id,
         name=document.name,
+        specializations=document.specializations,
         lang=document.lang,
         note=document.note,
         vacancy=vacancies.get(document.vacancy_id) if document.vacancy_id else None,
@@ -125,7 +131,11 @@ async def save_document(
 
 @router.patch("/documents/{document_id}", response_model=CvDocumentOut)
 async def patch_document(
-    session: SessionDep, store: SkillStoreDep, document_id: int, body: CvDocumentPatch
+    session: SessionDep,
+    store: SkillStoreDep,
+    document_id: int,
+    specializations: SpecializationStoreDep,
+    body: CvDocumentPatch,
 ) -> CvDocumentOut:
     fields = body.model_fields_set
     optional = {k: getattr(body, k) for k in ("lang", "note", "vacancy_id") if k in fields}
@@ -133,7 +143,13 @@ async def patch_document(
         optional["lang"] = optional["lang"] or None
     document = await _lib(
         documents.update(
-            session, document_id, store.load(), name=body.name, skills=body.skills, **optional
+            session,
+            document_id,
+            store.load(),
+            name=body.name,
+            skills=body.skills,
+            **optional,
+            specializations=specialization_change(body, specializations),
         )
     )
     return await _document_out(session, document)

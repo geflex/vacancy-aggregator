@@ -33,6 +33,7 @@ from vacancy_aggregator.db.models import (
     CvVariant,
     Vacancy,
 )
+from vacancy_aggregator.domain.cv.purpose import archived_specializations
 
 from .errors import CvError, clean_overrides, parse_profile
 from .profile import document_hash, get_profile, new_version
@@ -157,6 +158,8 @@ async def export_all(session: AsyncSession) -> dict[str, Any]:
         out: dict[str, Any] = {
             "id": v.id,
             "name": v.name,
+            "specializations": v.specializations,
+            "note": v.note,
             "parent_id": v.parent_id,
             "vacancy_id": v.vacancy_id,
             "overrides": v.overrides,
@@ -178,6 +181,7 @@ async def export_all(session: AsyncSession) -> dict[str, Any]:
             {
                 "id": d.id,
                 "name": d.name,
+                "specializations": d.specializations,
                 "body": d.body,
                 "initial_body": d.initial_body,
                 "lang": d.lang,
@@ -330,6 +334,8 @@ async def import_all(
             if root and v.get("parent_snapshot_id") is not None:
                 overrides = clean(merge(overrides_of(v, "snapshot_base"), own))
             created = CvVariant(
+                specializations=archived_specializations(v),
+                note=str(v.get("note") or ""),
                 name=str(v["name"]).strip(),
                 parent_id=new_ids.get(v.get("parent_id")),
                 vacancy_id=v.get("vacancy_id") if v.get("vacancy_id") in existing else None,
@@ -368,6 +374,7 @@ async def _import_documents(
         if not isinstance(experience, dict):
             experience = {}
         created = CvDocument(
+            specializations=archived_specializations(d),
             name=str(d["name"]).strip(),
             body=d["body"],
             initial_body=d["initial_body"] if isinstance(d.get("initial_body"), str) else d["body"],

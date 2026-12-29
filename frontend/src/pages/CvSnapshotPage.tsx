@@ -1,4 +1,5 @@
-import { Alert, Anchor, Badge, Button, Card, Group, SegmentedControl, Select, Stack, Text, Textarea, TextInput, Tooltip } from '@mantine/core'
+import { PurposeButton } from '../components/cv/Purpose'
+import { Alert, Anchor, Badge, Button, Card, Group, SegmentedControl, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core'
 import { modals } from '@mantine/modals'
 import { IconCamera, IconCode, IconCopy, IconDownload, IconExternalLink, IconFileText, IconFileTypography, IconGitBranch, IconTrash } from '@tabler/icons-react'
 import { useState } from 'react'
@@ -106,6 +107,7 @@ export function CvSnapshotPage() {
             <Card withBorder>
               <Stack gap="xs">
                 <Group gap="xs" align="flex-end">
+                  <PurposeButton kind="snapshot" item={s} />
                   <NameInput value={s.name} onSave={(name) => rename.mutate(name)} />
                   <Button variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={confirmDelete}>Удалить</Button>
                 </Group>
@@ -235,12 +237,12 @@ export function CvFilePage() {
             <Card withBorder>
               <Stack gap="xs">
                 <Group gap="xs" align="flex-end">
+                  <PurposeButton kind="file" item={f} />
                   <NameInput value={f.name} onSave={(name) => patch.mutate({ name })} />
                   <Button variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={confirmDelete}>Удалить</Button>
                 </Group>
                 <Select label="Язык" placeholder="не указан" clearable data={LANGS} value={f.lang}
                   onChange={(lang) => patch.mutate({ lang })} />
-                <NoteInput value={f.note} onSave={(note) => patch.mutate({ note })} />
                 <Group gap="xs">
                   <IconFileText size={16} />
                   <Text size="sm">{f.filename} · {formatSize(f.size)}</Text>
@@ -272,18 +274,5 @@ export function CvFilePage() {
         </div>
       </SplitView>
     </>
-  )
-}
-
-export function NoteInput({ value, onSave }: { value: string; onSave: (note: string) => void }) {
-  const [note, setNote] = useState(value)
-  const [saved, setSaved] = useState(value)
-  if (saved !== value) {
-    setSaved(value)
-    setNote(value)
-  }
-  return (
-    <Textarea label="Заметка" autosize minRows={1} value={note} onChange={(e) => setNote(e.currentTarget.value)}
-      onBlur={() => note !== value && onSave(note)} />
   )
 }

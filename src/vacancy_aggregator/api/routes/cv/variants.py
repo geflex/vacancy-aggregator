@@ -5,13 +5,14 @@ from urllib.parse import quote
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse, Response
 
-from vacancy_aggregator.api.deps import SessionDep, SkillStoreDep
+from vacancy_aggregator.api.deps import SessionDep, SkillStoreDep, SpecializationStoreDep
 from vacancy_aggregator.api.routes.cv._common import (
     _cv_variant_out,
     _detail,
     _vacancy_refs,
     _variant,
     http_error,
+    specialization_change,
 )
 from vacancy_aggregator.api.schemas import (
     CvVariantCreate,
@@ -87,7 +88,11 @@ async def get_variant(
 
 @router.patch("/variants/{variant_id}", response_model=CvVariantDetail)
 async def patch_variant(
-    session: SessionDep, store: SkillStoreDep, variant_id: int, body: CvVariantPatch
+    session: SessionDep,
+    store: SkillStoreDep,
+    variant_id: int,
+    specializations: SpecializationStoreDep,
+    body: CvVariantPatch,
 ) -> CvVariantDetail:
     fields = body.model_fields_set
     try:
@@ -97,6 +102,8 @@ async def patch_variant(
             name=body.name,
             overrides=body.overrides,
             detach=body.detach,
+            specializations=specialization_change(body, specializations),
+            note=body.note,
             **{k: getattr(body, k) for k in ("parent_id", "vacancy_id") if k in fields},
         )
     except CvError as exc:
