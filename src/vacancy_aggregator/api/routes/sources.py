@@ -20,29 +20,52 @@ from vacancy_aggregator.config import ConfigError, get_env
 from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
 from vacancy_aggregator.connectors.failures import files_for
 from vacancy_aggregator.connectors.registry import parse_search_url, search_urls
-from vacancy_aggregator.db.models import Run
+from vacancy_aggregator.db.models import Run, Source
+from vacancy_aggregator.domain import manual_sources
+from vacancy_aggregator.domain.sources import (
+    CUSTOM_PREFIX,
+    has_connector,
+    platforms,
+    recent_runs,
+    source_stats,
+    sync_sources,
+)
 from vacancy_aggregator.domain.sources import get_run as get_run_of
-from vacancy_aggregator.domain.sources import recent_runs, source_stats, sync_sources
 from vacancy_aggregator.runs.queue import enqueue_runs
 
 router = APIRouter(tags=["sources"])
 
 
 @router.get("/sources", response_model=list[SourceOut])
-async def list_sources(session: SessionDep, settings: SettingsDep) -> list[SourceOut]:
+async def list_sources(
+    session: SessionDep, settings: SettingsDep, include_empty_manual: bool = False
+) -> list[SourceOut]:
     await sync_sources(session, settings)
     configured = {s.id: s for s in settings.sources}
     stats = await source_stats(session)
     result = []
     # Manual vacancies first (the user's own), then the YAML order, then sources removed from YAML.
     order = {MANUAL_SOURCE_ID: -1, **{sid: i for i, sid in enumerate(configured)}}
-    for source in sorted(stats.sources, key=lambda s: order.get(s.id, 10**6)):
-        if source.id == MANUAL_SOURCE_ID and source.id not in stats.with_vacancies:
+
+    def rank(s: Source) -> tuple[int, str]:
+        return (
+            (-2, s.name.casefold())
+            if s.platform.startswith(CUSTOM_PREFIX)
+            else (order.get(s.id, 10**6), "")
+        )
+
+    for source in sorted(stats.sources, key=rank):
+        if (
+            not include_empty_manual
+            and not has_connector(source)
+            and source.id not in stats.with_vacancies
+        ):
             continue  # shown once something was created by hand (spec §5.5)
         cfg = configured.get(source.id)
         last = stats.last_runs.get(source.id)
         result.append(
             SourceOut(
+                has_connector=has_connector(source),
                 id=source.id,
                 name=source.name,
                 platform=source.platform,
@@ -158,3 +181,32 @@ async def failure_file(session: SessionDep, run_id: int, name: str) -> FileRespo
             "Content-Security-Policy": "default-src 'none'; sandbox",
         },
     )
+
+
+class SourceName(BaseModel):
+    name: str
+
+
+class ManualSource(SourceName):
+    id: str
+    platform: str
+
+
+@router.get("/platforms")
+async def list_platforms(session: SessionDep) -> dict[str, str]:
+    return await platforms(session)
+
+
+@router.post("/sources/manual", status_code=201, response_model=ManualSource)
+async def create_manual_source(session: SessionDep, body: SourceName) -> Source:
+    return await manual_sources.create_manual_source(session, body.name)
+
+
+@router.patch("/sources/manual/{source_id}", response_model=ManualSource)
+async def rename_manual_source(session: SessionDep, source_id: str, body: SourceName) -> Source:
+    return await manual_sources.rename_manual_source(session, source_id, body.name)
+
+
+@router.delete("/sources/manual/{source_id}", status_code=204)
+async def delete_manual_source(session: SessionDep, source_id: str) -> None:
+    await manual_sources.delete_manual_source(session, source_id)

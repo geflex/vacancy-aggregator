@@ -284,3 +284,16 @@ async def test_partial_has_priority_over_sets_and_uses_one_slot(db, monkeypatch)
     connector = Platform(None)
     await run(db, connector, settings([set_id], extra=", max_items_per_run: 3"))
     assert connector.opened == ["138858146", "138858145", "138858148"]
+
+
+async def test_recheck_skips_handwritten_vacancy_in_connector_feed(db) -> None:
+    vacancy_id = await collect(db)
+    async with db.begin() as session:
+        vacancy = await session.get_one(Vacancy, vacancy_id)
+        vacancy.creation_method = "manual"
+    await unchecked_long_ago(db)
+    connector = Platform(None)
+    await run(db, connector, settings([await saved_set(db)], misses=1))
+    assert connector.opened == []
+    async with db() as session:
+        assert not (await session.get_one(Vacancy, vacancy_id)).is_archived

@@ -109,6 +109,7 @@ async def due_by_sets(
             select(Vacancy)
             .where(
                 Vacancy.source_id == source_id,
+                Vacancy.creation_method == "collected",
                 Vacancy.group_id.in_(group_ids),
                 Vacancy.is_archived.is_(False),
                 ~exists().where(

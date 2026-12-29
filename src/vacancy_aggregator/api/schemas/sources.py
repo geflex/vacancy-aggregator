@@ -51,6 +51,7 @@ class SearchUrl(BaseModel):
 
 
 class SourceOut(BaseModel):
+    has_connector: bool
     id: str
     name: str
     platform: str

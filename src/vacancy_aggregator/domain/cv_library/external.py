@@ -5,8 +5,9 @@ from collections.abc import Callable
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vacancy_aggregator.db.models import CvSnapshot, CvVariant, ExternalCv
+from vacancy_aggregator.db.models import CvSnapshot, CvVariant, ExternalCv, Source
 from vacancy_aggregator.domain.cv import CvError
+from vacancy_aggregator.domain.sources import CUSTOM_PREFIX
 from vacancy_aggregator.utils import UNSET, Unset
 
 
@@ -71,6 +72,10 @@ async def create_external_cv(
     variant_id: int | None,
     snapshot_id: int | None,
 ) -> ExternalCv:
+    if platform.startswith(CUSTOM_PREFIX) and not await session.scalar(
+        select(Source.id).where(Source.platform == platform).with_for_update(read=True)
+    ):
+        raise CvError(422, "Площадка больше не существует")
     await _check_links(session, variant_id, snapshot_id)
     cv = ExternalCv(
         name=name, link=link, platform=platform, variant_id=variant_id, snapshot_id=snapshot_id

@@ -6,7 +6,7 @@ another generated column, so effective-value expressions are repeated in each of
 
 import uuid
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import (
     BigInteger,
@@ -157,6 +157,9 @@ class Vacancy(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     source_id: Mapped[str] = mapped_column(ForeignKey("sources.id"))
+    creation_method: Mapped[Literal["manual", "by_link", "collected"]] = mapped_column(
+        Text, server_default="collected"
+    )
     external_id: Mapped[str] = mapped_column(Text)
     url: Mapped[str | None] = mapped_column(Text)
     title: Mapped[str] = mapped_column(Text)
