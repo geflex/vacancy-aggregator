@@ -51,6 +51,7 @@ class PublicationRef(BaseModel):
 
 
 class VacancyItem(BaseModel):
+    creation_method: Literal["manual", "by_link", "collected"]
     id: int
     source_id: str
     source_name: str
@@ -177,6 +178,7 @@ class MetadataPatch(BaseModel):
 class VacancyCreate(BaseModel):
     """A vacancy created by hand (spec §5.5); what is entered is its "original"."""
 
+    source_id: str
     title: str = Field(min_length=1)
     url: str | None = None
     description_text: str | None = None

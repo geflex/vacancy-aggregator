@@ -62,6 +62,7 @@ import { PageHeader } from '../components/PageHeader'
 import { RefreshButton } from '../components/RefreshButton'
 import { SplitView } from '../components/SplitView'
 import { DeadlineText, MetaBadges } from '../components/VacancyCard'
+import { MoveVacancy } from '../components/ManualSourceSelect'
 import { PLATFORM_LABELS, formatDate, formatSalary } from '../lib/format'
 import { formatPlaces, usePlaceIndex } from '../lib/places'
 import { formatMoment, publicationHint, publicationRange } from '../lib/publication'
@@ -657,10 +658,10 @@ function VacancyCard() {
   }
   const confirmDelete = () =>
     confirmDeleteVacancy({
-      manual: v.platform === 'manual',
+      manual: v.creation_method !== 'collected',
       ownApplication: v.application?.vacancy_id === v.id,
       inGroup: v.group.length > 1,
-      onConfirm: (exclude) => remove.mutate({ id: v.id, exclude, manual: v.platform === 'manual' }, { onSuccess: leaveAfterDelete }),
+      onConfirm: (exclude) => remove.mutate({ id: v.id, exclude, manual: v.creation_method !== 'collected' }, { onSuccess: leaveAfterDelete }),
     })
 
   return (
@@ -719,7 +720,7 @@ function VacancyCard() {
                 {v.hide_reasons.length ? 'Изменить причины' : 'Указать причины'}
               </Button>
             )}
-            {(v.platform !== 'manual' || v.added_by_link) && <RefreshButton vacancyId={id} />}
+            {v.creation_method === 'manual' ? <MoveVacancy key={id} vacancy={v} /> : <RefreshButton vacancyId={id} />}
             <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={confirmDelete} loading={remove.isPending}>
               Удалить
             </Button>

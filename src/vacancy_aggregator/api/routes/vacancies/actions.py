@@ -20,7 +20,6 @@ from vacancy_aggregator.api.schemas import (
     VacancyDetail,
     VacancyPatch,
 )
-from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
 from vacancy_aggregator.db.models import (
     Run,
 )
@@ -31,9 +30,6 @@ from vacancy_aggregator.domain import (
 from vacancy_aggregator.domain.cv_library import release
 from vacancy_aggregator.domain.deletion import delete_vacancies, released_by
 from vacancy_aggregator.matching.query import QuerySyntaxError
-from vacancy_aggregator.runs.by_link import (
-    refresh_link,
-)
 from vacancy_aggregator.runs.refresh import RefreshError, enqueue_refresh
 
 router = APIRouter(tags=["vacancies"])
@@ -124,7 +120,7 @@ async def bulk_hide(
 async def refresh(session: SessionDep, settings: SettingsDep, vacancy_id: int) -> Run:
     """Queue a refresh of this vacancy from its platform (spec §8.3); poll `/runs/{id}`."""
     vacancy = await _get(session, vacancy_id)
-    if vacancy.source_id == MANUAL_SOURCE_ID and refresh_link(vacancy) is None:
+    if vacancy.creation_method == "manual":
         raise HTTPException(409, "вакансия создана вручную — обновлять её неоткуда")
     try:
         return await enqueue_refresh(session, vacancy, settings)

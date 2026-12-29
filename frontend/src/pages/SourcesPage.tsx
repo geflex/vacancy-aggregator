@@ -31,6 +31,7 @@ import type { EnqueueResult, RunOut, RunVacancyOut, RunVacanciesOut, SettingsDoc
 import { PageHeader } from '../components/PageHeader'
 import { QueryErrorAlert, QueryStatus } from '../components/QueryStatus'
 import { SaveButtons, SaveErrors, SourceForm, Sticky } from '../components/SettingsForm'
+import { ManualSourceEditor } from '../components/ManualSourceEditor'
 import { SourceGroups } from '../components/SourceGroups'
 import { SplitView } from '../components/SplitView'
 import { PLATFORM_LABELS, RUN_STATUS, formatDate, formatDuration, fromNow } from '../lib/format'
@@ -326,11 +327,11 @@ function SourceDetail({ source, settings }: { source: SourceOut; settings: Retur
             <Text size="xs" c="dimmed">
               {PLATFORM_LABELS[source.platform] ?? source.platform} · {source.id}
               {!source.enabled && ' · выключен'}
-              {!source.in_config && source.platform !== 'manual' && ' · удалён из настроек'}
+              {!source.in_config && source.has_connector && ' · удалён из настроек'}
             </Text>
           </div>
           <Group gap="xs" wrap="nowrap">
-            {source.platform !== 'manual' && (
+            {source.has_connector && (
               <Button variant="light" leftSection={<IconPlayerPlay size={16} />} disabled={!source.in_config} loading={source.running || run.isPending}
                 onClick={() => run.mutate([source.id], { onSuccess: report })}>
                 Запустить
@@ -396,7 +397,7 @@ export function SourcesPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const tab = location.pathname.startsWith('/runs') ? 'runs' : 'sources'
-  const sources = useSources()
+  const sources = useSources(true)
   const settings = useSettings()
   const run = useRunSources()
   const report = useReport()
@@ -433,16 +434,19 @@ export function SourcesPage() {
                         <NavLink component={Link} to={`/sources/${s.id}`} active={s.id === sourceId}
                           opacity={s.enabled ? 1 : 0.6}
                           label={<Text size="sm" truncate>{s.name}</Text>}
-                          description={<Text size="xs" c="dimmed" truncate>{s.id}</Text>}
-                          rightSection={<StatusBadge run={s.last_run} running={s.running} />} />
+                          description={s.has_connector ? <Text size="xs" c="dimmed" truncate>{s.id}</Text> : undefined}
+                          rightSection={s.has_connector ? <StatusBadge run={s.last_run} running={s.running} /> : undefined} />
                       )}
                     </SourceGroups>
                   </Card>
                   <AddSource settings={settings} />
+                  <ManualSourceEditor />
                 </Stack>
               </Box>
               <Box className="sources-split-detail">
-                {selected ? (
+                {selected && !selected.has_connector && selected.id !== 'manual' ? (
+                  <ManualSourceEditor key={selected.id + selected.name} source={selected} />
+                ) : selected ? (
                   // Remounted for another source or another version of the file: the draft starts over.
                   <SourceDetail key={`${selected.id}:${settings.data?.version}`} source={selected} settings={settings} />
                 ) : (

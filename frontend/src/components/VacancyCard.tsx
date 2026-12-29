@@ -117,7 +117,7 @@ export function VacancyCard({ v, extra, rank }: { v: VacancyItem; extra?: ReactN
   const [hiding, hidingHandlers] = useDisclosure()
   const remove = useDeleteVacancy()
   const today = useToday().data
-  const manual = v.platform === 'manual'
+  const manual = v.creation_method !== 'collected'
   // In the common feed a group's card is its canonical vacancy: only that one is deleted.
   const confirmDelete = () =>
     confirmDeleteVacancy({

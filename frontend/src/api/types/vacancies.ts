@@ -28,6 +28,7 @@ export interface PublicationRef {
 }
 
 export interface VacancyItem {
+  creation_method: 'manual' | 'by_link' | 'collected'
   id: number
   source_id: string
   source_name: string
@@ -162,6 +163,7 @@ export interface VacancyDetail extends VacancyItem {
 }
 
 export interface VacancyCreate {
+  source_id: string
   title: string
   url?: string | null
   description_text?: string | null

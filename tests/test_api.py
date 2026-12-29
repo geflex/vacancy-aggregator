@@ -709,6 +709,7 @@ async def test_manual_vacancy(client) -> None:
     r = await client.post(
         "/api/vacancies",
         json={
+            "source_id": "manual",
             "title": "  Backend Python (из рассылки)  ",
             "url": "https://example.com/job",
             "description_text": "Удалённо, пишите @recruiter",
@@ -732,9 +733,13 @@ async def test_manual_vacancy(client) -> None:
     sources = {s["id"]: s for s in (await client.get("/api/sources")).json()}
     assert (sources["manual"]["total"], sources["manual"]["new_count"]) == (0, 0)
 
-    bad = await client.post("/api/vacancies", json={"title": "x", "metadata": {"skills": ["Go"]}})
+    bad = await client.post(
+        "/api/vacancies", json={"source_id": "manual", "title": "x", "metadata": {"skills": ["Go"]}}
+    )
     assert bad.status_code == 422
-    assert (await client.post("/api/vacancies", json={"title": " "})).status_code == 422
+    assert (
+        await client.post("/api/vacancies", json={"source_id": "manual", "title": " "})
+    ).status_code == 422
 
     assert (await client.delete(f"/api/vacancies/{v['id']}")).status_code == 204
     assert (await client.get("/api/exclusions")).json()["total"] == 0  # never collected again
@@ -1109,7 +1114,9 @@ async def test_refresh_endpoint_and_delete_without_excluding(client) -> None:
     sources = {s["id"]: s for s in (await client.get("/api/sources")).json()}
     assert not sources["hh"]["running"] and sources["hh"]["last_run"] is None  # not a source run
 
-    manual = (await client.post("/api/vacancies", json={"title": "Mine"})).json()
+    manual = (
+        await client.post("/api/vacancies", json={"source_id": "manual", "title": "Mine"})
+    ).json()
     assert (await client.post(f"/api/vacancies/{manual['id']}/refresh")).status_code == 409
 
     java = await vid(client, "Java разработчик", "hh")
@@ -1124,7 +1131,11 @@ async def test_refresh_endpoint_and_delete_without_excluding(client) -> None:
 
 async def test_auto_link_confirm_reject_and_pending_filter(client) -> None:
     hh = await vid(client, "Senior Python Developer", "hh")
-    body = {"title": "Senior Python Developer", "description_text": "Django, PostgreSQL, удалённо"}
+    body = {
+        "source_id": "manual",
+        "title": "Senior Python Developer",
+        "description_text": "Django, PostgreSQL, удалённо",
+    }
     new = (await client.post("/api/vacancies", json=body)).json()  # a manual duplicate
     assert new["link_pending"] and new["group_pending"] and new["link_score"] >= 0.7
     assert new["group_size"] == 2
@@ -1383,3 +1394,72 @@ async def test_publication_filters(client, db) -> None:
         item["first_seen_at"]
     )
     assert item["last_publication"] == item["first_publication"]
+
+
+async def test_custom_sources(client) -> None:
+    sources = "/api/sources"
+    custom = f"{sources}/manual"
+    vacancies = "/api/vacancies"
+    assert (await client.post(vacancies, json={"title": "No source"})).status_code == 422
+    for name in (" ", "Telegram", "Другой источник"):
+        assert (await client.post(custom, json={"name": name})).status_code == 422
+    response = await client.post(custom, json={"name": " LinkedIn "})
+    assert response.status_code == 201
+    row = response.json()
+    sid, platform = row["id"], row["platform"]
+    path = f"{custom}/{sid}"
+    assert (await client.post(custom, json={"name": "linkedin"})).status_code == 422
+    assert sid not in {s["id"] for s in (await client.get(sources)).json()}
+    all_sources = (await client.get(sources + "?include_empty_manual=true")).json()
+    assert {s["id"] for s in all_sources if not s["has_connector"]} == {sid, "manual"}
+    assert (await client.get("/api/platforms")).json()[platform] == "LinkedIn"
+    assert (await client.post(f"{sources}/{sid}/runs")).status_code == 404
+    vacancy = (await client.post(vacancies, json={"title": "Manual", "source_id": "tg"})).json()
+    assert vacancy["creation_method"] == "manual"
+    url = f"{vacancies}/{vacancy['id']}"
+    assert (await client.post(url + "/refresh")).status_code == 409
+    assert (await client.patch(url + "/source", json={"source_id": "missing"})).status_code == 422
+    moved = (await client.patch(url + "/source", json={"source_id": sid})).json()
+    assert moved["platform"] == platform and moved["id"] == vacancy["id"]
+    assert moved["first_seen_at"] == vacancy["first_seen_at"]
+    assert await ids(client, source_id=sid) == ["Manual@" + sid]
+    await client.patch(url, json={"hidden": True})
+    assert (await client.delete(path)).status_code == 409
+    assert sid in {s["id"] for s in (await client.get(sources)).json()}
+    await client.patch(url + "/source", json={"source_id": "tg"})
+    assert (await client.delete(url)).is_success
+    assert (await client.get("/api/exclusions")).json()["total"] == 0
+    cv = {"platform": platform, "name": "CV", "link": ""}
+    external = "/api/cv/external"
+    publication = (await client.post(external, json=cv)).json()
+    assert (await client.patch(path, json={"name": "Jobs"})).json()["platform"] == platform
+    assert (await client.get("/api/platforms")).json()[platform] == "Jobs"
+    assert (await client.delete(path)).status_code == 409
+    await client.delete(f"{external}/{publication['id']}")
+    assert (await client.delete(path)).status_code == 204
+    assert (await client.post(external, json=cv)).status_code == 422
+    assert (await client.delete(custom + "/manual")).status_code == 422
+    collected = await vid(client, "Java разработчик", "hh")
+    r = await client.patch(f"{vacancies}/{collected}/source", json={"source_id": "manual"})
+    assert r.status_code == 422
+
+
+async def test_move_manual_keeps_history(client) -> None:
+    created = await client.post(
+        "/api/vacancies", json={"title": "From newsletter", "source_id": "manual"}
+    )
+    card = created.json()
+    path = f"/api/vacancies/{card['id']}"
+    assert (await apply(client, card["id"])).status_code == 201
+    await client.patch(path + "/metadata", json={"set": {"company": "Acme"}})
+    before = (await client.get(path)).json()
+    moved = await client.patch(path + "/source", json={"source_id": "hh"})
+    assert moved.status_code == 200
+    after = moved.json()
+    for key in ("id", "group_id", "first_seen_at", "application", "manual_metadata"):
+        assert after[key] == before[key]
+    assert after["manual_metadata"]["company"] == "Acme"
+    assert after["application"]["resume"]["name"] == "cv.pdf"
+    assert after["first_publication"]["source_id"] == "hh"
+    assert (await client.get(path + "/application/resume")).content == b"%PDF-1.4 cv"
+    assert await ids(client, source_id="manual") == []

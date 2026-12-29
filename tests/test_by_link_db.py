@@ -304,5 +304,9 @@ async def test_api(client: httpx.AsyncClient, db) -> None:
     r = await client.post("/api/vacancies/by-link", json={"url": HH})
     assert r.json() == {"run": None, "existing": vacancy_id}
     assert (await client.get(f"/api/vacancies/{vacancy_id}")).json()["added_by_link"] is True
+    card = (await client.get(f"/api/vacancies/{vacancy_id}")).json()
+    assert card["creation_method"] == "by_link"
+    change = await client.patch(f"/api/vacancies/{vacancy_id}/source", json={"source_id": "tg"})
+    assert change.status_code == 422
     r = await client.post(f"/api/vacancies/{vacancy_id}/refresh")
     assert r.status_code == 202  # refreshable, unlike manual ones created from scratch

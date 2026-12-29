@@ -131,6 +131,7 @@ async def _items(
         group_dates = ctx.publications[v.group_id]
         items.append(
             VacancyItem(
+                creation_method=v.creation_method,
                 id=v.id,
                 source_id=v.source_id,
                 source_name=source.name,

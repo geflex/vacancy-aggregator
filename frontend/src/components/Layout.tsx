@@ -123,7 +123,7 @@ export function Layout() {
   const reviewCount = useReviewPendingCount().data ?? 0
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
   // Sources removed from the settings are shown while they still have vacancies (spec §8.1).
-  const shown = (sources.data ?? []).filter((s) => s.in_config || s.platform === 'manual' || s.total > 0)
+  const shown = (sources.data ?? []).filter((s) => s.in_config || !s.has_connector || s.total > 0)
 
   return (
     <AppShell header={{ height: 60 }} navbar={{ width: 280, breakpoint: 'sm', collapsed: { mobile: !opened } }} padding="lg" withBorder={false}>
@@ -237,7 +237,7 @@ export function Layout() {
           />
           <Box mt="xs">
             <SourceGroups sources={shown}>
-              {(s) => (
+              {(s, label) => (
                 <NavLink
                   component={Link}
                   to={`/feed/${s.id}`}
@@ -246,9 +246,13 @@ export function Layout() {
                   label={
                     <Group gap={6} wrap="nowrap">
                       <StatusDot source={s} />
-                      <Text size="sm" truncate c={s.enabled ? undefined : 'dimmed'}>
-                        {s.name}
-                      </Text>
+                      <Tooltip label={s.name} disabled={!label || label === s.name}
+                        events={{ hover: true, focus: true, touch: true }}>
+                        <Text size="sm" truncate c={s.enabled ? undefined : 'dimmed'}
+                          tabIndex={label && label !== s.name ? 0 : undefined}>
+                          {label ?? s.name}
+                        </Text>
+                      </Tooltip>
                     </Group>
                   }
                   rightSection={

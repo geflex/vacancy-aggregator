@@ -11,9 +11,10 @@ import { useCreateVacancy, useInvalidateVacancies } from '../api/hooks'
 import type { ByLinkResult, LinkCheck, RunOut } from '../api/types'
 import { PLATFORM_LABELS } from '../lib/format'
 import { useDiscardGuard } from '../lib/unsaved'
+import { ManualSourceSelect } from './ManualSourceSelect'
 import { SubmitButton } from './SubmitButton'
 
-const EMPTY = { title: '', url: '', company: '', description: '' }
+const EMPTY = { source_id: '', title: '', url: '', company: '', description: '' }
 const POLL_MS = 2000
 
 function linkLabel(check: LinkCheck): string {
@@ -21,7 +22,7 @@ function linkLabel(check: LinkCheck): string {
   return PLATFORM_LABELS[check.platform ?? ''] ?? check.platform ?? ''
 }
 
-/** "Новая вакансия": by a link the worker loads (spec 023), or by hand into "manual" (spec §5.5). */
+/** "Новая вакансия": by a link the worker loads (spec 023), or by hand (spec 060). */
 export function CreateVacancyModal({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   const [form, setForm] = useState(EMPTY)
   const [link, setLink] = useState('')
@@ -34,7 +35,14 @@ export function CreateVacancyModal({ opened, onClose }: { opened: boolean; onClo
   const set = (key: keyof typeof EMPTY) => (e: { currentTarget: { value: string } }) =>
     setForm({ ...form, [key]: e.currentTarget.value })
   const dirty = link !== '' || JSON.stringify(form) !== JSON.stringify(EMPTY)
-  const close = useDiscardGuard(dirty, onClose, { text: 'Данные новой вакансии не сохранены.' })
+  const resetAndClose = () => {
+    create.reset()
+    setForm(EMPTY)
+    setLink('')
+    setLoadError(null)
+    onClose()
+  }
+  const close = useDiscardGuard(dirty, resetAndClose, { text: 'Данные новой вакансии не сохранены.' })
 
   const [debounced] = useDebouncedValue(link.trim(), 400)
   const check = useQuery({
@@ -46,10 +54,7 @@ export function CreateVacancyModal({ opened, onClose }: { opened: boolean; onClo
   const sources = checked?.sources ?? []
 
   const open = (id: number) => {
-    setForm(EMPTY)
-    setLink('')
-    setLoadError(null)
-    onClose()
+    resetAndClose()
     navigate(`/vacancies/${id}`)
   }
 
@@ -108,6 +113,7 @@ export function CreateVacancyModal({ opened, onClose }: { opened: boolean; onClo
   const submit = () =>
     create.mutate(
       {
+        source_id: form.source_id,
         title: form.title.trim(),
         url: form.url.trim() || null,
         description_text: form.description.trim() || null,
@@ -180,6 +186,8 @@ export function CreateVacancyModal({ opened, onClose }: { opened: boolean; onClo
         </Group>
 
         <Divider label="или заполните вручную" labelPosition="center" />
+        {create.error && <Text c="red" size="sm">{create.error.message}</Text>}
+        <ManualSourceSelect value={form.source_id} onChange={(source_id) => setForm({ ...form, source_id })} />
         <TextInput label="Заголовок" required value={form.title} onChange={set('title')} />
         <TextInput label="Ссылка" placeholder="https://…" value={form.url} onChange={set('url')} />
         <TextInput label="Компания" value={form.company} onChange={set('company')} />
@@ -190,7 +198,7 @@ export function CreateVacancyModal({ opened, onClose }: { opened: boolean; onClo
         </Text>
         <Group justify="flex-end">
           <Button variant="subtle" onClick={close}>Отмена</Button>
-          <SubmitButton disabled={!form.title.trim()} loading={create.isPending} onClick={submit}>Создать</SubmitButton>
+          <SubmitButton disabled={!form.title.trim() || !form.source_id} loading={create.isPending} onClick={submit}>Создать</SubmitButton>
         </Group>
       </Stack>
     </Modal>

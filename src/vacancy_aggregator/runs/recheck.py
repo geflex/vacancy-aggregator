@@ -74,6 +74,7 @@ async def _select_partially_fetched(
         select(Vacancy)
         .where(
             Vacancy.source_id == source_id,
+            Vacancy.creation_method == "collected",
             ~exists().where(
                 Exclusion.source_id == Vacancy.source_id,
                 Exclusion.external_id == Vacancy.external_id,

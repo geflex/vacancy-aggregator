@@ -78,7 +78,7 @@ def _collected(keys: set[str]) -> ColumnElement[bool]:
             platform, _, external_id = key.partition(":")
             own = select(Source.id).where(Source.platform == platform)
             conditions.append(and_(Vacancy.source_id.in_(own), Vacancy.external_id == external_id))
-    return and_(Vacancy.source_id != MANUAL_SOURCE_ID, or_(*conditions))
+    return and_(Vacancy.creation_method == "collected", or_(*conditions))
 
 
 def _added(keys: set[str]) -> ColumnElement[bool]:
@@ -120,6 +120,8 @@ async def link_same_page(session: AsyncSession, vacancy_id: int) -> bool:
     into the added one's position, confirmed. A pair the user unlinked before (a rejection) and
     two positions with an application each are left alone. True if linked to any."""
     vacancy = await session.get_one(Vacancy, vacancy_id)
+    if vacancy.creation_method == "manual":
+        return False
     platform = await session.scalar(select(Source.platform).where(Source.id == vacancy.source_id))
     keys = page_keys(
         platform or vacancy.source_id,
@@ -130,7 +132,7 @@ async def link_same_page(session: AsyncSession, vacancy_id: int) -> bool:
     )
     if not keys:
         return False
-    added = vacancy.source_id == MANUAL_SOURCE_ID
+    added = vacancy.creation_method == "by_link"
     condition = _collected(keys) if added else _added(keys)
     others = list(
         await session.scalars(

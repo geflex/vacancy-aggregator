@@ -126,6 +126,7 @@ async def due_hidden(
         .join(VacancyGroup, VacancyGroup.id == Vacancy.group_id)
         .where(
             Vacancy.source_id == source_id,
+            Vacancy.creation_method == "collected",
             VacancyGroup.hidden.is_(True),
             VacancyGroup.hide_reasons.overlap(reasons),
             func.coalesce(Vacancy.published_at, Vacancy.first_seen_at) >= now - max_age,

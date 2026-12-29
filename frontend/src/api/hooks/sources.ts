@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, toQuery } from '../client'
+import { PLATFORM_LABELS } from '../../lib/format'
 import { LANGUAGE_DEFAULTS, type VacancyLanguageSettings } from '../../lib/languages'
 import type {
   Area,
@@ -17,10 +18,10 @@ import type {
 } from '../types'
 import { keys } from './keys'
 
-export function useSources() {
+export function useSources(includeEmpty = false) {
   return useQuery({
-    queryKey: keys.sources,
-    queryFn: () => api<SourceOut[]>('/sources'),
+    queryKey: includeEmpty ? [...keys.sources, 'all'] : keys.sources,
+    queryFn: () => api<SourceOut[]>(includeEmpty ? '/sources?include_empty_manual=true' : '/sources'),
     // Poll while something is running so statuses and counters update by themselves.
     refetchInterval: (query) => (query.state.data?.some((s) => s.running) ? 3000 : 30000),
   })
@@ -77,8 +78,8 @@ export function useReorderSources() {
     mutationFn: (ids: string[]) => api<void>('/sources/order', { method: 'PUT', json: { ids } }),
     onMutate: (ids) => {
       // Show the new order at once; `manual` stays first, sources not in the list keep their places.
-      const rank = (s: SourceOut) => (s.platform === 'manual' ? -1 : ids.includes(s.id) ? ids.indexOf(s.id) : ids.length)
-      qc.setQueryData<SourceOut[]>(keys.sources, (old) => old && [...old].sort((a, b) => rank(a) - rank(b)))
+      const rank = (s: SourceOut) => (!s.has_connector ? -1 : ids.includes(s.id) ? ids.indexOf(s.id) : ids.length)
+      qc.setQueriesData<SourceOut[]>({ queryKey: keys.sources }, (old) => old && [...old].sort((a, b) => rank(a) - rank(b)))
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: keys.sources })
@@ -140,4 +141,13 @@ export function useSaveSettings() {
       qc.invalidateQueries({ queryKey: ['stats'] })
     },
   })
+}
+
+export function usePlatformLabels() {
+  const labels = useQuery({
+    queryKey: ['platforms'],
+    queryFn: () => api<Record<string, string>>('/platforms'),
+    staleTime: 60_000,
+  })
+  return labels.data ?? PLATFORM_LABELS
 }

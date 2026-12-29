@@ -85,6 +85,7 @@ export function useInvalidateVacancies() {
   return () =>
     Promise.all([
       qc.invalidateQueries({ queryKey: ['feed'] }),
+      qc.invalidateQueries({ queryKey: ['board'] }),
       qc.invalidateQueries({ queryKey: ['vacancy'] }),
       qc.invalidateQueries({ queryKey: ['similar'] }),
       qc.invalidateQueries({ queryKey: ['duplicates'] }),

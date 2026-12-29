@@ -6,7 +6,6 @@ from sqlalchemy import ColumnElement, delete, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
 from vacancy_aggregator.db.models import (
     Application,
     ChatThread,
@@ -91,6 +90,7 @@ async def delete_vacancies(
             select(
                 Vacancy.id,
                 Vacancy.source_id,
+                Vacancy.creation_method,
                 Vacancy.external_id,
                 Vacancy.effective_title.label("title"),
                 Vacancy.effective_metadata["company"].astext.label("company"),
@@ -105,7 +105,7 @@ async def delete_vacancies(
     excluded = [
         {k: r._mapping[k] for k in keys}
         for r in rows
-        if exclude and r.source_id != MANUAL_SOURCE_ID
+        if exclude and r.creation_method == "collected"
     ]
     if excluded:
         await session.execute(

@@ -101,3 +101,4 @@ specs/
 | 056 | [Сбор вакансий, которые не открылись в выдаче](056-recheck-skipped/spec.md) | Implemented |
 | 057 | [Читаемость backend и постепенный рефакторинг](057-backend-readability/spec.md) | Draft |
 | 058 | [Внешние резюме и их связь с библиотекой и откликами](058-external-cvs/spec.md) | Implemented |
+| 060 | [Кастомные источники и выбор ленты при ручном добавлении](060-custom-sources/spec.md) | Implemented |

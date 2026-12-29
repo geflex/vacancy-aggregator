@@ -248,3 +248,30 @@ def test_0054_existing_vacancies_are_complete(temporary_database) -> None:
         )
         command.upgrade(cfg, "0054")
         assert tuple(asyncio.run(read_card(url))) == ("Python", False, None)
+
+
+def test_0055_creation_method(temporary_database) -> None:
+    async def read_methods(url):
+        conn = await asyncpg.connect(_dsn(url))
+        try:
+            return dict(await conn.fetch("SELECT external_id, creation_method FROM vacancies"))
+        finally:
+            await conn.close()
+
+    with temporary_database() as url:
+        cfg = _alembic(url)
+        command.upgrade(cfg, "0054")
+        asyncio.run(
+            _execute(
+                url,
+                "INSERT INTO sources (id, platform, name) VALUES "
+                "('manual', 'manual', 'Вручную'), ('s', 'hh', 's')",
+                "INSERT INTO vacancy_groups DEFAULT VALUES",
+                """INSERT INTO vacancies (source_id, external_id, title, group_id, url, raw)
+                   VALUES ('manual', '1', 'a', 1, 'https://example.org', NULL),
+                          ('manual', '2', 'b', 1, NULL, '{"by_link":{"link":"url"}}'),
+                          ('s', '3', 'c', 1, NULL, NULL)""",
+            )
+        )
+        command.upgrade(cfg, "0055")
+        assert asyncio.run(read_methods(url)) == {"1": "manual", "2": "by_link", "3": "collected"}

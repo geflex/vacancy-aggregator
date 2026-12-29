@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 import httpx
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 
 from vacancy_aggregator.api.deps import (
     Session,
@@ -21,7 +22,8 @@ from vacancy_aggregator.api.schemas import (
     VacancyCreate,
     VacancyDetail,
 )
-from vacancy_aggregator.config.models import MANUAL_SOURCE_ID, Settings
+from vacancy_aggregator.config.models import Settings
+from vacancy_aggregator.domain import manual_sources
 from vacancy_aggregator.domain.same_page import find_existing
 from vacancy_aggregator.domain.vacancies import upsert_vacancy
 from vacancy_aggregator.extract import extract_metadata
@@ -47,6 +49,7 @@ router = APIRouter(tags=["vacancies"])
 async def create_vacancy(
     session: SessionDep, settings: SettingsDep, body: VacancyCreate
 ) -> VacancyDetail:
+    await manual_sources.check_destination(session, settings, body.source_id)
     title = body.title.strip()
     if not title:
         raise HTTPException(422, "title: expected non-empty string")
@@ -70,10 +73,11 @@ async def create_vacancy(
     # Like collected vacancies: the extractor fills fields left empty (spec §3.5).
     result = await upsert_vacancy(
         session,
-        MANUAL_SOURCE_ID,
+        body.source_id,
         item,
         extract_metadata(f"{title}\n{text}"),
         dedup=settings.dedup,
+        creation_method="manual",
     )
     return await _detail(session, await _get(session, result.vacancy_id))
 
@@ -125,3 +129,15 @@ async def add_by_link(
         raise HTTPException(422, f"источник {body.settings_source!r} не подходит для этой ссылки")
     run = await enqueue_add(session, ref.url, body.settings_source)
     return ByLinkResult(run=RunOut.model_validate(run))
+
+
+class Destination(BaseModel):
+    source_id: str
+
+
+@router.patch("/vacancies/{vacancy_id}/source")
+async def move_vacancy(
+    session: SessionDep, settings: SettingsDep, vacancy_id: int, body: Destination
+) -> VacancyDetail:
+    vacancy = await manual_sources.move_vacancy(session, settings, vacancy_id, body.source_id)
+    return await _detail(session, vacancy)

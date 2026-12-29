@@ -23,12 +23,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
-import { useApplicationMutation, useCvDocuments, useCvFiles, useCvMatches, useCvSnapshots, useCvVariants, useExternalCvs, useVacancy } from '../api/hooks'
+import { useApplicationMutation, useCvDocuments, useCvFiles, useCvMatches, useCvSnapshots, useCvVariants, useExternalCvs, usePlatformLabels, useVacancy } from '../api/hooks'
 import { chatKeys, useDeleteDraft, useDraft, useSaveDraft } from '../api/chat'
 import { ApiError } from '../api/client'
 import type { ApplicationEvent, SkillMatch, VacancyDetail, VacancyItem } from '../api/types'
 import { OUTCOME_COLORS, STAGE_COLORS, priorityColor, useLabels } from '../lib/applications'
-import { formatDate, PLATFORM_LABELS } from '../lib/format'
+import { formatDate } from '../lib/format'
 import { CreateDocumentModal, type DocumentSource } from './cv/CreateDocumentModal'
 import { CreateVariantModal } from './cv/CreateVariantModal'
 import { CoverLetterGenerator } from './llm/CoverLetterGenerator'
@@ -134,6 +134,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
   )
   const matchesQuery = useCvMatches(vacancyId, opened)
   const vacancy = useVacancy(vacancyId).data // for the warning about the company (spec 021 §4.3)
+  const labels = usePlatformLabels()
   const externalCvs = useExternalCvs({platform: vacancy?.platform, enabled: Boolean(vacancy)}).data ?? []
   const matches = matchesQuery.data
   const matchOf = new Map<string, SkillMatch | null>([
@@ -333,7 +334,7 @@ export function ApplyModal({ vacancyId, opened, onClose, onDone, variantId }: Ap
             data={[
               ...(externalCvs.length && vacancy
                 ? [{
-                    group: `Внешние резюме ${PLATFORM_LABELS[vacancy.platform]}`,
+                    group: `Внешние резюме ${labels[vacancy.platform] ?? vacancy.platform}`,
                     items: externalCvs.map((ext) => option(`ext:${ext.id}`, ext.name, !ext.snapshot_id)),
                   }]
                 : []),

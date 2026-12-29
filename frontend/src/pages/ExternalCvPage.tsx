@@ -17,19 +17,17 @@ import {
   IconAlertTriangle,
 } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
-import { useCreateExternalCv, useCvSnapshots, useCvVariants, useDeleteExternalCv, useExternalCvs, usePatchExternalCv } from '../api/hooks'
+import { useCreateExternalCv, useCvSnapshots, useCvVariants, useDeleteExternalCv, useExternalCvs, usePlatformLabels, usePatchExternalCv } from '../api/hooks'
 import type { CvSnapshotOut, CvVariantOut, ExternalCvOut } from '../api/types'
 import { PageHeader } from '../components/PageHeader'
 import { ItemAccordion } from '../components/ItemAccordion'
 import { QueryStatus } from '../components/QueryStatus'
 import type { UseQueryResult } from '@tanstack/react-query'
-import { PLATFORM_LABELS } from '../lib/format'
 import { itemPath } from '../components/cv/library/query'
 import { modals } from '@mantine/modals'
 
-const PLATFORMS = Object.entries(PLATFORM_LABELS).map(([value, label]) => ({ value, label }))
-
 export function ExternalCvPage() {
+  const labels = usePlatformLabels()
   const items = useExternalCvs({})
   
   const [value, setValue] = useState<string | null>(null)
@@ -42,7 +40,7 @@ export function ExternalCvPage() {
     const now = new Date().toISOString()
     const newItem: ExternalCvOut = {
       id: tempId,
-      platform: PLATFORMS[0].value,
+      platform: 'hh',
       name: '',
       link: '',
       variant_id: null,
@@ -120,7 +118,7 @@ export function ExternalCvPage() {
           <ItemAccordion
             items={itemsSorted}
             keyOf={(item) => String(item.id)}
-            title={(item) => `${PLATFORM_LABELS[item.platform]}: ${item.name}`}
+            title={(item) => `${labels[item.platform] ?? item.platform}: ${item.name}`}
             summary={(item) =>
               `вариант: ${item.variant_id ? variantsMap[item.variant_id] : 'нет'} · снимок: ${item.snapshot_id ? snapshotsMap[item.snapshot_id] : 'нет'}`
             }
@@ -155,6 +153,7 @@ function ItemEditor({
   onDelete: (id: number) => void
   onCreated: (draftId: number, created: ExternalCvOut) => void
 }) {
+  const labels = usePlatformLabels()
   const [draft, setDraft] = useState<ExternalCvOut>(item)
   const isNew = item.id < 0
 
@@ -225,7 +224,7 @@ function ItemEditor({
     <Stack gap="sm">
       <Select
         label="Платформа"
-        data={[...PLATFORMS]}
+        data={Object.entries(labels).map(([value, label]) => ({ value, label }))}
         value={draft.platform}
         onChange={(v) => setDraft({ ...draft, platform: v ?? '' })}
         searchable

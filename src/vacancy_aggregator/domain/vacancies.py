@@ -101,8 +101,10 @@ async def _create_vacancy(
     now: datetime,
     dedup: DedupSettings | None,
     language: VacancyLanguageSettings | None,
+    creation_method: Literal["manual", "by_link", "collected"],
 ) -> UpsertResult:
     vacancy = Vacancy(
+        creation_method=creation_method,
         source_id=source_id,
         external_id=item.external_id,
         raw=item.raw,
@@ -259,6 +261,8 @@ async def upsert_vacancy(
     revision: revisions.RevisionOrigin | None = None,
     hiding: HidingSettings | None = None,
     language: VacancyLanguageSettings | None = None,
+    *,
+    creation_method: Literal["manual", "by_link", "collected"] = "collected",
 ) -> UpsertResult:
     """Insert or update by (source_id, external_id). `manual_metadata` is never written here.
 
@@ -289,7 +293,16 @@ async def upsert_vacancy(
 
     if existing is None:
         return await _create_vacancy(
-            session, source_id, item, metadata, origin, version, now, dedup, language
+            session,
+            source_id,
+            item,
+            metadata,
+            origin,
+            version,
+            now,
+            dedup,
+            language,
+            creation_method,
         )
     if item.is_archived:
         return await _archive_vacancy(session, existing, revision, now)

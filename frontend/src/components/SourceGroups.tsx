@@ -56,7 +56,7 @@ function GroupHeader({ platform, first, handle }: { platform: string; first: boo
     <Group gap={0} wrap="nowrap" className="sortable-row" mt={first ? 4 : 'sm'}>
       {handle}
       <Text size="xs" c="dimmed" tt="uppercase" fw={700} px="sm">
-        {PLATFORM_LABELS[platform] ?? platform}
+        {platform === 'manual' ? 'Вручную' : PLATFORM_LABELS[platform] ?? platform}
       </Text>
     </Group>
   )
@@ -70,21 +70,26 @@ function GroupHeader({ platform, first, handle }: { platform: string; first: boo
 export function SourceGroups({ sources, sortable = false, children }: {
   sources: SourceOut[]
   sortable?: boolean
-  children: (source: SourceOut) => ReactNode
+  children: (source: SourceOut, label?: string) => ReactNode
 }) {
   const reorder = useReorderSources()
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
   const [drag, setDrag] = useState<{ active: string; over: string | null } | null>(null)
 
   const byPlatform = new Map<string, SourceOut[]>()
-  for (const s of sources) byPlatform.set(s.platform, [...(byPlatform.get(s.platform) ?? []), s])
+  for (const s of sources) {
+    const key = sortable && !s.has_connector ? 'manual' : s.platform
+    byPlatform.set(key, [...(byPlatform.get(key) ?? []), s])
+  }
   const groups = [...byPlatform.entries()]
 
   if (!sortable) {
-    return groups.map(([platform, items], i) => (
+    return groups.map(([platform, items], i) => items.length === 1 ? (
+      <Box key={platform}>{children(items[0], PLATFORM_LABELS[platform] ?? items[0].name)}</Box>
+    ) : (
       <Stack key={platform} gap={0}>
         <GroupHeader platform={platform} first={i === 0} />
-        {items.map((s) => <Box key={s.id}>{children(s)}</Box>)}
+        {items.map((s) => <Box key={s.id} pl="sm">{children(s)}</Box>)}
       </Stack>
     ))
   }

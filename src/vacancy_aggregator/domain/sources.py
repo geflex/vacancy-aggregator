@@ -12,11 +12,40 @@ from vacancy_aggregator.config.models import MANUAL_SOURCE_ID
 from vacancy_aggregator.db.models import FeedView, Run, Source, Vacancy, VacancyGroup
 from vacancy_aggregator.domain.feed import position_hidden
 
+CUSTOM_PREFIX = "custom:"
+PLATFORM_NAMES = {
+    "hh": "hh.ru",
+    "talanto": "Talanto",
+    "hirify": "Hirify",
+    "rvc": "RVC",
+    "habr": "Хабр Карьера",
+    "geekjob": "GeekJob",
+    "getmatch": "getmatch",
+    "hirehi": "HireHi",
+    "telegraph": "telegra.ph",
+    "telegram": "Telegram",
+    "manual": "Другой источник",
+}
+
+
+def has_connector(source: Source) -> bool:
+    return source.platform != "manual" and not source.platform.startswith(CUSTOM_PREFIX)
+
+
+async def platforms(session: AsyncSession) -> dict[str, str]:
+    rows = await session.execute(
+        select(Source.platform, Source.name)
+        .where(Source.platform.startswith(CUSTOM_PREFIX))
+        .order_by(Source.name)
+    )
+    return {**PLATFORM_NAMES, **{code: name for code, name in rows}}
+
+
 # Vacancies created by hand (spec §5.5): not in YAML, never collected.
 _MANUAL = {
     "id": MANUAL_SOURCE_ID,
     "platform": "manual",
-    "name": "Вручную",
+    "name": "Другой источник",
     "config": {},
     "enabled": True,
 }
@@ -45,7 +74,11 @@ async def sync_sources(session: AsyncSession, settings: Settings) -> None:
                 set_={k: stmt.excluded[k] for k in ("platform", "name", "config", "enabled")},
             )
         )
-    await session.execute(update(Source).where(Source.id.not_in(ids)).values(enabled=False))
+    await session.execute(
+        update(Source)
+        .where(Source.id.not_in(ids), ~Source.platform.startswith(CUSTOM_PREFIX))
+        .values(enabled=False)
+    )
 
 
 @dataclass
